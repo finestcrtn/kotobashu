@@ -1,0 +1,134 @@
+import 'dart:convert';
+import 'dart:io';
+
+import '../debug/debug_log.dart';
+
+/// Fixed on-disk layout under the app data dir
+/// (`$XDG_DATA_HOME/com.kotoba.kotoba/` on Linux):
+///
+///   config.json               non-memory settings (survives user flush)
+///   references/master.md      editable master prompt (reset-safe)
+///   references/user.md        editable user profile/learning (wiped on reset)
+///   references/…              skills + data files (discovered, reset-safe)
+///   sessions/`<id>`.json      full transcript (user can scroll/read)
+///   sessions/`<id>`.context.json  compacted context served to the AI
+///   sessions/`<id>`/          audio files for the session
+class AppStorage {
+  AppStorage(this.root);
+
+  /// Root directory (injected for tests; the app uses the XDG data dir).
+  final String root;
+
+  /// `$XDG_DATA_HOME/com.kotoba.kotoba` (Linux), falling back to
+  /// `~/.local/share/com.kotoba.kotoba`.
+  static String systemDefaultRoot() {
+    final xdg = Platform.environment['XDG_DATA_HOME'];
+    final base = (xdg != null && xdg.isNotEmpty)
+        ? xdg
+        : '${Platform.environment['HOME'] ?? '.'}/.local/share';
+    return '$base/com.kotoba.kotoba';
+  }
+
+  late final Directory _base = Directory(root);
+
+  String get path => _base.path;
+
+  bool _ready = false;
+
+  /// Creates the directory tree on first use.
+  Future<void> init() async {
+    if (_ready) return;
+    await Directory('$root/sessions').create(recursive: true);
+    _ready = true;
+  }
+
+  File configFile() => File('$root/config.json');
+
+  /// Legacy JSON memory files (removed in favor of `references/user.md`);
+  /// kept only for one-time migration + tests.
+  File userMemoryFile() => File('$root/memory/user.json');
+
+  File brainMemoryFile() => File('$root/memory/brain.json');
+
+  File sessionTranscript(String id) => File('$root/sessions/$id.json');
+
+  File sessionContextFile(String id) => File('$root/sessions/$id.context.json');
+
+  Directory sessionAudioDir(String id) => Directory('$root/sessions/$id');
+
+  List<String> sessionIds() {
+    final dir = Directory('$root/sessions');
+    if (!dir.existsSync()) return const [];
+    final ids = <String>{};
+    for (final f in dir.listSync().whereType<File>()) {
+      final name = f.uri.pathSegments.last;
+      if (name.endsWith('.context.json')) {
+        ids.add(name.substring(0, name.length - '.context.json'.length));
+      } else if (name.endsWith('.json')) {
+        ids.add(name.substring(0, name.length - '.json'.length));
+      }
+    }
+    ids.removeWhere((id) => id.isEmpty || id == '_scratch');
+    return ids.toList()..sort();
+  }
+
+  Future<Map<String, dynamic>?> readJson(File file) async {
+    if (!await file.exists()) {
+      if (DebugLog.verbose) {
+        DebugLog.log('STORE-READ', '«${file.path}» missing');
+      }
+      return null;
+    }
+    try {
+      final raw = await file.readAsString();
+      if (DebugLog.verbose) {
+        DebugLog.log('STORE-READ', '«${file.path}» bytes=${raw.length}');
+      }
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) return decoded;
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Atomic write: serialize to a temp file, then rename over the target so a
+  /// crash mid-write can never corrupt a memory/transcript file.
+  Future<void> writeJson(File file, Map<String, dynamic> json) async {
+    final encoded = jsonEncode(json);
+    DebugLog.log(
+      'STORE-WRITE',
+      '«${file.path}» bytes=${encoded.length}',
+    );
+    final tmp = File('${file.path}.tmp');
+    await tmp.writeAsString(encoded, flush: true);
+    await tmp.rename(file.path);
+  }
+
+  Future<void> writeString(File file, String content) async {
+    DebugLog.log(
+      'STORE-WRITE',
+      '«${file.path}» bytes=${content.length}',
+    );
+    final tmp = File('${file.path}.tmp');
+    await tmp.writeAsString(content, flush: true);
+    await tmp.rename(file.path);
+  }
+
+  /// Deletes the user's sessions (flush) and any legacy `memory/` dir. Durable
+  /// content — config.json, references/ (master prompt, user.md is reset by the
+  /// caller, skills, data), models — is untouched.
+  Future<void> flushUser() async {
+    _ready = false;
+    await Directory('$root/sessions').delete(recursive: true);
+    final legacyMemory = Directory('$root/memory');
+    if (await legacyMemory.exists()) {
+      await legacyMemory.delete(recursive: true);
+    }
+    await init();
+  }
+}
+
+/// Number of characters a JSON-serialized value contributes — used for size
+/// accounting before writing memory files.
+int jsonCharSize(Object value) => jsonEncode(value).length;

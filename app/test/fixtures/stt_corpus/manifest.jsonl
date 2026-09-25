@@ -1,0 +1,10 @@
+{"id":"0001","wav":"wav/0001.wav","lang":"ja","text":"コーヒーをおねがいします","target":"ja","native":"en","note":"JP only, polite beginner"}
+{"id":"0002","wav":"wav/0002.wav","lang":"en","text":"I would like to practice Japanese today.","target":"ja","native":"en","note":"EN only"}
+{"id":"0003","wav":"wav/0003.wav","lang":"ru","text":"я хочу учить японский язык","target":"ja","native":"en","extra":"ru","note":"RU only"}
+{"id":"0004","wav":"wav/0004.wav","lang":"mixed","text":"えっと、how do you say 発音?","target":"ja","native":"en","note":"JA+EN, hesitation then English"}
+{"id":"0005","wav":"wav/0005.wav","lang":"mixed","text":"I forgot the word for train... 電車?","target":"ja","native":"en","note":"EN+JA, recall"}
+{"id":"0006","wav":"wav/0006.wav","lang":"mixed","text":"すみません、я не понимаю","target":"ja","native":"en","extra":"ru","note":"JA+RU"}
+{"id":"0007","wav":"wav/0007.wav","lang":"mixed","text":"я думаю, これは むずかしいです","target":"ja","native":"en","extra":"ru","note":"RU+JA"}
+{"id":"0008","wav":"wav/0008.wav","lang":"ja","text":"えーと、あの...","target":"ja","native":"en","note":"short, filler only"}
+{"id":"0009","wav":"wav/0009.wav","lang":"mixed","text":"きのう、友だちと、あの、caféに行きました。でも、メニューが読めなくて、ちょっと困りました。","target":"ja","native":"en","note":"long, pauses, loanword"}
+{"id":"0010","wav":"wav/0010.wav","lang":"ja","text":"コーヒーを おねがいするます","target":"ja","native":"en","note":"strong accent + intentional learner error; STT must NOT correct"}

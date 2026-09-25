@@ -1,0 +1,256 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import '../debug/debug_log.dart';
+
+/// Uses the official `llama-server` binary compiled with Vulkan as a local
+/// microservice: spawn it as a background process and talk to its
+/// OpenAI-compatible `http://127.0.0.1:<port>/v1` endpoint.
+///
+/// This intentionally bypasses a Dart FFI wrapper. The wrapper packages ship
+/// CUDA-coupled prebuilts that can't drive an Intel-only iGPU; a natively
+/// compiled `llama-server` (with `GGML_VULKAN=1`) offloads to Vulkan properly.
+///
+/// Dev binary lives at [_defaultServerBinary]; a release build would bundle a
+/// server binary alongside the app instead.
+class LocalLlmService {
+  /// Development shortcut: the Vulkan-enabled `llama-server` built on this
+  /// machine. Point this at your build in development.
+  static const _defaultServerBinary =
+      '/home/finestcrtn/.local/share/kotoba-llama/llama.cpp/build/bin/llama-server';
+
+  Process? _process;
+  String? _baseUrl;
+  int? _gpuLayersUsed;
+
+  /// True once [start] has succeeded.
+  bool get isRunning => _process != null;
+
+  /// OpenAI-compatible base URL (`http://127.0.0.1:<port>/v1`) once running.
+  String? get baseUrl => _baseUrl;
+
+  /// The GPU layer count actually in use (99 = all on GPU, 0 = CPU fallback).
+  int? get gpuLayersUsed => _gpuLayersUsed;
+
+  /// Starts the server with the GGUF at [modelPath].
+  ///
+  /// Tries to offload [gpuLayers] to the GPU first; if the server fails to
+  /// come up (e.g. Vulkan init fails), it falls back to CPU ([gpuLayers] 0).
+  /// Returns the OpenAI-compatible base URL.
+  Future<String> start({
+    required String modelPath,
+    int? gpuLayers = 99,
+    int? contextSize = 4096,
+    int? threads,
+    String? serverBinary,
+  }) async {
+    if (_process != null) return _baseUrl!;
+    if (!Platform.isLinux) {
+      throw UnsupportedError('LocalLlmService currently supports Linux only.');
+    }
+
+    final bin = serverBinary ?? _defaultServerBinary;
+    if (!File(bin).existsSync()) {
+      throw StateError('llama-server not found at `$bin`. '
+          'Build it with: cmake -B build -DGGML_VULKAN=1 && '
+          'cmake --build build --config Release --target llama-server');
+    }
+
+    final primary = gpuLayers == null || gpuLayers == 0 ? 0 : gpuLayers;
+    final candidates = <int>{primary, 0}.toList(); // GPU-first, CPU fallback
+
+    // A crashed app or an aborted test can leave a llama-server running with
+    // the model locked in RAM for good. Sweep them before booting a fresh one
+    // so no leftover servers ever accumulate (Linux-only, best-effort).
+    await _sweepOrphans(modelPath);
+
+    Object? lastError;
+    for (final ngl in candidates) {
+      try {
+        _baseUrl = await _spawn(
+          bin,
+          modelPath,
+          gpuLayers: ngl,
+          contextSize: contextSize,
+          threads: threads,
+        );
+        _gpuLayersUsed = ngl;
+        return _baseUrl!;
+      } catch (e) {
+        lastError = e;
+        await _kill();
+      }
+    }
+    throw StateError('Failed to start llama-server: $lastError');
+  }
+
+  /// Kills every `llama-server` process launched with [modelPath] (matching via
+  /// its command line) that isn't ours — leftovers from crashes or tests. This
+  /// guarantees the app never leaves orphan servers behind across restarts.
+  Future<void> _sweepOrphans(String modelPath) async {
+    if (!Platform.isLinux) return;
+    try {
+      final res = await Process.run('pgrep', ['-f', modelPath]);
+      if (res.exitCode != 0) return;
+      final pids = (res.stdout as String)
+          .split(RegExp(r'\s+'))
+          .map(int.tryParse)
+          .where((p) => p != null && p > 0)
+          .cast<int>()
+          .toList();
+      if (pids.isEmpty) return;
+      for (final pid in pids) {
+        DebugLog.log('LLM-ENGINE', 'killing orphan llama-server pid=$pid');
+        try {
+          _killPid(pid);
+        } catch (_) {}
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      for (final pid in pids) {
+        try {
+          if (await _pidAlive(pid)) _killPid(pid, force: true);
+        } catch (_) {}
+      }
+      DebugLog.log('LLM-ENGINE', 'orphan sweep done (${pids.length} found)');
+    } catch (_) {
+      // pgrep unavailable? best-effort only.
+    }
+  }
+
+  void _killPid(int pid, {bool force = false}) {
+    Process.killPid(pid, force ? ProcessSignal.sigkill : ProcessSignal.sigterm);
+  }
+
+  Future<bool> _pidAlive(int pid) async {
+    try {
+      final r = await Process.run('kill', ['-0', '$pid']);
+      return r.exitCode == 0;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<String> _spawn(
+    String bin,
+    String modelPath, {
+    required int gpuLayers,
+    int? contextSize,
+    int? threads,
+  }) async {
+    final args = <String>[
+      '-m', modelPath,
+      '-ngl', '$gpuLayers',
+      '--reasoning', 'off',
+      '--alias', 'local',
+      '--host', '127.0.0.1',
+      '--port', '0',
+      '--jinja',
+      '-ctk', 'q8_0',
+      '-ctv', 'q8_0',
+      '-b', '512',
+      '-np', '1',
+    ];
+    if (contextSize != null) {
+      args
+        ..add('-c')
+        ..add('$contextSize');
+    }
+    if (threads != null) {
+      args
+        ..add('-t')
+        ..add('$threads');
+    }
+
+    DebugLog.log(
+      'LLM-ENGINE',
+      'spawn llama-server gpuLayers=$gpuLayers args=${args.join(' ')}',
+    );
+
+    final process = await Process.start(bin, args, mode: ProcessStartMode.normal);
+    _process = process;
+
+    final baseUrlCompleter = Completer<String>();
+    final listenRe = RegExp(r'listening on (http://\S+)');
+
+    _pipeLines(process.stdout, (line) {
+      final m = listenRe.firstMatch(line);
+      if (m != null && !baseUrlCompleter.isCompleted) {
+        baseUrlCompleter.complete('${m.group(1)}/v1');
+      }
+    });
+    _pipeLines(process.stderr, (line) {
+      final m = listenRe.firstMatch(line);
+      if (m != null && !baseUrlCompleter.isCompleted) {
+        baseUrlCompleter.complete('${m.group(1)}/v1');
+      }
+    });
+
+    // Give the server up to ~30s to start listening.
+    final baseUrlOrExit = await Future.any<String>([
+      baseUrlCompleter.future,
+      process.exitCode.then((code) {
+        throw StateError(
+          'llama-server exited (code $code) before listening '
+          '(gpu-layers=$gpuLayers).',
+        );
+      }),
+    ]).timeout(const Duration(seconds: 30), onTimeout: () {
+      throw StateError('Timed out waiting for llama-server to listen '
+          '(gpu-layers=$gpuLayers).');
+    });
+
+    DebugLog.log('LLM-ENGINE', 'listening $baseUrlOrExit gpuLayers=$gpuLayers');
+    return baseUrlOrExit;
+  }
+
+  /// Forwarded log lines are just dropped (could be surfaced for debug).
+  void _pipeLines(Stream<List<int>> stream, void Function(String) onLine) {
+    var buffer = '';
+    stream.listen((chunk) {
+      buffer += utf8.decode(chunk, allowMalformed: true);
+      while (true) {
+        final i = buffer.indexOf('\n');
+        if (i < 0) break;
+        final line = buffer.substring(0, i);
+        buffer = buffer.substring(i + 1);
+        if (line.trim().isNotEmpty) onLine(line);
+      }
+    });
+  }
+
+  Future<bool> health() async {
+    final proc = _process;
+    if (proc == null) return false;
+    try {
+      // If the process has not terminated, exitCode future is pending; a quick
+      // completion means it died. We just report alive unless killed/crashed.
+      var alive = true;
+      proc.exitCode.then((_) => alive = false);
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+      return alive && _baseUrl != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> stop() => _kill();
+
+  Future<void> _kill() async {
+    final proc = _process;
+    _process = null;
+    _baseUrl = null;
+    _gpuLayersUsed = null;
+    if (proc != null) {
+      DebugLog.log('LLM-ENGINE', 'stopping llama-server…');
+      try {
+        proc.kill(ProcessSignal.sigterm);
+        await proc.exitCode.timeout(const Duration(seconds: 3));
+      } catch (_) {
+        try {
+          proc.kill(ProcessSignal.sigkill);
+        } catch (_) {}
+      }
+    }
+  }
+}

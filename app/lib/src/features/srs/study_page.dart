@@ -1,0 +1,241 @@
+// Study page (Phase 12) — full-page Anki-like front → Reveal → Again/Hard/Good/Easy.
+library;
+
+import 'package:flutter/material.dart';
+
+import 'srs_card.dart';
+import 'srs_scheduler.dart';
+import 'srs_store.dart';
+
+class StudyPage extends StatefulWidget {
+  const StudyPage({super.key, required this.store, this.scheduler = const SrsScheduler()});
+  final SrsStore store;
+  final SrsScheduler scheduler;
+
+  @override
+  State<StudyPage> createState() => _StudyPageState();
+}
+
+class _StudyPageState extends State<StudyPage> {
+  late List<SrsCard> _queue;
+  int _idx = 0;
+  bool _revealed = false;
+  bool _isReviewMode = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _buildQueue();
+  }
+
+  void _buildQueue() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final learn = widget.store.learnCards(limit: 200);
+    final dueReview = widget.store.dueReviewCards(now, limit: 200);
+    final news = widget.store.newCards(limit: 20);
+    final seen = <int>{};
+    _queue = [];
+    for (final c in [...learn, ...dueReview, ...news]) {
+      if (seen.add(c.id)) _queue.add(c);
+    }
+    if (_queue.isEmpty) {
+      _queue = widget.store.allCards();
+      _queue.shuffle();
+      _isReviewMode = _queue.isNotEmpty;
+    } else {
+      _isReviewMode = false;
+      _queue.sort((a, b) {
+        final aIsLearn = a.state == SrsCardState.learning || a.state == SrsCardState.relearning;
+        final bIsLearn = b.state == SrsCardState.learning || b.state == SrsCardState.relearning;
+        if (aIsLearn != bIsLearn) return aIsLearn ? -1 : 1;
+        return a.due.compareTo(b.due);
+      });
+    }
+    _idx = 0;
+    _revealed = false;
+  }
+
+  void _answer(SrsRating rating) {
+    if (_isReviewMode) {
+      _idx++;
+      if (_idx >= _queue.length) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Done 🎉')));
+          Navigator.pop(context);
+        }
+        return;
+      }
+      setState(() => _revealed = false);
+      return;
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final card = _queue[_idx];
+    final next = widget.scheduler.answer(card, rating, now);
+    widget.store.updateCard(next);
+    final isGraduated = next.state == SrsCardState.review;
+    if (isGraduated && next.due > now + 60 * 1000) {
+      _queue.removeAt(_idx);
+      if (_idx >= _queue.length && _queue.isNotEmpty) _idx = 0;
+    } else if (!isGraduated && _queue.length == 1 && next.due > now + 5000) {
+      _queue.removeAt(_idx);
+    } else {
+      _queue[_idx] = next;
+      _queue.sort((a, b) {
+        final aIsLearn = a.state == SrsCardState.learning || a.state == SrsCardState.relearning;
+        final bIsLearn = b.state == SrsCardState.learning || b.state == SrsCardState.relearning;
+        if (aIsLearn != bIsLearn) return aIsLearn ? -1 : 1;
+        return a.due.compareTo(b.due);
+      });
+      final pos = _queue.indexWhere((c) => c.id == next.id);
+      if (pos != -1 && pos != _idx) {
+        // keep idx
+      } else {
+        _idx = (_idx + 1) % _queue.length;
+      }
+    }
+    if (_queue.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Done 🎉')));
+        Navigator.pop(context);
+      }
+      return;
+    }
+    setState(() => _revealed = false);
+  }
+
+  String _intervalLabel(int deltaMs) {
+    if (deltaMs < 60 * 1000) return '${(deltaMs / 1000).round()}s';
+    if (deltaMs < 3600 * 1000) return '${(deltaMs / 60000).round()}m';
+    if (deltaMs < 24 * 3600 * 1000) return '${(deltaMs / 3600000).round()}h';
+    return '${(deltaMs / (24 * 3600 * 1000)).round()}d';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_queue.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Study'), centerTitle: true),
+        body: Container(
+          decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFF8F9FA), Color(0xFFFFFFFF)])),
+          child: const Center(child: Text('No cards due 🎉', style: TextStyle(fontSize: 18))),
+        ),
+      );
+    }
+    final card = _queue[_idx];
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final previews = widget.scheduler.previewDueDelta(card, now);
+    final cs = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('${_isReviewMode ? "Review" : "Study"} ${_idx + 1} / ${_queue.length}'),
+        centerTitle: true,
+      ),
+      body: Container(
+        width: double.infinity,
+        height: double.infinity,
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFF8F9FA), Color(0xFFFFFFFF)]),
+        ),
+        child: SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: GestureDetector(
+                      onTap: _revealed ? null : () => setState(() => _revealed = true),
+                      behavior: HitTestBehavior.opaque,
+                      child: Container(
+                        width: double.infinity,
+                        constraints: const BoxConstraints(maxWidth: 480),
+                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: cs.outline.withValues(alpha: 0.12)),
+                          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 20, offset: const Offset(0, 8))],
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(card.expression, textAlign: TextAlign.center, style: const TextStyle(fontSize: 42, fontWeight: FontWeight.w800, height: 1.1)),
+                            if (_revealed) ...[
+                              const SizedBox(height: 12),
+                              Text(card.reading, textAlign: TextAlign.center, style: TextStyle(fontSize: 18, color: cs.primary, fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 20),
+                              Container(height: 1, color: cs.outline.withValues(alpha: 0.12)),
+                              const SizedBox(height: 20),
+                              Text(card.glossesJson, textAlign: TextAlign.center, style: const TextStyle(fontSize: 24, height: 1.5)),
+                              const SizedBox(height: 16),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(color: cs.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+                                child: Text('「${card.contextSentence}」', textAlign: TextAlign.center, style: TextStyle(fontSize: 21, height: 1.4, color: cs.onSurfaceVariant)),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                child: _revealed
+                    ? Row(
+                        children: [
+                          for (final r in SrsRating.values)
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 4),
+                                child: FilledButton(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: switch (r) {
+                                      SrsRating.again => Colors.red.shade600,
+                                      SrsRating.hard => Colors.orange.shade700,
+                                      SrsRating.good => Colors.green.shade600,
+                                      SrsRating.easy => Colors.blue.shade600,
+                                    },
+                                    padding: const EdgeInsets.symmetric(vertical: 14),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                  ),
+                                  onPressed: () => _answer(r),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(switch (r) {
+                                        SrsRating.again => 'Again',
+                                        SrsRating.hard => 'Hard',
+                                        SrsRating.good => 'Good',
+                                        SrsRating.easy => 'Easy',
+                                      }, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                                      const SizedBox(height: 2),
+                                      Text(_intervalLabel(previews[r]!), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      )
+                    : SizedBox(
+                        width: double.infinity,
+                        height: 56,
+                        child: FilledButton(
+                          onPressed: () => setState(() => _revealed = true),
+                          style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                          child: const Text('Reveal', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                        ),
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

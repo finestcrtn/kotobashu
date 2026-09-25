@@ -1,0 +1,106 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import '../debug/debug_log.dart';
+import 'hallucination.dart';
+import 'language_pair.dart';
+import 'script_check.dart';
+import 'stt_result.dart';
+import 'whisper_engine.dart';
+
+/// A speech-to-text engine. Implementations are swappable.
+abstract class SttEngine {
+  Future<void> load();
+  Future<void> unload();
+  bool get isLoaded;
+  Future<RawTranscript> decode(Float32List pcm16k);
+}
+
+/// Public facade for STT with script-check cascade.
+class SttService {
+  SttService({required this.engine, required this.languagePair});
+
+  final SttEngine engine;
+  final LanguagePair languagePair;
+
+  /// Load the engine (call on button press-down).
+  Future<void> prewarm() async {
+    final sw = Stopwatch()..start();
+    await engine.load();
+    sw.stop();
+    DebugLog.log('STT-LIFECYCLE', 'load=${sw.elapsedMilliseconds}ms');
+  }
+
+  /// Transcribe 16 kHz mono PCM with script-check cascade.
+  Future<SttResult> transcribe(Float32List pcm16k) async {
+    final sw = Stopwatch()..start();
+
+    // Decode.
+    final raw = await engine.decode(pcm16k);
+    sw.stop();
+    final text = raw.text.trim();
+    final lang = _normalizeLang(raw.lang);
+
+    // Hallucination check.
+    final audioLen = Duration(milliseconds: pcm16k.length ~/ 16);
+    if (HallucinationFilter.isHallucination(text, audioLength: audioLen)) {
+      DebugLog.log('STT-HALLU', 'rejected: «${_truncate(text)}»');
+      return SttResult(text: '', lang: 'und', confidence: 0,
+          pass: SttPass.auto, elapsed: sw.elapsed);
+    }
+
+    // Script check: does the transcript only contain allowed scripts?
+    if (!ScriptCheck.isValid(text, languagePair)) {
+      DebugLog.log('STT-SCRIPT', 'bad scripts: «${_truncate(text)}»');
+
+      // Cascade: try forced target, then forced native.
+      if (engine is WhisperEngine) {
+        final forced = await (engine as WhisperEngine).decodeForced(
+            pcm16k, languagePair.target);
+        final forcedText = forced.text.trim();
+        if (ScriptCheck.isValid(forcedText, languagePair) && forcedText.isNotEmpty) {
+          DebugLog.log('STT-CASCADE', 'forced-${languagePair.target} OK');
+          return SttResult(text: forcedText, lang: languagePair.target,
+              confidence: 0.7, pass: SttPass.forced, elapsed: sw.elapsed);
+        }
+
+        final forcedN = await (engine as WhisperEngine).decodeForced(
+            pcm16k, languagePair.native_);
+        final forcedNText = forcedN.text.trim();
+        if (ScriptCheck.isValid(forcedNText, languagePair) && forcedNText.isNotEmpty) {
+          DebugLog.log('STT-CASCADE', 'forced-${languagePair.native_} OK');
+          return SttResult(text: forcedNText, lang: languagePair.native_,
+              confidence: 0.7, pass: SttPass.forced, elapsed: sw.elapsed);
+        }
+      }
+
+      // All attempts failed — empty result, user retries.
+      DebugLog.log('STT-CASCADE', 'all failed, returning empty');
+      return SttResult.empty;
+    }
+
+    // Romaji check (informational, doesn't change output).
+    if (languagePair.target == 'ja' && HallucinationFilter.looksLikeRomaji(text)) {
+      DebugLog.log('STT-ROMAJI', 'detected: «${_truncate(text)}»');
+    }
+
+    DebugLog.log('STT-PASS0', 'lang=$lang ${sw.elapsedMilliseconds}ms '
+        '«${_truncate(text)}»');
+    return SttResult(text: text, lang: lang, confidence: 0.9,
+        pass: SttPass.auto, elapsed: sw.elapsed);
+  }
+
+  /// Free engine RAM.
+  Future<void> release() async {
+    final sw = Stopwatch()..start();
+    await engine.unload();
+    sw.stop();
+    DebugLog.log('STT-LIFECYCLE', 'free=${sw.elapsedMilliseconds}ms');
+  }
+
+  static String _normalizeLang(String raw) =>
+      raw.replaceAll(RegExp(r'[<>|]'), '').trim().toLowerCase();
+
+  static String _truncate(String s, {int max = 120}) =>
+      s.length <= max ? s : '${s.substring(0, max)}…';
+}

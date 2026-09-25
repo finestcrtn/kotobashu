@@ -1,0 +1,218 @@
+// Deck page (Phase 12) — full-page deck overview with Study + All Cards.
+library;
+
+import 'package:flutter/material.dart';
+
+import 'srs_store.dart';
+import 'study_page.dart';
+
+class DeckPage extends StatefulWidget {
+  const DeckPage({super.key, required this.store});
+  final SrsStore store;
+
+  @override
+  State<DeckPage> createState() => _DeckPageState();
+}
+
+class _DeckPageState extends State<DeckPage> {
+  void _openAllCards() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => AllCardsPage(store: widget.store)),
+    );
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final counts = widget.store.counts(now);
+    final total = counts.newCount + counts.learnCount + counts.dueCount;
+    final totalCards = widget.store.totalCount;
+    final canStudy = totalCards > 0;
+    final studyLabel = total > 0 ? 'Study ($total)' : 'Review All ($totalCards)';
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Cards'),
+        centerTitle: true,
+      ),
+      body: Container(
+        width: double.infinity,
+        height: double.infinity,
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFFF8F9FA), Color(0xFFFFFFFF)],
+          ),
+        ),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              children: [
+                const SizedBox(height: 12),
+                Icon(Icons.style_rounded, size: 48, color: cs.primary),
+                const SizedBox(height: 12),
+                Text('Spaced Repetition', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: cs.onSurface)),
+                const SizedBox(height: 4),
+                Text('$totalCards cards in deck', style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant)),
+                const SizedBox(height: 24),
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: cs.outline.withValues(alpha: 0.12)),
+                    boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 12, offset: const Offset(0, 4))],
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _CountChip(label: 'New', count: counts.newCount, color: cs.primary),
+                      Container(width: 1, height: 40, color: cs.outline.withValues(alpha: 0.15)),
+                      _CountChip(label: 'Learn', count: counts.learnCount, color: Colors.orange.shade700),
+                      Container(width: 1, height: 40, color: cs.outline.withValues(alpha: 0.15)),
+                      _CountChip(label: 'Due', count: counts.dueCount, color: Colors.green.shade700),
+                    ],
+                  ),
+                ),
+                const Spacer(),
+                SizedBox(
+                  width: double.infinity,
+                  height: 56,
+                  child: FilledButton.icon(
+                    onPressed: canStudy
+                        ? () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => StudyPage(store: widget.store)),
+                            );
+                            if (mounted) setState(() {});
+                          }
+                        : null,
+                    icon: const Icon(Icons.school_rounded, size: 22),
+                    label: Text(studyLabel, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                    style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: OutlinedButton.icon(
+                    onPressed: totalCards == 0 ? null : _openAllCards,
+                    icon: const Icon(Icons.view_list_rounded, size: 20),
+                    label: Text('All Cards ($totalCards)', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                    style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (totalCards == 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text('Tap a word → Add to deck to create cards.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                  ),
+                const Spacer(flex: 1),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class AllCardsPage extends StatefulWidget {
+  const AllCardsPage({super.key, required this.store});
+  final SrsStore store;
+  @override
+  State<AllCardsPage> createState() => _AllCardsPageState();
+}
+
+class _AllCardsPageState extends State<AllCardsPage> {
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final cards = widget.store.allCards();
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('All Cards (${cards.length})'),
+        centerTitle: true,
+      ),
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFF8F9FA), Color(0xFFFFFFFF)]),
+        ),
+        child: cards.isEmpty
+            ? Center(child: Text('No cards yet.', style: TextStyle(color: cs.outline)))
+            : ListView.separated(
+                padding: const EdgeInsets.all(16),
+                itemCount: cards.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 8),
+                itemBuilder: (context, i) {
+                  final c = cards[i];
+                  return Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: cs.outline.withValues(alpha: 0.12)),
+                    ),
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      title: Text(c.expression, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('${c.reading} · ${c.glossesJson}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                            const SizedBox(height: 4),
+                            Text('「${c.contextSentence}」', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: cs.onSurfaceVariant.withValues(alpha: 0.8))),
+                          ],
+                        ),
+                      ),
+                      isThreeLine: true,
+                      trailing: IconButton(
+                        icon: Icon(Icons.delete_outline_rounded, color: cs.error),
+                        onPressed: () async {
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('Delete card?'),
+                              content: Text('Remove "${c.expression}" from deck?'),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+                              ],
+                            ),
+                          );
+                          if (ok == true) {
+                            widget.store.deleteCard(c.id);
+                            setState(() {});
+                          }
+                        },
+                      ),
+                    ),
+                  );
+                },
+              ),
+      ),
+    );
+  }
+}
+
+class _CountChip extends StatelessWidget {
+  const _CountChip({required this.label, required this.count, required this.color});
+  final String label;
+  final int count;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        Text('$count', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: color)),
+        const SizedBox(height: 2),
+        Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+      ]);
+}

@@ -1,0 +1,421 @@
+# PLAN — Roleplay Mode (Kotoba)
+
+Living task checklist. Mark `[x]` when a step is done. `[ ]` = pending.
+Goal recap (from user): add a MANUAL roleplay mode next to the existing Free
+mode. No auto-detection — the Roleplay mode button is the only way to activate
+it. Flow: button → random scenario from `scenarios.jsonl` → pre-prepared intro
+(NO LLM) → user replies → hidden 0-context LLM tool #1 decides approve/suggest →
+approved: roleplay initiator user-message with master prompt (REAL session) →
+suggested: hidden 0-context tool #2 extracts 4 values → same initiator step.
+Tool retry with same data is the VERY LAST step, only after the tool prompts are
+measured and perfected.
+
+## Phase 0 — Plan
+- [x] Write this PLAN file (steps tracked as `[x]`/`[ ]`, edited as work progresses)
+
+## Phase 1 — Scenario list (`scenarios.jsonl`)
+- [x] 50 language-learner scenarios (setting / llm_role / user_role / setting_description) as seed const in `app/lib/src/core/brain/roleplay/scenario.dart`
+- [x] `RpScenario` model: toJson/tryParse (malformed lines skipped)
+- [x] `loadScenarios(refsDir)` — reads `references/scenarios.jsonl`, seeds file on first run (same pattern as master.md), live-editable; JSON-decodes each line (fixed a bug where a string was passed to tryParse)
+- [x] `pickRandom(pool)` random pick
+- [x] `buildIntro(scenario)` — pre-prepared intro reply (no LLM): proposes setting + roles, invites approval or own topic
+- [x] `buildInitiator(scenario)` — roleplay initiator "user message" template mirroring the known-good direct phrasing (`let's roleplay a skit in japanese… setting: … you are …, I am …, <description>. you start.`)
+
+## Phase 2 — Tool prompts: draft → measure → pick (critical)
+- [x] Draft approval-detection prompt variants A–E in `tool_prompts.dart` (strict one-word yes/no; E = default-to-no framing)
+- [x] Draft create-setting prompt variants A–D (strict 4-key JSON; D = explicit you/I role-mapping rule)
+- [x] Build `app/tool/roleplay_eval.dart` — headless harness: boots the real local model, runs variants over 34 labeled approval messages + 9 labeled extraction messages (36 key-checks), prints per-variant accuracy + misses; supports `--approve A,B --setting C,D` subsets and `--model`
+- [x] Approval eval (3 rounds): **variant B wins** — 64–67% alone, all approvals correct, but 1.2B systematically says "yes" to suggestions ("let's do an airport", "how about…", bare "hotel")
+- [x] Create-setting eval: **variant B wins 33/36 keys (91%)**; the 2 misses are role-inference edge cases that still give a playable scenario
+- [x] Wire active consts: `approvalToolPrompt = B`, `createSettingToolPrompt = B`
+- [x] **Suggestion-signal guard** (`RoleplayTools.classifySuggestionSignal`) — deterministic override ONLY when the LLM says "yes" but the reply carries an explicit suggestion marker (folded phrases + single-word bare-topic check). Combined with variant B it scores **34/34 on the full labeled set** (unit-tested, no LLM). This fixes the model's only systematic failure without touching real approvals
+
+## Phase 3 — Hidden tool-call layer (lib)
+- [x] `roleplay_tools.dart`: `classifyApproval` (0-context, non-streaming, low temp saved/restored, `RP-TOOL-APPROVE` log) + strict parser `parseApprovalVerdict` (yes/no/ok/sure tolerate trailing junk)
+- [x] `roleplay_tools.dart`: `extractScenario` (0-context, `RP-TOOL-SETTING` log) + lenient 4-key JSON parser `parseScenarioJson` (full JSON → per-key regex; missing description synthesized; missing setting/roles → null)
+- [x] `classifySuggestionSignal` guard (Phase 2)
+- [x] `roleplay_mode.dart` `RoleplayModeController`: state machine (awaitingChoice, start/handleReply/cancel, seeded `Random` for reproducible picks), NO session/master-prompt use, graceful fallback to picked scenario when a tool call is useless
+- [x] Unit tests `test/brain/roleplay_mode_test.dart`: 16 tests — seed pool 50, loadScenarios seed/re-read, pickRandom, intro+initiator templates, verdict parser, scenario-JSON parser, guard 34/34, controller approve/suggest/fallback/order/cancel, hidden-call 0-context assertion — **all pass**
+
+## Phase 4 — App UI: mode buttons + roleplay flow
+- [x] `mode_bar.dart`: optional `modes` filter — chat passes Free+Roleplay; existing mode_bar_test (all three segments) still passes
+- [x] `chat_page.dart`: `_mode` field (default free), ModeBar in both main-content branches; Roleplay click (only from free) → `_onModeSelected` → `_roleplay.startRoleplay()` → intro as assistant turn, spoken via TTS, chip "Yes, let's start!"
+- [x] `chat_page.dart`: `_sendText` intercepts while `awaitingChoice` → `_handleRoleplayChoice` → hidden tool calls → initiator shown as the user bubble → real `brain.send(initiator)` → normal reply pipeline; raw reply consumed, not shown
+- [x] `chat_page.dart`: session reset / flush / switch → back to Free + controller.cancel()
+- [x] Degradation: no scenarios / controller throws → snackbar, stay Free
+- [ ] ModeBar shows in the history view too? (currently only main content — acceptable, optional polish)
+
+## Phase 5 — Headless verification + quality gates
+- [x] `chat_cli.dart` `--rp` E2E — **PASSED on the real model, both paths**:
+  - approve path: intro → "yes, go" → tool #1 raw=«yes» parsed=true, no signal → initiator → LLM starts the cafe barista skit in Japanese; turn 2 continues in-character (context flows). Clean wire + suggestion every turn.
+  - suggest path: intro → "let's do an airport, you're the pilot and I'm the passenger" → tool #1 says "yes" (model blind spot) but **the suggestion-signal guard overrides** → tool #2 extracts exact JSON (airport/pilot/passenger) → initiator starts the airport skit. Clean wire + suggestion.
+- [x] Unit tests (Phase 3) pass; `dart analyze` clean on all changed files
+- [x] Focused regression suite green: mode_bar, mode_chooser, roleplay_mode (16), json_only_reply, repeat_guard, wire_clean, suggested_replies, reply_subtitle, sentence_split — 70/70 pass
+- [x] Full suite re-measured: 219 pass · ~3 skipped · 34 fail (failures = the pre-existing legacy test files only — compile-fail against stripped APIs, unchanged by this work)
+- [x] Release binary rebuilt → `app/build/linux/x64/release/bundle/kotoba` (GUI restart needed)
+- [x] `scenarios.jsonl` seeded live in references/ (50 lines, verified) — same dir as master.md
+
+## Phase 6 — Tool retry (VERY LAST, only after prompts proven)
+- [ ] Add retry-on-same-data for both tool calls (parse failure → retry, bounded), gated behind a constant. **Deferred by design**: Phase 2 prompts are now chosen (approval B + guard, setting B) and both E2E paths pass; retry goes in only when the prompts are locked in.
+
+## Phase 7 — Docs
+- [x] `current_state.md` updated: manual roleplay mode (button-only, no auto-detect) in §1/§4, new §5b (full flow + measurement numbers + E2E + logs), component map, test table + totals (219 pass), build status, §13 plan, §14 change log entry
+- [ ] Optional polish (not blocking): ModeBar hidden while the history overlay is open (mode never auto-resets, so this is cosmetic only)
+
+## Phase 8 — Roleplay QUALITY: initiator prompt + LLM params (multi-turn)
+User feedback: the tools (approve/suggest) are reliable now, but the roleplay
+itself degrades — weird lines, the model forgets its role or speaks for both
+roles ("A: … B: …"), suggested_reply turns English ~2 turns in, suggestion
+sometimes written for the wrong role. Root cause: the initiator user-message
+prompt was only ever tested for the FIRST turn, and the LLM params are untuned.
+
+- [x] `roleplay_initiators.dart` — initiator prompt variants A–E (baseline + anti-dual-role + language-stability + suggestion-perspective rules), active-template const + `buildInitiatorFrom`; `scenario.dart::buildInitiator` now delegates (variant A = old behavior, tests stay green)
+- [x] `tool/roleplay_qc.dart` — multi-turn QC harness: boots the real server once, runs every initiator variant × sampling/temp config over the initiator + N scripted Japanese learner turns, scores each turn (JSON integrity, wire leak, dual-role, stage directions, Japanese ratio of speech AND suggestion, suggestion presence/perspective, repetition-guard activity), prints FULL transcripts for human reading, ends with a ranked table. Flags: `--variants --temps --turns --scenario --ctx --rep --topP --minP --topK --follows --model --refs --label`
+- [x] Round 1 sweep: A–E × temp{0.4,0.7} × 6 turns → read every transcript, rank variants
+      - **Read all 70 replies.** Automated scores lied (A/C/E all "10/10") because wire checks can't see the REAL defects:
+      - (1) **THE dominant bug: `suggested_reply` is written in the LLM-role's (barista's) voice ~6/7 turns** — 「〜してください」「おすすめです」「どうぞ」style, i.e. what the *barista* would say, not the customer's next line. This is the user's "suggestions for the other role".
+      - (2) English suggestions = generic **fallback**: when the model breaks JSON it omits `suggested_reply` and the English fallback pool takes over — the "suggestions turn English after 2 turns" symptom.
+      - (3) Long rule-list initiators (B, D, E) **destroy JSON format** — D = 86% broken (its "real conversation, not a script" phrasing invites plain 「…」 dialogue output). Short initiators (A, C) hold format.
+      - (4) temp 0.4 beats 0.7 on format stability; 0.7 makes lines *weirder* (hallucinated menus: "fluffy milk", "cafetive", ramen at a cafe), never better.
+      - (5) No dual-role ("A: … B: …") appeared on cafe at either temp. Weird content ≠ role confusion though — content weirdness is the 1.2B hallucinating, driven by temp.
+      - Added `_suggVoice` heuristic (user-voice vs llm-voice markers) — old echo/あなた check missed the voiced suggestions entirely.
+- [x] Round 2 (cafe): F/G/H vs C — **F wins format (7/7 clean JSON)**; G/H heavy JSON breakage (86–100% English fallback), C broke 29% this time (nondeterministic). BUT reading F's transcript: **suggestions STILL barista-voice** (何が好きですか / 飲みたいですか / お支払いのお金が必要ですか / 作ってほしいか聞いてみます) — the initiator's "suggestion=customer line" rule alone doesn't shift the 1.2B's perspective anchor. Added `_suggVoice` heuristic (user vs llm markers) + `--selftest` (15 labeled real-transcript lines, all pass) + refined: customer voice asks *about the menu/price/info*, barista voice asks *about the user*.
+- [x] Round 3: I (concrete customer templates: おすすめは何ですか/いくらですか/それにします, JSON-safe no brackets) vs J (suggestion MUST be a question I ask YOU) vs F, cafe + job interview
+      - **Read all 42 replies.** Scores STILL lie (J=10.0 on interview/"wrongRole 0%" — but I read it: only T2 「はい、しっかり準備しています。」 is real candidate-voice; the rest are interviewer-voice: 「どんな質問もお答えしますよ」「次回に詳しく話しますね」「お気軽にお知らせください」). F on cafe even breaks *speech* role: the barista says 「このカフェはどうやっておすすめされるの？」(asking about their own cafe = speaking the customer's line).
+      - **Conclusion: no initiator prompt wording fixes suggestion-perspective on a 1.2B.** The reply and the suggestion are two different "people" in ONE generation step; the tiny model can't switch hats mid-JSON. It anchors the suggestion on its own just-written serving line. The ONLY levers left: LLM params (round 4) or a structural suggestion guard (reuse the rep-guard regen pattern) if params plateau.
+      - Hardened `_suggVoice` + `--selftest` to 20 labeled real-transcript lines (19/20→20/20); catches お答えします/しますね/お気軽に/相場/説明します/しますよ etc.
+- [x] Round 4 (LLM params on F + J, per user "push the small model to its limits"): repeat_penalty {1.3, 1.5}, topP 0.8/minP 0.1/topK 64, temp 0.5 — read all 42 replies
+      - **rep 1.5 = total model breakdown** (English output, broken JSON, garbage). **rep 1.3 = model starts omitting `suggested_reply`** → 100% English generic fallback. topP/minP/topK tweaks and temp 0.5: more English fallbacks + role slips.
+      - **CONCLUSION: the app's current sampling (temp 0.4, topP 0.9, topK 40, minP 0.05, rep 1.1) is already the optimum for this 1.2B.** "Pushing the model to its limits" on sampling = it's at the limit; deviating anywhere is worse. No changes needed to defaults.
+- [x] Round 5: **suggestion-guard experiment v1 — corrective second LLM call** (pattern == the app's hidden tool calls; never touches session history): fires on English/wrong-role suggestions and re-asks for a user-perspective Japanese line
+      - **RESULT: the second call mostly FAILS.** Guard fired 4×, every correction fell back to the English pool again (「Really? How come?」「Can you tell me more?」) or produced a one-word barista line (「どうぞ！」) — isolating one JSON key confuses the 1.2B, same root cause. Also the heuristic's `(は|が)ありますか` misread the interviewer's 「質問がありますか？」as user-voice (over-broad).
+      - **KEY POSITIVE**: J-interview T2 「はい、しっかり準備しています。」 — the ONLY natural user-voice suggestions happen when the model ANSWERS its own question. → variant K (answer-anchoring: model must END with one direct question, so the natural user line is the answer).
+      - **Decision: drop the second-call approach — replace with a DETERMINISTIC Japanese user-voice pool guard** (zero latency, extends the app's existing generic-fallback pool mechanism, always correct perspective + language).
+- [x] Round 6: **pool guard** (`--sugguard` v2, deterministic pool): F vs K (answer-anchoring), default params, cafe + interview
+      - **Read every line.** The pool guard works when it FIRES, but it rarely fires: my voice heuristic still misclassifies barista-voice suggestions as user/unknown (e.g. «何かおすすめの飲み物を探していますか？» hits the `何かおすすめ` user-signal; «どうですか？試してみてください！» is a tie) — 4/7 wrong-role suggestions on the best run went unguarded. Auto-scores (10.0) are the *heuristic's* verdict, not reality.
+      - Pool lines are also simplistic ("robotic" risk the user flagged). Both issues → v3 guard (round 7).
+- [x] Round 7: **guard v3 — put the model in the USER's seat** (F+K, later F+L): corrective second call "you are now the {user_role}; your partner just spoke; reply as the user, ONE short Japanese line"
+      - **KEY DISCOVERY: v3 WORKS, but the model ignores the "single line" instruction and emits the full JSON object anyway (master-prompt lock-in) — and the USER-voice line lands in the `reply`/speech field, not `suggested_reply`.** Fix: parse the v3 output structurally (`parseStructuredReply`) and take `speechText`. v3 then produces genuinely user-voice lines ~6/7 turns (「このカフェは雰囲気がいいですね！」「おいしいですね！価格はどうですか？」「ありがとうございます！おいしいですね。」「おいしいです！もう一杯もお願いします。」) even rescuing English-fallback storms.
+      - Added anti-repeat hint ("Do NOT repeat a line you already suggested") — v3 without it replayed the same safe customer line across turns.
+      - The old over-broad `_suggVoice` heuristic misflags genuine user lines (ですね / 価格はどうですか) — superseded by the conservative `_strongServing` intervention rule.
+- [x] Round 8: **v3 user-seat guard vs variant L (field-order anchor)** — F vs L, default params, cafe + interview, `--sugguard` (v3 + pool):
+      - **L decisively won both.** cafe 9.43 vs F 9.00 (F broke: T2 English leak + tamagotchi hallucination), interview 9.71 vs 8.21 (F had the EXACT dual-role leak the user reported: `MY: どうしました？ SUGGESTEDREPLY:`). L's JSON held every turn in both scenarios — "write suggested_reply BEFORE reply" grounds the user line in the customer's last message instead of the barista's just-written reply: a REAL zero-latency perspective fix.
+      - Guard worked: replaced English fallbacks with natural user lines (「ありがとうございます！もう少しカフェオロを試してみたいです。」).
+- [x] Round 9: **L vs F at ctx 4096 AND ctx 8192** (explicit context-window ask), cafe + interview, full four-run sweep:
+      - **ctx 4096 vs 8192: no quality difference** — both contexts produce the same mix of strong/weak turns. The 4096 default window is NOT the bottleneck (6-turn roleplay fits either window with room to spare); 8192 remains available via the app's contextSize knob. **No context change needed.**
+      - Read every transcript: the model's OWN suggestions were wrong-role/English on ~70% of turns across all four runs — and the conservative trigger kept LEAKING wrong-role lines (「それでは注文しますか？」「お気軽にお答えください。」「おすすめはラテです！」「もう少し値段を聞いてみてください！」) because no marker rule separates the 1.2B's serving voice from genuine user lines.
+      - **DECISION: the guard must ALWAYS regenerate the suggestion from the user's seat** (v3), with the deterministic pool as verified fallback — trigger rules are unreliable, always-v3 guarantees perspective. Latency cost accepted (roleplay-only, hidden call).
+- [x] Round 10: **production-config run — always-v3 guard, F vs L, cafe + interview** (2 runs, 4 configs):
+      - Both configs: JSON 0% broken / 0% wire-leak / 0% dual-role across all turns; guard produced genuinely user-voice suggestions everywhere. The reported `suggestion-wrong-role=14%` (cafe F) is the OLD diagnostic rubric false-flagging `お気に入りのデザートは何ですか？` (legitimate customer small-talk; the production conservative rule correctly accepts it).
+      - L speech read cleanest over the whole sweep: 8 L-runs across rounds 8–10 with ZERO JSON/dual-role/English breaks (F round-8 had the user's exact symptoms). With the guard owning suggestions, the initiator only governs SPEECH — L's field-order anchor structurally prevents `MY:`/`SUGGESTEDREPLY:` from polluting the reply field.
+      - **ctx 8192 (explicit user ask, round 9): no change needed** — 4096 default is not the bottleneck.
+- [x] Wire-in: `activeInitiatorTemplate = L`; `guardSuggestion` (ALWAYS v3 user-seat, pool fallback) hooked into chat_page's roleplay send path (roleplay-mode only, Free untouched, hidden call, one suggestion per turn); `RoleplayModeController.active` getter set on handleReply / cleared on cancel; harness tool loop mirrors production always-v3; roleplay_mode_test updated to assert the L template (16/16); `chat_cli --rp` E2E approve + suggest both pass (clean=2/2, L initiator runs through the master prompt with clean JSON wire); `json_only_reply` 13/13, `repeat_guard` 6/6; analyze clean.
+- [x] (Deferred as always) Phase 6 tool retry still pending after this ship
+
+## Phase 9 — Pure-text replies + flipped-context LLM-B suggestion tool (new architecture)
+
+User redesign (replaces the JSON + in-turn suggested_reply world): the 1.2B wastes its
+whole budget on (a) holding the JSON contract ("reply" + "suggested_reply" keys,
+field order, escaping) and (b) writing TWO different people's lines in ONE
+generation (its own answer + the user's next line — it anchors the suggestion on
+its own just-written serving line and drifts to English when JSON breaks).
+
+The fix:
+- **LLM-A (the main reply): pure text.** No JSON, no suggested_reply, no field
+  order, no parser. One reply to the user message + context only. Master prompt
+  simplified — the freed budget goes into the reply itself. Nothing to break.
+- **suggested reply = a NEW hidden tool (LLM-B) with FLIPPED context roles.** A
+  second context-aware call that runs AFTER LLM-A finishes (chip appears a little
+  later on screen — no latency on the reply). It gets the same conversation but
+  with every role swapped (`user`↔`assistant`), so the last LLM-A line reads as a
+  USER message and LLM-B just completes the dialogue as the "assistant" — which
+  in the flipped frame is the REAL user's seat. The model never switches hats, so
+  the "write my partner's line" confusion is structurally impossible: it produces
+  what the user would naturally say next. Two LLMs talking to each other.
+
+- [x] Write this Phase 9 into PLAN.md
+- [x] **Master prompt → pure text** — seed const + on-disk `references/master.md` (verified byte-identical pure text).
+- [x] **New tool `suggest_reply.dart`** — `suggestNextReply()`, `buildFlippedMessages()`, `cleanSuggestion()`, `userVoicePool` + `genericFallbackPool`. Import path fixed (`llm_client.dart`, same dir). `dart analyze` clean.
+- [x] **Brain.send → pure text** — `speechText = sanitizeSpeech(rawReply)`; no parseStructuredReply in the send path.
+- [x] **chat_page wiring (ALL modes)** — flip tool fires unawaited after `brain.send`; epoch-guarded; after-audio wipe removed; `fullText`/`raw` hoisted above the flip block; `suggest_reply.dart` imported; `_fallbackSuggestion()` defined (roleplay→userVoicePool, free→genericFallbackPool, epoch-rotated). `dart analyze` clean (verified 2026-09-24).
+- [x] **Roleplay initiators simplified** — variant M added (pure framing, no JSON/suggested_reply); `activeInitiatorTemplate` = M; L restored/kept in the map for QC history. `dart analyze` clean.
+- [x] **Delete `suggestion_guard.dart`** — deleted 2026-09-24; zero live references in lib/tool/test (verified by grep); full-project analyze shows no guard-caused errors.
+- [x] **QC harness rework** (`tool/roleplay_qc.dart`) — dropped JSON scoring (`json-broken`/`wire-leak`/`_rawIsCleanJson`/`_speechIsClean` removed), dropped `--sugguard`/`--sugpool` flags + guard/v3/pool adapters, `_evalTurn` pure-text (dual-role/stage-dir/JP-ratio/flip-tool suggestion checks), reporting cleaned. `dart analyze` clean.
+- [x] **chat_cli `--rp` + main loop** — both loops now call `suggestNextReply` per turn (mirrors production) instead of reading dead `turn.suggestedReplies`. `dart analyze` clean.
+- [x] **New `suggest_reply_test`** (flip builder + cleanSuggestion incl. mirror-guard) — 6/6 PASS on device runner 2026-09-24.
+- [x] **LLM-B debuggability + seat fix (live-model, 2026-09-24)**: `suggestNextReply()` now logs `SUGGEST-SYS` (tool prompt) + `SUGGEST-REQ` (every flipped message with roles) + `SUGGEST-RAW` + `SUGGEST-CHIP` — everything LLM-B was given is in console.log like LLM-A. Live run proved the flip alone doesn't hold the seat on 1.2B ("Sure, I can help with that" / explainer lines); prompt reframed to dialogue-analyst + few-shot example → learner-voiced follow-up using conversation terms. Release rebuilt.
+- [x] **User prompts promoted to seeds (2026-09-24)**: live `master.md` + `suggest.md` copied verbatim into `masterPrompt`/`suggestPrompt` consts (byte-identical, trailing newline included) — any rebuild/fresh install generates the user's versions.
+- [x] **LLM-A full context in log**: `LLM-CTX` dumps every message (role + full content) LLM-A was given, next to LLM-SYS/LLM-REQ. Live-verified.
+- [ ] **Tests (remaining)**: `brain_test` (speech == raw sanitized, no model suggestions), `roleplay_mode_test` (new M template), `json_only_reply`/`debug_raw` re-pointed at pure-text path. NOTE: whole-project `dart analyze` shows ~170 pre-existing test errors from stale JSON-era APIs — scoped follow-up, tracked here.
+- [x] **Measure on the real model**: QC multi-turn (cafe + interview) reading EVERY transcript — speech quality (role, Japanese, natural) and flip-tool suggestions (user-voice, Japanese, non-echo). Tune master prompt wording / initiator if speech degrades without the JSON anchor. → **DONE with gemma-4-E4B-QUASAR**: all settings produce clean Japanese, no romaji. Benchmark: 1.88s fastest (ngl=99, t=12, temp=0.1). Model adopted as baseline.
+- [ ] **E2E `chat_cli --rp`** approve + suggest paths on the real model (chip from LLM-B on every turn, clean speech).
+- [ ] **Docs + build**: current_state.md §5b/§5c rewrite (pure-text flow + flip tool), `flutter analyze`, focused suites, release binary rebuilt.
+## Phase 10 — UI polish + Japanese→English translation tool
+
+### 10a. Suggested reply bubble: wider, multi-line
+- Current chip: `BoxConstraints(maxWidth: 320)` + `TextOverflow.ellipsis` + `Row(mainAxisSize.min)` → text is cut off, one line only.
+- Fix: remove maxWidth, remove ellipsis, allow wrapping, taller padding, remove or shrink the send icon.
+
+### 10b. LLM reply bubble: smaller font, 2+ lines  ✅ DONE
+- Two surfaces, both fixed:
+  - **Main page** (`reply_subtitle.dart`): was a one-sentence-at-a-time movie-subtitle pager (PageView + arrows + n/total, single 15 px line in a tall box). Rebuilt as a **full-text bubble**: all sentences joined into one wrapped block, `fontSize: 22` (1.5× the 15 pt the user rejected as too small), centered, grows with content (`minHeight: 110`). Long replies now fill 2+ lines and use the vertical space.
+  - **History overlay** (`chat_history.dart` `_MessageBubble`): `fontSize: 14, height: 1.4`, text wraps (no ellipsis/maxLines).
+
+### 10c. Japanese→English translation tool  ✅ DONE
+- Separate hidden LLM call (LLM-C) after LLM-A + LLM-B. Receives LLM-A message only.
+- If no Japanese characters → skip entirely (no LLM call, app-side detection via kana/kanji).
+- Prompt: **QC v3 winner `P10-keepEN-hard`** — keeps the P6 "translate in place, English untouched, full message" core and adds master-prompt-style HARD RULES: ZERO Japanese characters in the output, NEVER romaji/furigana ("arigatou gozaimasu" banned), NEVER brackets/parentheses, English parts unchanged, complete message only — with WRONG/RIGHT examples. Selected by repeat-sampling QC on the REAL model: 6 prompts × 23 probes × 3 repeats = 414 samples; winner 69/69 clean while the old P6 leaked romaji (`Daijoubu desu.`) on teaching-style replies every time. Baked byte-identical into `translatePrompt` + `references/translate.md` (edit-live, re-read every message).
+- Defense-in-depth: `translate_reply.dart::_isDirty` rejects any LLM output that still contains kana/kanji, "(reading)" annotations, or known romaji tokens — garbage never reaches the bubble (the app keeps the original instead). Covered by tests.
+- Toggle button near the LLM text — ON BOTH VISIBLE SURFACES, and the flip is **guaranteed-visible** because the displayed text is DERIVED from translate state at build time:
+  - **Main page** (`chat_page.dart` `_MainTranslateChip` under the reply card): tap runs the hidden call, then the card re-renders with the all-English text (card sentences = `[_translatedById[id]!]` when showing); tap again → back to the original. Chip only shows when the last reply actually contains Japanese (or a cached translation exists).
+  - **History overlay** (`chat_history.dart` `_TranslateButton` next to each bubble's replay button): per-bubble original ↔ translated flip (`_MessageBubble.displayText`).
+  - Visual only — never touches TTS, context, or the session; `ChatMessage` is never mutated (subtitles swap via derived display sentences, bubbles via display text).
+- Kill conditions: new user message, STT start, reset, new session (same `_killTranslate` epoch seams as the suggestion flip).
+- Files: `translate_reply.dart` (hidden call + `hasAnyJapanese` gate), `prompts.dart` const, `chat_history.dart` toggle, `chat_page.dart` state + kill seams + main-page chip + derived card text. Tests: `test/brain/translate_reply_test.dart` 13/13 PASS (mixed/full-JP/full-EN/numbers probes, skip-on-no-JP, QC call shape); `test/reply_subtitle_test.dart` 7/7 PASS (full-text join, translated single-element render, flip replaces text, wrap, empty placeholder).
+
+### 10d. Docs + build  ✅ DONE
+- PLAN.md, current_state.md updated. Touched files `dart analyze` clean (project-wide warnings pre-existing). Release rebuilt.
+
+## Phase 11 — Yomitan-style Japanese word lookup (tap a word in the LLM bubble → popup: word + furigana + translation)  ✅ SHIPPED 2026-09-25
+
+User request: a built-in dictionary lookup of Japanese words, Yomitan style. Tap a
+Japanese word in the LLM-A bubble → a bubble pops up ABOVE the word with the word,
+its furigana (reading), and its English translation. The critical Yomitan behavior:
+**word-boundary detection** — the tap may land on any single character of the word
+(kana touch, fat finger, cursor), and the lookup must still select the FULL word,
+whether it is kanji, kana, or mixed. Model: the Yomitan Chrome extension (repo
+explored in depth 2026-09-25, `~/Downloads/nuker release/yomitan-master`). We port
+only the core: dictionary import + term store, the point→word-resolution algorithm,
+furigana derivation, and the popup. NO extension plumbing, NO settings UI, NO Anki.
+
+Status: **all of 11a–11f shipped** — see `current_state.md` §5f for the record.
+Deviations from the spec below (all deliberate): store uses `sqlite3` (dart:ffi,
+system libsqlite3) instead of `sqflite`; the bubble hit-tests through the REAL
+`RenderParagraph` (SelectionArea wraps it in `RenderMouseRegion`, walked down with
+`_firstParagraph`) instead of a mirrored `TextPainter` — the pixel→char mapping can
+never drift from the displayed text; deinflection of conjugated forms (読みました→読む)
+remains a documented phase-two follow-up. **2026-09-25 update: JMnedict was the
+WRONG dictionary (proper nouns only — most taps missed). Fully replaced by
+Jitendex** (general Japanese–English dictionary, CC BY-SA 4.0, 435,448 terms):
+same 8-field v3 schema so the importer/store/engine work unchanged; the engine
+gained a forward-from-tap fallback pass (Yomitan's literal scan direction) so
+taps on particles/copulas resolve (へ→へ, で→です) instead of missing; popup ✕
+fixed (taps on the open popup no longer re-trigger lookup underneath it).
+
+### 11a. Interactive bubble (prerequisite — text currently NOT selectable at all) — ✅ DONE
+- Today `reply_subtitle.dart` renders the reply as one `Text` widget: no text
+  selection, no per-word interaction. Fix first, since lookup needs per-word taps:
+  - Render the bubble text via `TextPainter`/`RichText` laid out at the same
+    geometry (fontSize 22, centered, width = maxWidth 0.72×screen).
+    `TextPainter.getPositionForOffset(offset)` maps a tap point → character index
+    (this is the Dart analogue of Yomitan's `getRangeFromPoint`).
+  - Also make the text selectable (user flagged this as broken): wrap with
+    `SelectionArea` (or a custom gesture layer) while keeping tap→lookup on
+    Japanese text. Decide the gesture split: single tap on a Japanese character →
+    popup; long-press/drag → native selection; taps on Latin text → nothing.
+  - **Shipped**: `SelectionArea` OUTER (claims drags → text stays selectable) +
+    `GestureDetector.onTapUp` INNER (claims clean taps). Hit-testing + anchor use
+    the actual `RenderParagraph` (`getPositionForOffset` + `getBoxesForSelection`),
+    with a geometric containment pass so a tap on the LAST glyph of a word (ー in
+    東京タワー) resolves the word instead of snapping to the caret boundary after it.
+    Proved by `test/lookup/reply_subtitle_lookup_test.dart` (taps every char of a
+    word at its exact pixel → full word; へ after the word is a genuine miss).
+- Where it lives: `reply_subtitle.dart` main bubble (+ history `_MessageBubble`
+  later — Phase 11 ships the main card first, history reuses the same widget).
+
+### 11b. Dictionary: JMnedict import + store (SQLite) — ✅ DONE (then REPLACED)
+- **Source (original)**: Yomitan's own recommended list (`ext/data/recommended-dictionaries.json`
+  in the repo) points to
+  `https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMnedict.zip`
+  — a pre-converted v3 Yomitan-format ZIP (release verified 2026-09-25, 40 assets).
+  Target: `~/.local/share/com.kotoba.kotoba/dictionaries/JMnedict.zip` (runtime
+  data dir, same pattern as `references/`). ✅ **Downloaded + verified 2026-09-25**
+  (root-level `index.json` + `term_bank_*.json`, 8-field rows) and installed to
+  the runtime dictionaries dir.
+  **⚠️ 2026-09-25 correction: JMnedict was the WRONG dictionary — it contains
+  proper nouns ONLY, so in real replies almost every tap missed (only 君/私-style
+  single-kanji nouns resolved). FULLY REMOVED (zip + DB deleted) and replaced by
+  Jitendex** — a general Japanese→English dictionary (CC BY-SA 4.0, by Stephen
+  Kraus, built on EDRDG JMdict + Tatoeba). Same 8-field v3 Yomitan schema, so the
+  importer/store/engine needed ZERO format changes. Live data:
+  `~/.local/share/com.kotoba.kotoba/dictionaries/jitendex.db` (**435,448 terms,
+  8 tags, 0 skipped rows**) + staged `jitendex-yomitan.zip` for fresh installs;
+  `_ensureDictionary` now points at the `jitendex.*` filenames.
+- **Format contract** (verified against the Yomitan repo schemas + importer):
+  - ZIP with all JSON at root (no subfolder); `index.json` requires `title` +
+    `revision` (+ `format`/`version` 1–3; current = v3).
+  - `term_bank_N.json`: rows are **exactly 8 positional fields**:
+    `[expression, reading, definitionTags, rules, score, glossary, sequence, termTags]`
+    (NOT 11 — the schema enforces `minItems:8, maxItems:8`).
+  - `glossary` is a JSON array whose elements are: plain string | `{type:"text"}`
+    | `{type:"structured-content"}` (recursive, tags: br/ruby/rt/rp/table/…) |
+    `{type:"image"}` | a 2-elem deinflection pair `[baseTerm, [rule, ...]]`.
+    Keep glossary as a JSON blob in storage; parse at the UI boundary; model as a
+    sealed union (`TextGloss` / `ImageGloss` / `StructuredGloss` / `DeinflectionGloss`).
+  - Import normalizes an empty reading to the expression (Yomitan does this at
+    import time — `dictionary-importer.js`); preserve bank and row ORDER (sequence
+    grouping + ranking rely on it).
+- **Store**: ✅ SQLite via `sqlite3` (dart:ffi, system libsqlite3 — both `sqlite3`
+  and `archive` were already in the pub cache, so the offline `flutter pub get
+  --offline` worked); tables `terms` (8 columns mirroring the row + dictionary_id),
+  `term_tags`, `tag_names`, `dictionary_info`. Indexes on `expression` and
+  `reading`. Importer runs in an `Isolate` with progress callbacks; 10k-row
+  batches; corrupt rows are counted, not fatal. Real run: **667,996 terms, 267 tags,
+  ~28s, 0 skipped rows**.
+- **Dedup**: ✅ query expression AND reading separately, then merge with a visited-set
+  (a term whose reading equals its expression hits both indexes — the #1 duplicate
+  bug in reimplementations, `dictionary-database.js:288-313`). Covered by tests.
+- Tool: ✅ `app/tool/import_dictionary.dart` (headless `--zip/--db/--force/
+  --probe/--tap` + runtime first-run import in `chat_page._ensureDictionary`).
+
+### 11c. Lookup engine — word-boundary resolution (THE core Yomitan mechanism) — ✅ DONE (+ forward pass 2026-09-25)
+Port of `translator.js` shrink loop + `text-scanner.js` scan. Tap at character
+offset *n* of the bubble text:
+1. **Source expansion**: walk FORWARD from *n* through the contiguous Japanese run,
+   collecting the candidate source text (`originalTextLength` tracks how many
+   characters were consumed; `scanResolution=character` fixes the START, never the
+   width).
+2. **Prefix shrink loop** (`translator.js:526-566`): try the full source; if no
+   dictionary hit, try the next shorter prefix, then shorter, … (`searchResolution=letter`).
+   The longest prefix that resolves wins. → a tap on ONE kanji of 勉強 finds the
+   whole 勉強 (or 勉強します…, whichever is the longest known term).
+3. **Lookup**: exact key queries on the `expression` + `reading` indexes (with the
+   visited-set dedup from 11b), for each shrinking prefix, per installed dictionary.
+4. **Rank** with Yomitan's comparator order (translator.js `_sortTermDictionaryEntries`)
+   — primary-reading match → longer original match → shortest processing chain →
+   shortest inflection chain → exact-kana count → frequency → dictionary index →
+   bank score → headword length/text → definition count. Order matters (score is
+   EIGHTH, not first, for a reason).
+- Scope: Phase one = exact match + shrink loop + full ranking. Deinflection of
+  conjugated forms = phase two (dictionary-authored deinflection pairs from the
+  glossary are nearly free and should land in phase one; the rule-engine deinflector
+  for forms like 読みました→読む is the big follow-up).
+- Unit-testable pure core (`LookupEngine`), no Flutter imports on the lookup path.
+
+### 11d. JapaneseText utilities (pure Dart, mirrors `ext/js/language/ja/japanese.js`) — ✅ DONE
+- `getKanaMorae` (small kana ゃゅょ attach to the previous mora; code-point safe) —
+  foundation for pitch/furigana.
+- Katakana→hiragana conversion used ONLY for internal comparison (never displayed).
+- `distributeFurigana(term, reading)` → ruby segment pairs; **keep Yomitan's
+  whole-term fallback** (`[createFuriganaSegment(term, reading)]` when alignment
+  fails) — attempting smarter splitting corrupts irregular readings.
+- Kana/kanji detection (what counts as a "Japanese word" eligible for tap-lookup).
+- Fully unit-tested, runs off the UI isolate.
+
+### 11e. Popup overlay (Yomitan-style bubble ABOVE the word) — ✅ DONE
+- On a resolved term: position a popup ABOVE the tapped word (anchor = the word's
+  on-screen box; flip below if it would overflow the top edge), containing:
+  expression → furigana (ruby over the term) → definitions numbered 1., 2., … →
+  tags (part of speech) → frequency/pitch when `term_meta` present.
+  **Shipped**: `WordLookupPopup` (word + ruby + up to 8 numbered definitions +
+  tag chips + close button), positioned in a `Stack(clipBehavior: Clip.none)`
+  inside the main card; the anchor is the word's global rect from
+  `RenderParagraph.getBoxesForSelection`, converted per the app bar. The popup's
+  bottom edge sits just above the word and grows upward; horizontal position is
+  clamped to the card. Ruby: conservative `distributeFurigana` — kana term → no
+  ruby; kanji+okurigana → split; else whole-term reading above (never-wrong rule).
+- Ruby rendering: per-segment reading ABOVE text (small column per segment)
+  — the Flutter analogue of Yomitan's real `<ruby><rt>` nodes; whole-term
+  single-segment case handled.
+- If a tap lands on non-Japanese (Latin) text → no popup (dismisses any open one).
+- Overlay state lives in `chat_page.dart` (`_lookupActive` + `_lookupAnchorGlobal`),
+  killed by the same epoch seams as translate/suggest (kill-translate, new
+  message, reset, session switch) and by translate flips that swap the card text.
+
+### 11f. Verifiable quality gates — ✅ DONE
+- Unit tests: ✅ 16 engine/text tests (`test/lookup/dictionary_lookup_test.dart`,
+  `japanese_text_test.dart`) — shrink loop on multi-char words (tap the FIRST char
+  of a long word resolves the full word: kanji, katakana, hiragana, mixed),
+  import parser on real JMnedict zip sample, ranking order (surface match > score >
+  headword length > glossary count), dedup (reading==expression row), furigana
+  fallbacks.
+- Interactive-bubble tests: ✅ `test/lookup/reply_subtitle_lookup_test.dart` (4 tests)
+  — taps EVERY character of 東京タワー at its exact rendered pixel through the real
+  SelectionArea+GestureDetector pipeline → full word + anchor overlap; へ after the
+  word is a genuine miss (onMissedTap); kana reading index (すずき→鈴木); Latin miss;
+  no-engine plain render. Full relevant set: **44 tests green**.
+- Live smoke: ✅ headless probe on the real installed JMnedict DB (667,996 terms):
+  tap 京 in 東京タワーに行きたい。→ 東京タワー / とうきょうタワー · Tokyo Tower.
+- ✅ `dart analyze lib/` clean (no errors/warnings in new code); release binary
+  rebuilt (`build/linux/x64/release/bundle/kotoba`).
+- **Licensing (EDRDG)**: ✅ JMnedict is CC BY-SA 4.0 — shipped `AboutPage`
+  (`lib/src/features/chat/about_page.dart`) with the EDRDG attribution, CC BY-SA 4.0
+  notice, license/document links, and the installed dictionary's real stats
+  (title/revision/terms/tags). Entry point: app-bar ⠇ menu → **About & Sources**
+  (always reachable; the `store` is passed so the card shows what's actually
+  installed). **2026-09-25: About page re-credited to Jitendex** (CC BY-SA 4.0,
+  Stephen Kraus; built on EDRDG JMdict + Tatoeba CC BY 2.0 FR) after the
+  dictionary swap; title line now shows the installed dictionary's real title.
+- Docs: ✅ PLAN.md (this section) + `current_state.md` §5f; Phase 11 entry recorded.
+
+## Phase 12 — Spaced Repetition Deck (Anki-style, add from dictionary popup) — ✅ SHIPPED 2026-09-25
+
+User request: a new separate page (own button to open it). When the dictionary popup appears (tap a word in the LLM-A bubble), the popup gains an **Add to deck** button. That creates a card: **front = word (expression)**, **back = translation (glosses) + furigana (reading) + context = the exact sentence from the LLM-A bubble the word was added from**. The SR page has a **Study** button: shows front, tap **Reveal** → shows back + **Again / Hard / Good / Easy**. Tapping any of the 4 shows the next card (if any). Scheduling works just like Anki. Source explored: `/home/finestcrtn/Downloads/nuker release/anki-main` (Anki 26.09.3, FSRS 6.6.2 primary, `rslib/src/scheduler/` + `pylib/`). See subagent report below for exact file paths + numbers.
+
+### Why SM-2 first (not FSRS)
+- This Anki is dual-mode: FSRS 6.6.2 primary (`Cargo.toml:34-35`, `rslib/src/scheduler/fsrs/`, `answering/mod.rs:447-519`) **but retains a full SM-2 fallback** when `fsrs_enabled==false` (`states/review.rs:220-289`, `states/learning.rs`, `states/relearning.rs`). FSRS requires 19 ML params, `FsrsMemoryState{stability,difficulty}`, `desired_retention`, revlog history, `fsrs-rs` crate — heavy to port correctly. SM-2 is self-contained, deterministic, needs only deck-config numbers, and is what Anki itself uses for disabled-FSRS / short-term fallback. Ship SM-2 now; FSRS is a later swap (same `StateContext.fsrs_next_states: Option<NextStates>` seam, `states/mod.rs:90`).
+
+### 12a. Card / Deck model + store
+- New feature dir: `app/lib/src/features/srs/` — `srs_card.dart` (model), `srs_store.dart` (SQLite via `sqlite3` dart:ffi, same dep as dictionary — no new native dep), `srs_scheduler.dart` (pure Dart, no Flutter imports), `deck_page.dart`, `study_page.dart`.
+- Card fields (mirror `rslib/src/card/mod.rs:42-107` trimmed to what we need):
+  ```
+  SrsCard { id: int (AUTOINCREMENT), expression: String, reading: String,
+    glossesJson: String (joined glosses or structured JSON),
+    contextSentence: String,  // exact sentence from the bubble (SentenceSplitter.split(bubbleText) → sentence containing tapIndex)
+    createdAt: int (unix ms), due: int (unix ms for Learn/Relearn, days-since-creation for Review — we use unix ms uniformly for simplicity; due = next review timestamp),
+    state: CardState {new, learning, review, relearning} (CardType 0..3, card/mod.rs:42-49),
+    queue: CardQueue {new/learn/review},
+    interval: int (days, u32; 0 for new/learn),
+    ease: double (ease_factor/1000, 2.5 initial, min 1.3, card/mod.rs:79-107),
+    reps: int, lapses: int, remainingSteps: int, deckId: int (single deck v1 → 1) }
+  ```
+- Deck v1 = single deck ("Default") — `decks` table future-proofed (id, name). No multi-deck UI in v1.
+- Store: `~/.local/share/com.kotoba.kotoba/srs.db` (next to `dictionaries/jitendex.db`), WAL mode. Tables `cards`, `decks`, `deck_config` (one row, JSON of `DeckConfigInner` defaults from `rslib/src/deckconfig/mod.rs:41-102`). CRUD: `insertCard`, `findByExpression` (dedup — disable Add if already in deck), `dueCards(limit)`, `newCards(limit)`, `updateAfterAnswer`, `delete`, `counts`. File: `srs_store.dart`.
+
+### 12b. Scheduler — faithful SM-2 port (rslib pure logic, no FSRS)
+- File `srs_scheduler.dart` — pure functions over `SrsCard` + `DeckConfig` + `now` (injectable clock for tests). Constants from `deckconfig/mod.rs:41-102` + `states/review.rs:16-20`:
+  ```
+  initEase=2.5, minEase=1.3, againDelta=-0.2, hardDelta=-0.15, easyDelta=+0.15,
+  gradGood=1d, gradEasy=4d, lapseMult=0.0 → clamp 1d, minLapse=1d,
+  hardMult=1.2, easyMult=1.3, intMult=1.0, maxInt=36500d,
+  learnSteps=[1.0,10.0] min, relearnSteps=[10.0] min  (deckconfig/mod.rs:41-86)
+  ```
+- Learn steps logic (`states/steps.rs:7-101`): `remainingSteps = len` at entry, `again → len` (60s), `hard → avg(step0,step1)` or `*1.5`, `good → remaining-1` or graduate, `easy → Review(gradEasy)` with fuzz `min=good+1`. `maybe_round_in_days` (>1d → whole days).
+- Review passing (`states/review.rs:220-289`): non-early (`daysLate>=0`) `hard=sched*1.2`, `good=(sched+late/2)*ease`, `easy=(sched+late)*ease*1.3` then `*intMult`, fuzz, clamp; early (`daysLate<0`) `hard=max(elapsed*1.2, sched*1.2/2)` etc. Failing (`review.rs:76-136`): `lapses++`, `ease=max(ease-0.2,1.3)`, `interval=clamp(fuzz(sched*lapseMult), minLapse)`, leech check `lapses>=8 && (lapses-8)%4==0` (`review.rs:292-302`, queue→suspended later).
+- Relearn (`states/relearning.rs:37-203`): hybrid learn+review; `again/hard/good` follow learn steps, `easy` always graduates (`sched+1`).
+- Fuzz (`states/fuzz.rs:16-141`): `delta=0 if <2.5 else 1+0.15*(min(n,7)-2.5)+0.1*(min(n,20)-7)+0.05*(n-20)`, bounds `[round(n-delta), round(n+delta)]`, seeded by `card.id+reps` (`answering/mod.rs:675-697`) — tests use `fuzzFactor=None` (deterministic).
+- API: `SrsScheduler.nextStates(card, now) → {again, hard, good, easy: SrsCard}` and `answer(card, rating)` → updated card. No `custom_data`/`memory_state` in v1.
+
+### 12c. Add-to-deck wiring (popup → store)
+- `WordLookupPopup` gains `onAddToDeck` + `alreadyInDeck` flag. Button: `FilledButton.icon(Icons.add, "Add to deck")` when not in deck, `OutlinedButton("In deck ✓")` disabled when dupe. Calls `SrsStore.insertCard` with: `expression/reading` from `LookupResult.primary`, `glossesJson` = `primary.glossTexts.join(" | ")` (or structured first 2 glosses), `contextSentence` = sentence from `ReplySubtitles`’s bubble text containing `result.start` (pass `bubbleText` + `result` to popup; derive via `SentenceSplitter.split(bubbleText)` — same splitter the bubble uses). Dedup: `findByExpression(expression)` disables Add; optional `SnackBar("Added …")`.
+- Plumb: `ReplySubtitles.onLookup` already passes `(result, anchor, tapGlobal)` — extend `_handleLookup` in `chat_page.dart` to keep `lastBubbleText` for context extraction, pass it to `WordLookupPopup`. `chat_page.dart` owns `SrsStore` (opened in `initState` alongside `_lookupStore`).
+
+### 12d. Deck page (own button, own route)
+- Entry button: app bar `⋯` menu → **Spaced Repetition** (next to About & Sources) + optional bottom nav or `IconButton(Icons.school)` in `chat_page.dart:1506 _buildAppBar`. Route `MaterialPageRoute(builder: (_) => DeckPage(store: _srsStore))`.
+- `DeckPage` (`deck_page.dart`): `Scaffold(AppBar(title: "Spaced Repetition"), body: counts + deck list)`. Shows `New / Learn / Due` counts (`store.counts()`), list of cards (expression — due date — interval), swipe-to-delete. **Study** `FilledButton` disabled when `due+new==0`. Navigates to `StudyPage`.
+
+### 12e. Study page (Anki-like, Study → Reveal → 4 buttons)
+- `StudyPage(store, scheduler, now)` — `StatefulWidget` with queue = `store.dueCards(reviewsPerDay=200) + store.newCards(newPerDay=20)` shuffled / ordered by `due` (new first by creation order, like `CardQueue.New` due=order). No filtered decks in v1.
+- UI: card count header (`New/Learn/Due`), **front** centered (`expression` large, reading small ruby via `distributeFurigana`), **Reveal** `FilledButton`. After reveal: back side adds glosses + `contextSentence` (dimmed italic `"…"`), plus 4 buttons in a row: **Again** (red) / **Hard** (orange) / **Good** (green) / **Easy** (blue) — `scheduler.nextStates(current)` provides preview intervals in button subtitles (`Again 1m`, `Hard 6m`, `Good 10m`, `Easy 4d` etc., derived from the computed `due` delta). Tapping any calls `store.updateAfterAnswer(card, rating)` (which applies `answer()` + writes `due/interval/ease/state`), pops current, shows next; when queue empty → "Done 🎉" + `Navigator.pop`.
+- Relearning/learning cards with `remainingSteps>0` stay in queue sorted by `due` (soonest first) — Again/Hard reschedules seconds/minutes ahead, so the same card reappears within the session after other due cards (simple in-session resort by `due` after each answer).
+
+### 12f. Integration & persistence details
+- Single `srs.db` file, created on first deck access (lazy). Migration: none in v1 (fresh install path only). `SrsStore` opened in `chat_page.initState` (like `_lookupStore`), closed in `dispose`. Pass `SrsStore` to `DeckPage`/`StudyPage` via constructor (no provider).
+- No FSRS params / revlog / `memory_state` in v1 — schema has `custom_data TEXT DEFAULT ''` reserved for future FSRS upgrade.
+- Kill seams: none (SR is offline, no LLM).
+
+### 12g. Quality gates
+- Unit: `srs_scheduler_test.dart` — SM-2 intervals for each state × rating (learn/review/relearn, early/late), fuzz bounds, lapse→relearn, dedup. `srs_store_test.dart` — CRUD, due/new queries, counts.
+- Widget: `deck_page_test.dart` (counts, Study disabled when empty), `study_page_test.dart` (front→reveal→4 buttons, Again reschedules soon, queue exhaustion), `word_lookup_popup_test.dart` add-to-de -k case (alreadyInDeck disables).
+- Headless probe: `tool/srs_probe.dart` — inserts 3 cards (new/learn/review), answers Again/Good/Easy, prints due/interval/ease.
+- `dart analyze` clean on `lib/src/features/srs/`; `flutter test test/srs/` green; release rebuilt.
+- Docs: this PLAN.md §12 + `current_state.md` §5g (new section).
+
+### Execution order (do in this sequence)
+1. 12a model+store (no UI) + `srs_store_test` — land `srs_card.dart`, `srs_store.dart`, pass store tests, verify `srs.db` creation.
+2. 12b scheduler pure port + `srs_scheduler_test` — land `srs_scheduler.dart` with the exact constants/formulas above, pass scheduler tests (deterministic, `fuzzFactor=None`).
+3. 12c popup wiring — add `onAddToDeck` to `WordLookupPopup`, plumb `bubbleText` context through `chat_page._handleLookup`, wire `SrsStore` dedup/insert, manual tap-test: 君 → Add to deck → due count increments.
+4. 12d deck page + entry button — land `deck_page.dart`, add `⋯ → Spaced Repetition` menu item, verify navigation + counts + delete.
+5. 12e study page — land `study_page.dart` (queue build, reveal, 4 buttons with interval previews, resort-by-due), manual study loop: add 3 words → Study → Again/Hard/Good/Easy → verify reschedule.
+6. 12g gates + docs — `tool/srs_probe.dart`, full `flutter test`, `dart analyze`, `flutter build linux --release`, update `current_state.md` §5g + §4 table + §13 + §14 changelog.
+7. (Future) FSRS: add `fsrs_params`, `memory_state`, `desired_retention` to `deck_config`/`cards`, swap `SrsScheduler` to branch on `fsrs_enabled` like `answering/mod.rs:486-519`; no schema break (reserved `custom_data`).

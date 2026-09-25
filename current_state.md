@@ -1,0 +1,656 @@
+# Kotoba — Language Learning App
+
+> ## 🟢 BASELINE — 2026-09-24
+> This document now describes a **stable, minimal, working core** that a new
+> developer can compile, run, and extend with no prior context. Features
+> removed during the "strip" are archived in `stripped/` (see
+> [Removed features — restoration reference](#9-removed-features--restoration-reference))
+> so they can be re-added later as *reference material*, not from scratch.
+> Read this file top-to-bottom once; it is the map.
+
+---
+
+## 1. What it is
+
+A Flutter **Linux desktop** app where you **speak or type** to an AI
+conversation partner. Press the big button and talk (or tap the 📝 key and
+type); the AI answers like a partner — spoken aloud (streaming local TTS) and
+shown as audio-synced subtitles, with one follow-up suggestion chip.
+
+The app is now **two manual modes on one editable master prompt**:
+
+- ✅ **Free mode** (default): exactly the single free-form conversational core
+  described below.
+- ✅ **Roleplay mode**: manual only — activated ONLY by the Roleplay button
+  (never auto-detected from user input). See §5b. Learn mode remains hidden.
+- ❌ No scene detection, no auto mode detection.
+- ❌ No tools, no mistake bank, no memory updates, no session compaction, no
+  CEFR/level, no user-info/state/persistent-rules injection.
+- ❌ No "Set API key" (an old OpenCode Zen integration — model/API keys live in
+  **LLM provider settings** instead, always reachable from the chat menu).
+- ✅ STT = **whisper.cpp only** (all Qwen3-ASR code deleted).
+- ✅ Type-to-talk (📝) sits **beside the single big speak button**.
+- ✅ The entire "personality/behavior" is one prompt: `references/master.md`,
+  read verbatim on **every turn** (edit it → restart-free behavior change).
+
+---
+
+## 2. Quick start (no prior context)
+
+### Environment (this machine)
+- Project root: `/home/finestcrtn/Documents/speak proj` — **note the space**,
+  always quote paths.
+- Flutter is **not on PATH**: `export PATH="$HOME/opt/flutter/bin:$PATH"`.
+- All build/test commands run inside `app/`.
+- **There is no git repo** — no version history. `stripped/` + this file are
+  the only history.
+- Per-user data lives **outside the repo** at
+  `~/.local/share/com.kotoba.kotoba/` (references/, config, sessions) and
+  `~/.local/share/kotoba-models/` (local GGUF).
+
+### Run it
+```bash
+cd "app/"
+flutter pub get
+flutter build linux --release
+./build/linux/x64/release/bundle/kotoba        # the GUI app
+```
+First boot spawns the **local** provider (llama-server + the downloaded GGUF,
+see below). Online providers are added in **LLM provider settings** (chat
+menu → ⚙️).
+
+### Fastest dev loop (no GUI needed)
+```bash
+cd "app/"
+dart run tool/chat_cli.dart --script roleplay  # regression script: the exact
+                                               # multi-turn roleplay that used
+                                               # to loop on "let's start" — the
+                                               # guard is verified here
+dart run tool/chat_cli.dart --script casual    # heads-up: boots llama-server,
+                                               # reads master.md, runs the REAL
+                                               # brain pipeline, prints RAW +
+                                               # exact TTS input + suggestion +
+                                               # verdict per turn, summary stats
+dart run tool/chat_cli.dart --script practice
+dart run tool/chat_cli.dart --msg "what's up" --n 3
+```
+Iterate on the personality by editing the master prompt (see §8), re-run
+`chat_cli`, then rebuild the GUI once satisfied. This is the intended workflow.
+
+### Local model + llama-server (dev paths baked into code)
+- GGUF: `~/.local/share/kotoba-models/gemma-4-E4B-it-QUASAR-Q4_0.gguf`
+  (const `_devModelPath` in `chat_page.dart`, mirrored in `tool/chat_cli.dart`).
+- Server: `~/.local/share/kotoba-llama/llama.cpp/build/bin/llama-server`
+  (Vulkan; `const _defaultServerBinary` in `core/llm/local_llm_service.dart`).
+  Args: `--jinja` (required by Gemma-4 template), `--reasoning off`,
+  `--flash-attn` NOT supported by this model (removed).
+- The GGUF is auto-downloaded on first run via `core/llm/llm_model_manager.dart`.
+- **Benchmark results** (same prompt, `--reasoning off --reasoning-budget 0`):
+  fastest setting `ngl=99 t=12 temp=0.1` = **1.88s** (baseline was 1.43s on LFM2.5-1.2B).
+  All settings produce clean Japanese with no romaji after adding `--jinja`.
+
+---
+
+## 3. Repository map
+
+```
+speak proj/                 # project root (space in name!)
+├── AGENTS.MD               # coding rules for agents (read me!)
+├── current_state.md        # ← this file (baseline doc)
+├── app/                    # the Flutter app
+│   ├── lib/src/            # all source (see Architecture)
+│   ├── tool/               # dev harnesses (chat_cli, brain_eval, stt_eval…)
+│   ├── test/               # see Test suite
+│   └── build/…/kotoba      # built binary
+├── stripped/               # ARCHIVE of everything removed (restoration refs)
+│   ├── README.md           # inventory table
+│   ├── chat_page.old.dart  # the pre-strip full-featured chat page
+│   ├── brain/  ui/  legacy/  “Kotoba STT Migration guide.txt”
+└── proj/                   # (unrelated scratch dir — ignore)
+```
+
+---
+
+## 4. Baseline feature set — what works today
+
+| Area | Status |
+|---|---|
+| Input | Big speak button (voice) **+** 📝 type-to-talk text field beside it (send ✈️). Exactly **one** speak button in the app. |
+| Modes | **Free** (default, active) + **Roleplay** button in the mode bar. Roleplay activates ONLY by clicking the button — never auto-detected. Learn mode hidden. Mode is UI-state only (not persisted across restart). |
+| Roleplay | Button → random scenario (`references/scenarios.jsonl`, 50 seed topics, live-editable) → pre-prepared intro (NO LLM, spoken like a partner reply) → user approves or suggests own topic → hidden 0-context tool calls decide/stage (see §5b) → roleplay initiator is the REAL first session message through the master prompt. |
+| STT | whisper.cpp via subprocess + Silero VAD split; script-check cascade (target/native from `user.md` — **never** injected into the model). |
+| Brain | One swappable LLM: **local** (llama-server + GGUF) or **online** (user-defined providers: name/baseUrl/apiKey/apiFormat/model list). Auto-rotates providers on rate limit (429). |
+| System prompt | `references/master.md` verbatim, **re-read every turn**. |
+| Wire format | **Pure text** (Phase 9): LLM-A replies with 1–3 short natural spoken sentences, no JSON. The chip comes from a separate hidden flipped-context call (`suggest_reply.dart`), never from the reply. |
+| Output | Speech → subtitle karaoke (audio-synced) + streaming TTS. Suggestion → one tap-able chip. |
+| Sessions | New / switch / delete / flush; history overlay + tape-replay. |
+| Dictionary (Phase 11) | Tap ANY character of a Japanese word in the LLM-A bubble → popup above the word: word + furigana + up to 8 numbered definitions + tags. Jitendex (general dictionary, 435,448 terms) via `sqlite3`, imported on first run. Jitendex/EDRDG attribution in ⠇ → About & Sources. |
+| Provider settings | Always reachable from the chat menu, even mid-conversation. |
+| Logs | `DebugLog` → stdout + `/tmp/kotoba-debug/console.log` (`tail -f`). |
+
+---
+
+## 5. How it works (data flow)
+
+```
+USER (voice → whisper STT / typed text)
+  → chat_page orchestrator
+  → Brain.send(text)             [core/brain/brain.dart]
+      system = master.md content (verbatim)
+      non-streaming chat completion  [llm_client.dart]
+      parseStructuredReply(raw)      [output/json_reply.dart]
+      sanitizeSpeech(reply)          [text/wire_clean.dart]
+  → UI: subtitle text + TTS (sherpa-onnx) + suggested_reply chip
+```
+
+- **Master prompt:** `references/master.md` read on every `send()`, used
+  verbatim. No language/user/mode injection on top of it (deliberate — see
+  Guardrails).
+- **Wire format:** model must emit `{"reply": "<text to say>",
+  "suggested_reply": "<one follow-up>"}` and *nothing else*. The app never
+  shows/speaks anything outside the parsed `reply` value.
+- **STT cascade:** whisper auto-detect → script check (reject wrong scripts) →
+  forced target → forced native → empty (user retries). Uses the language pair
+  from `user.md` only.
+- **Provider rotation:** on 429/rate-limit, synchronously rotate to the next
+  configured provider.
+
+---
+
+## 5b. Roleplay mode flow (manual, button-only)
+
+```
+MODE BAR → [Roleplay] click  (the ONLY way to activate; Free is default)
+  → RoleplayModeController.startRoleplay()
+      → random RpScenario from references/scenarios.jsonl (50 seed topics,
+        live-editable; malformed lines skipped)
+      → buildIntro(): pre-prepared text, NO LLM — proposes setting + roles,
+        invites approval or an own topic
+  → UI: intro = assistant turn, spoken by TTS, chip "Yes, let's start!"
+  → user replies (spoken/typed/chip)
+
+  → controller.handleReply(userText):
+      1. HIDDEN TOOL #1 — approval classifier (core/brain/roleplay/):
+         approvalToolPrompt (variant B, 0 context, no master prompt,
+         0.2 temp, non-streaming) + parseApprovalVerdict (yes/no/ok/sure)
+      2. Decision:
+         YES  + no suggestion-signal  → APPROVE: start with the picker
+         else (no/signal/null/parse-fail) → SUGGEST path
+      3. HIDDEN TOOL #2 (suggest path only) — scenario extractor:
+         createSettingToolPrompt (variant B) → parseScenarioJson →
+         {setting, llm_role, user_role, setting_description}; missing
+         description synthesized; extract failure → fall back to the picker
+   → buildInitiator(scenario): "let's roleplay in japanese… setting: X.
+     you are A, I am B. <description>. (L winner: JSON fields written in
+     order suggested_reply BEFORE reply — grounds the user line in the
+     customer's last message; see §5c)
+  → UI: initiator shown as the USER's message → _sendText(initiator) →
+      Brain.send(initiator) with the REAL master prompt (first session message).
+      Everything before this (intro + both tool calls) NEVER enters the
+      session context.
+```
+
+- The two tool prompts were measured headlessly (`tool/roleplay_eval.dart`,
+  real local model, labeled sets): approval variant **B** (64–67% alone) +
+  **deterministic suggestion-signal guard** (`classifySuggestionSignal`, only
+  overrides a *yes* verdict when the reply carries an explicit suggestion
+  marker: "let's do a…", "how about…", "instead", bare "hotel"…)
+  → **34/34 on the labeled set**; setting variant **B** 33/36 keys (91%, the 2
+  misses are role-inference edge cases that still give a playable scene).
+- Tool retry-on-same-data is NOT implemented yet — it is the very last step,
+  gated behind the chosen prompts (see PLAN.md Phase 6).
+- E2E verified headless: `dart run tool/chat_cli.dart --rp` (approve path:
+  "yes, go" → cafe barista skit starts; suggest path: "let's do an airport…" →
+  guard catches the model's over-yes → exact JSON extracted → airport skit
+  starts; context flows across turns, clean wire + suggestion every turn).
+- RP logs: `RP-START`, `RP-TOOL-APPROVE`, `RP-TOOL-SETTING`, `RP-DECISION`.
+
+---
+
+## 5c. Suggestion chips — flipped-context LLM-B tool (Phase 9, ALL modes)
+
+Every turn ends with one suggestion chip — what YOU (the learner) would say
+next. Phase 9 replaced the JSON `suggested_reply` + `guardSuggestion()` world
+(`suggestion_guard.dart` deleted 2026-09-24): LLM-A now replies in pure text
+and the chip comes from a SECOND hidden call with FLIPPED context roles
+(`core/brain/suggest_reply.dart::suggestNextReply` — every `user`↔`assistant`
+role swapped, so LLM-B completes the dialogue from the real user's seat).
+
+- Fires unawaited after `brain.send` for ALL modes (free + roleplay), epoch-guarded.
+- `cleanSuggestion()` rejects empty / <2-rune / reply-mirroring output.
+- Fallback: roleplay → Japanese `userVoicePool`, free → `genericFallbackPool`, epoch-rotated (`_fallbackSuggestion()` in chat_page).
+- QC harness (`tool/roleplay_qc.dart`) reworked for pure text: no JSON scores; speech judged on wire-cleanliness/JP-ratio/dual-role/stage-dir; chips judged from flip-tool output. `chat_cli` (`--rp` + main loop) calls the flip tool per turn.
+- `suggest_reply_test.dart`: 6/6 PASS (flip builder + cleaner incl. mirror-guard).
+- Active roleplay initiator: variant **M** (pure framing, no JSON); L kept for QC history.
+
+---
+
+## 5d. Translate tool — hidden LLM-C, visual-only (Phase 10)
+
+The "I can't read the Japanese parts" button. A SEPARATE hidden LLM call
+(`core/brain/translate_reply.dart::translateToEnglish`) receives ONLY the LLM-A
+bubble's raw message and renders it fully in English — Japanese portions
+translated in place, English portions bit-identical, no commentary. The
+result is PURELY VISUAL: the bubble's displayed text swaps, TTS/context/history
+are never touched (`ChatMessage` is never mutated).
+
+- **Skip gate (app-side, no LLM call):** `hasAnyJapanese()` — kana or kanji
+  present (`ScriptCheck.profileOf`). No Japanese → the translate button isn't
+  shown at all and `translateToEnglish` short-circuits to `null`.
+- **Prompt:** QC v3 winner P10-keepEN-hard — keeps the proven "translate in
+  place, English untouched, full message" core and adds master-prompt-style
+  HARD RULES (ZERO Japanese characters in the output, NEVER romaji/furigana,
+  NEVER brackets/parentheses, English parts unchanged, complete message only)
+  with WRONG/RIGHT examples. Selected by repeat-sampling QC on the real model:
+  6 prompts × 23 probes × 3 repeats = 414 samples; winner 69/69 clean while
+  the old P6-keepEN leaked romaji (`Daijoubu desu.`) on teaching-style replies
+  3/3 times. Baked byte-identical into `translatePrompt` +
+  `references/translate.md`, read live on every message (edit-live, same
+  pattern as master.md/suggest.md).
+- **Dirty-output guard (`translate_reply.dart::_isDirty`):** defense-in-depth
+  — rejects any LLM-C output still containing kana/kanji, "(reading)"
+  parentheses annotations, or known romaji tokens (validated against a
+  clean/dirty corpus, no false positives on clean English); a dirty result
+  yields `null` and the app keeps the original text. Covered by tests.
+- **Call shape (byte-exact QC):** system = prompt with `{msg}` filled by the
+  bubble message, user = the raw message, `stream: false`.
+- **Toggle (both visible surfaces):**
+  - **Main page** (`chat_page.dart::_MainTranslateChip`): a labeled chip under
+    the reply card — the card the user actually reads while chatting. First
+    tap runs LLM-C (spinner) and the card re-renders with the all-English
+    text; tap again → back to the original. The flip is **derived, not
+    mutated**: displayed sentences are computed at build time from translate
+    state, so a successful call always visibly swaps the text. Chip only
+    renders when the last assistant reply contains Japanese (or a cached
+    translation exists for it).
+  - **History overlay** (`chat_history.dart::_TranslateButton`): per-bubble
+    chip next to the replay button; swaps that bubble's display text.
+  - Visual only: `_translatedById` caches, and each surface swaps only its
+    display text — `ChatMessage` is never mutated, TTS/context/history/replay
+    untouched.
+- **Kill conditions:** same seams as the LLM-B flip — STT start, typed new user
+  message, reset (`_resetToIdle`), new session (`_resetSession`) — via
+  `_killTranslate()` (epoch bump + state clear), so an in-flight translate
+  result is discarded.
+- **Tests:** `test/brain/translate_reply_test.dart` 13/13 PASS — mixed/full-JP/
+  full-EN/numbers probes for the skip gate, skip-is-no-call assertion, byte-exact
+  QC call shape, quote/echo cleanup, failure + temperature restore.
+
+---
+
+## 5e. Phase-10 UI polish — reply text readability + translate flip (Phase 10)
+
+The LLM-A text the user reads is NOT the history bubbles — it is the reply
+card on the main page. That card was rebuilt:
+
+- **Main page** (`reply_subtitle.dart`): was a one-sentence-at-a-time movie-
+  subtitle pager; rebuilt as a **full-text bubble** — all sentences joined into
+  one wrapped block so 2+ lines of text fill the card. `fontSize: 22` (1.5× the
+  rejected 15 pt), centered, `minHeight: 110`, grows with content.
+- **History overlay** (`chat_history.dart::_MessageBubble`): `fontSize: 14,
+  height: 1.4`, wraps (no ellipsis/maxLines); suggested-reply chips grow
+  vertically and never ellipsize.
+- **Translate flip is derived, not mutated**: the card's displayed sentences
+  are computed at build time from translate state
+  (`mainCardSentences = [_translatedById[id]!]` when showing) — so a
+  successful hidden LLM-C call always visibly swaps the text; no internal
+  sentence-list mutation to get out of sync with the UI.
+
+---
+
+## 5f. Yomitan-style tap-a-word dictionary lookup (Phase 11)
+
+Tap ANY single character of a Japanese word in the LLM-A bubble → a popup
+appears ABOVE the word with the word, its furigana (reading), and up to 8
+numbered English definitions + tag chips. Yomitan's core mechanism ported:
+tap → maximal Japanese run containing the tap → prefix-shrink loop
+(longest-first, candidate MUST cover the tapped character) → exact-key lookup
+on expression+reading with visited-set dedup. So tapping 東, 京, タ, ワ, OR ー
+in 東京タワー all resolve 東京タワー.
+
+**Flow** (`chat_page.dart`):
+- First run after launch, `_ensureDictionary` opens the installed DB, or runs
+  the importer in an `Isolate` (real import: **Jitendex v3, 435,448 terms,
+  8 tags, 0 skipped** → `~/.local/share/com.kotoba.kotoba/dictionaries/`).
+  The main isolate opens its own `sqlite3` connection; lookups stay inert until
+  `_dictionaryReady`. (JMnedict was tried first and fully removed — proper nouns
+  only, almost every real tap missed.)
+- `ReplySubtitles` is now interactive: **`SelectionArea` OUTER** (drag → native
+  text selection) + **`GestureDetector.onTapUp` INNER** (clean tap → lookup).
+  Hit-testing uses the REAL rendered `RenderParagraph` (`getPositionForOffset`),
+  reached by walking down from the keyed Text (SelectionArea wraps it in a
+  `RenderMouseRegion`) — the pixel→char mapping can never drift from the
+  displayed glyphs, including at line-wrap boundaries. A containment pass fixes
+  caret-boundary snapping so the LAST glyph of a word (ー in 東京タワー) still
+  resolves the word; へ after it is a genuine miss (onMissedTap).
+- The popup (`WordLookupPopup`) sits in a `Stack(Clip.none)` over the card,
+  anchored on the word's global rect from `getBoxesForSelection`, above the
+  word, horizontal-clamped; dismissed on missed tap, close ✕, translate toggle,
+  and every kill seam (kill-translate, new message, reset, session switch).
+  Taps landing on the OPEN popup no longer re-trigger lookup underneath it
+  (that race made ✕ look dead — fixed via tap-position guard in `_handleLookup`
+  + `_popupKey`).
+- **Attribution (11f):** Jitendex is CC BY-SA 4.0 → **About & Sources** page
+  (`about_page.dart`, app-bar ⠇ menu) credits Stephen Kraus/Jitendex + EDRDG
+  JMdict + Tatoeba, links license/documents, and shows the installed
+  dictionary's real stats.
+- Scope notes: general words resolve (大丈夫 ✓, 食べる ✓, 寿司 ✓); proper nouns
+  like 東京タワー are NOT in Jitendex (expected); deinflection (食べます→食べる)
+  deferred; glossary stored as a JSON blob. Two-pass engine: longest run-prefix
+  spanning the tap first (whole-word priority), then longest prefix starting AT
+  the tap (particles/copulas: へ→へ, で→です). Ranking: surface match > score
+  desc > headword length > glossary count. `sqlite3` (dart:ffi) not
+  sqflite/IndexedDB.
+
+**Quality:** 44 focused tests green (16 engine/text + 4 interactive-bubble
+widget tests that tap each character at its exact rendered pixel, + reply
+subtitle/translate). Real-data probe: tap 京 in 東京タワーに行きたい。 →
+東京タワー / とうきょうタワー · Tokyo Tower. `dart analyze lib/` clean, release
+rebuilt. See PLAN.md Phase 11 + `test/lookup/`.
+
+---
+
+## 6. Guardrails — invariants to not break
+
+These are the hard rules learned through live debugging; a new dev should treat
+them as the contract.
+
+1. **The master prompt contains NO language mentions** (user decision). It has
+   no target/native/CEFR line. On language-ambiguous input (e.g. a bare `hi`)
+   the model may guess a language — accepted behavior until the prompt is
+   extended.
+2. **`user.md` is NEVER injected into the model.** It is data for the STT
+   cascade only (`core/brain/memory/user_profile_file.dart` exposes the pair).
+3. **Every reply is ONE JSON object.** The parser stacks: decode → regex pull of
+   `"reply": "…"` (closing quote optional — tolerates mid-string cut-offs) →
+   legacy speech-before-JSON → raw text. It must never leak `{`, `"`, `\` or
+   the word `reply` into TTS/UI text. Suggestions: singular `suggested_reply`
+   (tolerates `suggestedreply`, `Suggested reply`, split objects, stray `}}`);
+   if the model omits it, a guaranteed natural follow-up is injected so the
+   chip is never missing.
+4. **Exactly one big speak button.** The empty state must not stack a second
+   bare button over the bottom bar.
+5. **No "Set API key" anywhere** in menus/settings — that was the removed
+   OpenCode Zen integration. Keys belong to per-provider settings.
+6. **Model label in logs must match reality**: online → active provider's
+   `activeModel`; local → the GGUF basename actually loaded (e.g.
+   `gemma-4-E4B-it-QUASAR-Q4_0`).
+7. **The raw LLM reply is always visible in logs** (`LLM-RAW` shows content;
+   `BRAIN-PARSE` shows `speech=<len>c suggested=[…]`). If you change logging,
+   keep the raw payload + the parsed suggestion readable.
+8. **`master.md` is the runtime source of truth**; `prompts/prompts.dart`'s
+   `masterPrompt` const is only the first-run seed. If you change the const,
+   delete the on-disk file to re-seed.
+9. **STT is whisper only.** Do not re-introduce Qwen ASR without restoring the
+   archive references + eval harness (see §9).
+10. **Never let a repeated reply reach the user.** A repetition guard in
+    `Brain.send()` compares each new reply against the last few speech texts
+    (plus the master prompt's format example). When the small model copies its
+    own earlier line verbatim — the roleplay loop that kept answering
+    "let's start" with "Let's pick a fun roleplay…" — the brain re-generates
+    with an anti-repeat nudge + hotter temperature (max 2 retries, logged
+    `BRAIN-REP`, surfaced as `AssistantTurn.repeatedThenCorrected`). This is
+    app-level robust, not prompt-level; keep it when re-adding features.
+
+---
+
+## 7. Architecture
+
+### Component map
+```
+app/lib/src/
+├── core/
+│   ├── brain/          # LLM facade (brain.dart), llm_client.dart (provider HTTP
+│   │                   # + retry + LLM-RAW logs), prompts/prompts.dart (seed),
+│   │                   # output/json_reply.dart (wire parser), context/brain_context.dart
+│   │                   # + mode/tools/memory/compaction sources (LEGACY/unused, see §9)
+│   │                   # + roleplay/ (scenario.dart, tool_prompts.dart,
+│   │                   #   roleplay_tools.dart, roleplay_mode.dart,
+│   │                   #   roleplay_initiators.dart, suggestion_guard.dart)
+│   │                   #   — the manual roleplay flow, ACTIVE (see §5b/§5c)
+│   ├── llm/            # llm_provider.dart (model), provider_store.dart (persist + rotate),
+│   │                   # local_llm_service.dart (spawn llama-server),
+│   │                   # llm_model_manager.dart (GGUF download/verify)
+│   ├── stt/            # stt_service.dart (facade+cascade), whisper_engine.dart,
+│   │                   # script_check.dart, hallucination.dart, language_pair.dart
+│   ├── speech/         # TTS: speech_service.dart, speech_worker.dart, play_gap.dart
+│   ├── text/           # wire format safety (wire_clean.dart)
+│   ├── debug/          # DebugLog (stdout + /tmp/kotoba-debug/console.log)
+│   └── storage/        # AppStorage (config.json, sessions, history)
+└── features/
+    └── chat/           # chat_page.dart (orchestrator), provider_settings.dart,
+                        # user_turn_card.dart, suggested_replies.dart, message.dart
+```
+
+### Key modules (what to touch when)
+- **`chat_page.dart`** — orchestrator: provider boot/warmup/rotation, STT→brain→TTS,
+  sessions, history overlay + replay, chips, karaoke, type-to-talk, provider menu.
+- **`brain.dart`** — `send()`: builds messages (system = master.md), logs
+  `LLM-SYS` (full prompt) / `BRAIN-REPLY` / `BRAIN-PARSE`, parses + sanitizes.
+- **`output/json_reply.dart`** — the defensive parser (see Guardrails #3).
+- **`provider_store.dart`** — ⚠️ seeds 3 OpenRouter providers with real
+  `sk-or-v1-…` keys on first run (see Flags — do not ship as-is).
+- **`local_llm_service.dart`** — spawns llama-server; sweeps orphan servers.
+- **`speech_service.dart`** — TTS in a background isolate, `speakStreamed`.
+
+### Editable references (no rebuild needed)
+```
+~/.local/share/com.kotoba.kotoba/references/
+├── master.md     # THE master prompt (JSON-only wire format, see §5).
+│                 # Read every turn — edit → immediate effect.
+└── user.md       # ONLY target/native language pair (STT cascade). Not injected.
+```
+
+---
+
+## 8. Working with the master prompt
+
+The entire "personality" is `references/master.md`. Current version (baseline,
+~630c) is the result of headless A/B/C/D iterations — the winning shape:
+
+```
+You are Kotoba… Reply with ONLY ONE JSON object and nothing else…
+Every reply MUST contain BOTH keys, always, never omit either:
+{"reply": "<…>", "suggested_reply": "<…>"}
+The example below shows the FORMAT only — your "reply" must answer the user's
+latest message and must never copy the example: {…}
+```
+
+- Put the **JSON shape + example** close to the end (small models anchor on the
+  last lines — the "FORMAT only, never copy" line prevents greeting-copied replies).
+- Strengthen/weaken rules, then measure with `dart run tool/chat_cli.dart
+  --script casual` (watch the `suggestion from` stat — percentage of chips the
+  model actually produced vs. the guaranteed fallback).
+
+---
+
+## 9. Removed features — restoration reference
+
+Everything stripped on **2026-09-23** is archived in `stripped/` (full
+inventory: `stripped/README.md`). It exists so features can be **re-added later
+from reference — never from scratch, but never by copy-paste either**: the
+current wire format and brain/prompt architecture differ from what those files
+were built for, so re-integration requires adapting, not dropping files back in.
+
+### What was removed, and where the reference lives
+
+| Removed feature | Why removed | Reference files (inactive) | Still in `app/lib`? |
+|---|---|---|---|
+| **Modes / scenes / roleplay / Learn** (`mode.dart`, `prompts/modes.dart`, `prompts/curriculum.dart`) | Narrowed to 1 free mode | `stripped/brain/` (mode.dart, prompts/), `stripped/ui/mode_bar.dart`, `mode_chooser.dart`, `scene_summary_card.dart` | ⚠️ Still on disk in `app/lib` (`core/brain/…`) — **unused at runtime**, only importable by legacy test files |
+| **Injection blocks** (user-info/level/CEFR/greeting/reference_library) | Prompt is deliberately lean; no language/level injection | `stripped/brain/context/` (brain_context, cefr, greeting, reference_library) | ⚠️ Still in `app/lib` (`core/brain/context/`) — unused |
+| **Memory** (mistake_bank, memory_update, learning progress) | Simplified to one prompt | `stripped/brain/memory/` | ⚠️ Still in `app/lib` (`core/brain/memory/`) — unused |
+| **Tools** (brain_tool, read_reference, update_mistake_bank, update_learning_progress) | No tool loop in the baseline | `stripped/brain/tools/` | ⚠️ Still in `app/lib` (`core/brain/tools/`) — unused |
+| **Session compaction** (compactor, scene_reviewer) | Removed with scenes/memory | `stripped/brain/compaction/` | ⚠️ Still in `app/lib` (`core/brain/compaction/`) — unused |
+| **Legacy orphan trees** (`core/brainmode.dart`, `brainprompts/`, `brainmemory/`, `braincontext/`, `braincompaction/`, `braintools/`) | Nothing imported them | `stripped/legacy/` (mirrors of the deleted trees) | ❌ **Deleted** from `app/lib` (restore = copy back, then adapt) |
+| **Full-featured chat page** (modes/scenes/tools/memory orchestration) | Rewritten in place | `stripped/chat_page.old.dart` (snapshot) | ❌ Replaced by current `chat_page.dart` |
+| **Qwen3-ASR STT stack** (`stt_worker.dart`, `qwen_recognizer.dart`, `model_manager.dart`, `vad_segmenter.dart`) | Replaced by whisper; not archived (whisper wins) | `stripped/Kotoba STT Migration guide.txt` (+ original at project root) documents the Qwen migration plan & eval | ❌ **Deleted** (unrecoverable — only the guide remains) |
+| **"Set API key" dialog / OpenCode Zen keys** (`opencode_api_key`, `zen_api_key`) | Dead integration | none archived (was self-contained) | ❌ Deleted |
+
+### How to restore a feature (principles)
+
+1. **Use the archive as a reference**, not as files to dump back: trace what the
+   feature needs from the *current* architecture (master.md-driven system
+   prompt, JSON-only wire, single-mode chat_page, whisper-only STT).
+2. **Re-plumb the interface**: e.g. re-adding modes means the current
+   `Brain.send()`/`master.md` flow and `core/brain/context/brain_context.dart`
+   (now trivially returning the raw prompt) are the insertion points — old
+   `chat_page.old.dart` shows the end-to-end wiring to mimic.
+3. **Keep the Guardrails** (§6): never let injected text replace `reply` as the
+   speech source; keep the model label accurate; keep the parser defensive.
+4. **Recreate tests against the current APIs** — the old tests (see §11) are
+   the green path to follow, but they reference removed getters and must be
+   rewritten, not revived.
+5. **Measure with `chat_cli`** before rebuilding the GUI.
+
+---
+
+## 10. Architecture notes — STT, LLM, Brain, UI (detailed)
+
+### STT — whisper only (`app/lib/src/core/stt/`)
+- **`stt_service.dart`** — facade: `prewarm()` → `transcribe()` → `release()`.
+  Cascade: auto-detect → hallucination check → script check → forced target →
+  forced native → empty.
+- **`whisper_engine.dart`** — subprocess whisper-cli + Silero VAD split,
+  per-segment auto-detect, `decodeForced()`.
+- **`script_check.dart`** — rejects scripts outside target/native pair (pure Dart).
+- **`hallucination.dart`** — blocklist + repetition + romaji detection.
+- **`language_pair.dart`** — target/native pair + script family mapping.
+
+### LLM providers (`app/lib/src/core/llm/`)
+- **`llm_provider.dart`** — provider model (name, baseUrl, apiKey, apiFormat,
+  models, activeModel); ApiFormat chatCompletions / anthropic / responses.
+- **`provider_store.dart`** — persists providers to config.json; `rotateSync()`.
+- **`llm_model_manager.dart`** — first-run GGUF download/verify.
+- **`local_llm_service.dart`** — spawns llama-server (GPU→CPU fallback).
+
+### Brain (`app/lib/src/core/brain/`)
+- **`brain.dart`**, **`llm_client.dart`**, **`prompts/prompts.dart`**,
+  **`output/json_reply.dart`** — see §5/§6. `llm_client` retries transient
+  failures (max 2), logs `LLM-RAW` with the full payload.
+- **`context/brain_context.dart`** — `build()` returns the master prompt
+  (or override); intentionally no user-info/level/CEFR/state blocks.
+- **`memory/user_profile_file.dart`** — reads `target=`/`native=` from user.md
+  for the STT cascade only.
+
+### Chat UI (`app/lib/src/features/chat/`)
+- **`chat_page.dart`** — see §7. Type-to-talk is enabled only when idle; sending
+  text, recording, resetting, or switching sessions closes the input.
+- **`provider_settings.dart`** — add/edit/remove providers; always in the menu.
+- **`suggested_replies.dart`** — pop-up chip bar; caps at `kMaxSuggestedReplies`.
+
+---
+
+## 11. Test suite
+
+`flutter test` from `app/`. The full suite includes 34 **pre-existing failing**
+files that exercise removed functionality (they compile-fail against the
+stripped lib; the lib sources stay importable on purpose, see §9). The live
+focused areas are the source of truth:
+
+| Area | Status |
+|---|---|
+| `test/stt/` (cascade, real_flow, safety, speech_extraction) | ✅ pass |
+| `test/speech/` (speech_smoke, streaming_quality) | ✅ pass |
+| Widget tests (mode_bar, mode_chooser, scene_summary_card, play_gap, reveal_planner, sentence_split, …) | ✅ pass |
+| Wire format (wire_clean, suggested_replies, reply_subtitle, animated_text_repro) | ✅ pass |
+| `test/brain/json_only_reply_test.dart` (JSON-only wire, 13 cases incl. real failure + mid-string cut) | ✅ pass |
+| `test/brain/repeat_guard_test.dart` (repetition guard: loop regression, example-copy, give-up, no false positives — 6 cases) | ✅ pass |
+| `test/brain/roleplay_mode_test.dart` (roleplay: 50-scenario seed+loader, intro/initiator templates (L), verdict+JSON parsers, suggestion-signal guard 34/34, controller approve/suggest/fallback/order/cancel, hidden-call 0-context assertion — 16 cases) | ✅ pass |
+| Roleplay E2E headless | ✅ `dart run tool/chat_cli.dart --rp` (approve + suggest both start real skits; see §5b) |
+| `test/brain/*` legacy-feature tests | ❌ pre-existing, broken by the strip |
+| `test/user_turn_card_test.dart` | ❌ pre-existing (ChatMessage params stripped) |
+
+> Full-suite totals regenerated 2026-09-24: **219 pass · ~3 skipped · 34 fail**
+> (203 prior + 16 new roleplay cases; the 34 fails are the pre-existing
+> above; all focused areas in the table are green).
+
+---
+
+## 12. Build status
+
+- `flutter analyze` — **235 issues, 0 errors in `lib/`**. Errors are
+  pre-existing in `bin/dumpprompt.dart` (calls removed named args) and broken
+  `test/` files; everything else in `lib/` is lints/deprecations.
+- `flutter build linux --release` → `app/build/linux/x64/release/bundle/kotoba`
+  (rebuilt 2026-09-24 with roleplay mode; GUI restart needed to pick it up).
+- STT eval (whisper only): `dart run tool/stt_eval.dart --engine whisper`.
+
+---
+
+## 13. Current plan
+
+- ✅ **Roleplay mode (manual)** — DONE (see §5b): button-only activation, random
+  `scenarios.jsonl` pick, pre-prepared intro, hidden tool calls (approval B +
+  guard 34/34, setting B 91%), initiator through the master prompt. Prompt
+  measurement: `dart run tool/roleplay_eval.dart`. E2E: `dart run
+  tool/chat_cli.dart --rp`.
+- ✅ **Roleplay quality (suggestions + initiator)** — DONE (see §5c): QC
+  harness `dart run tool/roleplay_qc.dart` (rounds 1–10, transcripts read by
+  hand); `guardSuggestion` (always-v3 user-seat) wired in chat_page roleplay
+  path; initiator winner L; ctx 8192 tested → no change needed.
+- ⏳ **Roleplay retry** — the very last step (PLAN.md Phase 6): retry a failed
+  tool call with the same data, bounded, only now that the prompts are chosen.
+- ✅ **Phase 11 — Yomitan-style Japanese word lookup** (DONE, see §5f +
+  PLAN.md): tap ANY single character of a Japanese word in the LLM-A bubble →
+  popup above the word with word + furigana + translations. Yomitan core ported:
+  prefix-shrink word-boundary resolution (+ forward-from-tap fallback for
+  particles/copulas), Jitendex import (435,448 terms; JMnedict tried first and
+  fully removed — proper nouns only) into SQLite (`sqlite3`/dart:ffi), furigana
+  derivation, popup overlay (✕ race fixed via tap-position guard), Jitendex
+  attribution page. Bubble made selectable + interactive (SelectionArea +
+  GestureDetector, RenderParagraph hit-testing). Deinflection documented
+  follow-up.
+- **Hang:** fix or archive the 34 legacy test files so `flutter test` is fully
+  green.
+- **C4** — Onboarding: first-launch language picker (target + native) writing
+  `user.md` for the STT cascade.
+- Cleanup later: `provider_settings.dart` deprecated RadioGroup API.
+
+---
+
+## 14. Change log
+
+- **2026-09-23 (strip):** app reduced to 1 mode + 1 editable master prompt;
+  removed features archived in `stripped/` (see §9).
+- **2026-09-24 (baseline):** `current_state.md` rewritten as a self-contained
+  onboarding baseline (quick start, repository map, guardrails, removed-features
+  restoration reference).
+- **2026-09-24 (fix):** **repetition guard** added to `Brain.send()`. Root cause
+  of the roleplay loop: context was always sent, but the 1.2B model anchored on
+  its own previous assistant line (stored as raw JSON in history) and copied it
+  verbatim. The guard detects the repeat and re-generates with an anti-repeat
+  nudge + temperature raise (`BRAIN-REP` log, `repeatedThenCorrected` flag,
+  `test/brain/repeat_guard_test.dart`, `--script roleplay` in `chat_cli`).
+- **2026-09-24 (feature):** **manual Roleplay mode** added next to Free (§5b).
+  Button-only activation; random `scenarios.jsonl` pick (50 seed topics) →
+  pre-prepared intro (no LLM) → hidden 0-context tool calls for the
+  approve/suggest decision (approval variant B, measured 64–67% alone →
+  34/34 with the deterministic suggestion-signal guard) and scenario
+  extraction (variant B, 91% keys) → roleplay initiator user-message as the
+  REAL first session message (never the intro/tools). `core/brain/roleplay/*`,
+  `tool/roleplay_eval.dart`, `--rp` in `chat_cli`, `test/brain/roleplay_mode_test.dart`
+  (16 cases), `scenarios.jsonl` seeded in references/ (live-editable).
+  Retry-on-same-data deliberately deferred (PLAN.md Phase 6).
+
+- **2026-09-24 (quality):** **Roleplay suggestions always from the user's seat** (§5c). Multi-round QC harness (`tool/roleplay_qc.dart`, transcripts read by hand) showed the 1.2B anchors suggestion chips on its own serving line ~70% and no marker rule separates the voices → `guardSuggestion` (ALWAYS v3 user-seat regeneration + verified pool fallback), hidden call, roleplay-only. Initiator winner **L** (field-order anchor: write `suggested_reply` before `reply`). ctx 8192 measured = no change. E2E `--rp` approve+suggest clean=2/2.
+- **2026-09-24 (Phase 9):** **Pure-text replies + flipped-context LLM-B chips.** LLM-A replies 1–3 short spoken sentences (no JSON, no parser); chips from hidden `suggestNextReply()` (flipped roles), ALL modes, epoch-guarded, pool fallback. `suggestion_guard.dart` deleted; initiator active = **M**; QC harness + `chat_cli` reworked to call the flip tool; `suggest_reply_test.dart` 6/6 PASS. Production files `dart analyze`-clean; ~170 pre-existing test errors from stale JSON-era APIs remain as scoped follow-up.
+- **2026-09-25 (model swap):** **Baseline replaced: LFM2.5-1.2B → gemma-4-E4B-it-QUASAR-Q4_0.** All 7 hardcoded model paths updated (`llm_model_manager.dart`, `chat_page.dart`, `chat_cli.dart`, `roleplay_eval.dart`, `roleplay_qc.dart`, `test_harness.dart`). Server args changed: `--flash-attn on` → `--jinja` (QUASAR Gemma-4 requires Jinja template; flash-attn crashes on this model). Benchmarked 12 combos: fastest `ngl=99 t=12 temp=0.1` = **1.88s** (1.3× slower than old baseline 1.43s). Old baseline was unbeatable; this is the best speed/quality trade among tested models (Qwen3.5-9B corrupt, Phi-4-mini 11.7s). Clean Japanese output, no romaji at any setting. Release rebuilt.
+- **2026-09-25 (translate tool hardened):** user-reported bubble text that kept Japanese parts AND gained romaji (`Daijoubu desu.`) was a TOOL problem (display swaps derived text). QC v3 on the real model: 6 prompts × 23 stress probes × 3 repeats = 414 samples — old P6-keepEN leaked romaji deterministically on teaching-style replies; winner **P10-keepEN-hard** (HARD RULES: zero kana/kanji, no romaji/furigana, no brackets, English untouched, full message only, WRONG/RIGHT examples) = 69/69 clean. Baked byte-identical into `translatePrompt` + live `references/translate.md` (re-read every message). Defense-in-depth `_isDirty` guard rejects dirty LLM-C output app-side (no false positives on clean corpus). 24/24 focused tests, analyze clean, release rebuilt.
+- **2026-09-25 (fix):** **bubble text lost inter-sentence spaces** (`I guess.Are you` in the LLM-A bubble while the log had `I guess. Are you`). Root cause: `SentenceSplitter.split` trimmed both ends of every sentence and the bubble joins with `''`, so the space after a terminator vanished. Fixed: splitter now folds the whitespace gap into the closing sentence — new contract `split(...).join('')` is byte-exact. Splitter `_cutIfLong` keeps the cut separator too. Regression tests incl. the exact user case; 33/33 focused tests; release rebuilt.
+- **2026-09-25 (plan):** **Phase 11 written (PLAN.md)** — Yomitan-style Japanese word lookup (tap word → popup: word + furigana + translation). Yomitan repo explored in depth (word-boundary mechanism = prefix-shrink loop over forward-expanded sources; exact expression/reading index lookups with visited-set dedup; 10-step ranking; furigana with whole-term fallback; dictionary format = 8-field term rows + JSON-blob glossary). JMnedict canonical source identified (`recommended-dictionaries.json`: yomidevs/jmdict-yomitan release `JMnedict.zip`) — **download pending** (machine network down; URL verified live via web-fetch).
+- **2026-09-25 (Phase 11):** **Yomitan-style tap-a-word dictionary lookup SHIPPED** (§5f). Bubble is now selectable + interactive: `ReplySubtitles` wraps the card in `SelectionArea` (drags = selection) + inner `GestureDetector` (clean taps = lookup), hit-testing through the REAL rendered `RenderParagraph` (walked down past the SelectionArea's `RenderMouseRegion`; a geometric containment pass so the last glyph of a word resolves the word, and following particles are genuine misses). JMnedict (667,996 terms, 267 tags) imported to the runtime data dir via `Isolate` first-run (tool `tool/import_dictionary.dart` + `chat_page._ensureDictionary`); store = `sqlite3`/dart:ffi (expression+reading indexes, exact-key + visited-set dedup, glossary as JSON blob). `lookup_engine.dart` = Yomitan prefix-shrink, candidate must cover the tapped char, ranking surface > score > headword length > glossary count. `WordLookupPopup` in a `Stack(Clip.none)` anchored above the word (global rect from `getBoxesForSelection`), dismissed on missed tap / ✕ / translate toggle / all kill seams. **Attribution:** About & Sources page (`about_page.dart`) with the CC BY-SA 4.0 EDRDG credit + installed-dictionary stats, reachable from the app-bar ⠇ menu. 44 focused tests green incl. `test/lookup/reply_subtitle_lookup_test.dart` (taps every character of 東京タワー at its exact pixel → full word + anchor overlap; へ → miss); real-DB probe 京→東京タワー ✓; `dart analyze lib/` clean; release rebuilt.
+- **2026-09-25 (Phase 11 fix):** **JMnedict was the wrong dictionary — fully replaced by Jitendex.** User report was right: JMnedict holds proper nouns only, so in real replies almost every tap missed (only 君/私-style single-kanji nouns popped). Same 8-field v3 schema → importer/store needed zero changes; real import **435,448 terms, 8 tags, 0 skipped** → `dictionaries/jitendex.db` (+ staged `jitendex-yomitan.zip`); old `JMnedict.zip` + `jmnedict.db` deleted, `_ensureDictionary` repointed. Engine gained a **forward-from-tap fallback pass** (Yomitan's literal scan direction): longest run-prefix spanning the tap first (whole-word priority: 丈→大丈夫), then longest prefix starting AT the tap (へ→へ particle, で→です copula). Verified on the real DB: 大/丈/夫→大丈夫, で→です, す→す, 食べる ✓, 寿司 ✓, 先生 ✓, 行く ✓. **Popup ✕ fixed:** taps on the open popup also hit the card's opaque GestureDetector underneath and re-showed the popup, racing the close — `_handleLookup` now takes the tap position and ignores taps inside the open popup (`_popupKey`); ✕ dismisses via `onClose: _dismissLookup` directly. About page re-credited to Jitendex (CC BY-SA 4.0, Stephen Kraus; EDRDG JMdict + Tatoeba). 46 focused tests green (2 new forward-pass engine tests); analyze clean; release rebuilt.
+- **2026-09-25 (Phase 11 fix 2):** **popup definitions were a mangled blob** (Jitendex `structured-content` was flattened by naive concatenation: `adjectiveoldaged…Noteofthings…`). Shipped a real Jitendex sense parser (`parseJitendexGroups` in `dictionary_data.dart`): POS label → numbered senses with `, `-separated glosses → note → first example sentence (ruby `rt`/`rp` stripped, Japanese joined with zero spaces) → variant spellings; forms tables + JMdict/Tatoeba attribution skipped. Popup renders `_SensesBody` (max 6 senses, 1 example) with the old flat list as fallback for plain glossaries. Verified against the real 古い entry: `adjective / 1. old, aged, ancient, antiquated, antique, timeworn / Note: of things, not people / 例 ケンが使っている机はもう古い。/ The desk that Ken uses is old. / Also: 旧い, 故い`. 52 focused tests green (3 new parser tests + 3 new popup widget tests incl. no-blob assertions); analyze clean; release rebuilt.
+
+---
+
+## 15. ⚠️ Flags
+
+- **Hardcoded API keys (AGENTS.md violation):** `provider_store.dart` seeds 3
+  OpenRouter providers with real `sk-or-v1-…` keys on first run. Committed
+  source — do not ship; move to environment/config input. Needs a user decision.
+- **`bin/dumpprompt.dart`** is broken (removed named args) — a dev tool, not in
+  the runtime path.
+- **Spanish-reply incident** (history): the old prompt had no language info and
+  a bare `hi` made a free model reply in Spanish. Root cause accepted; the fix
+  is *removing* language mentions, not injecting user.md.

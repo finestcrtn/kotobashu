@@ -1,0 +1,268 @@
+import 'chat_session.dart';
+import 'llm_client.dart';
+import 'output/json_reply.dart';
+import 'prompts/prompts.dart';
+import '../debug/debug_log.dart';
+
+class SorryError implements Exception {
+  const SorryError(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+String sanitizeSpeech(String raw) {
+  final noMarkers = stripWireMarkers(raw);
+  final withoutCraft = noMarkers.replaceAll(RegExp(r'[*_~`#]'), '');
+  final buf = StringBuffer();
+  for (final r in withoutCraft.runes) {
+    if ((r >= 0x1F000 && r <= 0x1FAFF) ||
+        (r >= 0x2600 && r <= 0x27BF) ||
+        r == 0xFE0F || r == 0x200D) continue;
+    buf.writeCharCode(r);
+  }
+  return buf.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+class AssistantTurn {
+  const AssistantTurn({
+    required this.speakText,
+    this.raw,
+    this.hasCorrection = false,
+    this.suggestedReplies = const [],
+    this.repeatedThenCorrected = false,
+  });
+  final String speakText;
+  final String? raw;
+  final bool hasCorrection;
+  final List<String> suggestedReplies;
+
+  /// True when the model emitted a near-verbatim copy of an earlier reply and
+  /// the brain re-generated it with an anti-repetition nudge (see [Brain.send]).
+  final bool repeatedThenCorrected;
+}
+
+/// The brain: sends user message via non-streaming, gets JSON response, parses it.
+/// No tools, no retries, no streaming. Fast and simple.
+class Brain {
+  Brain({
+    LlmClient? client,
+    String? systemPrompt,
+  }) : _session = ChatSession(
+          client: client ?? LlmClient(),
+          systemPrompt: systemPrompt ?? masterPrompt,
+        ) {
+    // Disable streaming — the local model doesn't stream well.
+    _session.client.streaming = false;
+    _rememberPromptExamples(_session.systemPrompt);
+  }
+
+  final ChatSession _session;
+  int _sendSeq = 0;
+
+  /// Last few accepted speech texts, newest last — used by the repetition
+  /// guard to catch the small model copying its own earlier line.
+  final List<String> _recentSpeeches = [];
+
+  /// "reply" values quoted in the system prompt (the FORMAT example) — copied
+  /// verbatim by the model when it stalls; treated like an earlier line.
+  final List<String> _promptExampleReplies = [];
+
+  /// Lower-folds text for repetition comparison: case + punctuation stripped
+  /// so "Alright, let's pick…" vs "Let's pick…" compare as the same line.
+  static String _fold(String s) => s
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
+
+  void _rememberPromptExamples(String prompt) {
+    _promptExampleReplies..clear();
+    final re = RegExp(r'"reply"\s*:\s*"((?:[^"\\]|\\.)*)"');
+    for (final m in re.allMatches(prompt)) {
+      final v = m.group(1);
+      if (v != null && v.isNotEmpty && !v.contains('<')) {
+        _promptExampleReplies.add(v);
+      }
+    }
+  }
+
+  /// True when [candidate] repeats an earlier line (including the prompt's
+  /// example) closely enough to be a degeneration loop, not a coincidence.
+  bool _isRepeat(String candidate) {
+    final nc = _fold(candidate);
+    if (nc.length < 10) return false; // too short to judge
+    for (final prev in [..._recentSpeeches, ..._promptExampleReplies]) {
+      final np = _fold(prev);
+      if (np.length < 10) continue;
+      if (nc == np) return true;
+      // One is a (folded) substring of the other — e.g. a re-proposed scenario
+      // with an "Alright," prefix. Require a real overlap so short echoes like
+      // "Really?" don't trip it.
+      if (nc.contains(np) && np.length >= 15) return true;
+      if (np.contains(nc) && nc.length >= 15) return true;
+    }
+    return false;
+  }
+
+  LlmClient get client => _session.client;
+
+  void setSystemPrompt(String prompt) {
+    _session.systemPrompt = prompt;
+    _rememberPromptExamples(prompt);
+  }
+  void setCurrentMode(String mode) {}
+  void restoreContext(List<Map<String, dynamic>> context) =>
+      _session.loadContext(context);
+
+  /// Sends a user message and returns the parsed reply.
+  /// Non-streaming only. No retries. No tool loop.
+  Future<AssistantTurn> send(
+    String text, {
+    String? preload,
+    void Function(String partialSpeak)? onSpeak,
+  }) async {
+    final before = _session.messageCount;
+    final sendId = ++_sendSeq;
+    DebugLog.log('BRAIN-TURN', '#$sendId «$text»');
+
+    try {
+      _session.addUserMessage(text);
+      _rememberPromptExamples(_session.systemPrompt);
+
+      // Build API messages with optional preload
+      final apiMessages = <Map<String, dynamic>>[
+        {'role': 'system', 'content': _session.systemPrompt},
+        ..._session.messages,
+      ];
+      if (preload != null && preload.isNotEmpty && apiMessages.isNotEmpty) {
+        final last = apiMessages[apiMessages.length - 1];
+        if (last['role'] == 'user') {
+          apiMessages[apiMessages.length - 1] = {
+            'role': 'user',
+            'content': '$preload\n\n${last['content'] ?? ''}',
+          };
+        }
+      }
+
+      // Log the exact system prompt (master prompt) sent this turn so edits
+      // to references/master.md are verifiable in the debug console.
+      final sysContent = apiMessages.isNotEmpty
+          ? (apiMessages.first['content'] as String? ?? '')
+          : '';
+      DebugLog.log('LLM-SYS',
+          'chars=${sysContent.length}\n$sysContent');
+      DebugLog.log('LLM-REQ', 'messages=${apiMessages.length} (non-streaming)');
+      DebugLog.log('LLM-CTX',
+          'everything LLM-A was given:\n${apiMessages.map((m) => '[${m['role']}] ${m['content']}').join('\n')}');
+
+      var rawReply = await _session.client.chatCompletion(
+        messages: apiMessages,
+        stream: false,
+      );
+
+      if (rawReply.trim().isEmpty) {
+        throw const SorryError('Sorry');
+      }
+
+      // Pure-text pipeline (Phase 9): the raw model output IS the speech. No
+      // JSON, no parse, no suggested_reply from the model — the suggestion is
+      // produced by the separate LLM-B flip tool after this turn.
+      var reply = sanitizeSpeech(rawReply);
+
+      if (reply.trim().isEmpty) {
+        throw const SorryError('Sorry');
+      }
+
+      // Repetition guard: small models anchor on their own previous assistant
+      // line and copy it verbatim (the raw JSON is in history, so the copy is
+      // trivial). When detected, re-generate with a corrective nudge and a
+      // hotter temperature to break the loop. Never let a repeated reply reach
+      // the user or the model's memory untouched.
+      var repeatedThenCorrected = false;
+      var guardAttempts = 0;
+      while (_isRepeat(reply) && guardAttempts < 2) {
+        guardAttempts++;
+        repeatedThenCorrected = true;
+        DebugLog.log('BRAIN-REP',
+            '#$sendId attempt=$guardAttempts repeat-flagged «$reply»');
+        final userForNudge = text.length > 200
+            ? '${text.substring(0, 200)}…'
+            : text;
+        final nudge = <Map<String, dynamic>>[
+          {
+            'role': 'system',
+            'content': 'You just repeated an earlier reply almost '
+                'word-for-word. The user\u2019s latest message is: '
+                '«$userForNudge». Produce a completely NEW reply that answers '
+                'it and moves the conversation forward. Do NOT copy or reuse '
+                'any previous reply of yours.',
+          },
+        ];
+        final savedTemp = _session.client.temperature;
+        _session.client.temperature = 1.0;
+        try {
+          rawReply = await _session.client.chatCompletion(
+            messages: [...apiMessages, ...nudge],
+            stream: false,
+          );
+        } finally {
+          _session.client.temperature = savedTemp;
+        }
+        if (rawReply.trim().isEmpty) break;
+        reply = sanitizeSpeech(rawReply);
+        if (reply.trim().isEmpty) break;
+      }
+      if (guardAttempts > 0) {
+        DebugLog.log('BRAIN-REP',
+            '#$sendId accepted after $guardAttempts retries «$reply»');
+      }
+
+      onSpeak?.call(reply);
+      _session.recordReply(rawReply);
+      _recentSpeeches.add(reply);
+      if (_recentSpeeches.length > 4) _recentSpeeches.removeAt(0);
+      DebugLog.log('BRAIN-REPLY', '#$sendId «$reply»');
+      DebugLog.log('BRAIN-PARSE',
+          '#$sendId speech=${reply.length}c'
+          '${repeatedThenCorrected ? ' repeat-guard=yes' : ''}');
+
+      return AssistantTurn(
+        speakText: reply,
+        raw: rawReply,
+        repeatedThenCorrected: repeatedThenCorrected,
+      );
+    } catch (e) {
+      _session.truncateTo(before);
+      DebugLog.log('BRAIN-SORRY', '#$sendId $e');
+      rethrow;
+    }
+  }
+
+  void reset() {
+    _session.reset();
+    _recentSpeeches.clear();
+  }
+  List<Map<String, dynamic>> get messages => _session.messages;
+
+  Future<String> sendBare(String text, {
+    void Function(String partial)? onSpeak,
+  }) async {
+    final before = _session.messageCount;
+    try {
+      _session.addUserMessage(text);
+      final apiMessages = <Map<String, dynamic>>[
+        {'role': 'system', 'content': _session.systemPrompt},
+        ..._session.messages,
+      ];
+      final reply = await _session.client.chatCompletion(
+        messages: apiMessages,
+        stream: false,
+      );
+      onSpeak?.call(reply);
+      _session.recordReply(reply);
+      return reply;
+    } catch (e) {
+      _session.truncateTo(before);
+      rethrow;
+    }
+  }
+}

@@ -1,0 +1,998 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show ValueNotifier, debugPrint;
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:audioplayers/audioplayers.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
+
+import '../debug/debug_log.dart';
+import '../stt/language_pair.dart';
+import '../stt/stt_service.dart';
+import '../stt/whisper_engine.dart';
+import '../text/wire_clean.dart';
+import 'play_gap.dart';
+import 'speech_worker.dart';
+
+class SpeakResult {
+  final String path;
+  final Duration duration;
+  const SpeakResult(this.path, this.duration);
+}
+
+class _OggSegment {
+  final String path;
+  final int durationMs;
+  const _OggSegment(this.path, this.durationMs);
+}
+
+class SpeechService {
+  SpeechService({this._modelsDirOverride});
+
+  /// When set (test/dev harness), models come from this directory instead of
+  /// being extracted from the bundled assets via rootBundle — lets the service
+  /// run under `flutter test` where assets/plugins are unavailable.
+  final String? _modelsDirOverride;
+
+  SpeechWorker? _worker;
+  AudioPlayer? _player;
+  AudioPlayer? _playerB;
+  AudioRecorder? _recorder;
+  bool _initialized = false;
+  bool _recording = false;
+
+  // Gapless two-player playback state (streaming). One segment plays on
+  // [_player], the next starts on [_playerB] ~[_crossfadeMs] before the end so
+  // snippet joins are silent (no stop/play gap).
+  AudioPlayer? _activePlayer;
+  int _activeDurMs = 0;
+  bool _activeCounted = false;
+  static const int _crossfadeMs = 70;
+  static const int _pollMs = 30;
+
+  /// 0..1 playback progress of the currently playing audio, logged from the
+  /// real audio position. Used to drive word-by-word text reveal in sync
+  /// with what is actually being heard.
+  final ValueNotifier<double> playbackProgress = ValueNotifier(0);
+
+  int _currentTotalMs = 0;
+  StreamSubscription<Duration>? _posSub;
+  StreamSubscription<Duration>? _durSub;
+  StreamSubscription<void>? _completeSub;
+
+  /// Tracking fields for sentence-by-sentence progress. When > 0, the
+  /// position listener computes global progress across all sentences instead
+  /// of per-file progress.
+  int _sentenceCompletedMs = 0;
+  int _sentenceTotalMs = 0;
+
+  /// When true, the built-in _durSub and _completeSub listeners are
+  /// suppressed so they don't clobber the streaming progress tracking.
+  bool _streamingActive = false;
+
+  /// STT engine — swappable. Default is Whisper subprocess.
+  SttService? _stt;
+
+  static const _ttsAssets = {
+    'assets/models/supertonic/duration_predictor.int8.onnx',
+    'assets/models/supertonic/text_encoder.int8.onnx',
+    'assets/models/supertonic/vector_estimator.int8.onnx',
+    'assets/models/supertonic/vocoder.int8.onnx',
+    'assets/models/supertonic/tts.json',
+    'assets/models/supertonic/unicode_indexer.bin',
+    'assets/models/supertonic/voice.bin',
+  };
+
+  Future<bool> init() async {
+    if (_initialized) return true;
+    try {
+      final modelsDir = await _extractModels();
+
+      _worker = SpeechWorker();
+      await _worker!.start(modelDir: modelsDir.path);
+
+      // STT engine — Whisper subprocess.
+      final whisperEngine = WhisperEngine(
+        binary: WhisperEngine.defaultBinary,
+        model: WhisperEngine.defaultModel,
+        vadBinary: WhisperEngine.defaultVadBinary,
+        sileroModel: WhisperEngine.defaultSileroModel,
+      );
+      _stt = SttService(engine: whisperEngine,
+          languagePair: const LanguagePair(target: 'ja', native_: 'en'));
+
+      _player = AudioPlayer();
+      _playerB = AudioPlayer();
+      _durSub = _player!.onDurationChanged.listen((d) {
+        if (!_streamingActive && d.inMilliseconds > 0) {
+          _currentTotalMs = d.inMilliseconds;
+        }
+      });
+      _posSub = _player!.onPositionChanged.listen((pos) {
+        final total = _knownTotalMs;
+        if (total <= 0) return;
+        double progress;
+        if (_sentenceTotalMs > 0) {
+          final localProgress =
+              (pos.inMilliseconds / _sentenceTotalMs).clamp(0.0, 1.0);
+          progress =
+              (_sentenceCompletedMs + localProgress * _sentenceTotalMs) / total;
+        } else {
+          progress = pos.inMilliseconds / total;
+        }
+        // Cap below 1.0 while streaming so the reveal never snaps to "all"
+        // before the reply actually finishes; completion sets it to 1.0.
+        final p = progress.clamp(0.0, 0.995);
+        if (p > playbackProgress.value) playbackProgress.value = p;
+      });
+      _completeSub = _player!.onPlayerComplete.listen((_) {
+        if (!_streamingActive) {
+          playbackProgress.value = 1.0;
+        }
+      });
+
+      _initialized = true;
+      return true;
+    } catch (e) {
+      debugPrint('Speech init failed: $e');
+      return false;
+    }
+  }
+
+  Future<Directory> _extractModels() async {
+    final override = _modelsDirOverride;
+    if (override != null) {
+      return Directory(override);
+    }
+    final supportDir = await getApplicationSupportDirectory();
+    final dest = Directory(p.join(supportDir.path, 'models'));
+    await dest.create(recursive: true);
+
+    for (final asset in _ttsAssets) {
+      final rel = asset.replaceFirst('assets/models/', '');
+      final target = File(p.join(dest.path, rel));
+      if (target.existsSync()) continue;
+
+      final data = await rootBundle.load(asset);
+      await target.parent.create(recursive: true);
+      await target.writeAsBytes(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      );
+    }
+    return dest;
+  }
+
+  bool get isRecording => _recording;
+
+  String? _recordingPath;
+
+  Future<bool> startRecording() async {
+    if (_recording) return true;
+    _recorder ??= AudioRecorder();
+    if (!await _recorder!.hasPermission()) {
+      return false;
+    }
+
+    final tempDir = await getTemporaryDirectory();
+    _recordingPath = p.join(tempDir.path, 'kotoba_recording.m4a');
+
+    await _recorder!.start(
+      const RecordConfig(
+        sampleRate: 16000,
+        numChannels: 1,
+        encoder: AudioEncoder.aacLc,
+      ),
+      path: _recordingPath!,
+    );
+    _recording = true;
+    DebugLog.log('STT-MIC', 'record start → «$_recordingPath»');
+    return true;
+  }
+
+  /// Update the language pair for script-check cascade.
+  void updateLanguagePair(LanguagePair pair) {
+    final stt = _stt;
+    if (stt != null) {
+      _stt = SttService(engine: stt.engine, languagePair: pair);
+    }
+  }
+
+  /// Loads the STT engine (call on button press-down for load-on-press).
+  Future<void> prewarmStt() => _stt?.prewarm() ?? Future.value();
+
+  /// Stops recording and transcribes via the configured SttService engine.
+  Future<String> stopRecordingAndTranscribe() async {
+    if (!_recording || _recorder == null) {
+      return '';
+    }
+    _recording = false;
+    final path = await _recorder!.stop();
+    await _recorder!.dispose();
+    _recorder = null;
+    DebugLog.log(
+      'STT-MIC',
+      'record stop → «$path» bytes=${path == null ? 0 : File(path).lengthSync()}',
+    );
+
+    if (path == null || path.isEmpty || !File(path).existsSync()) {
+      return '';
+    }
+    final bytes = await File(path).readAsBytes();
+    try {
+      await File(path).delete();
+    } catch (_) {}
+    _recordingPath = null;
+    if (bytes.isEmpty) return '';
+
+    // Decode m4a → 16 kHz mono PCM.
+    final pcm = await _decodeToPcm(bytes);
+    if (pcm.isEmpty) return '';
+
+    final stt = _stt;
+    if (stt == null) return '';
+    final result = await stt.transcribe(pcm);
+    await stt.release();
+    return result.text;
+  }
+
+  /// Decodes AAC/M4A bytes to 16 kHz mono float32 PCM via ffmpeg.
+  static Future<Float32List> _decodeToPcm(Uint8List audioBytes) async {
+    final dir = await Directory.systemTemp.createTemp('kotoba_decode');
+    try {
+      final src = File('${dir.path}/in.m4a')..writeAsBytesSync(audioBytes);
+      final rawWav = File('${dir.path}/out_s16le.raw');
+      // Output signed 16-bit little-endian mono 16 kHz.
+      final ff = await Process.run('ffmpeg', [
+        '-y', '-i', src.path,
+        '-ar', '16000', '-ac', '1',
+        '-f', 's16le',
+        '-vn', '-sn', '-dn',
+        rawWav.path,
+      ]);
+      if (ff.exitCode != 0 || !rawWav.existsSync()) return Float32List(0);
+      final raw = await rawWav.readAsBytes();
+      final samples = Float32List(raw.length ~/ 2);
+      final bd = ByteData.sublistView(raw);
+      for (var i = 0; i < samples.length; i++) {
+        samples[i] = bd.getInt16(i * 2, Endian.little) / 32768.0;
+      }
+      return samples;
+    } finally {
+      try {
+        await dir.delete(recursive: true);
+      } catch (_) {}
+    }
+  }
+
+  Future<Uint8List> stopRecording() async {
+    if (!_recording || _recorder == null) {
+      return Uint8List(0);
+    }
+    _recording = false;
+    final path = await _recorder!.stop();
+    await _recorder!.dispose();
+    _recorder = null;
+    if (path == null || path.isEmpty) return Uint8List(0);
+    final file = File(path);
+    if (!file.existsSync()) return Uint8List(0);
+    final bytes = await file.readAsBytes();
+    try {
+      await file.delete();
+    } catch (_) {}
+    _recordingPath = null;
+    return bytes;
+  }
+
+  /// Synthesizes speech in the worker isolate, converts to OGG, and plays it.
+  Future<SpeakResult?> speak(String text, {int speakerId = 0}) async {
+    if (!_initialized || _worker == null) {
+      throw StateError('SpeechService not initialized');
+    }
+    if (text.trim().isEmpty) return null;
+
+    DebugLog.log('TTS-IN', '«$text»');
+    debugPrint('[TTS] Generating for: ${text.length} chars');
+    final result = await _worker!.synthesize(text, sid: speakerId);
+    if (result.wavData.isEmpty || result.durationMs == 0) {
+      debugPrint('[TTS] No audio samples returned');
+      return null;
+    }
+    debugPrint('[TTS] Got ${result.durationMs} ms of audio');
+
+    final duration = Duration(milliseconds: result.durationMs);
+    final tempDir = await getTemporaryDirectory();
+    final wavPath = p.join(tempDir.path, 'kotoba_tts.wav');
+    final oggPath = p.join(tempDir.path, 'kotoba_tts.ogg');
+    await File(wavPath).writeAsBytes(result.wavData);
+    debugPrint('[TTS] Wrote WAV: $wavPath (${result.wavData.length} bytes)');
+
+    final playablePath = await _convertToOgg(wavPath, oggPath);
+    try {
+      await File(wavPath).delete();
+    } catch (_) {}
+
+    debugPrint('[TTS] Playing: $playablePath (${duration.inMilliseconds}ms)');
+    await _playFile(playablePath, totalMs: result.durationMs);
+    return SpeakResult(playablePath, duration);
+  }
+
+  StreamSubscription<Map<String, dynamic>>? _ttsStreamSub;
+
+  /// Monotonically increasing session tag for streaming TTS. Every call to
+  /// [speakStreamed] stamps chunks with this ID so stale messages from a
+  /// previous cancelled session are ignored.
+  int _streamSessionId = 0;
+
+  /// Pending completer for the active [speakStreamed] call, so
+  /// [stopStreaming] can resolve it and unblock the caller's `await`.
+  Completer<SpeakResult?>? _pendingCompleter;
+
+  /// OGG segment files of the last completed reply, kept so the main page can
+  /// replay the current audio without regenerating it. Cleared when the user
+  /// starts a new recording or on session reset.
+  List<String>? _lastReplySegments;
+
+  /// True when [replayLast] has a saved reply to play back.
+  bool get hasReplayAudio =>
+      _lastReplySegments != null && _lastReplySegments!.isNotEmpty;
+
+  /// Completer for an active [replayLast] playback so [stopStreaming]/
+  /// [clearReplayAudio] can interrupt it.
+  Completer<void>? _replayCompleter;
+
+  /// Streaming TTS engine. Text can be fed in pieces over time with
+  /// [beginReply]/[enqueueText]/[finishReply] so speech overlaps LLM
+  /// generation; [speakStreamed] is a one-shot convenience wrapper.
+  ///
+  /// Received PCM chunks are accumulated, flushed to OGG, and played
+  /// sequentially as soon as audio is ready — true "play as it generates".
+  /// [onFirstAudio] fires when the first segment begins playback.
+  Future<SpeakResult?> speakStreamed(
+    String text, {
+    int speakerId = 0,
+    void Function()? onFirstAudio,
+  }) async {
+    if (!_initialized || _worker == null) {
+      throw StateError('SpeechService not initialized');
+    }
+    final safe = cleanSpeechText(text);
+    if (safe.isEmpty) return null;
+
+    DebugLog.log('TTS-IN', '«${_truncate(safe)}»');
+    DebugLog.log('TTS-REPLAY', 'one-shot speakStreamed (chat-history replay)');
+    _activeSpeakerId = speakerId;
+    await beginReply(onFirstAudio: onFirstAudio);
+    enqueueText(safe);
+    return finishReply();
+  }
+
+  // --- streaming playback engine state (one active reply at a time) ---
+  bool _replyActive = false;
+  int _replySessionId = 0;
+  int _activeSpeakerId = 0;
+  int _outstandingTexts = 0;
+  bool _finishAsked = false;
+  int _estChars = 0;
+
+  // Karaoke reveal rate: locked once from the *produced* audio corpus so the
+  // reveal speed is constant and matches how fast the voice actually talks.
+  int _producedChars = 0;
+  int _producedDurMs = 0;
+  double? _lockedRateCharsPerMs;
+  final List<({int chars, int durMs})> _batchQueue = [];
+  final StringBuffer _replyText = StringBuffer();
+
+  /// Chars-per-ms reveal rate, locked to a constant once the first batch has
+  /// actually produced audio. Until then a ~90 ms/char default is used.
+  double get revealRateCharsPerMs {
+    final locked = _lockedRateCharsPerMs;
+    if (locked != null) return locked;
+    const defaultRate = 1 / 90;
+    if (_producedDurMs > 0 && _producedChars > 0) {
+      final r = _producedChars / _producedDurMs;
+      return r.clamp(1 / 250, 1 / 25); // 25..250 ms per char
+    }
+    return defaultRate;
+  }
+
+  void _lockRevealRate() {
+    if (_lockedRateCharsPerMs != null) return;
+    if (_producedDurMs <= 0 || _producedChars <= 0) return;
+    final r = (_producedChars / _producedDurMs).clamp(1 / 250, 1 / 25);
+    _lockedRateCharsPerMs = r;
+    DebugLog.log('KARAOKE', 'rate=${(r * 1000).toStringAsFixed(1)}ms/char');
+  }
+  void Function()? _firstAudioCb;
+  int _sampleRate = 0;
+  final List<Float32List> _chunkBuffer = [];
+  int _bufferSamples = 0;
+  bool _drainingEngine = false;
+  bool _firstAudioFired = false;
+  final List<_OggSegment> _oggQueue = [];
+  final List<String> _replaySegmentsCapture = [];
+  int _segIndex = 0;
+  int _completedMs = 0;
+  int _pendingOggCount = 0;
+
+  /// Signal used to interrupt a blocked [_drainQueue] playback on stop.
+  Completer<void>? _stopSignal;
+
+  /// Real audio produced so far for the active streaming reply
+  /// (played + queued + still-buffered PCM). Used as the karaoke denominator so
+  /// the text reveal tracks actual playback instead of the char-based estimate.
+  int get _knownTotalMs {
+    if (!_streamingActive || _sampleRate == 0) return _currentTotalMs;
+    var t = _completedMs;
+    for (final s in _oggQueue) {
+      t += s.durationMs;
+    }
+    if (_bufferSamples > 0) {
+      t += (_bufferSamples * 1000) ~/ _sampleRate;
+    }
+    return t > 0 ? t : _currentTotalMs;
+  }
+
+  /// Measures time to first-audio / total for the active reply.
+  Stopwatch? _ttsClock;
+
+  /// Monotonic clock for inter-segment-gap measurement (see [_drainQueue]).
+  /// Measures the pause between consecutive played segments of the current
+  /// reply. Gapless playback keeps this near 0; exposed for tests + logs.
+  final PlayGapMonitor _gap = PlayGapMonitor(_monoNowMs);
+  int get maxPlayGapMs => _gap.maxGapMs;
+
+  static int _monoNowMs() => _nowMsStopwatch.elapsedMilliseconds;
+  static final Stopwatch _nowMsStopwatch = Stopwatch()..start();
+
+  /// Starts a streaming playback session. Any previous TTS/replay is stopped
+  /// and its audio invalidated. Returns the completion future via [finishReply].
+  Future<void> beginReply({void Function()? onFirstAudio}) async {
+    // Set the engine active synchronously (before any await) so the first
+    // enqueueText() right after this call is accepted.
+    _ttsStreamSub?.cancel();
+    _ttsStreamSub = null;
+    _streamSessionId++;
+    _streamingActive = false;
+    _replySessionId = _streamSessionId++;
+    _replyActive = true;
+    _finishAsked = false;
+    _outstandingTexts = 0;
+    _estChars = 0;
+    _producedChars = 0;
+    _producedDurMs = 0;
+    _lockedRateCharsPerMs = null;
+    _batchQueue.clear();
+    _activePlayer = null;
+    _activeDurMs = 0;
+    _activeCounted = false;
+    _replyText.clear();
+    _firstAudioCb = onFirstAudio;
+    _sampleRate = 0;
+    _chunkBuffer.clear();
+    _bufferSamples = 0;
+    _drainingEngine = false;
+    _firstAudioFired = false;
+    _oggQueue.clear();
+    _replaySegmentsCapture.clear();
+    _segIndex = 0;
+    _completedMs = 0;
+    _pendingOggCount = 0;
+    _stopSignal = Completer<void>();
+    _ttsClock = Stopwatch()..start();
+    _gap
+      ..reset()
+      ..segmentEnded();
+
+    playbackProgress.value = 0;
+    _sentenceCompletedMs = 0;
+    _sentenceTotalMs = 0;
+    _lastReplySegments = null; // a new reply supersedes the old "current file"
+
+    _currentTotalMs = 2000;
+    _streamingActive = true;
+    _pendingCompleter = Completer<SpeakResult?>();
+
+    DebugLog.log('TTS-START', 'session=$_replySessionId');
+
+    final sessionId = _replySessionId;
+    _ttsStreamSub = _worker!.ttsStream.listen((msg) {
+      // Ignore stale messages from a previous cancelled session.
+      if (msg['streamId'] != sessionId || !_replyActive) return;
+      final cmd = msg['cmd'] as String?;
+
+      if (cmd == 'ttsChunk') {
+        final samples = msg['samples'] as Float32List?;
+        if (samples == null || samples.isEmpty) return;
+        if (_sampleRate == 0 && msg.containsKey('sampleRate')) {
+          _sampleRate = msg['sampleRate'] as int;
+        }
+        _chunkBuffer.add(samples);
+        _bufferSamples += samples.length;
+
+        // First flush fires early (0.3s of audio, down from 0.5s) so sound starts
+        // sooner; later flushes use a 1.8s cadence. Segments are slices of ONE
+        // continuous synthesis (whole-reply TTS), so a smaller first cut is safe
+        // — no per-unit seams, just an earlier first byte to the speakers.
+        final firstThreshold = (_sampleRate * 3) ~/ 10;
+        final threshold =
+            _firstAudioFired ? (_sampleRate * 9) ~/ 5 : firstThreshold;
+        if (_sampleRate > 0 && _bufferSamples >= threshold) {
+          _flushBuffer();
+        }
+      } else if (cmd == 'ttsDone') {
+        final sr = msg['sampleRate'] as int? ?? _sampleRate;
+        if (sr > 0) _sampleRate = sr;
+        // Flush any remaining samples for this unit, trimming the model's
+        // per-utterance trailing silence so consecutive batches connect
+        // naturally.
+        _flushBuffer(trimTail: true);
+        // Finalize this batch's produced corpus and lock the reveal rate once.
+        if (_batchQueue.isNotEmpty) {
+          final b = _batchQueue.removeAt(0);
+          _producedChars += b.chars;
+          _producedDurMs += b.durMs;
+          _lockRevealRate();
+        }
+        if (_outstandingTexts > 0) _outstandingTexts--;
+        _tryCompleteEngine();
+      }
+    });
+
+    await _player?.stop();
+    debugPrint('[TTS] Streaming playback session started');
+  }
+
+  /// Queues [text] for synthesis+playback in this session. Multiple calls are
+  /// spoken in order (the worker serializes them); completion waits for all.
+  void enqueueText(String text) {
+    if (!_replyActive || _worker == null) return;
+    final safe = cleanSpeechText(text);
+    if (safe.isEmpty) return;
+    _outstandingTexts++;
+    _estChars += safe.length;
+    _batchQueue.add((chars: safe.length, durMs: 0));
+    _replyText.write(safe);
+    _currentTotalMs = (_estChars * 125).clamp(2000, 120000);
+    DebugLog.log('TTS-ENQ',
+        'chars=${safe.length} totalChars=$_estChars out=$_outstandingTexts '
+        'text=«${_truncate(safe)}»');
+    _worker!.synthesizeStream(safe, sid: _activeSpeakerId, id: _replySessionId);
+  }
+
+  /// Number of enqueued-but-not-yet-synthesized text batches. Used by the UI to
+  /// apply backpressure so the worker can't run far ahead of playback.
+  int get outstandingTextCount => _outstandingTexts;
+
+  /// Marks the reply as complete (no more [enqueueText]) and resolves once all
+  /// enqueued audio has been synthesized and played.
+  Future<SpeakResult?> finishReply() {
+    if (!_replyActive) return Future.value(null);
+    _finishAsked = true;
+    final future = _pendingCompleter?.future;
+    _tryCompleteEngine();
+    return future ?? Future.value(null);
+  }
+
+  /// Returns the text accumulated so far in the active reply (for karaoke).
+  String get replyTextSoFar => _replyText.toString();
+
+  /// Completes the reply only when everything is finished: all text enqueued,
+  /// all units done, all OGG conversions done (count==0), and the queue drained.
+  void _tryCompleteEngine() {
+    if (!_replyActive || !_finishAsked || _outstandingTexts != 0) return;
+    if (_oggQueue.isNotEmpty || _pendingOggCount != 0 || _drainingEngine) return;
+
+    final completer = _pendingCompleter;
+    if (completer == null || completer.isCompleted) return;
+    _currentTotalMs = _completedMs;
+    _sentenceCompletedMs = 0;
+    _sentenceTotalMs = 0;
+    _streamingActive = false;
+    playbackProgress.value = 1.0;
+    final duration = Duration(milliseconds: _completedMs);
+    debugPrint('[TTS] Streaming done: ${duration.inMilliseconds}ms');
+    var clockMs = 0;
+    final clock = _ttsClock;
+    if (clock != null) {
+      clock.stop();
+      clockMs = clock.elapsedMilliseconds;
+      DebugLog.log('TTS-DONE', '${clock.elapsedMilliseconds}ms');
+    }
+    DebugLog.log('LA', 'ttsTotal=${clockMs}ms');
+    _lastReplySegments = _replaySegmentsCapture.isEmpty
+        ? null
+        : List.of(_replaySegmentsCapture);
+    _replyActive = false;
+    _pendingCompleter = null;
+    completer.complete(SpeakResult(_replyText.toString(), duration));
+  }
+
+  Future<void> _drainQueue() async {
+    if (_drainingEngine) return;
+    _drainingEngine = true;
+    final stopSignal = _stopSignal;
+    final stopFut = stopSignal?.future ?? Completer<void>().future;
+
+    Future<void> wait(int ms) async {
+      await Future.any<void>([
+        Future<void>.delayed(Duration(milliseconds: ms)),
+        stopFut,
+      ]);
+    }
+
+    try {
+      while (true) {
+        if (stopSignal != null && stopSignal.isCompleted) break;
+
+        if (_oggQueue.isEmpty) {
+          // Nothing to play; keep waiting unless the reply is fully done.
+          if (_pendingOggCount == 0 && _outstandingTexts == 0 && _finishAsked) {
+            break;
+          }
+          await wait(_pollMs);
+          continue;
+        }
+
+        final seg = _oggQueue.removeAt(0);
+        // Measure the audible pause since the previous segment ended (0/negative
+        // when the two-player overlap already started the next sound).
+        final gapMs = _gap.segmentStarted();
+        if (gapMs > 100) {
+          DebugLog.log('TTS-GAP', 'gapMs=$gapMs');
+        }
+        if (!_firstAudioFired) {
+          _firstAudioFired = true;
+          final clock = _ttsClock;
+          if (clock != null) {
+            DebugLog.log('TTS-FIRST', '${clock.elapsedMilliseconds}ms');
+          }
+          final cb = _firstAudioCb;
+          _firstAudioCb = null;
+          cb?.call();
+        }
+
+        // Target the player that is not currently active, so consecutive
+        // segments can overlap (gapless).
+        final target = (_activePlayer == _player) ? _playerB! : _player!;
+        final previous = _activePlayer;
+        // Remember the segment currently on the old player to bill it.
+        final prevDur = _activeDurMs;
+        final prevCounted = _activeCounted;
+
+        await target.stop();
+        _sentenceCompletedMs = _completedMs;
+        _sentenceTotalMs = seg.durationMs;
+        await target.play(DeviceFileSource(seg.path));
+        _activePlayer = target;
+        _activeDurMs = seg.durationMs;
+        _activeCounted = false;
+
+        if (previous != null) {
+          // Let the previous segment play out over the overlap window, then
+          // stop it and bill its duration once.
+          await wait(_crossfadeMs);
+          try {
+            await previous.stop();
+          } catch (_) {}
+          if (!prevCounted) {
+            _completedMs += prevDur;
+          }
+        }
+
+        // Watch the current segment: advance to the next when it's near its end
+        // (if one is queued) or bill it once it finishes. `onPlayerComplete`
+        // is the reliable "done" signal (getCurrentPosition can stall at 0).
+        final completeFut = _activePlayer!.onPlayerComplete.first;
+        var billed = false;
+        void billCurrent() {
+          if (!billed && !_activeCounted) {
+            _completedMs += _activeDurMs;
+            _activeCounted = true;
+            billed = true;
+          }
+        }
+
+        while (true) {
+          if (stopSignal != null && stopSignal.isCompleted) break;
+          var pos = 0;
+          try {
+            final p = await _activePlayer!.getCurrentPosition();
+            if (p != null) pos = p.inMilliseconds;
+          } catch (_) {}
+          if (pos >= seg.durationMs) {
+            billCurrent();
+            break;
+          }
+          if (_oggQueue.isNotEmpty &&
+              pos >= seg.durationMs - _crossfadeMs) {
+            break; // next is queued and near — overlap start on the other player
+          }
+          final r = await Future.any<int>([
+            completeFut.then((_) => 1),
+            Future<void>.delayed(const Duration(milliseconds: _pollMs))
+                .then((_) => 2),
+            stopFut.then((_) => 3),
+          ]);
+          if (r == 3) break;
+          if (r == 1) {
+            billCurrent();
+            break;
+          }
+        }
+        if (stopSignal != null && stopSignal.isCompleted) break;
+        _gap.segmentEnded();
+      }
+    } finally {
+      _drainingEngine = false;
+      _tryCompleteEngine();
+    }
+  }
+
+  void _flushBuffer({bool trimTail = false}) {
+    if (_chunkBuffer.isEmpty || _sampleRate == 0) return;
+    var pcm = _assembleChunks(_chunkBuffer, _bufferSamples);
+    var sampleCount = _bufferSamples;
+    _chunkBuffer.clear();
+    _bufferSamples = 0;
+    if (trimTail) {
+      pcm = _trimTrailingPcm(pcm, _sampleRate);
+      sampleCount = pcm.length ~/ 2;
+    }
+    final durMs = (sampleCount * 1000 / _sampleRate).round();
+    if (_batchQueue.isNotEmpty) {
+      _batchQueue[0] = (chars: _batchQueue[0].chars, durMs: _batchQueue[0].durMs + durMs);
+    }
+    final idx = _segIndex++;
+    _pendingOggCount++;
+    _pcmToOgg(pcm, _sampleRate, suffix: '_seg$idx').then((oggPath) {
+      _pendingOggCount--;
+      if (oggPath == null) {
+        _drainQueue();
+        _tryCompleteEngine();
+        return;
+      }
+      _oggQueue.add(_OggSegment(oggPath, durMs));
+      _replaySegmentsCapture.add(oggPath);
+      _drainQueue();
+      _tryCompleteEngine();
+    }).catchError((e) {
+      _pendingOggCount--;
+      debugPrint('[TTS] Segment $idx OGG failed: $e');
+      _drainQueue();
+      _tryCompleteEngine();
+    });
+  }
+
+  /// Cancels any in-progress streaming TTS synthesis and stops playback.
+  /// Completes the pending completer so any caller awaiting
+  /// [speakStreamed] is unblocked immediately.
+  Future<void> stopStreaming() async {
+    DebugLog.log('TTS-STOP', 'stopping streaming + playback');
+    _ttsStreamSub?.cancel();
+    _ttsStreamSub = null;
+    _streamSessionId++; // Invalidate any in-flight messages.
+    _streamingActive = false;
+    _replyActive = false;
+    _chunkBuffer.clear();
+    _bufferSamples = 0;
+    playbackProgress.value = 0;
+    _sentenceCompletedMs = 0;
+    _sentenceTotalMs = 0;
+    // Unblock a _drainQueue await on onPlayerComplete.
+    final stopSignal = _stopSignal;
+    if (stopSignal != null && !stopSignal.isCompleted) stopSignal.complete();
+    await _player?.stop();
+    await _playerB?.stop();
+    _activePlayer = null;
+    _activeDurMs = 0;
+    _activeCounted = false;
+
+    // Unblock the caller awaiting speakStreamed.
+    final pending = _pendingCompleter;
+    if (pending != null && !pending.isCompleted) {
+      _pendingCompleter = null;
+      pending.complete(null);
+    }
+
+    // Interrupt an active replay of the last reply.
+    final rp = _replayCompleter;
+    if (rp != null && !rp.isCompleted) rp.complete();
+    _replayCompleter = null;
+  }
+
+  /// Replays the last completed reply from its saved OGG segment files — no
+  /// TTS synthesis, no worker call. Returns when playback finishes or is
+  /// interrupted by [stopStreaming]/[clearReplayAudio].
+  Future<void> replayLast() async {
+    final segs = _lastReplySegments;
+    if (segs == null || segs.isEmpty) return;
+
+    _ttsStreamSub?.cancel();
+    _ttsStreamSub = null;
+    _streamSessionId++;
+    _streamingActive = false;
+    playbackProgress.value = 0;
+    _sentenceCompletedMs = 0;
+    _sentenceTotalMs = 0;
+    await _player?.stop();
+
+    final done = Completer<void>();
+    _replayCompleter = done;
+    try {
+      for (final path in segs) {
+        if (done.isCompleted) break;
+        if (!File(path).existsSync()) continue;
+        await _player!.stop();
+        await _player!.play(DeviceFileSource(path));
+        await Future.any<void>([
+          _player!.onPlayerComplete.first,
+          done.future,
+        ]);
+      }
+    } finally {
+      if (!done.isCompleted) done.complete();
+      if (identical(_replayCompleter, done)) _replayCompleter = null;
+    }
+  }
+
+  /// Deletes the saved reply audio so it can no longer be replayed. Called
+  /// whenever the user starts a new recording or switches/resets a session.
+  Future<void> clearReplayAudio() async {
+    final rp = _replayCompleter;
+    if (rp != null && !rp.isCompleted) rp.complete();
+    _replayCompleter = null;
+    await _player?.stop();
+    await _playerB?.stop();
+    _activePlayer = null;
+    _activeDurMs = 0;
+    _activeCounted = false;
+    for (final path in _lastReplySegments ?? const <String>[]) {
+      try {
+        final f = File(path);
+        if (f.existsSync()) f.deleteSync();
+      } catch (_) {}
+    }
+    _lastReplySegments = null;
+  }
+
+  /// Converts raw PCM16 LE bytes to OGG via ffmpeg without writing a WAV.
+  /// Pipes the PCM data to ffmpeg's stdin and reads the OGG from disk.
+  /// [suffix] differentiates concurrent segment files (e.g. '_seg0').
+  Future<String?> _pcmToOgg(Uint8List pcm, int sampleRate,
+      {String suffix = ''}) async {
+    final tempDir = await getTemporaryDirectory();
+    final oggPath = p.join(tempDir.path, 'kotoba_stream$suffix.ogg');
+    try {
+      final process = await Process.start('ffmpeg', [
+        '-y',
+        '-f', 's16le',
+        '-ar', sampleRate.toString(),
+        '-ac', '1',
+        '-i', 'pipe:0',
+        '-c:a', 'libvorbis',
+        '-q:a', '4',
+        oggPath,
+      ]);
+      process.stdin.add(pcm);
+      await process.stdin.close();
+      final exitCode = await process.exitCode;
+      if (exitCode == 0 && File(oggPath).existsSync()) {
+        debugPrint('[TTS] PCM→OGG: ${File(oggPath).lengthSync()} bytes');
+        return oggPath;
+      }
+      debugPrint('[TTS] PCM→OGG failed (exit=$exitCode)');
+    } catch (e) {
+      debugPrint('[TTS] PCM→OGG error: $e');
+    }
+    return null;
+  }
+
+  /// Assembles accumulated float32 chunks into a single PCM16 LE byte buffer.
+  static Uint8List _assembleChunks(List<Float32List> chunks, int totalSamples) {
+    final bytes = Uint8List(totalSamples * 2);
+    final bd = ByteData.sublistView(bytes);
+    var offset = 0;
+    for (final chunk in chunks) {
+      for (var i = 0; i < chunk.length; i++) {
+        bd.setInt16(
+            offset, (chunk[i].clamp(-1.0, 1.0) * 32767).toInt(), Endian.little);
+        offset += 2;
+      }
+    }
+    return bytes;
+  }
+
+  /// Cuts the trailing near-silence off raw PCM16 LE audio so two streamed TTS
+  /// batches connect with a natural breath pause instead of a stacked silence.
+  /// Only trims when the silent tail is clearly longer than a natural pause.
+  static Uint8List _trimTrailingPcm(Uint8List pcm, int sampleRate) {
+    const ampThreshold = 300; // abs int16 below this counts as silence
+    const minTailSec = 0.25; // only trim if tail is at least this long
+    const keepTailSec = 0.12; // leave this much rest at the end
+
+    final hopSamples = sampleRate ~/ 50; // 20 ms
+    final totalSamples = pcm.length ~/ 2;
+    if (totalSamples <= hopSamples) return pcm;
+    final bd = ByteData.sublistView(pcm);
+
+    // Find the last 20ms hop that still contains real audio.
+    var lastHot = -1;
+    for (var t = totalSamples - hopSamples; t >= 0; t -= hopSamples) {
+      var maxAbs = 0;
+      for (var i = t; i < t + hopSamples && i < totalSamples; i++) {
+        final a = bd.getInt16(i * 2, Endian.little).abs();
+        if (a > maxAbs) maxAbs = a;
+      }
+      if (maxAbs >= ampThreshold) {
+        lastHot = t + hopSamples;
+        break;
+      }
+    }
+    if (lastHot < 0) return pcm;
+
+    final newSampleCount = lastHot + (sampleRate * keepTailSec).round();
+    if (newSampleCount >= totalSamples) return pcm; // nothing to cut
+    final cutSamples = totalSamples - newSampleCount;
+    if (cutSamples < sampleRate * minTailSec) return pcm; // natural pause
+    return pcm.sublist(0, newSampleCount * 2);
+  }
+
+  Future<String> _convertToOgg(String wavPath, String oggPath) async {
+    try {
+      final result = await Process.run('ffmpeg', [
+        '-y', '-i', wavPath, '-c:a', 'libvorbis', '-q:a', '4', oggPath,
+      ]);
+      if (result.exitCode == 0 && File(oggPath).existsSync()) {
+        debugPrint('[TTS] Converted to OGG: ${File(oggPath).lengthSync()} bytes');
+        return oggPath;
+      }
+      debugPrint('[TTS] ffmpeg conversion failed: ${result.stderr}');
+    } catch (e) {
+      debugPrint('[TTS] ffmpeg error: $e');
+    }
+    return wavPath;
+  }
+
+  Future<void> stopPlayback() async {
+    playbackProgress.value = 0;
+    await _player?.stop();
+    await _playerB?.stop();
+  }
+
+  Future<void> _playFile(String path, {int totalMs = 0}) async {
+    playbackProgress.value = 0;
+    _currentTotalMs = totalMs;
+    await _player!.stop();
+    await _player!.play(DeviceFileSource(path));
+  }
+
+  Future<void> dispose() async {
+    _streamingActive = false;
+    _replyActive = false;
+    _chunkBuffer.clear();
+    _bufferSamples = 0;
+    await _posSub?.cancel();
+    await _durSub?.cancel();
+    await _completeSub?.cancel();
+    _posSub = null;
+    _durSub = null;
+    _completeSub = null;
+    _recorder?.dispose();
+    await _player?.dispose();
+    await _playerB?.dispose();
+    _player = null;
+    _playerB = null;
+    await _worker?.stop();
+    _worker = null;
+    await _stt?.release();
+    _stt = null;
+    _initialized = false;
+  }
+}
+/// Debug-log helper: keeps a TTS line greppable without flooding the console
+/// with a whole reply.
+String _truncate(String text, {int max = 200}) =>
+    text.length <= max ? text : '${text.substring(0, max)}…';

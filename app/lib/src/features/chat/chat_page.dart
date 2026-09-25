@@ -1,0 +1,2442 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../lookup/dictionary_data.dart';
+import '../lookup/dictionary_importer.dart';
+import '../lookup/dictionary_store.dart';
+import '../lookup/lookup_engine.dart';
+import '../lookup/word_lookup_popup.dart';
+import '../srs/deck_page.dart';
+import '../srs/srs_store.dart';
+
+import '../../core/brain/brain.dart';
+import '../../core/brain/llm_client.dart';
+import '../../core/brain/memory/user_profile_file.dart';
+import '../../core/brain/mode.dart';
+import '../../core/brain/output/json_reply.dart';
+import '../../core/brain/prompts/prompts.dart';
+import '../../core/brain/roleplay/roleplay_mode.dart';
+import '../../core/brain/roleplay/roleplay_tools.dart';
+import '../../core/brain/roleplay/scenario.dart';
+import '../../core/brain/session/session_store.dart';
+import '../../core/brain/suggest_reply.dart';
+import '../../core/brain/translate_reply.dart';
+import '../../core/brain/warmup.dart';
+import '../../core/debug/debug_log.dart';
+import '../../core/llm/llm_model_manager.dart';
+import '../../core/llm/local_llm_service.dart';
+import '../../core/llm/provider_store.dart';
+import '../../core/speech/speech_service.dart';
+import '../../core/storage/app_storage.dart';
+import '../../core/text/wire_clean.dart';
+import 'chat_history.dart';
+import 'about_page.dart';
+import 'message.dart';
+import 'mode_bar.dart';
+import 'provider_settings.dart';
+import 'reply_subtitle.dart';
+import 'sentence_split.dart';
+import 'speak_button.dart';
+import 'suggested_replies.dart';
+import 'user_turn_card.dart';
+
+/// Kotoba — a language-learning speaking partner.
+///
+/// Simplified pipeline: user speaks (or types) → brain (LLM) → spoken + subtitled
+/// reply with suggested-reply chips. One mode (free), one editable master prompt
+/// read from `references/master.md` on every turn. No modes, no scene/roleplay,
+/// no injection blocks, no tools, no mistake bank, no compaction.
+class ChatPage extends StatefulWidget {
+  const ChatPage({super.key});
+
+  @override
+  State<ChatPage> createState() => _ChatPageState();
+}
+
+class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
+  final _messages = <ChatMessage>[];
+  final _inputController = TextEditingController();
+  final _inputFocus = FocusNode();
+
+  late final Brain _brain;
+  late final SpeechService _speech;
+  late final AppStorage _storage;
+  UserProfileFile _profile = UserProfileFile('');
+  late final LocalLlmService _localLlm;
+  LlmModelManager? _modelManager;
+  late ProviderStore _providerStore;
+
+  late String _sessionId;
+  late SessionStore _sessionStore;
+
+  /// Where reference files live. Only `master.md` (the editable master prompt)
+  /// and `user.md` (the target/native language pair for the STT cascade) are
+  /// read anymore.
+  late String _referencesDir;
+
+  /// Loaded from `references/master.md` on every turn (edit live, no rebuild);
+  /// falls back to the compiled const seed when the file is absent.
+  String _masterPrompt = masterPrompt;
+
+  /// Loaded from `references/suggest.md` on every turn (edit live, no rebuild);
+  /// the system prompt for the LLM-B suggestion chip. Falls back to the seed.
+  String _suggestPrompt = suggestPrompt;
+
+  /// Loaded from `references/translate.md` on every translate tap (edit live,
+  /// no rebuild); the system prompt for the LLM-C hidden translate tool (the
+  /// visual-only "Japanese parts → English" flip). Falls back to the seed.
+  String _translatePrompt = translatePrompt;
+
+  /// LLM-C translate results keyed by assistant message id. The swap it drives
+  /// is PURELY VISUAL — it never enters the session/brain context and never
+  /// touches TTS.
+  final Map<String, String> _translatedById = {};
+
+  /// Id of the message whose bubble is currently showing its translated text
+  /// (null → all bubbles show the original).
+  String? _showingTranslatedId;
+
+  /// Id of the message whose hidden translate call is in flight.
+  String? _translateLoadingId;
+
+  /// Bumped at every kill seam (STT start, typed new user message, reset, new
+  /// session) so an in-flight translate result is discarded — same epoch
+  /// mechanism as the LLM-B suggestion flip.
+  int _translateEpoch = 0;
+
+  /// Manual hint (LLM-B suggestion on demand): id of the message whose hint
+  /// call is in flight (null → idle). The chip itself lives in
+  /// [_cannedReplies] and is only ever populated by [_requestSuggestion].
+  String? _suggestLoadingId;
+
+  /// Bumped at every kill seam (same seams as translate) so an in-flight
+  /// hint result is discarded when a new turn starts.
+  int _suggestEpoch = 0;
+
+  /// Phase 11 word-lookup (Yomitan-style). The dictionary store is opened once
+  /// on a background isolate (first run imports the JMnedict zip into SQLite)
+  /// and serves exact-key reads on the UI isolate via [_lookupStore].
+  DictionaryStore? _lookupStore;
+  LookupEngine? _lookupEngine;
+  bool _dictionaryReady = false;
+
+  /// The term currently shown in the word popup (null → popup hidden), plus
+  /// its anchor box in GLOBAL coordinates.
+  LookupResult? _lookupActive;
+  Rect? _lookupAnchorGlobal;
+
+  /// Keys the open lookup popup so taps landing on it (e.g. its ✕) can be
+  /// told apart from taps on the card text below it.
+  final GlobalKey _popupKey = GlobalKey();
+  OverlayEntry? _lookupOverlay;
+
+  /// Phase 12 SRS deck (Anki-style). Single SQLite file `srs.db`.
+  SrsStore? _srsStore;
+  // Exact bubble text the current popup was opened from — for context sentence.
+  String _lookupBubbleText = '';
+
+  bool _brainReady = false;
+  String _modelLoadStatus = 'Loading local model…';
+
+  /// Provider names persisted in config.json. Default is online (cloud).
+  static const _providerOnline = 'online';
+  static const _providerLocal = 'local';
+  late String _provider = _providerOnline;
+
+  /// Local context window (tokens), persisted as `ctx_tokens`. Only affects
+  /// the local provider (online uses the cloud model's window).
+  static const _ctxDefault = 4096;
+  static const _ctxMin = 4096;
+  static const _ctxMax = 32768;
+  late int _ctxTokens = _ctxDefault;
+
+  /// Dev shortcut: a GGUF already downloaded on this machine, used directly
+  /// (no copy, no download) so development doesn't re-fetch the model.
+  /// Honored whenever the file exists; a fresh machine falls back to the
+  /// first-run download.
+  static const _devModelPath =
+      '/home/finestcrtn/.local/share/kotoba-models/gemma-4-E4B-it-QUASAR-Q4_0.gguf';
+
+  SpeakMode _speakMode = SpeakMode.idle;
+  String _statusText = 'Tap to speak';
+  bool _showHistory = false;
+
+  /// True while the type-to-talk field is open (opened by the small keyboard
+  /// button beside the big speak button; only while the button is idle).
+  bool _textInputOpen = false;
+
+  /// Sentences currently shown in the subtitle box. Grows live as the reply
+  /// streams, replaced with the final deterministic split when it completes.
+  List<String> _subtitleSentences = const [];
+  int _replyEpoch = 0;
+
+  /// True while the user is recording/thinking and the previous user bubble
+  /// must stay hidden (the whole old exchange clears until they speak again).
+  bool _awaitingUserTurn = false;
+
+  /// Suggested-reply chips for the last reply (tap → send as if spoken).
+  List<String> _cannedReplies = const [];
+
+  /// Conversation mode. Free is the default; roleplay activates ONLY through
+  /// the ModeBar button — it is never auto-detected from user input.
+  ChatMode _mode = ChatMode.free;
+
+  /// Manual roleplay-mode state machine (random scenario intro → hidden tool
+  /// calls → roleplay initiator into the real session).
+  late final RoleplayModeController _roleplay;
+
+  String? _replayingMessageId;
+  bool _replayLoading = false;
+
+  /// Whether the main-page replay of the last reply is currently playing.
+  bool _replayingReply = false;
+
+  late AnimationController _historyAnimCtrl;
+  late Animation<Offset> _historySlide;
+
+  @override
+  void initState() {
+    super.initState();
+    _speech = SpeechService();
+    _storage = AppStorage(AppStorage.systemDefaultRoot());
+    _localLlm = LocalLlmService();
+    _providerStore = ProviderStore('${_storage.path}/config.json');
+    _brain = Brain(
+      client: LlmClient(online: true, streaming: false),
+    );
+    _sessionId = 'main';
+    _sessionStore = SessionStore(_storage, _sessionId);
+    _historyAnimCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 400),
+    );
+    _historySlide = Tween<Offset>(
+      begin: const Offset(0, 1),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(parent: _historyAnimCtrl, curve: Curves.easeOutCubic));
+    _initSpeech();
+    _initPersistence();
+    _ensureDictionary();
+    _ensureSrsStore();
+  }
+
+  /// Opens (first run: imports) the Yomitan-format dictionary into SQLite.
+///
+/// Data lives next to the reference files: `<support>/dictionaries/`. The
+/// import (≈435k Jitendex terms, ~25s) runs entirely on a background
+/// isolate; only the resulting DB file is then opened on the UI isolate.
+/// Lookups stay inert until [_dictionaryReady] — taps simply resolve
+/// nothing while the dictionary is unavailable.
+  Future<void> _ensureDictionary() async {
+    try {
+      final support = await getApplicationSupportDirectory();
+      final dictDir = Directory('${support.path}/dictionaries');
+      await dictDir.create(recursive: true);
+      final dbPath = '${dictDir.path}/jitendex.db';
+      final zipPath = '${dictDir.path}/jitendex-yomitan.zip';
+      if (File(dbPath).existsSync()) {
+        _openLookupStore(dbPath);
+        return;
+      }
+      if (!File(zipPath).existsSync()) {
+        DebugLog.log('DICT', 'no dictionary zip at $zipPath — lookup disabled');
+        return;
+      }
+      final result = await Isolate.run(() {
+        final store = DictionaryStore.open(dbPath);
+        try {
+          return importDictionaryZip(zipPath, store,
+              onProgress: (done, total) {
+            // Progress is coarse (per 10k-row bank) — fine for a one-time
+            // first-run import.
+            DebugLog.log('DICT', 'importing $done/$total');
+          });
+        } finally {
+          store.close();
+        }
+      });
+      DebugLog.log('DICT', 'import complete: ${result.info}');
+      if (!mounted) return;
+      _openLookupStore(dbPath);
+    } catch (e) {
+      DebugLog.log('DICT', 'setup failed: $e');
+    }
+  }
+
+  void _openLookupStore(String path) {
+    try {
+      final store = DictionaryStore.open(path);
+      _lookupStore = store;
+      _lookupEngine = LookupEngine(store);
+      _dictionaryReady = true;
+      DebugLog.log('DICT', 'ready: ${store.info}');
+    } catch (e) {
+      DebugLog.log('DICT', 'open failed: $e');
+    }
+  }
+
+  Future<void> _ensureSrsStore() async {
+    try {
+      final support = await getApplicationSupportDirectory();
+      final path = '${support.path}/srs.db';
+      _srsStore = SrsStore.open(path);
+      DebugLog.log('SRS', 'ready: $path total=${_srsStore!.totalCount}');
+    } catch (e) {
+      DebugLog.log('SRS', 'open failed: $e');
+    }
+  }
+
+  String _contextSentenceFor(String bubbleText, int wordStart) {
+    final sentences = SentenceSplitter.split(bubbleText);
+    var offset = 0;
+    for (final s in sentences) {
+      final end = offset + s.length;
+      if (wordStart >= offset && wordStart < end) return s;
+      offset = end;
+    }
+    return bubbleText;
+  }
+
+  Future<void> _initPersistence() async {
+    try {
+      await _storage.init();
+      final cfg = await _storage.readJson(_storage.configFile());
+      _provider = (cfg?['provider'] is String &&
+              (cfg!['provider'] == _providerLocal ||
+                  cfg['provider'] == _providerOnline))
+          ? cfg['provider'] as String
+          : _providerOnline;
+      // Load provider store and configure brain with active provider.
+      await _providerStore.load();
+      final activeProv = _providerStore.activeProvider;
+      if (activeProv != null && _provider == _providerOnline) {
+        _brain.client.configureProvider(activeProv);
+        DebugLog.log('PROVIDER',
+            'active: ${activeProv.name} (${activeProv.apiFormat.name})');
+      }
+      // Set up rate-limit rotation: when 429 is detected, rotate to next provider.
+      _brain.client.onRateLimited = () {
+        final next = _providerStore.rotateSync();
+        if (next != null) {
+          _brain.client.configureProvider(next);
+          DebugLog.log('PROVIDER', 'auto-rotated to ${next.name}');
+        }
+      };
+      _ctxTokens = (cfg?['ctx_tokens'] is int &&
+              (cfg!['ctx_tokens'] as int) >= _ctxMin &&
+              (cfg['ctx_tokens'] as int) <= _ctxMax)
+          ? cfg['ctx_tokens'] as int
+          : _ctxDefault;
+      await _initReferences();
+      _brain.setSystemPrompt(_buildSystemPrompt());
+      DebugLog.log(
+        'BOOT',
+        'root=${_storage.path} provider=$_provider '
+        'session=«$_sessionId» refs=«$_referencesDir»',
+      );
+      if (!mounted) return;
+      setState(() {
+        for (final turn in _sessionStore.turns) {
+          _messages.add(_messageFromTurn(turn));
+        }
+      });
+    } catch (e) {
+      DebugLog.log('BOOT', 'persistence init failed: $e');
+    }
+    _initLlm();
+  }
+
+  /// Merge-safe config writer: reads the current config.json, applies the given
+  /// overrides, and writes it back atomically.
+  Future<void> _writeConfig({
+    String? provider,
+    int? ctxTokens,
+  }) async {
+    final cfg = (await _storage.readJson(_storage.configFile())) ?? {};
+    if (provider != null) cfg['provider'] = provider;
+    if (ctxTokens != null) {
+      cfg['ctx_tokens'] = ctxTokens.clamp(_ctxMin, _ctxMax);
+    }
+    await _storage.writeJson(_storage.configFile(), cfg);
+  }
+
+  Future<void> _initSpeech() async {
+    try {
+      await _speech.init();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _statusText = 'Speech init failed');
+      }
+    }
+  }
+
+  /// Seeds `references/master.md` + `references/user.md` on first run and loads
+  /// them. user.md is used ONLY for the target/native language pair that the
+  /// STT script-check cascade needs — nothing from it is injected into the
+  /// system prompt anymore.
+  Future<void> _initReferences() async {
+    try {
+      final support = await getApplicationSupportDirectory();
+      _referencesDir = '${support.path}/references';
+      final dir = Directory(_referencesDir);
+      if (!await dir.exists()) await dir.create(recursive: true);
+
+      // Master prompt: seeded once from code, editable live as Markdown.
+      final masterFile = File('$_referencesDir/master.md');
+      if (!await masterFile.exists()) await masterFile.writeAsString(masterPrompt);
+      _masterPrompt = await masterFile.readAsString();
+
+      // Suggestion prompt (LLM-B chip): same seed-once / edit-live pattern.
+      final suggestFile = File('$_referencesDir/suggest.md');
+      if (!await suggestFile.exists()) {
+        await suggestFile.writeAsString(suggestPrompt);
+      }
+      _suggestPrompt = await suggestFile.readAsString();
+
+      // Translate tool prompt (LLM-C hidden flip): same seed-once / edit-live
+      // pattern. This prompt is byte-identical to the QC winner (P6-keepEN).
+      final translateFile = File('$_referencesDir/translate.md');
+      if (!await translateFile.exists()) {
+        await translateFile.writeAsString(translatePrompt);
+      }
+      _translatePrompt = await translateFile.readAsString();
+
+      // User profile — language pair only (STT cascade).
+      final userFile = File('$_referencesDir/user.md');
+      if (!await userFile.exists()) {
+        await userFile.writeAsString(UserProfileFile.defaultTemplate);
+      }
+      _profile = UserProfileFile('$_referencesDir/user.md');
+      await _profile.load();
+      _speech.updateLanguagePair(_profile.languagePair);
+      // Roleplay controller: hidden tool calls use the ACTIVE client; the
+      // scenario pool is loaded lazily from references/scenarios.jsonl.
+      _roleplay = RoleplayModeController(
+        tools: RoleplayTools(_brain.client),
+        scenarios: () => loadScenarios(_referencesDir),
+      );
+    } catch (e) {
+      DebugLog.log('BOOT', 'init failed: $e');
+    }
+  }
+
+  /// The system prompt is exactly the editable master prompt.
+  String _buildSystemPrompt() {
+    final p = _masterPrompt.trim();
+    return p.isEmpty ? masterPrompt : _masterPrompt;
+  }
+
+  /// Boots the selected provider. The stored provider (default online) decides
+  /// whether to use the cloud or start the local llama-server.
+  Future<void> _initLlm() async {
+    if (_provider == _providerLocal) {
+      await _startLocalProvider();
+    } else {
+      await _useOnlineProvider();
+    }
+  }
+
+  /// One throwaway pre-warm request for the ACTIVE provider so the first real
+  /// message doesn't pay model-init / kernel warmup + a full system-prompt
+  /// prefill (and the online connection/TLS is already established). Uses the
+  /// REAL assembled system prompt so llama-server can reuse that prefill on
+  /// the first actual turn. Goes straight through the client — never touches
+  /// the conversation session; the reply is discarded.
+  Future<bool> _warmupBrain() async {
+    DebugLog.log('WARMUP', '«$_provider» start');
+    return warmupBrain(_brain.client, _buildSystemPrompt());
+  }
+
+  /// Finishes provider boot: points the client at the fresh provider, warms it
+  /// up, and only THEN marks the app ready (the big button stays in its
+  /// disabled loading state until warmup completes). For the online cloud a
+  /// transient warmup failure still proceeds; for the local model the app stays
+  /// blocked so the user can switch.
+  Future<void> _finishProviderReady({
+    required bool isLocal,
+    required String baseUrl,
+    String? localModelName,
+  }) async {
+    if (mounted) {
+      final activeProv = _providerStore.activeProvider;
+      // The model label must reflect reality: online → the active provider's
+      // selected model; local → the GGUF actually loaded by llama-server.
+      final model = isLocal
+          ? (localModelName?.isNotEmpty == true
+              ? localModelName!
+              : 'local')
+          : (activeProv?.activeModel ?? 'big-pickle');
+      final onlineKey = isLocal ? null : activeProv?.apiKey;
+      setState(() {
+        _brain.client
+          ..online = !isLocal
+          ..baseUrl = baseUrl
+          ..model = model
+          ..apiKey = onlineKey
+          ..streaming = false;
+        _modelLoadStatus = isLocal ? 'Warming up local model…' : 'Connecting to AI…';
+      });
+    }
+    final warmed = await _warmupBrain();
+    if (!mounted) return;
+    final ready = warmed || !isLocal;
+    setState(() {
+      _brainReady = ready;
+      _modelLoadStatus = ready
+          ? (isLocal ? 'Ready' : 'Online AI ready')
+          : 'Warmup failed — switch AI in settings or retry';
+    });
+  }
+
+  /// Points the brain at the online provider (cloud).
+  Future<void> _useOnlineProvider() {
+    final activeProv = _providerStore.activeProvider;
+    if (activeProv != null) {
+      _brain.client.configureProvider(activeProv);
+      DebugLog.log('PROVIDER-SWITCH',
+          'online (${activeProv.name} → ${activeProv.baseUrl})');
+    } else {
+      DebugLog.log('PROVIDER-SWITCH',
+          'online (no provider configured, using default)');
+    }
+    return _finishProviderReady(
+      isLocal: false,
+      baseUrl: activeProv?.baseUrl ?? 'https://opencode.ai/zen/v1',
+    );
+  }
+
+  /// Starts the local llama-server and points the brain at it. If an
+  /// already-downloaded GGUF exists at `_devModelPath` it is used directly; else
+  /// it is downloaded to the app-data dir (release path).
+  Future<void> _startLocalProvider() async {
+    try {
+      if (mounted) {
+        setState(() {
+          _modelLoadStatus = 'Preparing local model…';
+        });
+      }
+
+      final devModel = File(_devModelPath).existsSync() ? _devModelPath : null;
+
+      final String modelPath;
+      if (devModel != null) {
+        if (mounted) {
+          setState(() => _modelLoadStatus = 'Using local model…');
+        }
+        modelPath = devModel;
+      } else {
+        final supportDir = await getApplicationSupportDirectory();
+        _modelManager = LlmModelManager(directory: supportDir);
+        if (mounted) {
+          setState(() => _modelLoadStatus = 'Checking model…');
+        }
+        modelPath = await _modelManager!.ensure(onProgress: (p) {
+          if (mounted) {
+            setState(() => _modelLoadStatus = _fmtProgress(p));
+          }
+        });
+      }
+
+      if (mounted) {
+        setState(() => _modelLoadStatus = 'Loading model into memory…');
+      }
+      final cores = Platform.numberOfProcessors;
+      final threads = cores > 4 ? cores - 2 : cores;
+      final baseUrl = await _localLlm.start(
+        modelPath: modelPath,
+        contextSize: _ctxTokens,
+        threads: threads,
+      );
+      DebugLog.log('PROVIDER-SWITCH', 'local url=$baseUrl ctx=$_ctxTokens');
+      await _finishProviderReady(
+        isLocal: true,
+        baseUrl: baseUrl,
+        localModelName: modelPath.split('/').last.replaceAll('.gguf', ''),
+      );
+    } catch (e) {
+      DebugLog.log('LLM-ENGINE', 'local init failed: $e');
+      if (mounted) {
+        setState(() {
+          _modelLoadStatus = 'Model failed to load';
+          _brainReady = false;
+        });
+      }
+    }
+  }
+
+  String _fmtProgress(double p) {
+    final pct = (p * 100).clamp(0, 100).toStringAsFixed(0);
+    return 'Downloading model… $pct%';
+  }
+
+  @override
+  void dispose() {
+    _lookupOverlay?.remove();
+    _inputController.dispose();
+    _inputFocus.dispose();
+    _brain.client.dispose();
+    _speech.dispose();
+    _localLlm.stop();
+    _lookupStore?.close();
+    _srsStore?.close();
+    _historyAnimCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleTap() async {
+    if (!_brainReady) return;
+    switch (_speakMode) {
+      case SpeakMode.idle:
+        await _startRecording();
+        break;
+      case SpeakMode.recording:
+        await _stopRecording();
+        break;
+      case SpeakMode.thinking:
+        break;
+      case SpeakMode.playing:
+        await _stopPlayback();
+        break;
+    }
+  }
+
+  Future<void> _startRecording() async {
+    // Interrupt any ongoing playback or streaming synthesis.
+    try {
+      await _speech.stopStreaming();
+    } catch (_) {}
+    try {
+      await _speech.stopPlayback();
+    } catch (_) {}
+    // The old reply audio is no longer the current file — remove it so the
+    // replay button disappears.
+    await _speech.clearReplayAudio();
+
+    final started = await _speech.startRecording();
+    if (!started) {
+      if (mounted) setState(() => _statusText = 'Mic permission denied');
+      return;
+    }
+    // Load-on-press: prewarm STT engine while user speaks.
+    unawaited(_speech.prewarmStt());
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _speakMode = SpeakMode.recording;
+      _statusText = 'Listening...';
+      _replayingMessageId = null;
+      _replayLoading = false;
+      _replayingReply = false;
+      _textInputOpen = false;
+      _inputFocus.unfocus();
+      // The user is starting their reply: clear the previous exchange so the
+      // screen is clean until their new words + the reply land.
+      _subtitleSentences = const [];
+      _killSuggest();
+      _awaitingUserTurn = true;
+      // Kill the visual-only translate state too — same seam as the chips.
+      _killTranslate();
+    });
+  }
+
+  Future<void> _stopRecording() async {
+    HapticFeedback.lightImpact();
+    setState(() {
+      _speakMode = SpeakMode.thinking;
+      _statusText = 'Thinking...';
+    });
+
+    try {
+      final sw = Stopwatch()..start();
+      final text = await _speech.stopRecordingAndTranscribe();
+      sw.stop();
+      DebugLog.log('LA', 'stt=${sw.elapsedMilliseconds}ms');
+      if (text.isEmpty) {
+        _resetToIdle();
+        return;
+      }
+      await _sendText(text);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _statusText = 'Error: $e');
+        _resetToIdle();
+      }
+    }
+  }
+
+  /// Sends [text] through the normal pipeline (spoken, typed, or chip input).
+  Future<void> _sendText(String text, {bool hidden = false}) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+
+    // Roleplay mode: while awaiting the user's choice after the intro, the
+    // message is consumed by the hidden tool calls; the resulting roleplay
+    // initiator becomes the REAL first user message of the session (see
+    // _handleRoleplayChoice — which then re-enters _sendText with it).
+    if (_mode == ChatMode.roleplay && _roleplay.awaitingChoice) {
+      await _handleRoleplayChoice(trimmed);
+      return;
+    }
+
+    // Fresh turn: the previous reply's chips + subtitles belong to the turn
+    // that just ended — take them down (hint button returns for the new turn).
+    _killSuggest();
+    _subtitleSentences = const [];
+    _replyEpoch++;
+    // Kill the visual-only translate state + any in-flight LLM-C call — same
+    // seam as the chips: the user is starting a new turn.
+    _killTranslate();
+    _awaitingUserTurn = false;
+    _inputController.clear();
+    _textInputOpen = false;
+    _inputFocus.unfocus();
+
+    setState(() {
+      if (!hidden) {
+        _messages.add(ChatMessage(role: MessageRole.user, text: trimmed));
+      }
+      _speakMode = SpeakMode.thinking;
+      _statusText = 'Thinking...';
+    });
+    unawaited(_sessionStore.append(StoredTurn(role: 'user', text: trimmed)));
+
+    final assistantMsg = ChatMessage(role: MessageRole.assistant, text: '');
+    setState(() => _messages.add(assistantMsg));
+
+    try {
+      // Fresh context every turn: re-read master.md + suggest.md (hand-edits
+      // apply on the next message) and refresh the STT language pair.
+      try {
+        _masterPrompt =
+            await File('$_referencesDir/master.md').readAsString();
+        _suggestPrompt =
+            await File('$_referencesDir/suggest.md').readAsString();
+        _translatePrompt =
+            await File('$_referencesDir/translate.md').readAsString();
+      } catch (_) {}
+      await _profile.load();
+      _speech.updateLanguagePair(_profile.languagePair);
+      _brain.setSystemPrompt(_buildSystemPrompt());
+
+      final turn = await _brain.send(
+        trimmed,
+        onSpeak: _handleSpeak,
+      );
+
+      final fullText = turn.speakText;
+      final raw = turn.raw ?? '';
+
+      // Suggestion chips are NOT automatic anymore: LLM-B only runs when the
+      // user taps the hint (lightbulb) button — see [_requestSuggestion].
+      // Nothing to do here; the next round starts back at the hint button
+      // because [_killSuggest] cleared the chip at the top of this turn.
+      final turnStructured = StructuredReply(
+        speechText: turn.speakText,
+        hasCorrection: turn.hasCorrection,
+        suggestedReplies: const [],
+      );
+
+      ChatMessage? assistantDone;
+      if (mounted) {
+        assistantDone = ChatMessage(
+          role: MessageRole.assistant,
+          text: fullText,
+          structured: turnStructured,
+          sentences: SentenceSplitter.split(fullText),
+        );
+        final done = assistantDone;
+        // The correction metadata describes what the user just said — attach it
+        // to their message so UserTurnCard can animate it.
+        final userIdx = _messages.lastIndexWhere((m) => m.isUser);
+        final userMsg =
+            userIdx >= 0 ? _messages[userIdx] : null;
+        setState(() {
+          _messages.last = done;
+          if (userMsg != null) {
+            _messages[userIdx] = ChatMessage(
+              role: MessageRole.user,
+              text: userMsg.text,
+              structured: turnStructured,
+              timestamp: userMsg.timestamp,
+            );
+          }
+          _statusText = 'Speaking...';
+        });
+      }
+
+      // The full <speech> block is available: synthesize it as ONE unit — a
+      // single continuous synthesis reads the whole reply with no dropped
+      // words. PCM streams back via callback, so first audio still lands
+      // ~0.5–1 s after this. Subtitles populate only on the real audio start.
+      if (fullText.isNotEmpty && mounted) {
+        try {
+          await _speech.speakStreamed(fullText, onFirstAudio: () {
+            if (!mounted) return;
+            setState(() {
+              _subtitleSentences = assistantDone?.sentences ?? const [];
+              _speakMode = SpeakMode.playing;
+              _statusText = 'Playing...';
+            });
+          });
+          if (mounted) {
+            setState(() {
+              _speakMode = SpeakMode.idle;
+              _statusText = 'Tap to speak';
+              // Phase 9: chips come EXCLUSIVELY from the flip tool (LLM-B)
+              // that ran during TTS and already set _cannedReplies. The
+              // structured turn carries no suggestions — never overwrite.
+            });
+          }
+          // Persist the completed assistant turn exactly once.
+          unawaited(_sessionStore.append(StoredTurn(
+            role: 'assistant',
+            text: fullText,
+            id: assistantMsg.id,
+            raw: raw,
+          )));
+        } catch (e) {
+          DebugLog.log('TTS-ERR', '$e');
+          if (mounted) {
+            setState(() => _statusText = 'TTS failed: $e');
+            _resetToIdle();
+          }
+        }
+      } else {
+        if (mounted) {
+          setState(() => _statusText = 'Reply has no speech. Tap to speak');
+        }
+        unawaited(_sessionStore.append(StoredTurn(
+          role: 'assistant',
+          text: fullText,
+          id: assistantMsg.id,
+          raw: raw,
+        )));
+        _resetToIdle();
+      }
+    } catch (e) {
+      // Errors (including a local model failure) and unmarked model output must
+      // NEVER reach the user or the TTS. Only the special "Sorry" message is
+      // shown, and never read aloud.
+      await _speech.stopStreaming();
+      final isFreeTier = _isFreeTierError(e);
+      if (mounted) {
+        if (isFreeTier && _provider == _providerOnline) {
+          setState(() {
+            _messages.last = ChatMessage(
+              role: MessageRole.assistant,
+              text:
+                  'Free tier blocked. Pick a working model in ⋯ → LLM, or '
+                  'switch to Local in ⋯ → Provider.',
+            );
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content:
+                  Text('Free tier blocked — try another model or Local.'),
+              duration: Duration(seconds: 8),
+            ),
+          );
+        } else {
+          setState(() {
+            _messages.last = ChatMessage(
+              role: MessageRole.assistant,
+              text: 'Sorry',
+            );
+          });
+        }
+      }
+      _resetToIdle();
+      if (isFreeTier) DebugLog.log('LLM-FREETIER', '$e');
+    }
+  }
+
+  void _handleSpeak(String speak) {
+    if (!mounted) return;
+    setState(() {
+      _messages.last = ChatMessage(
+        role: MessageRole.assistant,
+        text: speak,
+      );
+    });
+  }
+
+  Future<void> _stopPlayback() async {
+    try {
+      await _speech.stopStreaming();
+    } catch (_) {}
+    setState(() {
+      _speakMode = SpeakMode.idle;
+      _statusText = 'Tap to speak';
+    });
+  }
+
+  void _resetToIdle() {
+    if (mounted) {
+      setState(() {
+        _speakMode = SpeakMode.idle;
+        _statusText = 'Tap to speak';
+        _awaitingUserTurn = false;
+        // Kill visual-only translate state (same seam as the chips).
+        _killTranslate();
+      });
+    }
+  }
+
+  /// Deterministic fallback chip when the flip tool (LLM-B) fails or returns
+  /// unusable text. Roleplay turns draw from the Japanese user-voice pool,
+  /// free mode from the language-neutral pool. Rotated by epoch so repeats
+  /// across turns don't loop on one line.
+  String _fallbackSuggestion() {
+    final pool =
+        _mode == ChatMode.roleplay ? userVoicePool : genericFallbackPool;
+    return pool[_replyEpoch % pool.length];
+  }
+
+  /// Kills any in-flight LLM-C translate call and resets the visual-only
+  /// translate state. Fired at the same seams as the LLM-B suggestion flip:
+  /// STT start, a newly typed user message, reset, and new session. Mutates
+  /// fields only — call inside an existing setState (or a new one) as needed.
+  void _killTranslate() {
+    _translateEpoch++;
+    _showingTranslatedId = null;
+    _translateLoadingId = null;
+    _translatedById.clear();
+  }
+
+  /// Kills any in-flight hint (LLM-B) call and clears the suggestion chip.
+  /// Fired at the same seams as [_killTranslate]: STT start, a newly typed
+  /// user message, chip tap, reset, and new session. The next round therefore
+  /// always starts back at the hint button — a chip is only ever visible for
+  /// the LLM-A message it was explicitly requested for.
+  void _killSuggest() {
+    _suggestEpoch++;
+    _suggestLoadingId = null;
+    _cannedReplies = const [];
+  }
+
+  /// Hide the word-lookup popup (no-op when already hidden).
+  void _dismissLookup() {
+    _lookupOverlay?.remove();
+    _lookupOverlay = null;
+    if (_lookupActive == null && _lookupAnchorGlobal == null) return;
+    setState(() {
+      _lookupActive = null;
+      _lookupAnchorGlobal = null;
+    });
+  }
+
+  /// A bubble tap resolved a word → show the popup anchored above it.
+  ///
+  /// Taps that land inside the CURRENTLY OPEN popup (e.g. its ✕ button) are
+  /// ignored here: the tap also reaches the card's opaque GestureDetector, and
+  /// re-showing would race the popup's own close handling and make ✕ look
+  /// dead. The ✕ InkWell dismisses via [onClose]; body taps on the popup are
+  /// no-ops.
+  void _handleLookup(LookupResult result, Rect anchorGlobal, Offset tapGlobal, String bubbleText) {
+    final popupBox =
+        _popupKey.currentContext?.findRenderObject() as RenderBox?;
+    if (popupBox != null && popupBox.attached && _lookupActive != null) {
+      if (popupBox.paintBounds.contains(popupBox.globalToLocal(tapGlobal))) {
+        return;
+      }
+    }
+    setState(() {
+      _lookupActive = result;
+      _lookupAnchorGlobal = anchorGlobal;
+      _lookupBubbleText = bubbleText;
+    });
+    _refreshLookupOverlay();
+  }
+
+  /// Hosts the word popup in the app [Overlay] (NOT in the card Stack): the
+  /// popup grows upward beyond the card, and taps outside a Stack's own bounds
+  /// never hit-test — which is exactly why the ✕ button was dead. The Overlay
+  /// covers the whole screen so every pixel of the popup is tappable.
+  /// Positioned from the GLOBAL anchor: bottom edge just above the word,
+  /// horizontally centered on it and clamped to the screen.
+  void _refreshLookupOverlay() {
+    _lookupOverlay?.remove();
+    _lookupOverlay = null;
+    final result = _lookupActive;
+    final anchor = _lookupAnchorGlobal;
+    if (result == null || anchor == null || !_dictionaryReady) return;
+    if (!mounted) return;
+    final screen = MediaQuery.of(context).size;
+    const popupW = 260.0;
+    final maxLeft = screen.width - popupW - 8;
+    final left =
+        (anchor.center.dx - popupW / 2).clamp(8.0, maxLeft > 8 ? maxLeft : 8.0);
+    final alreadyInDeck = _srsStore?.findByExpression(result.primary.expression) != null;
+    final bubbleText = _lookupBubbleText;
+    _lookupOverlay = OverlayEntry(
+      builder: (_) => Stack(
+        children: [
+          // Tapping anywhere outside the popup closes it.
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _dismissLookup,
+              child: Container(color: Colors.transparent),
+            ),
+          ),
+          Positioned(
+            left: left,
+            bottom: screen.height - anchor.top + 10,
+            child: GestureDetector(
+              onTap: () {},
+              child: WordLookupPopup(
+                key: _popupKey,
+                result: result,
+                onClose: _dismissLookup,
+                alreadyInDeck: alreadyInDeck,
+                onAddToDeck: alreadyInDeck
+                    ? null
+                    : () {
+                        final srs = _srsStore;
+                        if (srs == null) return;
+                        final primary = result.primary;
+                        final groups = parseJitendexGroups(primary.glossary);
+                        String glosses;
+                        if (groups.isNotEmpty) {
+                          final first = groups.first;
+                          final gl = first.senses.isNotEmpty ? first.senses.first.glosses.join(', ') : '';
+                          glosses = gl.isNotEmpty ? gl : primary.glossTexts.join(' | ');
+                          if (first.senses.length > 1) {
+                            glosses += ' | ${first.senses.skip(1).map((s) => s.glosses.join(', ')).join(' | ')}';
+                          }
+                        } else {
+                          glosses = primary.glossTexts.join(' | ');
+                        }
+                        final sentence = _contextSentenceFor(bubbleText, result.start);
+                        final now = DateTime.now().millisecondsSinceEpoch;
+                        if (srs.findByExpression(primary.expression) != null) {
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Already in deck')));
+                          return;
+                        }
+                        srs.insertCard(
+                          expression: primary.expression,
+                          reading: primary.reading,
+                          glossesJson: glosses,
+                          contextSentence: sentence,
+                          nowMs: now,
+                        );
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Added ${primary.expression} to deck')));
+                        _refreshLookupOverlay();
+                      },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    Overlay.of(context).insert(_lookupOverlay!);
+  }
+
+  /// A bubble tap resolved nothing → hide any open popup. Also called at kill
+  /// seams via [_killTranslate] so swaps don't leave stale popups hanging.
+  void _handleLookupMiss() => _dismissLookup();
+
+  /// Toggle button on an LLM-A bubble (VISUAL ONLY — never touches TTS,
+  /// session context, or the spoken reply).
+  ///
+  /// First tap: if the message contains Japanese, run the hidden LLM-C
+  /// translate call and, when it finishes, swap the bubble's displayed text
+  /// to the all-English version. Second tap: show the original mixed text
+  /// again. Bubbles with no Japanese show no button and never make a call.
+  Future<void> _toggleTranslate(ChatMessage message) async {
+    final id = message.id;
+    // A popup anchored to the old card text would be stale after the swap.
+    _dismissLookup();
+    // Tap while already showing the translation → back to the original.
+    if (_showingTranslatedId == id) {
+      setState(() => _showingTranslatedId = null);
+      return;
+    }
+    // Already translated this turn → just swap the display back on.
+    if (_translatedById.containsKey(id)) {
+      setState(() => _showingTranslatedId = id);
+      return;
+    }
+    // App-side skip: no Japanese characters → nothing to translate, no call.
+    if (!hasAnyJapanese(message.text)) return;
+    final epoch = _translateEpoch;
+    setState(() => _translateLoadingId = id);
+    final translated = await translateToEnglish(
+      client: _brain.client,
+      message: message.text,
+      systemPrompt: _translatePrompt,
+    );
+    if (!mounted || _translateEpoch != epoch) return;
+    setState(() {
+      _translateLoadingId = null;
+      if (translated != null) {
+        _translatedById[id] = translated;
+        _showingTranslatedId = id;
+      }
+    });
+  }
+
+  /// Translate toggle on the MAIN page's reply card (the LLM-A text the user
+  /// actually reads while chatting). Reuses the exact same visual-only flip as
+  /// the history bubbles (`_toggleTranslate`): the displayed sentences are
+  /// derived from translate state at build time, so the swap is guaranteed.
+  Future<void> _toggleMainTranslate(ChatMessage message) =>
+      _toggleTranslate(message);
+
+  Future<void> _handleReplay(String? path, String text, String messageId) async {
+    // Toggle off: stop current replay.
+    if (_replayingMessageId == messageId) {
+      await _speech.stopStreaming();
+      setState(() {
+        _replayingMessageId = null;
+        _replayLoading = false;
+      });
+      return;
+    }
+
+    // Stop any previous replay before starting a new one.
+    if (_replayingMessageId != null) {
+      await _speech.stopStreaming();
+    }
+
+    setState(() {
+      _replayingMessageId = messageId;
+      _replayLoading = true;
+    });
+
+    try {
+      if (text.trim().isEmpty) throw StateError('No text to speak');
+      await _speech.speakStreamed(
+        text,
+        onFirstAudio: () {
+          if (mounted) {
+            setState(() {
+              _replayLoading = false;
+            });
+          }
+        },
+      );
+      if (mounted && _replayingMessageId == messageId) {
+        setState(() {
+          _replayingMessageId = null;
+        });
+      }
+    } catch (e) {
+      DebugLog.log('TTS-ERR', 'replay: $e');
+      if (mounted) {
+        setState(() {
+          _replayingMessageId = null;
+          _replayLoading = false;
+        });
+      }
+    }
+  }
+
+  void _toggleHistory() {
+    setState(() => _showHistory = !_showHistory);
+    if (_showHistory) {
+      _historyAnimCtrl.forward();
+    } else {
+      _historyAnimCtrl.reverse();
+    }
+  }
+
+  /// Builds a UI message from a stored turn. Assistant turns are enriched with
+  /// the parsed structured metadata (re-parsed from `raw`) when it matches the
+  /// stored spoken text; otherwise they render as plain text (graceful degrade).
+  ChatMessage _messageFromTurn(StoredTurn t) {
+    StructuredReply? structured;
+    if (t.isAssistant && t.raw != null) {
+      try {
+        final parsed = parseStructuredReply(t.raw!);
+        if (parsed.speechText.trim().isNotEmpty &&
+            parsed.speechText.trim() == t.text.trim()) {
+          structured = parsed;
+        }
+      } catch (_) {}
+    }
+    return ChatMessage(
+      role: t.isAssistant ? MessageRole.assistant : MessageRole.user,
+      text: cleanSpeechText(t.text),
+      meta: t.meta,
+      structured: structured,
+      sentences: SentenceSplitter.split(t.text),
+      timestamp: t.timestamp,
+    );
+  }
+
+  void _resetSession() {
+    _brain.reset();
+    _roleplay.cancel();
+    _sessionId =
+        's${DateTime.now().millisecondsSinceEpoch}';
+    DebugLog.log('SESSION-NEW', '«$_sessionId»');
+    _sessionStore = SessionStore(_storage, _sessionId);
+    unawaited(_speech.clearReplayAudio());
+    setState(() {
+      _mode = ChatMode.free;
+      _messages.clear();
+      _speakMode = SpeakMode.idle;
+      _statusText = 'Tap to speak';
+      _showHistory = false;
+      _replayingReply = false;
+      _killSuggest();
+      _subtitleSentences = const [];
+      _awaitingUserTurn = false;
+      _textInputOpen = false;
+      // New session: kill visual-only translate state too (matches the
+      // suggestion-flip seam).
+      _killTranslate();
+    });
+    _historyAnimCtrl.reverse();
+  }
+
+  /// Flush the user: deletes all memory and session files, keeps config +
+  /// master prompt + models, and starts fresh as if the app just launched.
+  Future<void> _flushUser() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset everything?'),
+        content: const Text(
+          'This deletes all saved conversations and returns the app to a '
+          'fresh first-launch state. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      DebugLog.log('FLUSH-START', 'root=${_storage.path} (sessions)');
+      await _storage.flushUser();
+      // Reset user.md to the fresh template. The master prompt is untouched.
+      await _profile.reset();
+      _brain.reset();
+      _roleplay.cancel();
+      _brain.setSystemPrompt(_buildSystemPrompt());
+      _sessionId = 'main';
+      _sessionStore = SessionStore(_storage, _sessionId);
+      await _sessionStore.load();
+      await _speech.clearReplayAudio();
+      if (mounted) {
+        setState(() {
+          _mode = ChatMode.free;
+          _messages.clear();
+          _speakMode = SpeakMode.idle;
+          _statusText = 'Tap to speak';
+          _showHistory = false;
+          _replayingReply = false;
+          _killSuggest();
+          _subtitleSentences = const [];
+          _awaitingUserTurn = false;
+          _textInputOpen = false;
+        });
+        _historyAnimCtrl.reverse();
+      }
+      if (!mounted) return;
+      DebugLog.log('FLUSH-DONE', 'fresh session=«$_sessionId»');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Everything reset to a fresh start.')),
+      );
+    } catch (e) {
+      DebugLog.log('FLUSH-ERR', '$e');
+    }
+  }
+
+  Future<void> _onMenuSelected(String value) async {
+    switch (value) {
+      case 'provider':
+        await _openProviderPicker();
+      case 'providers':
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+              builder: (_) => ProviderSettingsPage(store: _providerStore)),
+        );
+        // Reconfigure brain with the active provider.
+        final activeProv = _providerStore.activeProvider;
+        if (activeProv != null && _provider == _providerOnline) {
+          _brain.client.configureProvider(activeProv);
+        }
+      case 'ctx':
+        await _openCtxDialog();
+      case 'reset':
+        await _flushUser();
+      case 'about':
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => AboutPage(store: _lookupStore),
+          ),
+        );
+    }
+  }
+
+  bool _isFreeTierError(Object e) {
+    final s = e.toString();
+    return s.contains('FreeTierError') ||
+        s.contains('can only be used from within OpenCode') ||
+        s.contains('Free usage exceeded');
+  }
+
+  /// Local context-window slider. Persists to config; restarts the local server
+  /// if it is active so the new window applies immediately.
+  Future<void> _openCtxDialog() async {
+    if (!mounted) return;
+    var value = _ctxTokens.toDouble();
+    final chosen = await showDialog<double>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Local context window'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'How many tokens of context the local model keeps in memory. '
+                'Bigger = more conversation remembered. Applies on restart; if '
+                'the local provider is active it restarts now.',
+              ),
+              const SizedBox(height: 12),
+              Text('${value.round()} tokens',
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+              Slider(
+                value: value,
+                min: _ctxMin.toDouble(),
+                max: _ctxMax.toDouble(),
+                divisions: (_ctxMax - _ctxMin) ~/ 512,
+                label: '${value.round()}',
+                onChanged: (v) => setDialogState(() => value = v),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, value),
+              child: const Text('Apply'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    final tokens = chosen.round();
+    if (tokens == _ctxTokens) return;
+    setState(() => _ctxTokens = tokens);
+    await _writeConfig(ctxTokens: tokens);
+    DebugLog.log('CONFIG', 'ctx_tokens=$tokens');
+    if (_provider == _providerLocal && _localLlm.isRunning) {
+      await _restartLocal();
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Context window set to $tokens tokens.')),
+      );
+    }
+  }
+
+  Future<void> _restartLocal() async {
+    try {
+      await _localLlm.stop();
+      if (mounted) setState(() => _brainReady = false);
+      await _startLocalProvider();
+    } catch (e) {
+      DebugLog.log('LLM-ENGINE', 'context restart failed: $e');
+    }
+  }
+
+  /// Offers a Local/Online provider picker and applies the choice on the fly.
+  Future<void> _openProviderPicker() async {
+    if (!mounted) return;
+    final cs = Theme.of(context).colorScheme;
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('AI provider'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, _providerOnline),
+            child: Row(
+              children: [
+                Icon(Icons.cloud_outlined,
+                    color: _provider == _providerOnline
+                        ? cs.primary
+                        : cs.outline),
+                const SizedBox(width: 12),
+                const Text('Online (OpenCode, cloud)'),
+                if (_provider == _providerOnline)
+                  Icon(Icons.check, size: 18, color: cs.primary),
+              ],
+            ),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, _providerLocal),
+            child: Row(
+              children: [
+                Icon(Icons.memory_outlined,
+                    color: _provider == _providerLocal
+                        ? cs.primary
+                        : cs.outline),
+                const SizedBox(width: 12),
+                const Text('Local (llama-server, offline)'),
+                if (_provider == _providerLocal)
+                  Icon(Icons.check, size: 18, color: cs.primary),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (selected == null || !mounted || selected == _provider) return;
+    await _switchProvider(selected);
+  }
+
+  /// Switches the active provider without touching the conversation (shared).
+  /// Stops the local server when going online; starts it when going local.
+  Future<void> _switchProvider(String next) async {
+    _provider = next;
+    await _writeConfig(provider: next);
+    if (next == _providerOnline) {
+      _localLlm.stop();
+      _brainReady = false;
+      if (mounted) setState(() {});
+      await _useOnlineProvider();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Switched to Online AI.')),
+        );
+      }
+    } else {
+      _brainReady = false;
+      if (mounted) setState(() {});
+      await _startLocalProvider();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Switched to Local AI.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _openSrs() async {
+    final srs = _srsStore;
+    if (srs == null) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('SRS not ready yet')));
+      return;
+    }
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => DeckPage(store: srs)));
+  }
+
+  Future<void> _openSessions() async {
+    final ids = _storage.sessionIds();
+    if (!mounted) return;
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => _buildSessionsSheet(ctx, ids),
+    );
+    if (selected != null && mounted) {
+      if (selected == '__new__') {
+        _resetSession();
+      } else if (selected == '__flush__') {
+        await _flushUser();
+      } else if (selected.startsWith('__del__')) {
+        await _deleteSession(selected.substring('__del__'.length));
+      } else {
+        await _switchToSession(selected);
+      }
+    }
+  }
+
+  Widget _buildSessionsSheet(BuildContext ctx, List<String> ids) {
+    final cs = Theme.of(ctx).colorScheme;
+    return SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.add_comment_outlined),
+            title: const Text('New conversation'),
+            onTap: () => Navigator.pop(ctx, '__new__'),
+          ),
+          const Divider(height: 1),
+          for (final id in ids)
+            ListTile(
+              leading: Icon(Icons.forum_outlined, color: cs.primary),
+              title: Text(
+                id == 'main' ? 'Main conversation' : id,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                _sessionId == id ? 'Current session' : 'Tap to switch',
+                style: TextStyle(fontSize: 12, color: cs.outline),
+              ),
+              onTap: () => Navigator.pop(ctx, id),
+              trailing: IconButton(
+                icon: const Icon(Icons.delete_outline, size: 18),
+                onPressed: () => Navigator.pop(ctx, '__del__$id'),
+              ),
+            ),
+          if (ids.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Center(
+                child: Text(
+                  'No saved conversations yet.',
+                  style: TextStyle(color: cs.outline),
+                ),
+              ),
+            ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.delete_sweep_outlined),
+            title: const Text('Reset everything…'),
+            onTap: () => Navigator.pop(ctx, '__flush__'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _deleteSession(String id) async {
+    try {
+      final f = _storage.sessionTranscript(id);
+      if (await f.exists()) await f.delete();
+      final cf = _storage.sessionContextFile(id);
+      if (await cf.exists()) await cf.delete();
+      DebugLog.log('SESSION-DELETE', '«$id»');
+      if (id == _sessionId) _resetSession();
+    } catch (e) {
+      DebugLog.log('SESSION-ERR', 'delete: $e');
+    }
+  }
+
+  Future<void> _switchToSession(String id) async {
+    _sessionId = id;
+    _roleplay.cancel();
+    _sessionStore = SessionStore(_storage, id);
+    await _sessionStore.load();
+    _brain.reset();
+    DebugLog.log('SESSION-SWITCH', '«$id» turns=${_sessionStore.turns.length}');
+
+    final msgs = <ChatMessage>[];
+    for (final t in _sessionStore.turns) {
+      msgs.add(_messageFromTurn(t));
+    }
+    await _speech.clearReplayAudio();
+    if (mounted) {
+      // Subtitle the last assistant message of the session after a switch.
+      ChatMessage? lastAssistant;
+      for (final m in msgs.reversed) {
+        if (m.isAssistant) {
+          lastAssistant = m;
+          break;
+        }
+      }
+      setState(() {
+        _mode = ChatMode.free;
+        _messages
+          ..clear()
+          ..addAll(msgs);
+        _showHistory = false;
+        _replayingReply = false;
+        _cannedReplies = const [];
+        _subtitleSentences = lastAssistant?.sentences ?? const [];
+        _awaitingUserTurn = false;
+        _textInputOpen = false;
+      });
+      _historyAnimCtrl.reverse();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFFF8F9FA), Color(0xFFFFFFFF)],
+          ),
+        ),
+        child: SafeArea(
+          child: Stack(
+            children: [
+              Column(
+                children: [
+                  _buildAppBar(cs),
+                  Expanded(child: _buildMainContent(cs)),
+                  const SizedBox(height: 10),
+                ],
+              ),
+              if (_showHistory)
+                SlideTransition(
+                  position: _historySlide,
+                  child: GestureDetector(
+                    onVerticalDragEnd: (d) {
+                      if (d.primaryVelocity != null && d.primaryVelocity! > 300) {
+                        _toggleHistory();
+                      }
+                    },
+                    child: ChatHistoryView(
+                      messages: _messages,
+                      onReplay: _handleReplay,
+                      onClose: _toggleHistory,
+                      replayingMessageId: _replayingMessageId,
+                      replayLoading: _replayLoading,
+                      translatedById: _translatedById,
+                      showingTranslatedId: _showingTranslatedId,
+                      translateLoadingId: _translateLoadingId,
+                      onTranslateToggle: _toggleTranslate,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAppBar(ColorScheme cs) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: _messages.isNotEmpty ? _toggleHistory : null,
+            icon: const Icon(Icons.chat_bubble_outline_rounded, size: 20),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            'Kotoba',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFF2D3748),
+              letterSpacing: -0.5,
+            ),
+          ),
+          const Spacer(),
+          IconButton(
+            onPressed: _openSrs,
+            tooltip: 'Cards',
+            icon: Icon(Icons.style_rounded, size: 20),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            onPressed: _openSessions,
+            tooltip: 'Conversations',
+            icon: const Icon(Icons.forum_outlined, size: 20),
+          ),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert_rounded, size: 20),
+            onSelected: _onMenuSelected,
+            itemBuilder: (context) => [
+              PopupMenuItem(
+                value: 'provider',
+                child: ListTile(
+                  dense: true,
+                  leading: Icon(
+                      _provider == _providerOnline
+                          ? Icons.cloud_outlined
+                          : Icons.memory_outlined,
+                      size: 20),
+                  title: Text(
+                      'Provider: ${_provider == _providerOnline ? 'Online' : 'Local'}'),
+                ),
+              ),
+              // Always reachable — the online provider settings (add/edit/
+              // remove/provider format/model list) live here.
+              PopupMenuItem(
+                value: 'providers',
+                child: ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.tune, size: 20),
+                  title: Text(_providerStore.activeProvider != null
+                      ? 'LLM: ${_providerStore.activeProvider!.name}'
+                      : 'Configure LLM provider'),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'ctx',
+                child: ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.memory_outlined, size: 20),
+                  title: Text('Local context: $_ctxTokens tokens'),
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'reset',
+                child: ListTile(
+                  dense: true,
+                  leading: Icon(Icons.delete_sweep_outlined),
+                  title: Text('Reset everything'),
+                ),
+              ),
+              // Data attribution (JMnedict / EDRDG, CC BY-SA 4.0) — always
+              // reachable so the license acknowledgment is never hidden.
+              const PopupMenuItem(
+                value: 'about',
+                child: ListTile(
+                  dense: true,
+                  leading: Icon(Icons.info_outline_rounded),
+                  title: Text('About & Sources'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMainContent(ColorScheme cs) {
+    if (!_brainReady) {
+      return _buildModelLoading(cs);
+    }
+
+    if (_messages.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 6),
+            Center(
+              child: ModeBar(
+                mode: _mode,
+                onMode: _onModeSelected,
+                modes: const [ChatMode.free, ChatMode.roleplay],
+              ),
+            ),
+            const SizedBox(height: 8),
+            _buildStatusPill(cs),
+            const Spacer(flex: 2),
+            _buildBottomControls(cs),
+            const SizedBox(height: 8),
+          ],
+        ),
+      );
+    }
+
+    // The most recent user message is always visible — it is what the current
+    // reply answers.
+    ChatMessage? lastUser;
+    for (final m in _messages.reversed) {
+      if (m.isUser) {
+        lastUser = m;
+        break;
+      }
+    }
+    // The most recent assistant reply is what the subtitle card is showing.
+    ChatMessage? lastAssistant;
+    for (final m in _messages.reversed) {
+      if (m.isAssistant) {
+        lastAssistant = m;
+        break;
+      }
+    }
+    final showMainTranslate = lastAssistant != null &&
+        !_awaitingUserTurn &&
+        (hasAnyJapanese(lastAssistant.text) ||
+            _translatedById.containsKey(lastAssistant.id));
+    // Card text is DERIVED from translate state at build time — when this
+    // reply is showing its translation, the card displays the all-English
+    // version; otherwise the original sentences. This is what makes the
+    // chip's flip guaranteed-visible (no mutation needed).
+    final mainCardShowingTranslated = lastAssistant != null &&
+        _showingTranslatedId == lastAssistant.id &&
+        _translatedById[lastAssistant.id] != null;
+    // Text source priority: translated version (flip active) → live subtitle
+    // sentences → the raw reply text (covers loaded sessions / pre-audio
+    // thinking, where _subtitleSentences is still empty).
+    final mainCardSentences = mainCardShowingTranslated
+        ? [_translatedById[lastAssistant.id]!]
+        : (_subtitleSentences.isNotEmpty
+            ? _subtitleSentences
+            : (lastAssistant != null && lastAssistant.text.trim().isNotEmpty
+                ? [lastAssistant.text]
+                : _subtitleSentences));
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 6),
+          Center(
+            child: ModeBar(
+              mode: _mode,
+              onMode: _onModeSelected,
+              modes: const [ChatMode.free, ChatMode.roleplay],
+            ),
+          ),
+          const SizedBox(height: 8),
+          _buildStatusPill(cs),
+          const SizedBox(height: 10),
+          _buildActionRow(cs),
+          const Spacer(flex: 2),
+          if (lastUser != null && !_awaitingUserTurn) ...[
+            Center(
+              child: UserTurnCard(
+                key: ValueKey('user-${lastUser.id}'),
+                text: lastUser.text,
+                structured: lastUser.structured,
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
+          Center(
+            child: ReplySubtitles(
+              sentences: mainCardSentences,
+              maxWidth: MediaQuery.of(context).size.width * 0.72,
+              fontSize: 22,
+              minHeight: 110,
+              lookupEngine: _lookupEngine,
+              onLookup: _handleLookup,
+              onMissedTap: _handleLookupMiss,
+            ),
+          ),
+          if (showMainTranslate) ...[
+            const SizedBox(height: 8),
+            Center(
+              child: _MainTranslateChip(
+                isActive: _showingTranslatedId == lastAssistant.id,
+                isLoading: _translateLoadingId == lastAssistant.id,
+                onTap: () => _toggleMainTranslate(lastAssistant!),
+              ),
+            ),
+          ],
+          const Spacer(flex: 1),
+          if (_cannedReplies.isNotEmpty) ...[
+            Center(
+              child: SuggestedReplies(
+                replies: _cannedReplies,
+                onSelect: _handleSuggestionTap,
+              ),
+            ),
+            const SizedBox(height: 10),
+          ] else if (lastAssistant != null &&
+              lastAssistant.text.trim().isNotEmpty &&
+              !_awaitingUserTurn) ...[
+            Center(
+              child: _HintChip(
+                isLoading: _suggestLoadingId == lastAssistant.id,
+                onTap: _requestSuggestion,
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          _buildBottomControls(cs),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+
+  /// ModeBar segment tapped. Roleplay starts ONLY from here (never detected
+  /// from user input); going back to Free drops the pending roleplay pick.
+  Future<void> _onModeSelected(ChatMode m) async {
+    if (m == _mode) return;
+    if (m == ChatMode.roleplay) {
+      if (!_brainReady || _roleplay.awaitingChoice) return;
+      setState(() => _mode = ChatMode.roleplay);
+      await _startRoleplayMode();
+    } else {
+      _roleplay.cancel();
+      setState(() => _mode = ChatMode.free);
+    }
+  }
+
+  /// User clicked Roleplay: NO LLM — pick a random scenario and reply with the
+  /// pre-prepared intro, spoken like a real partner message.
+  Future<void> _startRoleplayMode() async {
+    final String intro;
+    try {
+      intro = await _roleplay.startRoleplay();
+    } catch (e) {
+      DebugLog.log('RP', 'start failed: $e');
+      if (mounted) {
+        setState(() => _mode = ChatMode.free);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No roleplay scenarios available.'),
+            duration: Duration(seconds: 4),
+          ),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    final introMsg = ChatMessage(role: MessageRole.assistant, text: intro);
+    setState(() {
+      _messages.add(introMsg);
+      _subtitleSentences = SentenceSplitter.split(intro);
+      _cannedReplies = const ["Yes, let's start!"];
+      _speakMode = SpeakMode.playing;
+      _statusText = 'Playing...';
+    });
+    unawaited(_sessionStore.append(StoredTurn(
+      role: 'assistant',
+      text: intro,
+      id: introMsg.id,
+    )));
+    try {
+      await _speech.speakStreamed(intro, onFirstAudio: () {
+        if (!mounted) return;
+        setState(() {
+          _subtitleSentences = SentenceSplitter.split(intro);
+          _speakMode = SpeakMode.playing;
+          _statusText = 'Playing...';
+        });
+      });
+    } catch (e) {
+      DebugLog.log('TTS-ERR', 'roleplay intro: $e');
+    }
+    if (mounted) {
+      setState(() {
+        _speakMode = SpeakMode.idle;
+        _statusText = 'Tap to speak';
+      });
+    }
+  }
+
+  /// The user replied while roleplay was awaiting their choice. Consumed by the
+  /// hidden tool calls; the resulting initiator becomes the REAL first user
+  /// message of the session (sent through the normal master-prompt pipeline).
+  Future<void> _handleRoleplayChoice(String userText) async {
+    if (mounted) {
+      setState(() {
+        _speakMode = SpeakMode.thinking;
+        _statusText = 'Thinking...';
+        _killSuggest();
+      });
+    }
+    RoleplayChoice choice;
+    try {
+      choice = await _roleplay.handleReply(userText);
+    } catch (e) {
+      DebugLog.log('RP', 'choice failed: $e');
+      _roleplay.cancel();
+      if (mounted) {
+        setState(() => _mode = ChatMode.free);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Roleplay could not start.'),
+            duration: Duration(seconds: 4),
+          ),
+        );
+        _resetToIdle();
+      }
+      return;
+    }
+    DebugLog.log('RP',
+        'initiator=«${choice.initiator}» usedSuggested=${choice.usedSuggested}');
+    // Display it as if the user just typed it, then run the real pipeline.
+    await _sendText(choice.initiator);
+  }
+
+  /// Runs the hidden LLM-B suggestion call ON DEMAND (hint button tap).
+  /// Same flipped-context tool as before, just user-triggered like the
+  /// translate toggle: tap → spinner → chip replaces the hint button. The chip
+  /// belongs to the current LLM-A message only — a new turn bumps
+  /// [_suggestEpoch] via [_killSuggest] and discards the in-flight result.
+  Future<void> _requestSuggestion() async {
+    ChatMessage? lastAssistant;
+    for (final m in _messages.reversed) {
+      if (m.isAssistant) {
+        lastAssistant = m;
+        break;
+      }
+    }
+    String? lastUserText;
+    for (final m in _messages.reversed) {
+      if (m.isUser) {
+        lastUserText = m.text;
+        break;
+      }
+    }
+    final assistant = lastAssistant;
+    if (assistant == null || assistant.text.trim().isEmpty) return;
+    if (_cannedReplies.isNotEmpty || _suggestLoadingId != null) return;
+    // Re-read the tool prompt live (edit-live, same as the send path).
+    try {
+      _suggestPrompt = await File('$_referencesDir/suggest.md').readAsString();
+    } catch (_) {}
+    final epoch = _suggestEpoch;
+    final id = assistant.id;
+    final replyText = assistant.text;
+    final userText = lastUserText ?? '';
+    setState(() => _suggestLoadingId = id);
+    try {
+      final line = await suggestNextReply(
+        client: _brain.client,
+        history: _brain.messages,
+        temperature: _brain.client.temperature ?? 0.4,
+        systemPrompt: _suggestPrompt,
+      );
+      if (!mounted || _suggestEpoch != epoch) return;
+      final chip = line ?? _fallbackSuggestion();
+      final chips = dedupeSuggestions(
+        userText: userText,
+        replyText: replyText,
+        chips: [chip],
+      );
+      setState(() {
+        _suggestLoadingId = null;
+        _cannedReplies = chips;
+      });
+    } catch (e) {
+      DebugLog.log('SUGGEST', 'flip tool failed: $e');
+      if (!mounted || _suggestEpoch != epoch) return;
+      final chips = dedupeSuggestions(
+        userText: userText,
+        replyText: replyText,
+        chips: [_fallbackSuggestion()],
+      );
+      setState(() {
+        _suggestLoadingId = null;
+        _cannedReplies = chips;
+      });
+    }
+  }
+
+  /// A suggested-reply chip was tapped: send it through the exact same
+  /// pipeline as spoken input (the chip becomes the user's message).
+  Future<void> _handleSuggestionTap(String text) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    setState(() => _killSuggest());
+    await _sendText(trimmed);
+  }
+
+  /// Row that sits above the speak button with the replay/stop circle and
+  /// the "Tap to see conversation" hint.
+  Widget _buildActionRow(ColorScheme cs) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (_speech.hasReplayAudio) ...[
+          _buildReplayButton(cs),
+          const SizedBox(width: 16),
+        ],
+        GestureDetector(
+          onTap: _toggleHistory,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.chat_bubble_outline_rounded,
+                size: 15,
+                color: cs.primary.withValues(alpha: 0.6),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'Tap to see conversation',
+                style: TextStyle(
+                  color: cs.primary.withValues(alpha: 0.6),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Circular replay/stop toggle for the last reply shown on the main page.
+  Widget _buildReplayButton(ColorScheme cs) {
+    return InkWell(
+      onTap: _handleReplyReplay,
+      customBorder: const CircleBorder(),
+      child: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: cs.primary.withValues(alpha: 0.1),
+          shape: BoxShape.circle,
+        ),
+        child: Icon(
+          _replayingReply ? Icons.stop_rounded : Icons.replay_rounded,
+          size: 22,
+          color: cs.primary,
+        ),
+      ),
+    );
+  }
+
+  /// Plays the saved audio of the last reply (no regeneration).
+  Future<void> _handleReplyReplay() async {
+    if (_replayingReply) {
+      await _speech.stopStreaming();
+      if (mounted) setState(() => _replayingReply = false);
+      return;
+    }
+    if (!_speech.hasReplayAudio) return;
+    setState(() => _replayingReply = true);
+    await _speech.replayLast();
+    if (mounted && _replayingReply) setState(() => _replayingReply = false);
+  }
+
+  /// Bottom controls: the small type-to-talk toggle next to the big speak
+  /// button. The keyboard toggle is enabled only while the button is idle
+  /// (the user's turn); it opens the text field + airplane send button.
+  Widget _buildBottomControls(ColorScheme cs) {
+    final textEnabled = _speakMode == SpeakMode.idle;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (_textInputOpen) ...[
+          _buildTextInput(cs),
+          const SizedBox(height: 6),
+        ],
+        Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                onPressed: textEnabled
+                    ? () {
+                        setState(() => _textInputOpen = !_textInputOpen);
+                        if (_textInputOpen) {
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted) _inputFocus.requestFocus();
+                          });
+                        }
+                      }
+                    : null,
+                tooltip: textEnabled
+                    ? (_textInputOpen ? 'Close text input' : 'Type instead of speaking')
+                    : 'Text input is disabled while the AI is busy',
+                iconSize: 22,
+                icon: Icon(
+                  _textInputOpen
+                      ? Icons.keyboard_alt_outlined
+                      : Icons.keyboard_outlined,
+                  color: textEnabled
+                      ? cs.primary
+                      : cs.outline.withValues(alpha: 0.35),
+                ),
+              ),
+              const SizedBox(width: 10),
+              SpeakButton(
+                mode: _speakMode,
+                onTap: _handleTap,
+                size: 104,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The type-to-talk field + airplane send button.
+  Widget _buildTextInput(ColorScheme cs) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 4, 6, 4),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: cs.outline.withValues(alpha: 0.25)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _inputController,
+              focusNode: _inputFocus,
+              textInputAction: TextInputAction.send,
+              onSubmitted: (_) => _submitText(),
+              style: const TextStyle(fontSize: 15),
+              decoration: const InputDecoration(
+                hintText: 'Type your reply…',
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: EdgeInsets.symmetric(vertical: 12),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          IconButton.filled(
+            onPressed: _submitText,
+            tooltip: 'Send',
+            icon: const Icon(Icons.send_rounded, size: 20),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _submitText() {
+    final text = _inputController.text.trim();
+    if (text.isEmpty) return;
+    unawaited(_sendText(text));
+  }
+
+  Widget _buildModelLoading(ColorScheme cs) {
+    // Special loading state: the big speak button is visible but disabled and
+    // dimmed. Only the app bar (settings) remains usable, so a model that
+    // never loads can always be switched away from.
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Column(
+        children: [
+          const SizedBox(height: 6),
+          _buildStatusPill(cs),
+          const Spacer(flex: 2),
+          Opacity(
+            opacity: 0.45,
+            child: SpeakButton(
+              mode: SpeakMode.idle,
+              onTap: () {}, // disabled: _brainReady guards recording
+              size: 112,
+            ),
+          ),
+          const Spacer(flex: 1),
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(
+                    width: 26,
+                    height: 26,
+                    child: CircularProgressIndicator(strokeWidth: 3),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    _modelLoadStatus,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: cs.onSurface,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'AI is warming up. Settings stay available — switch the '
+                    'provider if you like.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: cs.outline.withValues(alpha: 0.75),
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const Spacer(flex: 1),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatusPill(ColorScheme cs) {
+    Color bg;
+    IconData icon;
+    Color fg;
+    switch (_speakMode) {
+      case SpeakMode.recording:
+        bg = const Color(0xFFEF4444).withValues(alpha: 0.08);
+        icon = Icons.mic_rounded;
+        fg = const Color(0xFFEF4444);
+        break;
+      case SpeakMode.thinking:
+        bg = const Color(0xFF4F46E5).withValues(alpha: 0.08);
+        icon = Icons.psychology_alt_rounded;
+        fg = const Color(0xFF4F46E5);
+        break;
+      case SpeakMode.playing:
+        bg = const Color(0xFF10B981).withValues(alpha: 0.08);
+        icon = Icons.volume_up_rounded;
+        fg = const Color(0xFF10B981);
+        break;
+      default:
+        bg = const Color(0xFFF3F4F6);
+        icon = Icons.touch_app_rounded;
+        fg = const Color(0xFF718096);
+    }
+
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(100),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15, color: fg),
+            const SizedBox(width: 6),
+            Text(
+              _statusText,
+              style: TextStyle(
+                color: fg,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Hint button under the MAIN reply card (where the suggestion chip used to
+/// appear automatically). Tap → spinner while the hidden LLM-B call runs →
+/// the suggestion chip replaces this button. A new turn bumps [_suggestEpoch]
+/// so the next round starts back at this button; the chip is only ever shown
+/// for the LLM-A message it was requested for.
+class _HintChip extends StatelessWidget {
+  const _HintChip({
+    required this.isLoading,
+    required this.onTap,
+  });
+
+  final bool isLoading;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    const color = Color(0xFFD97706);
+    return GestureDetector(
+      onTap: isLoading ? null : onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(100),
+          color: color.withValues(alpha: 0.1),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (isLoading)
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: color,
+                ),
+              )
+            else
+              Icon(
+                Icons.lightbulb_outline_rounded,
+                size: 15,
+                color: color,
+              ),
+            const SizedBox(width: 6),
+            Text(
+              isLoading ? 'Thinking…' : 'Hint',
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Labeled translate toggle under the MAIN reply card (the LLM-A text the
+/// user reads while chatting). First tap: runs the hidden LLM-C call and
+/// swaps the card to the all-English text; tap again → back to the original.
+/// VISUAL ONLY — TTS/context are never touched. Shown only when the reply
+/// contains Japanese (app-side detection).
+class _MainTranslateChip extends StatelessWidget {
+  const _MainTranslateChip({
+    required this.isActive,
+    required this.isLoading,
+    required this.onTap,
+  });
+
+  final bool isActive;
+  final bool isLoading;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color =
+        isActive ? const Color(0xFF10B981) : const Color(0xFF4F46E5);
+    return GestureDetector(
+      onTap: isLoading ? null : onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(100),
+          color: color.withValues(alpha: 0.1),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (isLoading)
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: color,
+                ),
+              )
+            else
+              Icon(
+                isActive ? Icons.translate_rounded : Icons.translate_outlined,
+                size: 15,
+                color: color,
+              ),
+            const SizedBox(width: 6),
+            Text(
+              isActive ? 'Show original' : 'Translate to English',
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

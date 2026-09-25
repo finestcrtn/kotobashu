@@ -1,0 +1,173 @@
+// SQLite store for SRS cards (Phase 12).
+// Uses sqlite3 dart:ffi — same dep as dictionary_store, WAL mode.
+library;
+
+import 'package:sqlite3/sqlite3.dart';
+
+import 'srs_card.dart';
+
+class SrsStore {
+  SrsStore._(this._db);
+  final Database _db;
+
+  static SrsStore open(String path) {
+    final db = sqlite3.open(path);
+    db.execute('PRAGMA journal_mode = WAL;');
+    db.execute('PRAGMA synchronous = NORMAL;');
+    _createSchema(db);
+    return SrsStore._(db);
+  }
+
+  static void _createSchema(Database db) {
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS decks(
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS deck_config(
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        new_per_day INTEGER NOT NULL DEFAULT 20,
+        reviews_per_day INTEGER NOT NULL DEFAULT 200,
+        learn_steps TEXT NOT NULL DEFAULT '[1,10]',
+        relearn_steps TEXT NOT NULL DEFAULT '[10]',
+        graduating_good INTEGER NOT NULL DEFAULT 1,
+        graduating_easy INTEGER NOT NULL DEFAULT 4,
+        initial_ease REAL NOT NULL DEFAULT 2.5,
+        easy_multiplier REAL NOT NULL DEFAULT 1.3,
+        hard_multiplier REAL NOT NULL DEFAULT 1.2,
+        lapse_multiplier REAL NOT NULL DEFAULT 0.0,
+        interval_multiplier REAL NOT NULL DEFAULT 1.0,
+        maximum_interval INTEGER NOT NULL DEFAULT 36500,
+        minimum_lapse INTEGER NOT NULL DEFAULT 1,
+        leech_threshold INTEGER NOT NULL DEFAULT 8
+      );
+      CREATE TABLE IF NOT EXISTS cards(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        expression TEXT NOT NULL,
+        reading TEXT NOT NULL,
+        glosses_json TEXT NOT NULL DEFAULT '',
+        context_sentence TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        due INTEGER NOT NULL,
+        state INTEGER NOT NULL DEFAULT 0,
+        interval_days INTEGER NOT NULL DEFAULT 0,
+        ease REAL NOT NULL DEFAULT 2.5,
+        reps INTEGER NOT NULL DEFAULT 0,
+        lapses INTEGER NOT NULL DEFAULT 0,
+        remaining_steps INTEGER NOT NULL DEFAULT 0,
+        deck_id INTEGER NOT NULL DEFAULT 1,
+        custom_data TEXT NOT NULL DEFAULT ''
+      );
+      CREATE INDEX IF NOT EXISTS idx_cards_due ON cards(due);
+      CREATE INDEX IF NOT EXISTS idx_cards_state ON cards(state);
+      CREATE INDEX IF NOT EXISTS idx_cards_expression ON cards(expression);
+    ''');
+    // seed default deck + config if missing
+    final hasDeck = db.select('SELECT COUNT(*) as n FROM decks').first['n'] as int;
+    if (hasDeck == 0) {
+      db.execute("INSERT INTO decks(id, name) VALUES (1, 'Default')");
+    }
+    final hasCfg = db.select('SELECT COUNT(*) as n FROM deck_config').first['n'] as int;
+    if (hasCfg == 0) {
+      db.execute('INSERT INTO deck_config(id) VALUES (1)');
+    }
+  }
+
+  int insertCard({
+    required String expression,
+    required String reading,
+    required String glossesJson,
+    required String contextSentence,
+    required int nowMs,
+  }) {
+    final stmt = _db.prepare(
+        'INSERT INTO cards(expression, reading, glosses_json, context_sentence, created_at, due, state, interval_days, ease, reps, lapses, remaining_steps, deck_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
+    try {
+      // new card: due = now (available immediately), state=new, remaining = learnSteps.length
+      // For now use 2 steps (1,10) -> remaining 2
+      stmt.execute([
+        expression,
+        reading,
+        glossesJson,
+        contextSentence,
+        nowMs,
+        nowMs,
+        SrsCardState.newCard.index,
+        0,
+        2.5,
+        0,
+        0,
+        2,
+        1,
+      ]);
+      return _db.lastInsertRowId;
+    } finally {
+      stmt.dispose();
+    }
+  }
+
+  SrsCard? findByExpression(String expression) {
+    final rs = _db.select('SELECT * FROM cards WHERE expression = ? LIMIT 1', [expression]);
+    if (rs.isEmpty) return null;
+    return SrsCard.fromRow(rs.first);
+  }
+
+  List<SrsCard> allCards() {
+    final rs = _db.select('SELECT * FROM cards ORDER BY created_at DESC');
+    return rs.map((r) => SrsCard.fromRow(r)).toList();
+  }
+
+  /// Cards due for review/learn (due <= now) — excludes new? new also due==now, so they appear too.
+  /// Caller splits by state.
+  List<SrsCard> dueCards(int nowMs, {int limit = 200}) {
+    final rs = _db.select(
+        'SELECT * FROM cards WHERE due <= ? AND state != ? ORDER BY due ASC, id ASC LIMIT ?',
+        [nowMs, SrsCardState.newCard.index, limit]);
+    return rs.map((r) => SrsCard.fromRow(r)).toList();
+  }
+
+  List<SrsCard> dueReviewCards(int nowMs, {int limit = 200}) {
+    final rs = _db.select(
+        'SELECT * FROM cards WHERE due <= ? AND state = ? ORDER BY due ASC, id ASC LIMIT ?',
+        [nowMs, SrsCardState.review.index, limit]);
+    return rs.map((r) => SrsCard.fromRow(r)).toList();
+  }
+
+  List<SrsCard> learnCards({int limit = 200}) {
+    final rs = _db.select(
+        'SELECT * FROM cards WHERE state IN (?,?) ORDER BY due ASC, id ASC LIMIT ?',
+        [SrsCardState.learning.index, SrsCardState.relearning.index, limit]);
+    return rs.map((r) => SrsCard.fromRow(r)).toList();
+  }
+
+  List<SrsCard> newCards({int limit = 20}) {
+    final rs = _db.select('SELECT * FROM cards WHERE state = ? ORDER BY created_at ASC, id ASC LIMIT ?',
+        [SrsCardState.newCard.index, limit]);
+    return rs.map((r) => SrsCard.fromRow(r)).toList();
+  }
+
+  /// Counts: new / learn / due (review+relearning)
+  ({int newCount, int learnCount, int dueCount}) counts(int nowMs) {
+    final newN = _db.select('SELECT COUNT(*) as n FROM cards WHERE state = ?', [SrsCardState.newCard.index]).first['n'] as int;
+    final learnN = _db.select('SELECT COUNT(*) as n FROM cards WHERE state IN (?,?)', [SrsCardState.learning.index, SrsCardState.relearning.index]).first['n'] as int;
+    final dueN = _db.select('SELECT COUNT(*) as n FROM cards WHERE state = ? AND due <= ?', [SrsCardState.review.index, nowMs]).first['n'] as int;
+    return (newCount: newN, learnCount: learnN, dueCount: dueN);
+  }
+
+  void updateCard(SrsCard card) {
+    _db.execute(
+        'UPDATE cards SET glosses_json=?, context_sentence=?, due=?, state=?, interval_days=?, ease=?, reps=?, lapses=?, remaining_steps=? WHERE id=?',
+        [card.glossesJson, card.contextSentence, card.due, card.state.index, card.interval, card.ease, card.reps, card.lapses, card.remainingSteps, card.id]);
+  }
+
+  void deleteCard(int id) {
+    _db.execute('DELETE FROM cards WHERE id=?', [id]);
+  }
+
+  int get totalCount {
+    final rs = _db.select('SELECT COUNT(*) as n FROM cards');
+    return rs.first['n'] as int;
+  }
+
+  void close() => _db.dispose();
+}
