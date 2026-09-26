@@ -30,17 +30,31 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  testWidgets('app bar: one hamburger, no per-destination icons, no history '
-      'button', (tester) async {
+  testWidgets('left rail is always visible: hamburger + the three icons',
+      (tester) async {
     await pumpPage(tester);
 
+    // The minimized rail: everything reachable WITHOUT opening anything.
     expect(find.byIcon(Icons.menu_rounded), findsOneWidget);
-    // Moved into the drawer.
-    expect(find.byIcon(Icons.style_rounded), findsNothing);
-    expect(find.byIcon(Icons.spellcheck_rounded), findsNothing);
-    expect(find.byIcon(Icons.forum_outlined), findsNothing);
-    // The old top-left history button is gone; the centre hint replaces it.
+    expect(find.byIcon(Icons.style_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.spellcheck_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.forum_outlined), findsOneWidget);
+    // A narrow vertical strip, not a row inside the app bar.
+    expect(tester.getSize(find.byKey(const ValueKey('left-rail'))).width,
+        lessThan(80));
+    // The old top-left history button is still gone.
     expect(find.byIcon(Icons.chat_bubble_outline_rounded), findsNothing);
+  });
+
+  testWidgets('rail icons act directly without opening the drawer first',
+      (tester) async {
+    await pumpPage(tester);
+    // Tapping "Chats" on the rail opens the drawer already on the chats page.
+    await tester.tap(find.byIcon(Icons.forum_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('New chat'), findsOneWidget);
+    expect(find.text('Reset everything'), findsOneWidget);
   });
 
   testWidgets('drawer lists Cards, Mistakes and Chats with labels',

@@ -1638,37 +1638,46 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
           ),
         ),
         child: SafeArea(
-          child: Stack(
+          child: Row(
             children: [
-              Column(
-                children: [
-                  _buildAppBar(cs),
-                  Expanded(child: _buildMainContent(cs)),
-                  const SizedBox(height: 10),
-                ],
-              ),
-              if (_showHistory)
-                SlideTransition(
-                  position: _historySlide,
-                  child: GestureDetector(
-                    onVerticalDragEnd: (d) {
-                      if (d.primaryVelocity != null && d.primaryVelocity! > 300) {
-                        _toggleHistory();
-                      }
-                    },
-                    child: ChatHistoryView(
-                      messages: _messages,
-                      onReplay: _handleReplay,
-                      onClose: _toggleHistory,
-                      replayingMessageId: _replayingMessageId,
-                      replayLoading: _replayLoading,
-                      translatedById: _translatedById,
-                      showingTranslatedId: _showingTranslatedId,
-                      translateLoadingId: _translateLoadingId,
-                      onTranslateToggle: _toggleTranslate,
+              // Minimized nav, always visible on the left.
+              _buildLeftRail(cs),
+              Expanded(
+                child: Stack(
+                  children: [
+                    Column(
+                      children: [
+                        _buildAppBar(cs),
+                        Expanded(child: _buildMainContent(cs)),
+                        const SizedBox(height: 10),
+                      ],
                     ),
-                  ),
+                    if (_showHistory)
+                      SlideTransition(
+                        position: _historySlide,
+                        child: GestureDetector(
+                          onVerticalDragEnd: (d) {
+                            if (d.primaryVelocity != null &&
+                                d.primaryVelocity! > 300) {
+                              _toggleHistory();
+                            }
+                          },
+                          child: ChatHistoryView(
+                            messages: _messages,
+                            onReplay: _handleReplay,
+                            onClose: _toggleHistory,
+                            replayingMessageId: _replayingMessageId,
+                            replayLoading: _replayLoading,
+                            translatedById: _translatedById,
+                            showingTranslatedId: _showingTranslatedId,
+                            translateLoadingId: _translateLoadingId,
+                            onTranslateToggle: _toggleTranslate,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
+              ),
             ],
           ),
         ),
@@ -1777,15 +1786,28 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
           ],
         ),
         const Divider(height: 1),
-        ListTile(
-          leading: const Icon(Icons.add_comment_outlined, size: 22),
-          title: const Text(
-            'New chat',
-            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-          ),
-          onTap: () {
-            _closeDrawer();
-            _resetSession();
+        // Same rule as the main-page button: nothing to leave in an empty chat.
+        Builder(
+          builder: (context) {
+            final canStartChat = _messages.isNotEmpty;
+            final color =
+                canStartChat ? null : cs.outline.withValues(alpha: 0.45);
+            return ListTile(
+              enabled: canStartChat,
+              leading: Icon(Icons.add_comment_outlined,
+                  size: 22, color: color ?? cs.primary),
+              title: Text(
+                'New chat',
+                style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 15,
+                    color: color),
+              ),
+              onTap: () {
+                _closeDrawer();
+                _resetSession();
+              },
+            );
           },
         ),
         const Divider(height: 1),
@@ -1860,21 +1882,63 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     }
   }
 
-  Widget _buildAppBar(ColorScheme cs) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-      child: Row(
+  /// Always-visible vertical icon rail pinned to the left edge: the hamburger
+  /// (which opens the labelled side menu) plus the three destinations, which
+  /// can be tapped directly WITHOUT opening anything. This is the "minimized"
+  /// form of the drawer — the drawer is the expanded form with labels.
+  Widget _buildLeftRail(ColorScheme cs) {
+    return Container(
+      key: const ValueKey('left-rail'),
+      width: 52,
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.6),
+        border: Border(
+          right: BorderSide(color: cs.outline.withValues(alpha: 0.12)),
+        ),
+      ),
+      child: Column(
         children: [
-          // One hamburger opens the left drawer (Cards / Mistakes / Chats).
-          // The old per-destination icons and the top-left history button are
-          // gone: history is reached from the centred "Tap to see messages"
-          // hint, which is the same affordance without a duplicate.
+          const SizedBox(height: 6),
           IconButton(
             onPressed: _openDrawer,
             tooltip: 'Menu',
             icon: const Icon(Icons.menu_rounded, size: 22),
           ),
-          const SizedBox(width: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            child: Divider(height: 1, color: cs.outline.withValues(alpha: 0.15)),
+          ),
+          _railItem(cs, Icons.style_rounded, 'Cards', _openSrs),
+          _railItem(cs, Icons.spellcheck_rounded, 'Mistakes', _openMistakes),
+          _railItem(cs, Icons.forum_outlined, 'Chats', () {
+            // Direct tap: open the drawer straight onto the chats page.
+            setState(() => _drawerShowsChats = true);
+            _openDrawer();
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _railItem(ColorScheme cs, IconData icon, String label, VoidCallback onTap) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: IconButton(
+        onPressed: onTap,
+        tooltip: label,
+        iconSize: 20,
+        icon: Icon(icon, color: cs.primary),
+      ),
+    );
+  }
+
+  Widget _buildAppBar(ColorScheme cs) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 16, 4),
+      child: Row(
+        children: [
+          // The hamburger lives in the left rail now, so the app bar carries
+          // only the title and the overflow menu.
           Text(
             'Kotoba',
             style: TextStyle(
@@ -2467,12 +2531,25 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
               ),
               const SizedBox(width: 10),
               // Mirror of the type button: starting a fresh chat is one tap
-              // from the main page, no menu needed.
-              IconButton(
-                onPressed: _resetSession,
-                tooltip: 'New chat',
-                iconSize: 22,
-                icon: Icon(Icons.add_comment_outlined, color: cs.primary),
+              // from the main page, no menu needed. Disabled in an empty chat —
+              // there is nothing to leave, so tapping it would look broken.
+              Builder(
+                builder: (context) {
+                  final canStartChat = _messages.isNotEmpty;
+                  return IconButton(
+                    onPressed: canStartChat ? _resetSession : null,
+                    tooltip: canStartChat
+                        ? 'New chat'
+                        : 'Already in a new chat',
+                    iconSize: 22,
+                    icon: Icon(
+                      Icons.add_comment_outlined,
+                      color: canStartChat
+                          ? cs.primary
+                          : cs.outline.withValues(alpha: 0.35),
+                    ),
+                  );
+                },
               ),
             ],
           ),
