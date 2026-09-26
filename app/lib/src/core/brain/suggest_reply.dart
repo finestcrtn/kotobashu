@@ -73,6 +73,7 @@ Future<String?> suggestNextReply({
   required List<Map<String, dynamic>> history,
   required double temperature,
   required String systemPrompt,
+  CancelToken? cancelToken,
 }) async {
   if (history.isEmpty) return null;
   final sys = systemPrompt.trim().isEmpty ? suggestPrompt : systemPrompt;
@@ -86,19 +87,25 @@ Future<String?> suggestNextReply({
   DebugLog.log('SUGGEST-SYS', 'chars=${sys.length}\n$sys');
   DebugLog.log('SUGGEST-REQ',
       'flipped=${flipped.length} (history=${history.length})\n${flipped.map((m) => '[${m['role']}] ${m['content']}').join('\n')}');
-  final saved = client.temperature;
-  client.temperature = temperature;
   try {
-    final raw = await client.chatCompletion(messages: messages, stream: false);
+    // Per-call temperature (no shared-state mutation), cancellable like the
+    // other two hidden tools.
+    final raw = await client.chatCompletion(
+      messages: messages,
+      stream: false,
+      temperature: temperature,
+      cancelToken: cancelToken,
+    );
     DebugLog.log('SUGGEST-RAW', 'chars=${raw.length}\n$raw');
     final chip = cleanSuggestion(raw, lastAssistantLine: _lastContent(history));
     DebugLog.log('SUGGEST-CHIP', chip == null ? 'null (unusable → pool fallback)' : '«$chip»');
     return chip;
+  } on LlmCancelledException {
+    DebugLog.log('SUGGEST-CHIP', 'null (cancelled)');
+    return null;
   } catch (_) {
     DebugLog.log('SUGGEST-CHIP', 'null (call failed → pool fallback)');
     return null;
-  } finally {
-    client.temperature = saved;
   }
 }
 

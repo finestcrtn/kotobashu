@@ -29,6 +29,9 @@ class _ScriptedClient extends LlmClient {
     required List<Map<String, dynamic>> messages,
     bool stream = true,
     String? modelOverride,
+    double? temperature,
+    int? maxTokens,
+    CancelToken? cancelToken,
   }) async {
     sentMessages.add(messages);
     final i = calls < replies.length ? calls : replies.length - 1;

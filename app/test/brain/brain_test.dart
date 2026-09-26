@@ -28,6 +28,9 @@ class FakeClient extends LlmClient {
     required List<Map<String, dynamic>> messages,
     bool stream = true,
     String? modelOverride,
+    double? temperature,
+    int? maxTokens,
+    CancelToken? cancelToken,
   }) async {
     calls.add(messages);
     return 'bare';

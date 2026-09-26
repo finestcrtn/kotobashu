@@ -41,6 +41,8 @@ Future<String?> translateToEnglish({
   required LlmClient client,
   required String message,
   required String systemPrompt,
+  double temperature = 0.1,
+  CancelToken? cancelToken,
 }) async {
   // App-side skip: no Japanese → no LLM call at all (nothing to translate).
   if (message.trim().isEmpty || !hasAnyJapanese(message)) return null;
@@ -56,23 +58,26 @@ Future<String?> translateToEnglish({
   DebugLog.log('TRANSLATE-SYS', 'chars=${sys.length}');
   DebugLog.log('TRANSLATE-REQ', 'chars=${message.length}\n$message');
 
-  final saved = client.temperature;
-  // Translation is deterministic — keep it cold so it cannot drift.
-  client.temperature = 0.1;
   try {
+    // Translation is deterministic — keep it cold so it cannot drift. Passed
+    // per call so the shared client.temperature is never mutated (used to race
+    // the main reply's sampling).
     final raw = await client.chatCompletion(
       messages: messages,
       stream: false,
+      temperature: temperature,
+      cancelToken: cancelToken,
     );
     DebugLog.log('TRANSLATE-RAW', 'chars=${raw.length}\n$raw');
     final out = _clean(raw, original: message);
     DebugLog.log('TRANSLATE-OUT', out == null ? 'null (keep original)' : '«$out»');
     return out;
+  } on LlmCancelledException {
+    DebugLog.log('TRANSLATE', 'cancelled');
+    return null;
   } catch (e) {
     DebugLog.log('TRANSLATE', 'call failed: $e');
     return null;
-  } finally {
-    client.temperature = saved;
   }
 }
 

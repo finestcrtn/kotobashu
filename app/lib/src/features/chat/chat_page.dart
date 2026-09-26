@@ -26,6 +26,7 @@ import '../../core/brain/roleplay/scenario.dart';
 import '../../core/brain/session/session_store.dart';
 import '../../core/brain/correct_reply.dart';
 import '../../core/brain/suggest_reply.dart';
+import '../../core/brain/tool_harness.dart';
 import '../../core/brain/translate_reply.dart';
 import '../../core/text/diff_words.dart';
 import '../../core/brain/warmup.dart';
@@ -101,9 +102,14 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// Falls back to the seed.
   String _correctPrompt = correctPrompt;
 
-  /// Epoch guard for in-flight LLM-D correction calls: bumped whenever a new
-  /// user turn starts so a stale correction never lands on the wrong bubble.
-  int _correctEpoch = 0;
+  /// Lifecycle owner for the three hidden, per-turn tool calls (LLM-B chips,
+  /// LLM-C translate, LLM-D corrections). One generation counter + one abort
+  /// registry for all of them: [ToolHarness.cancelAll] invalidates every
+  /// in-flight result AND aborts the HTTP requests, so a tool the user has moved
+  /// past neither repaints stale UI nor keeps the server busy behind the next
+  /// message. Fired at every turn boundary — new message, STT start, chip tap,
+  /// reset everything, new session, session switch, dispose.
+  final ToolHarness _tools = ToolHarness();
 
   /// LLM-C translate results keyed by assistant message id. The swap it drives
   /// is PURELY VISUAL — it never enters the session/brain context and never
@@ -117,19 +123,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// Id of the message whose hidden translate call is in flight.
   String? _translateLoadingId;
 
-  /// Bumped at every kill seam (STT start, typed new user message, reset, new
-  /// session) so an in-flight translate result is discarded — same epoch
-  /// mechanism as the LLM-B suggestion flip.
-  int _translateEpoch = 0;
-
   /// Manual hint (LLM-B suggestion on demand): id of the message whose hint
   /// call is in flight (null → idle). The chip itself lives in
   /// [_cannedReplies] and is only ever populated by [_requestSuggestion].
   String? _suggestLoadingId;
-
-  /// Bumped at every kill seam (same seams as translate) so an in-flight
-  /// hint result is discarded when a new turn starts.
-  int _suggestEpoch = 0;
 
   /// Phase 11 word-lookup (Yomitan-style). The dictionary store is opened once
   /// on a background isolate (first run imports the JMnedict zip into SQLite)
@@ -637,6 +634,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    // Abort any in-flight hidden tool before the client/socket goes away.
+    _tools.cancelAll();
     _lookupOverlay?.remove();
     _inputController.dispose();
     _inputFocus.dispose();
@@ -745,11 +744,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
 
     // Fresh turn: the previous reply's chips + subtitles belong to the turn
     // that just ended — take them down (hint button returns for the new turn).
+    // _killSuggest/_killTranslate both cancel ALL in-flight hidden tools
+    // (LLM-B/C/D) — result invalidated AND request aborted.
     _killSuggest();
     _subtitleSentences = const [];
     _replyEpoch++;
-    // A new user turn invalidates any in-flight LLM-D correction.
-    _correctEpoch++;
     // Kill the visual-only translate state + any in-flight LLM-C call — same
     // seam as the chips: the user is starting a new turn.
     _killTranslate();
@@ -843,11 +842,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       if (!hidden && addedUserMsg != null) {
         final userMsgId = addedUserMsg!.id;
         final userText = trimmed;
-        final epoch = _correctEpoch;
+        final gen = _tools.generation;
         unawaited(_checkCorrection(
           userMsgId: userMsgId,
           userText: userText,
-          epoch: epoch,
+          generation: gen,
         ));
       }
     }
@@ -985,7 +984,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// STT start, a newly typed user message, reset, and new session. Mutates
   /// fields only — call inside an existing setState (or a new one) as needed.
   void _killTranslate() {
-    _translateEpoch++;
+    // Kills ALL hidden tools, not just translate: every seam that calls this is
+    // a turn boundary, and the server has one generation slot, so an abandoned
+    // tool call would otherwise sit in front of the user's next message.
+    _tools.cancelAll();
     _showingTranslatedId = null;
     _translateLoadingId = null;
     _translatedById.clear();
@@ -997,7 +999,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// always starts back at the hint button — a chip is only ever visible for
   /// the LLM-A message it was explicitly requested for.
   void _killSuggest() {
-    _suggestEpoch++;
+    _tools.cancelAll();
     _suggestLoadingId = null;
     _cannedReplies = const [];
   }
@@ -1147,14 +1149,21 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     }
     // App-side skip: no Japanese characters → nothing to translate, no call.
     if (!hasAnyJapanese(message.text)) return;
-    final epoch = _translateEpoch;
+    final gen = _tools.generation;
     setState(() => _translateLoadingId = id);
-    final translated = await translateToEnglish(
-      client: _brain.client,
-      message: message.text,
-      systemPrompt: _translatePrompt,
-    );
-    if (!mounted || _translateEpoch != epoch) return;
+    final token = _tools.start();
+    final String? translated;
+    try {
+      translated = await translateToEnglish(
+        client: _brain.client,
+        message: message.text,
+        systemPrompt: _translatePrompt,
+        cancelToken: token,
+      );
+    } finally {
+      _tools.done(token);
+    }
+    if (!mounted || _tools.isStale(gen)) return;
     setState(() {
       _translateLoadingId = null;
       if (translated != null) {
@@ -1328,6 +1337,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
           _subtitleSentences = const [];
           _awaitingUserTurn = false;
           _textInputOpen = false;
+          // Reset-everything also retires the translate tool: it used to
+          // survive a full wipe.
+          _killTranslate();
         });
         _historyAnimCtrl.reverse();
       }
@@ -1651,13 +1663,17 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         }
       }
       setState(() {
+        // Switching sessions retires every hidden tool. This seam used to clear
+        // the chip list WITHOUT bumping the suggestion guard, so an in-flight
+        // LLM-B from the OLD conversation could land a chip over the NEW one.
+        _killSuggest();
+        _killTranslate();
         _mode = ChatMode.free;
         _messages
           ..clear()
           ..addAll(msgs);
         _showHistory = false;
         _replayingReply = false;
-        _cannedReplies = const [];
         _subtitleSentences = lastAssistant?.sentences ?? const [];
         _awaitingUserTurn = false;
         _textInputOpen = false;
@@ -2090,19 +2106,21 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     try {
       _suggestPrompt = await File('$_referencesDir/suggest.md').readAsString();
     } catch (_) {}
-    final epoch = _suggestEpoch;
+    final gen = _tools.generation;
     final id = assistant.id;
     final replyText = assistant.text;
     final userText = lastUserText ?? '';
     setState(() => _suggestLoadingId = id);
+    final token = _tools.start();
     try {
       final line = await suggestNextReply(
         client: _brain.client,
         history: _brain.messages,
         temperature: _brain.client.temperature ?? 0.4,
         systemPrompt: _suggestPrompt,
+        cancelToken: token,
       );
-      if (!mounted || _suggestEpoch != epoch) return;
+      if (!mounted || _tools.isStale(gen)) return;
       final chip = line ?? _fallbackSuggestion();
       final chips = dedupeSuggestions(
         userText: userText,
@@ -2115,7 +2133,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       });
     } catch (e) {
       DebugLog.log('SUGGEST', 'flip tool failed: $e');
-      if (!mounted || _suggestEpoch != epoch) return;
+      if (!mounted || _tools.isStale(gen)) return;
       final chips = dedupeSuggestions(
         userText: userText,
         replyText: replyText,
@@ -2125,6 +2143,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         _suggestLoadingId = null;
         _cannedReplies = chips;
       });
+    } finally {
+      _tools.done(token);
     }
   }
 
@@ -2152,14 +2172,21 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   Future<void> _checkCorrection({
     required String userMsgId,
     required String userText,
-    required int epoch,
+    required int generation,
   }) async {
-    final result = await correctUserMessage(
-      client: _brain.client,
-      message: userText,
-      systemPrompt: _correctPrompt,
-    );
-    if (!mounted || _correctEpoch != epoch || result == null) return;
+    final token = _tools.start();
+    final CorrectionResult? result;
+    try {
+      result = await correctUserMessage(
+        client: _brain.client,
+        message: userText,
+        systemPrompt: _correctPrompt,
+        cancelToken: token,
+      );
+    } finally {
+      _tools.done(token);
+    }
+    if (!mounted || _tools.isStale(generation) || result == null) return;
     final idx = _messages.indexWhere((m) => m.id == userMsgId);
     if (idx < 0) return;
     final msg = _messages[idx];

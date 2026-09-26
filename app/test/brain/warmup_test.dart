@@ -13,6 +13,9 @@ class _RecordingClient extends LlmClient {
     required List<Map<String, dynamic>> messages,
     bool stream = true,
     String? modelOverride,
+    double? temperature,
+    int? maxTokens,
+    CancelToken? cancelToken,
   }) async {
     completionCalls.add(messages);
     if (fail) throw ProviderError(500, 'warmup boom');

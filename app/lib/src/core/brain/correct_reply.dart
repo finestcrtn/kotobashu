@@ -68,6 +68,7 @@ Future<CorrectionResult?> correctUserMessage({
   required String message,
   required String systemPrompt,
   double temperature = 0.2,
+  CancelToken? cancelToken,
 }) async {
   // App-side skip: empty or no Japanese → no LLM call at all.
   if (message.trim().isEmpty || !hasAnyJapanese(message)) return null;
@@ -83,23 +84,27 @@ Future<CorrectionResult?> correctUserMessage({
   DebugLog.log('CORRECT-SYS', 'chars=${sys.length}');
   DebugLog.log('CORRECT-REQ', '«$message»');
 
-  final saved = client.temperature;
-  client.temperature = temperature;
   try {
+    // Per-call temperature: the tool no longer mutates the shared
+    // client.temperature, so it cannot race the main reply's sampling.
     final raw = (await client.chatCompletion(
       messages: messages,
       stream: false,
+      temperature: temperature,
+      cancelToken: cancelToken,
     ))
         .trim();
     DebugLog.log('CORRECT-RAW', '«$raw»');
     final parsed = parseCorrectionJson(raw);
     DebugLog.log('CORRECT-OUT', parsed == null ? 'null (skip visual)' : '$parsed');
     return parsed;
+  } on LlmCancelledException {
+    // Retired at a turn boundary — expected, not an error.
+    DebugLog.log('CORRECT', 'cancelled');
+    return null;
   } catch (e) {
     DebugLog.log('CORRECT', 'call failed: $e');
     return null;
-  } finally {
-    client.temperature = saved;
   }
 }
 

@@ -16,6 +16,9 @@ class _TranslateClient extends LlmClient {
     required List<Map<String, dynamic>> messages,
     bool stream = true,
     String? modelOverride,
+    double? temperature,
+    int? maxTokens,
+    CancelToken? cancelToken,
   }) async {
     calls.add(messages);
     if (throwOnCall) throw StateError('translate boom');

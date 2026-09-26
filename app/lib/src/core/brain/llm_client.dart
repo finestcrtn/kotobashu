@@ -143,6 +143,48 @@ class _SurrogateSafe {
   }
 }
 
+/// Thrown when a call is cancelled through its [CancelToken]. NOT a failure:
+/// callers (the hidden tools) return quietly and the request is never retried.
+class LlmCancelledException implements Exception {
+  const LlmCancelledException();
+  @override
+  String toString() => 'LlmCancelledException';
+}
+
+/// Cancellation handle for one in-flight [LlmClient] call.
+///
+/// [cancel] aborts the underlying HTTP request, which makes the server drop the
+/// task and release its generation slot — measured on the real llama-server: a
+/// call abandoned mid-flight delayed the next request by ~10 s, the same call
+/// aborted at 1.5 s let the next request through in ~1.5 s. That is the whole
+/// point: the hidden tools are single-shot, so an abandoned one is pure latency
+/// tax on the user's next message.
+///
+/// Safe to call before the request exists (the later attach aborts at once) and
+/// idempotent afterwards. Calls made without a token behave exactly as before.
+class CancelToken {
+  HttpClientRequest? _request;
+  bool _cancelled = false;
+
+  bool get isCancelled => _cancelled;
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    _request?.abort();
+    _request = null;
+  }
+
+  /// Internal: bind the request as soon as it exists.
+  void _attach(HttpClientRequest request) {
+    if (_cancelled) {
+      request.abort();
+      return;
+    }
+    _request = request;
+  }
+}
+
 /// Thin OpenAI-compatible transport to the embedded local llama.cpp server.
 ///
 /// Speaks `POST {baseUrl}/chat/completions` and parses either the SSE
@@ -223,15 +265,24 @@ class LlmClient {
   double? repeatPenalty;
   int? maxTokens;
 
-  Map<String, Object?> _sampling() => {
-        if (temperature != null) 'temperature': temperature,
-        if (topP != null) 'top_p': topP,
-        if (topK != null) 'top_k': topK,
-        if (minP != null) 'min_p': minP,
-        if (presencePenalty != null) 'presence_penalty': presencePenalty,
-        if (repeatPenalty != null) 'repeat_penalty': repeatPenalty,
-        if (maxTokens != null) 'max_tokens': maxTokens,
-      };
+  /// Builds the sampling block for a request body. [temperature]/[maxTokens]
+  /// override the instance values for ONE call without mutating them — the
+  /// hidden tools use this so they no longer save/set/restore the shared
+  /// `client.temperature` around their call, which used to race the main
+  /// reply's own sampling.
+  Map<String, Object?> _sampling({double? temperature, int? maxTokens}) {
+    final t = temperature ?? this.temperature;
+    final m = maxTokens ?? this.maxTokens;
+    return {
+      if (t != null) 'temperature': t,
+      if (topP != null) 'top_p': topP,
+      if (topK != null) 'top_k': topK,
+      if (minP != null) 'min_p': minP,
+      if (presencePenalty != null) 'presence_penalty': presencePenalty,
+      if (repeatPenalty != null) 'repeat_penalty': repeatPenalty,
+      if (m != null) 'max_tokens': m,
+    };
+  }
 
   Map<String, String> _headers({bool stream = true}) {
     final headers = <String, String>{
@@ -341,17 +392,23 @@ class LlmClient {
         'chars=${raw.length} thinking=${hasThinking ? 'yes' : 'no'}\n$body');
   }
 
+  /// [temperature]/[maxTokens] override sampling for THIS call only (no shared
+  /// mutation). [cancelToken] aborts the request when cancelled; a cancelled
+  /// call throws [LlmCancelledException] and is never retried.
   Future<String> chatCompletion({
     required List<Map<String, dynamic>> messages,
     bool stream = true,
     String? modelOverride,
+    double? temperature,
+    int? maxTokens,
+    CancelToken? cancelToken,
   }) async {
     final uri = Uri.parse('$baseUrl/chat/completions');
     final body = jsonEncode({
       'model': modelOverride ?? model,
       'messages': messages,
       'stream': stream,
-      ..._sampling(),
+      ..._sampling(temperature: temperature, maxTokens: maxTokens),
     });
 
     DebugLog.log('LLM-HTTP', '$uri model=$model stream=$stream');
@@ -368,6 +425,10 @@ class LlmClient {
       final swTotal = Stopwatch()..start();
       try {
         final request = await httpClient.postUrl(uri);
+        cancelToken?._attach(request);
+        if (cancelToken?.isCancelled ?? false) {
+          throw const LlmCancelledException();
+        }
         _headers(stream: stream).forEach(
           (k, v) => request.headers.set(k, v),
         );
@@ -425,6 +486,11 @@ class LlmClient {
       } catch (e) {
         swConnect.stop();
         swTotal.stop();
+        // A cancelled call is intentional: surface it and never retry, even
+        // though abort surfaces as a transient-looking socket error.
+        if (cancelToken?.isCancelled ?? false) {
+          throw const LlmCancelledException();
+        }
         if (!_isTransient(e)) rethrow;
         DebugLog.log('LLM-TIME', 'attempt=$attempt failed=${swTotal.elapsedMilliseconds}ms err=$e');
       }
