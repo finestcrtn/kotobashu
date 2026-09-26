@@ -1,0 +1,96 @@
+// Main-page navigation chrome (Phase 13 UI pass), asserted against the REAL
+// ChatPage so a layout regression actually fails here:
+//
+//   * one hamburger opens a LEFT drawer holding Cards / Mistakes / Chats
+//     (labelled); the app bar no longer carries those three icons
+//   * Chats is a left sidebar (not the old bottom sheet) with "New chat" and
+//     "Reset everything", plus a back chevron
+//
+// Scope note: the bottom controls (talk / type / new chat), the centred
+// "Tap to see messages" hint and the replay button only exist once the brain has
+// booted AND the session has messages — on a fresh page ChatPage shows the
+// model-loading screen instead, and booting a real LLM is not something a unit
+// test should do. Those three changes are covered by the build + review, not
+// here. Also note `pumpAndSettle` cannot be used: the loading spinner animates
+// forever, so every wait is an explicit pump.
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kotoba/src/features/chat/chat_page.dart';
+
+void main() {
+  Future<void> pumpPage(WidgetTester tester) async {
+    await tester.pumpWidget(const MaterialApp(home: ChatPage()));
+    await tester.pump();
+  }
+
+  /// Opens the drawer and waits out its slide-in without pumpAndSettle.
+  Future<void> openDrawer(WidgetTester tester) async {
+    await tester.tap(find.byIcon(Icons.menu_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  testWidgets('app bar: one hamburger, no per-destination icons, no history '
+      'button', (tester) async {
+    await pumpPage(tester);
+
+    expect(find.byIcon(Icons.menu_rounded), findsOneWidget);
+    // Moved into the drawer.
+    expect(find.byIcon(Icons.style_rounded), findsNothing);
+    expect(find.byIcon(Icons.spellcheck_rounded), findsNothing);
+    expect(find.byIcon(Icons.forum_outlined), findsNothing);
+    // The old top-left history button is gone; the centre hint replaces it.
+    expect(find.byIcon(Icons.chat_bubble_outline_rounded), findsNothing);
+  });
+
+  testWidgets('drawer lists Cards, Mistakes and Chats with labels',
+      (tester) async {
+    await pumpPage(tester);
+    await openDrawer(tester);
+
+    expect(find.text('Cards'), findsOneWidget);
+    expect(find.text('Mistakes'), findsOneWidget);
+    expect(find.text('Chats'), findsOneWidget);
+  });
+
+  testWidgets('drawer is a left sidebar ~25% wide, not a bottom sheet',
+      (tester) async {
+    await pumpPage(tester);
+    await openDrawer(tester);
+    final logicalWidth =
+        tester.binding.window.physicalSize.width / tester.binding.window.devicePixelRatio;
+    final drawer = tester.widget<Drawer>(find.byType(Drawer));
+    expect(drawer.width, closeTo(logicalWidth * 0.25, 1));
+    expect(find.byType(BottomSheet), findsNothing);
+  });
+
+  testWidgets('Chats page in the sidebar has New chat + Reset everything',
+      (tester) async {
+    await pumpPage(tester);
+    await openDrawer(tester);
+
+    await tester.tap(find.text('Chats'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('New chat'), findsOneWidget);
+    expect(find.text('Reset everything'), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
+    // The nav labels are gone on this page.
+    expect(find.text('Cards'), findsNothing);
+  });
+
+  testWidgets('back chevron returns from Chats to the nav list', (tester) async {
+    await pumpPage(tester);
+    await openDrawer(tester);
+    await tester.tap(find.text('Chats'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('Cards'), findsOneWidget);
+    expect(find.text('New chat'), findsNothing);
+  });
+}

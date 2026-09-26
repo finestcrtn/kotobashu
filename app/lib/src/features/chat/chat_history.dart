@@ -155,7 +155,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView> {
           ),
           const Spacer(),
           Text(
-            'Conversation',
+            'Messages',
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w600,

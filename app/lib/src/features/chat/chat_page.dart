@@ -111,6 +111,17 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// reset everything, new session, session switch, dispose.
   final ToolHarness _tools = ToolHarness();
 
+  /// Left navigation drawer. Holds the secondary destinations (Cards, Mistakes,
+  /// Chats) that used to sit as a row of unlabelled icons in the app bar —
+  /// they read far better as a vertical list with labels, and the app bar keeps
+  /// only the title and the overflow menu.
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  /// Drawer page: false = the nav list, true = the chats list. Tapping "Chats"
+  /// switches the drawer contents in place (with a back chevron) instead of
+  /// pushing a second overlay, so the drawer never stacks on itself.
+  bool _drawerShowsChats = false;
+
   /// LLM-C translate results keyed by assistant message id. The swap it drives
   /// is PURELY VISUAL — it never enters the session/brain context and never
   /// touches TTS.
@@ -1296,7 +1307,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       builder: (ctx) => AlertDialog(
         title: const Text('Reset everything?'),
         content: const Text(
-          'This deletes all saved conversations and returns the app to a '
+          'This deletes all saved chats and returns the app to a '
           'fresh first-launch state. This cannot be undone.',
         ),
         actions: [
@@ -1556,77 +1567,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         context, MaterialPageRoute(builder: (_) => MistakesPage(store: store)));
   }
 
-  Future<void> _openSessions() async {
-    final ids = _storage.sessionIds();
-    if (!mounted) return;
-    final selected = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => _buildSessionsSheet(ctx, ids),
-    );
-    if (selected != null && mounted) {
-      if (selected == '__new__') {
-        _resetSession();
-      } else if (selected == '__flush__') {
-        await _flushUser();
-      } else if (selected.startsWith('__del__')) {
-        await _deleteSession(selected.substring('__del__'.length));
-      } else {
-        await _switchToSession(selected);
-      }
-    }
-  }
-
-  Widget _buildSessionsSheet(BuildContext ctx, List<String> ids) {
-    final cs = Theme.of(ctx).colorScheme;
-    return SafeArea(
-      child: ListView(
-        shrinkWrap: true,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.add_comment_outlined),
-            title: const Text('New conversation'),
-            onTap: () => Navigator.pop(ctx, '__new__'),
-          ),
-          const Divider(height: 1),
-          for (final id in ids)
-            ListTile(
-              leading: Icon(Icons.forum_outlined, color: cs.primary),
-              title: Text(
-                id == 'main' ? 'Main conversation' : id,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              subtitle: Text(
-                _sessionId == id ? 'Current session' : 'Tap to switch',
-                style: TextStyle(fontSize: 12, color: cs.outline),
-              ),
-              onTap: () => Navigator.pop(ctx, id),
-              trailing: IconButton(
-                icon: const Icon(Icons.delete_outline, size: 18),
-                onPressed: () => Navigator.pop(ctx, '__del__$id'),
-              ),
-            ),
-          if (ids.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Center(
-                child: Text(
-                  'No saved conversations yet.',
-                  style: TextStyle(color: cs.outline),
-                ),
-              ),
-            ),
-          const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.delete_sweep_outlined),
-            title: const Text('Reset everything…'),
-            onTap: () => Navigator.pop(ctx, '__flush__'),
-          ),
-        ],
-      ),
-    );
-  }
-
   Future<void> _deleteSession(String id) async {
     try {
       final f = _storage.sessionTranscript(id);
@@ -1687,6 +1627,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     final cs = Theme.of(context).colorScheme;
 
     return Scaffold(
+      key: _scaffoldKey,
+      drawer: _buildDrawer(cs),
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -1734,14 +1676,203 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     );
   }
 
+  /// Left drawer: ~25% of the screen (clamped so labels never get squeezed on
+  /// narrow windows), holding the nav list or the chats list.
+  Widget _buildDrawer(ColorScheme cs) {
+    final w = MediaQuery.of(context).size.width;
+    return Drawer(
+      width: (w * 0.25).clamp(190.0, 320.0),
+      backgroundColor: Colors.white,
+      child: SafeArea(
+        child: _drawerShowsChats
+            ? _buildChatsDrawer(cs)
+            : _buildNavDrawer(cs),
+      ),
+    );
+  }
+
+  /// Nav page: the three secondary destinations, labelled.
+  Widget _buildNavDrawer(ColorScheme cs) {
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        Container(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 18),
+          child: Row(
+            children: [
+              Icon(Icons.forum_rounded, color: cs.primary, size: 22),
+              const SizedBox(width: 10),
+              Text(
+                'Kotoba',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF2D3748),
+                  letterSpacing: -0.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        _drawerNavItem(cs, Icons.style_rounded, 'Cards', _openSrs),
+        _drawerNavItem(cs, Icons.spellcheck_rounded, 'Mistakes', _openMistakes),
+        // Stays open and swaps the drawer's page — the chats list lives in the
+        // same left sidebar.
+        _drawerNavItem(
+          cs,
+          Icons.forum_outlined,
+          'Chats',
+          () => setState(() => _drawerShowsChats = true),
+          keepOpen: true,
+        ),
+      ],
+    );
+  }
+
+  Widget _drawerNavItem(
+    ColorScheme cs,
+    IconData icon,
+    String label,
+    VoidCallback onTap, {
+    bool keepOpen = false,
+  }) {
+    return ListTile(
+      leading: Icon(icon, size: 22, color: cs.primary),
+      title: Text(
+        label,
+        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+      ),
+      onTap: () {
+        if (!keepOpen) _closeDrawer();
+        onTap();
+      },
+    );
+  }
+
+  /// Chats page inside the drawer: the saved chats plus "New chat" and
+  /// "Reset everything" (both previously only reachable from the bottom sheet).
+  Widget _buildChatsDrawer(ColorScheme cs) {
+    final ids = _storage.sessionIds();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Header with a back chevron back to the nav list.
+        Row(
+          children: [
+            IconButton(
+              onPressed: () => setState(() => _drawerShowsChats = false),
+              icon: const Icon(Icons.arrow_back_rounded, size: 20),
+              tooltip: 'Back',
+            ),
+            const SizedBox(width: 4),
+            Text(
+              'Chats',
+              style: TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF2D3748),
+              ),
+            ),
+          ],
+        ),
+        const Divider(height: 1),
+        ListTile(
+          leading: const Icon(Icons.add_comment_outlined, size: 22),
+          title: const Text(
+            'New chat',
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+          ),
+          onTap: () {
+            _closeDrawer();
+            _resetSession();
+          },
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: ids.isEmpty
+              ? Center(
+                  child: Text(
+                    'No saved chats yet.',
+                    style: TextStyle(color: cs.outline, fontSize: 13),
+                  ),
+                )
+              : ListView(
+                  padding: EdgeInsets.zero,
+                  children: [
+                    for (final id in ids)
+                      ListTile(
+                        dense: true,
+                        leading:
+                            Icon(Icons.forum_outlined, color: cs.primary),
+                        title: Text(
+                          id == 'main' ? 'Main chat' : id,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w600, fontSize: 15),
+                        ),
+                        subtitle: Text(
+                          _sessionId == id ? 'Current chat' : 'Tap to switch',
+                          style: TextStyle(fontSize: 12, color: cs.outline),
+                        ),
+                        onTap: () {
+                          _closeDrawer();
+                          _switchToSession(id);
+                        },
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline, size: 18),
+                          tooltip: 'Delete chat',
+                          onPressed: () {
+                            _closeDrawer();
+                            _deleteSession(id);
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+        const Divider(height: 1),
+        ListTile(
+          leading: Icon(Icons.delete_sweep_outlined, color: cs.error),
+          title: Text(
+            'Reset everything',
+            style: TextStyle(
+                fontWeight: FontWeight.w600, fontSize: 15, color: cs.error),
+          ),
+          onTap: () {
+            _closeDrawer();
+            _flushUser();
+          },
+        ),
+      ],
+    );
+  }
+
+  void _openDrawer() => _scaffoldKey.currentState?.openDrawer();
+
+  void _closeDrawer() {
+    final state = _scaffoldKey.currentState;
+    if (state != null && state.isDrawerOpen) state.closeDrawer();
+    // Leave the drawer on the nav page so the next open starts from the top.
+    if (_drawerShowsChats) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _drawerShowsChats = false);
+      });
+    }
+  }
+
   Widget _buildAppBar(ColorScheme cs) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       child: Row(
         children: [
+          // One hamburger opens the left drawer (Cards / Mistakes / Chats).
+          // The old per-destination icons and the top-left history button are
+          // gone: history is reached from the centred "Tap to see messages"
+          // hint, which is the same affordance without a duplicate.
           IconButton(
-            onPressed: _messages.isNotEmpty ? _toggleHistory : null,
-            icon: const Icon(Icons.chat_bubble_outline_rounded, size: 20),
+            onPressed: _openDrawer,
+            tooltip: 'Menu',
+            icon: const Icon(Icons.menu_rounded, size: 22),
           ),
           const SizedBox(width: 8),
           Text(
@@ -1754,23 +1885,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
             ),
           ),
           const Spacer(),
-          IconButton(
-            onPressed: _openSrs,
-            tooltip: 'Cards',
-            icon: Icon(Icons.style_rounded, size: 20),
-          ),
-          const SizedBox(width: 4),
-          IconButton(
-            onPressed: _openMistakes,
-            tooltip: 'Mistakes',
-            icon: const Icon(Icons.spellcheck_rounded, size: 20),
-          ),
-          const SizedBox(width: 4),
-          IconButton(
-            onPressed: _openSessions,
-            tooltip: 'Conversations',
-            icon: const Icon(Icons.forum_outlined, size: 20),
-          ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert_rounded, size: 20),
             onSelected: _onMenuSelected,
@@ -1929,16 +2043,29 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
             ),
             const SizedBox(height: 14),
           ],
-          Center(
-            child: ReplySubtitles(
-              sentences: mainCardSentences,
-              maxWidth: MediaQuery.of(context).size.width * 0.72,
-              fontSize: 22,
-              minHeight: 110,
-              lookupEngine: _lookupEngine,
-              onLookup: _handleLookup,
-              onMissedTap: _handleLookupMiss,
-            ),
+          // Replay sits to the LEFT of the LLM-A bubble, on its own vertical
+          // centre line, so "this replays that speech" needs no explanation.
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (_speech.hasReplayAudio) ...[
+                _buildReplayButton(cs),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: Center(
+                  child: ReplySubtitles(
+                    sentences: mainCardSentences,
+                    maxWidth: MediaQuery.of(context).size.width * 0.72,
+                    fontSize: 22,
+                    minHeight: 110,
+                    lookupEngine: _lookupEngine,
+                    onLookup: _handleLookup,
+                    onMissedTap: _handleLookupMiss,
+                  ),
+                ),
+              ),
+            ],
           ),
           if (showMainTranslate) ...[
             const SizedBox(height: 8),
@@ -2228,55 +2355,51 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
 
   /// Row that sits above the speak button with the replay/stop circle and
   /// the "Tap to see conversation" hint.
+  /// The single way into the message history. It is the ONLY entry point now —
+  /// the app bar's old history button is gone, and this hint is 30% larger so
+  /// it reads as tappable rather than decorative.
   Widget _buildActionRow(ColorScheme cs) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        if (_speech.hasReplayAudio) ...[
-          _buildReplayButton(cs),
-          const SizedBox(width: 16),
-        ],
-        GestureDetector(
-          onTap: _toggleHistory,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.chat_bubble_outline_rounded,
-                size: 15,
-                color: cs.primary.withValues(alpha: 0.6),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'Tap to see conversation',
-                style: TextStyle(
-                  color: cs.primary.withValues(alpha: 0.6),
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
+    return GestureDetector(
+      onTap: _toggleHistory,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.chat_bubble_outline_rounded,
+            size: 19,
+            color: cs.primary.withValues(alpha: 0.6),
           ),
-        ),
-      ],
+          const SizedBox(width: 8),
+          Text(
+            'Tap to see messages',
+            style: TextStyle(
+              color: cs.primary.withValues(alpha: 0.6),
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  /// Circular replay/stop toggle for the last reply shown on the main page.
+  /// Replay the saved TTS of the last reply. A speaker icon (not a circular
+  /// arrow) because it re-plays AUDIO, and it sits immediately to the LEFT of
+  /// the LLM-A bubble, vertically centred on it, so the pairing is obvious.
   Widget _buildReplayButton(ColorScheme cs) {
     return InkWell(
       onTap: _handleReplyReplay,
       customBorder: const CircleBorder(),
       child: Container(
-        width: 40,
-        height: 40,
+        width: 44,
+        height: 44,
         decoration: BoxDecoration(
           color: cs.primary.withValues(alpha: 0.1),
           shape: BoxShape.circle,
         ),
         child: Icon(
-          _replayingReply ? Icons.stop_rounded : Icons.replay_rounded,
-          size: 22,
+          _replayingReply ? Icons.stop_rounded : Icons.volume_up_rounded,
+          size: 24,
           color: cs.primary,
         ),
       ),
@@ -2341,6 +2464,15 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                 mode: _speakMode,
                 onTap: _handleTap,
                 size: 104,
+              ),
+              const SizedBox(width: 10),
+              // Mirror of the type button: starting a fresh chat is one tap
+              // from the main page, no menu needed.
+              IconButton(
+                onPressed: _resetSession,
+                tooltip: 'New chat',
+                iconSize: 22,
+                icon: Icon(Icons.add_comment_outlined, color: cs.primary),
               ),
             ],
           ),
