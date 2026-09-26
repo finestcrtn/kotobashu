@@ -24,8 +24,10 @@ import '../../core/brain/roleplay/roleplay_mode.dart';
 import '../../core/brain/roleplay/roleplay_tools.dart';
 import '../../core/brain/roleplay/scenario.dart';
 import '../../core/brain/session/session_store.dart';
+import '../../core/brain/correct_reply.dart';
 import '../../core/brain/suggest_reply.dart';
 import '../../core/brain/translate_reply.dart';
+import '../../core/text/diff_words.dart';
 import '../../core/brain/warmup.dart';
 import '../../core/debug/debug_log.dart';
 import '../../core/llm/llm_model_manager.dart';
@@ -37,6 +39,8 @@ import '../../core/text/wire_clean.dart';
 import 'chat_history.dart';
 import 'about_page.dart';
 import 'message.dart';
+import 'mistake_store.dart';
+import 'mistakes_page.dart';
 import 'mode_bar.dart';
 import 'provider_settings.dart';
 import 'reply_subtitle.dart';
@@ -92,6 +96,15 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// visual-only "Japanese parts → English" flip). Falls back to the seed.
   String _translatePrompt = translatePrompt;
 
+  /// Loaded from `references/correct.md` on every turn (edit live, no
+  /// rebuild); the system prompt for the LLM-D hidden corrections tool.
+  /// Falls back to the seed.
+  String _correctPrompt = correctPrompt;
+
+  /// Epoch guard for in-flight LLM-D correction calls: bumped whenever a new
+  /// user turn starts so a stale correction never lands on the wrong bubble.
+  int _correctEpoch = 0;
+
   /// LLM-C translate results keyed by assistant message id. The swap it drives
   /// is PURELY VISUAL — it never enters the session/brain context and never
   /// touches TTS.
@@ -137,6 +150,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
 
   /// Phase 12 SRS deck (Anki-style). Single SQLite file `srs.db`.
   SrsStore? _srsStore;
+
+  /// Phase 13 mistakes bank. JSONL file `references/mistakes_log.jsonl`;
+  /// created lazily once the references dir is known.
+  MistakeStore? _mistakeStore;
   // Exact bubble text the current popup was opened from — for context sentence.
   String _lookupBubbleText = '';
 
@@ -291,6 +308,23 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     }
   }
 
+  /// True once [_initReferences] assigned the references dir.
+  bool _refsReady = false;
+
+  /// Creates the mistakes store once the references dir is known. Called at
+  /// the end of [_initReferences] and defensively before any correction save.
+  Future<void> _ensureMistakeStore() async {
+    if (_mistakeStore != null || !_refsReady) return;
+    try {
+      final store = MistakeStore('$_referencesDir/mistakes_log.jsonl');
+      await store.load();
+      _mistakeStore = store;
+      DebugLog.log('MISTAKES', 'ready: ${store.entries.length} entries');
+    } catch (e) {
+      DebugLog.log('MISTAKES', 'open failed: $e');
+    }
+  }
+
   String _contextSentenceFor(String bubbleText, int wordStart) {
     final sentences = SentenceSplitter.split(bubbleText);
     var offset = 0;
@@ -356,12 +390,14 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   Future<void> _writeConfig({
     String? provider,
     int? ctxTokens,
+    String? promptHash,
   }) async {
     final cfg = (await _storage.readJson(_storage.configFile())) ?? {};
     if (provider != null) cfg['provider'] = provider;
     if (ctxTokens != null) {
       cfg['ctx_tokens'] = ctxTokens.clamp(_ctxMin, _ctxMax);
     }
+    if (promptHash != null) cfg['promptHash'] = promptHash;
     await _storage.writeJson(_storage.configFile(), cfg);
   }
 
@@ -375,10 +411,19 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     }
   }
 
-  /// Seeds `references/master.md` + `references/user.md` on first run and loads
-  /// them. user.md is used ONLY for the target/native language pair that the
-  /// STT script-check cascade needs — nothing from it is injected into the
-  /// system prompt anymore.
+  /// Syncs the four shipped prompts (`references/master.md`, `suggest.md`,
+  /// `translate.md`, `correct.md`) from the dart consts and loads them, plus
+  /// loads `references/user.md`. user.md is used ONLY for the target/native
+  /// language pair that the STT script-check cascade needs — nothing from it
+  /// is injected into the system prompt anymore, and it is NEVER rewritten
+  /// here.
+  ///
+  /// Sync rule (hash-tracked, not seed-once): the four md files are rewritten
+  /// from the dart consts whenever the consts changed (new build) — detected
+  /// via a stable hash stored as `promptHash` in config.json. Between builds
+  /// the hash matches, so user live-edits to the md files are kept and used.
+  /// A rebuild with edited prompts therefore always restores the perfect
+  /// shipped versions; hand edits survive until the next such build.
   Future<void> _initReferences() async {
     try {
       final support = await getApplicationSupportDirectory();
@@ -386,25 +431,34 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       final dir = Directory(_referencesDir);
       if (!await dir.exists()) await dir.create(recursive: true);
 
-      // Master prompt: seeded once from code, editable live as Markdown.
-      final masterFile = File('$_referencesDir/master.md');
-      if (!await masterFile.exists()) await masterFile.writeAsString(masterPrompt);
-      _masterPrompt = await masterFile.readAsString();
-
-      // Suggestion prompt (LLM-B chip): same seed-once / edit-live pattern.
-      final suggestFile = File('$_referencesDir/suggest.md');
-      if (!await suggestFile.exists()) {
-        await suggestFile.writeAsString(suggestPrompt);
+      final wantedHash = _shippedPromptsHash();
+      final cfg = await _storage.readJson(_storage.configFile());
+      final haveHash =
+          cfg?['promptHash'] is String ? cfg!['promptHash'] as String : null;
+      if (haveHash != wantedHash) {
+        await File('$_referencesDir/master.md').writeAsString(masterPrompt);
+        await File('$_referencesDir/suggest.md').writeAsString(suggestPrompt);
+        await File('$_referencesDir/translate.md')
+            .writeAsString(translatePrompt);
+        await File('$_referencesDir/correct.md').writeAsString(correctPrompt);
+        await _writeConfig(promptHash: wantedHash);
+        DebugLog.log('BOOT', 'prompts re-seeded from dart (hash $wantedHash)');
       }
-      _suggestPrompt = await suggestFile.readAsString();
+      // Master prompt: the editable live Markdown (or the freshly re-seeded
+      // perfect version after a prompt-changing build).
+      _masterPrompt = await File('$_referencesDir/master.md').readAsString();
 
-      // Translate tool prompt (LLM-C hidden flip): same seed-once / edit-live
-      // pattern. This prompt is byte-identical to the QC winner (P6-keepEN).
-      final translateFile = File('$_referencesDir/translate.md');
-      if (!await translateFile.exists()) {
-        await translateFile.writeAsString(translatePrompt);
-      }
-      _translatePrompt = await translateFile.readAsString();
+      // Suggestion prompt (LLM-B chip): same hash-tracked / edit-live pattern.
+      _suggestPrompt = await File('$_referencesDir/suggest.md').readAsString();
+
+      // Translate tool prompt (LLM-C hidden flip): same hash-tracked /
+      // edit-live pattern. This prompt is byte-identical to the QC winner.
+      _translatePrompt =
+          await File('$_referencesDir/translate.md').readAsString();
+
+      // Corrections tool prompt (LLM-D hidden check): same hash-tracked /
+      // edit-live pattern. Byte-identical to the QC winner.
+      _correctPrompt = await File('$_referencesDir/correct.md').readAsString();
 
       // User profile — language pair only (STT cascade).
       final userFile = File('$_referencesDir/user.md');
@@ -420,6 +474,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         tools: RoleplayTools(_brain.client),
         scenarios: () => loadScenarios(_referencesDir),
       );
+      _refsReady = true;
+      await _ensureMistakeStore();
     } catch (e) {
       DebugLog.log('BOOT', 'init failed: $e');
     }
@@ -430,6 +486,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     final p = _masterPrompt.trim();
     return p.isEmpty ? masterPrompt : _masterPrompt;
   }
+
+  /// Revision of the four shipped prompt consts; ANY prompt edit changes it,
+  /// which makes [_initReferences] rewrite the references/*.md files from the
+  /// dart consts on the next launch after a rebuild.
+  String _shippedPromptsHash() => shippedPromptsHash();
 
   /// Boots the selected provider. The stored provider (default online) decides
   /// whether to use the cloud or start the local llama-server.
@@ -687,6 +748,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     _killSuggest();
     _subtitleSentences = const [];
     _replyEpoch++;
+    // A new user turn invalidates any in-flight LLM-D correction.
+    _correctEpoch++;
     // Kill the visual-only translate state + any in-flight LLM-C call — same
     // seam as the chips: the user is starting a new turn.
     _killTranslate();
@@ -695,21 +758,26 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     _textInputOpen = false;
     _inputFocus.unfocus();
 
+    // 1. Add user message immediately so user sees it
+    ChatMessage? addedUserMsg;
     setState(() {
       if (!hidden) {
-        _messages.add(ChatMessage(role: MessageRole.user, text: trimmed));
+        addedUserMsg = ChatMessage(role: MessageRole.user, text: trimmed);
+        _messages.add(addedUserMsg!);
       }
       _speakMode = SpeakMode.thinking;
       _statusText = 'Thinking...';
     });
     unawaited(_sessionStore.append(StoredTurn(role: 'user', text: trimmed)));
 
+    // 2. Create empty assistant message placeholder
     final assistantMsg = ChatMessage(role: MessageRole.assistant, text: '');
     setState(() => _messages.add(assistantMsg));
 
+    // 2. LLM-A runs FIRST (blocks until reply is ready)
     try {
-      // Fresh context every turn: re-read master.md + suggest.md (hand-edits
-      // apply on the next message) and refresh the STT language pair.
+      // Fresh context every turn: re-read master.md + suggest.md + correct.md
+      // (hand-edits apply on the next message) and refresh the STT pair.
       try {
         _masterPrompt =
             await File('$_referencesDir/master.md').readAsString();
@@ -717,6 +785,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
             await File('$_referencesDir/suggest.md').readAsString();
         _translatePrompt =
             await File('$_referencesDir/translate.md').readAsString();
+        _correctPrompt =
+            await File('$_referencesDir/correct.md').readAsString();
       } catch (_) {}
       await _profile.load();
       _speech.updateLanguagePair(_profile.languagePair);
@@ -762,11 +832,25 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
               text: userMsg.text,
               structured: turnStructured,
               timestamp: userMsg.timestamp,
+              correction: userMsg.correction,
+              id: userMsg.id,
             );
           }
           _statusText = 'Speaking...';
         });
+
+      // 3. Correction runs AFTER assistant bubble is shown (no flickering)
+      if (!hidden && addedUserMsg != null) {
+        final userMsgId = addedUserMsg!.id;
+        final userText = trimmed;
+        final epoch = _correctEpoch;
+        unawaited(_checkCorrection(
+          userMsgId: userMsgId,
+          userText: userText,
+          epoch: epoch,
+        ));
       }
+    }
 
       // The full <speech> block is available: synthesize it as ONE unit — a
       // single continuous synthesis reads the whole reply with no dropped
@@ -1445,6 +1529,21 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     await Navigator.push(context, MaterialPageRoute(builder: (_) => DeckPage(store: srs)));
   }
 
+  Future<void> _openMistakes() async {
+    final store = _mistakeStore;
+    if (store == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Mistakes not ready yet')));
+      }
+      return;
+    }
+    await store.load();
+    if (!mounted) return;
+    await Navigator.push(
+        context, MaterialPageRoute(builder: (_) => MistakesPage(store: store)));
+  }
+
   Future<void> _openSessions() async {
     final ids = _storage.sessionIds();
     if (!mounted) return;
@@ -1646,6 +1745,12 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
           ),
           const SizedBox(width: 4),
           IconButton(
+            onPressed: _openMistakes,
+            tooltip: 'Mistakes',
+            icon: const Icon(Icons.spellcheck_rounded, size: 20),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
             onPressed: _openSessions,
             tooltip: 'Conversations',
             icon: const Icon(Icons.forum_outlined, size: 20),
@@ -1803,7 +1908,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
               child: UserTurnCard(
                 key: ValueKey('user-${lastUser.id}'),
                 text: lastUser.text,
-                structured: lastUser.structured,
+                correction: lastUser.correction,
               ),
             ),
             const SizedBox(height: 14),
@@ -2031,6 +2136,68 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     setState(() => _killSuggest());
     await _sendText(trimmed);
   }
+
+  /// Hidden LLM-D corrections check for one user message. Fired strictly AFTER
+  /// `brain.send` completes (see `_sendText`: reply first, correction second),
+  /// so it never delays the reply — but the correction itself lands at
+  /// ≈ LLM-A + LLM-D latency. Concurrent only with TTS, never with the reply
+  /// call: true parallelism is blocked by the shared-client temperature race
+  /// (`correctUserMessage` mutates `client.temperature`, and `chatCompletion`
+  /// has no per-call override) and by llama-server's single slot (`-np 1`).
+  /// Full-English input is skipped app-side inside [correctUserMessage] (no
+  /// LLM call); malformed JSON also yields null — in both cases the bubble
+  /// stays plain (no tick, no save). A real verdict attaches a
+  /// [UserCorrection] to the message (by id, so a newer turn can never steal
+  /// it) and banks the mistake.
+  Future<void> _checkCorrection({
+    required String userMsgId,
+    required String userText,
+    required int epoch,
+  }) async {
+    final result = await correctUserMessage(
+      client: _brain.client,
+      message: userText,
+      systemPrompt: _correctPrompt,
+    );
+    if (!mounted || _correctEpoch != epoch || result == null) return;
+    final idx = _messages.indexWhere((m) => m.id == userMsgId);
+    if (idx < 0) return;
+    final msg = _messages[idx];
+    final correction = UserCorrection(
+      corrected: result.correctedMessage,
+      explanations: result.explanations,
+      hasMistakes: result.hasMistakes,
+    );
+    setState(() {
+      _messages[idx] = ChatMessage(
+        role: msg.role,
+        text: msg.text,
+        timestamp: msg.timestamp,
+        mode: msg.mode,
+        correction: correction,
+      );
+    });
+    // Bank real mistakes only: the diff must carry actual del+ins spans
+    // (a degenerate verdict renders plain and saves nothing — same rule as
+    // the card's own degrade path).
+    final segs = diffWords(msg.text, result.correctedMessage);
+    final useful = segs.any((s) => s.op == DiffOp.del) &&
+        segs.any((s) => s.op == DiffOp.ins);
+    if (result.hasMistakes && useful) {
+      try {
+        await _ensureMistakeStore();
+        await _mistakeStore?.addOrBump(
+          original: msg.text,
+          corrected: result.correctedMessage,
+          explanations: result.explanations.join('\n'),
+        );
+      } catch (e) {
+        DebugLog.log('MISTAKES', 'save failed: $e');
+      }
+    }
+  }
+
+
 
   /// Row that sits above the speak button with the replay/stop circle and
   /// the "Tap to see conversation" hint.

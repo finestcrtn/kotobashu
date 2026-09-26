@@ -211,7 +211,7 @@ class LlmClient {
   /// Sampling parameters, sent in the request body when non-null.
   ///
   /// Defaults follow Gemma 4's best practices (temperature 1.0, top_p 0.95,
-  /// top_k 64, no presence penalty). `max_tokens` defaults to 1024 so a
+  /// top_k 64, no presence penalty). `max_tokens` defaults to 512 so a
   /// thinking model has room to finish reasoning plus the answer; the reply is
   /// stripped of the thinking block by [_cleanReply]. Set any field to null to
   /// omit it from the request.

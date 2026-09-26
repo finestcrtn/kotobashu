@@ -419,3 +419,62 @@ User request: a new separate page (own button to open it). When the dictionary p
 5. 12e study page — land `study_page.dart` (queue build, reveal, 4 buttons with interval previews, resort-by-due), manual study loop: add 3 words → Study → Again/Hard/Good/Easy → verify reschedule.
 6. 12g gates + docs — `tool/srs_probe.dart`, full `flutter test`, `dart analyze`, `flutter build linux --release`, update `current_state.md` §5g + §4 table + §13 + §14 changelog.
 7. (Future) FSRS: add `fsrs_params`, `memory_state`, `desired_retention` to `deck_config`/`cards`, swap `SrsScheduler` to branch on `fsrs_enabled` like `answering/mod.rs:486-519`; no schema break (reserved `custom_data`).
+
+## Phase 13 — User-message corrections tool + mistakes page (LLM-D, git-style visual diff)
+
+User request: a hidden LLM tool checks ONLY the user's latest message for
+mistakes → `OK` (no errors) or a corrected version. The app diffs original vs
+corrected (git-style) and renders wrong parts struck-through + corrected parts
+injected (wrong = red highlight, new/correct = green highlight). `has_mistakes
+false` → skip diffing, play the existing "correct" animation (which today
+wrongly fires on EVERY reply — fix that: no tick without a real check). When
+errors were corrected, the app (not the LLM) saves original+corrected to a
+mistakes store + file. New mistakes page (cool icon, appbar like Cards) lists
+all mistakes ever made. Tool outputs strict JSON
+`{has_mistakes, corrected_message, explanation}` — prompt must enforce it like
+the roleplay tool; malformed output (missing keys) → no visual eval at all.
+Full-English replies skip the tool entirely app-side (reuse the translate
+`hasAnyJapanese` gate — same "no need to correct the native language" rule).
+Prompt must be QC-measured on labeled probes (errors / no-errors / mixed
+EN+JP ± mistakes) until perfect, THEN baked in.
+
+Safety: baseline committed first (`1290256` pre-corrections-tool baseline) —
+`git checkout` restores the working tree if this phase fails.
+
+### 13a. Tool + strict parser (`correct_reply.dart`, NEW)
+- `CorrectionResult {hasMistakes, correctedMessage, explanation}` + `correctUserMessage({client, message, systemPrompt, temperature})` — hidden 0-context call (system = prompt with `{msg}`, user = raw user text, `stream:false`, temp 0.2, save/restore) mirroring `RoleplayTools._runTool` + `translateToEnglish` shape; DebugLog `CORRECT-SYS/REQ/RAW/OUT` both sides.
+- App-side skip gate FIRST: empty or `!hasAnyJapanese(message)` → return null, no LLM call (same rule as translate).
+- `parseCorrectionJson(raw)`: full-object decode preferred (balanced-brace extractor like `json_reply._parseJson`), per-key regex fallback like `parseScenarioJson`; `has_mistakes` must be a real bool (also accept `"true"/"false"` strings case-insensitively); `corrected_message` + `explanation` must be non-empty strings. ANY missing/invalid key → null (caller shows plain bubble, no tick, no save). Unit-tested.
+
+### 13b. Prompt QC harness (`tool/correct_qc.dart`, NEW) — measure BEFORE wiring
+- Boots the real local model exactly like `tool/translate_qc.dart` (llama-server + `LlmClient`, temp parity) and scores prompt variants × labeled probes programmatically + dumps raw outputs for human reading (user reads every output; iterate prompt until perfect).
+- Probes (~12): JP with particle/tense errors (見ますた→見ました, を→が), plain-correct JP (学生です, いい天気ですね), mixed EN+JP correct (English + 正しい日本語), mixed EN+JP with JP error, full-EN (gate-tested, never sent to the model), single-word correct (ありがとう), casual correct (うん、いいね).
+- Scores per probe: JSON parses via the REAL `parseCorrectionJson` (dogfooding); `has_mistakes` == expected; if true: `corrected != original`, no JSON artifacts, `explanation` non-empty; if false: `corrected_message` ≈ original. Scoreboard + winner baked into `prompts.dart correctPrompt` + seeded `references/correct.md` (same seed/edit-live pattern as master/suggest/translate).
+
+### 13c. App-side word diff (pure Dart, NEW, unit-tested)
+- `diff_words.dart`: tokenize on whitespace + Japanese punctuation boundaries (keep `。、！？」` attached, never split kana/kanji runs mid-word); LCS over tokens → segments `{same, del, ins}`. Pure, no Flutter imports. Tests: substitution, insertion, deletion, identical, empty, JP particles, punctuation.
+
+### 13d. UserTurnCard refactor (reuse + fix)
+- States derive from the correction result, NOT from `structured != null`: `corrected` (has result + mistakes + valid diff) → animated red strikethrough on `del` spans + green injected `ins` spans + `_AnimatedExplanation` bubble with the explanation (reuse existing widget, currently dead code with `explanationCard = null`); `good` (checked + clean) → existing check-pulse; `plain` (unchecked / skipped / malformed) → plain bubble, NO tick. This fixes today's bug where every message gets the tick.
+- `findMistakeSpan` (single-substring helper) is superseded by the segment list — keep for compat or remove if unused (check refs first).
+
+### 13e. Mistakes store + page
+- `MistakeEntry {original, corrected, explanation, timestamp, count}` + `MistakeStore` (SQLite `mistakes.db`? NO — keep it simple: JSONL file `references/mistakes_log.jsonl` via AppStorage-adjacent file IO, one JSON object per line, dedup by original→ bump count). Saved by the APP after a successful correction (never by the LLM). Do NOT touch the legacy `mistakes.md` auto-bullets.
+- `MistakesPage` (own route, appbar `IconButton` with cool icon e.g. `Icons.spellcheck_rounded` next to Cards): full-page list (original struck red → corrected green, explanation dimmed, count badge), delete-one + clear-all. Entry: appbar button + `⋯` menu item (mirror the Cards wiring).
+
+### 13f. Wiring (`_sendText`, non-blocking)
+- After the user message is added: if gate passes (has Japanese), launch `correctUserMessage` UNawaited in parallel with `brain.send` (zero reply latency, same pattern as LLM-B); epoch-guarded (`_correctEpoch`, bumped at the same kill seams); when it lands, attach the result to the user's `ChatMessage` (extend metadata beyond `StructuredReply.hasCorrection` — new `UserCorrection {original, corrected, explanation, segments}` field or reuse structured) via setState + persist mistake if any. Full-English → no call, plain bubble. Malformed JSON → plain bubble, DebugLog only.
+
+### 13g. Quality gates
+- Unit: `correct_reply_test` (parser: valid/bool-strings/missing-keys/junk), `diff_words_test` (sub/ins/del/JP/empty), `mistake_store_test` (CRUD/dedup-count/persist-reload).
+- Widget: `user_turn_card_test` (corrected renders strike+green+explanation; good shows tick; plain shows no tick — regression for the always-tick bug), `mistakes_page_test` (list/delete).
+- `tool/correct_qc.dart` green on the winner; `dart analyze` clean on touched files; full `flutter test` (legacy failures only); `flutter build linux --release`; docs (`current_state.md` §5h + §4 table + §13/§14).
+
+### Execution order (do in this sequence)
+1. 13a tool+parser + unit tests (no UI, no harness yet).
+2. 13b harness + probes; run QC round 1; READ every output; iterate prompt variants until perfect; bake winner (`prompts.dart` + `correct.md` seed).
+3. 13c diff engine + tests.
+4. 13d UserTurnCard refactor + tests (fix always-tick).
+5. 13e store + page + entry + tests.
+6. 13f _sendText wiring (parallel, epoch-guarded, full-EN skip).
+7. 13g gates + docs + build.

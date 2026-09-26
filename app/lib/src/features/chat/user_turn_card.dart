@@ -1,64 +1,60 @@
 import 'package:flutter/material.dart';
 
-import '../../core/brain/output/json_reply.dart';
+import '../../core/brain/correct_reply.dart';
+import '../../core/text/diff_words.dart';
 
-/// Splits [text] at the first occurrence of [mistake] so the UI can render
-/// "before + struck mistake + replacement + after". Returns null when the
-/// mistake is absent/empty — the caller then falls back to a plain bubble.
-({String before, String mistake, String after})? findMistakeSpan(
-  String text,
-  String mistake,
-) {
-  final t = text.trim();
-  final m = mistake.trim();
-  if (m.isEmpty) return null;
-  final idx = t.indexOf(m);
-  if (idx < 0) return null;
-  return (
-    before: t.substring(0, idx),
-    mistake: t.substring(idx, idx + m.length),
-    after: t.substring(idx + m.length),
-  );
+/// Git-style segments of a message's original → corrected text, for rendering.
+extension UserCorrectionSegments on UserCorrection {
+  List<DiffSeg> segments(String original) => diffWords(original, corrected);
 }
 
+/// Wrong-part highlight (struck through).
+const kMistakeColor = Color(0xFFFFB4B4);
+
+/// Injected-correction highlight.
+const kFixColor = Color(0xFFB9F5C9);
+
 /// Main-page block showing the user's last message (what the AI just replied
-/// to). Data-driven: it only reads plain text + the optional `<json>` metadata
-/// and is purely presentational:
+/// to). Data-driven and purely presentational:
 ///
-/// - **Correction** (`has_correction:true` + a usable mistake): the bad part is
-///   struck through (red) and the corrected phrase eases in beside it, with the
+/// - **Correction** (checked + mistakes + a usable diff): wrong parts are
+///   struck through red, corrected parts ease in green beside them, with the
 ///   explanation in a small bubble below.
-/// - **No correction, a normal conversation turn**: a soft "you're good"
-///   confirmation (check pulse + tint) when the user made no mistake.
-/// - **Info turn**: neutral — no correction markup, no "good" decorations.
-/// - Missing/weird JSON always degrades to a plain bubble; nothing breaks.
+/// - **Good** (checked + clean): soft "you're good" confirmation (check pulse
+///   + tint).
+/// - **Plain** (unchecked, skipped, or malformed result): neutral bubble —
+///   deliberately NO tick. A tick without a real check is a lie, so the
+///   absence of a correction result never decorates.
+/// - Degenerate diffs (no del/ins spans) always degrade to plain; nothing
+///   breaks.
 class UserTurnCard extends StatefulWidget {
   const UserTurnCard({
     super.key,
     required this.text,
-    this.structured,
+    this.correction,
   });
 
   final String text;
-  final StructuredReply? structured;
+  final UserCorrection? correction;
 
   @override
   State<UserTurnCard> createState() => _UserTurnCardState();
 }
 
-enum _UserState { plain, corrected, good, info }
+enum _UserState { plain, corrected, good }
 
 class _UserTurnCardState extends State<UserTurnCard>
     with TickerProviderStateMixin {
   late final AnimationController _anim;
-  _UserState _state = _UserState.plain;
-  ({String before, String mistake, String after})? _span;
+  late final _UserState _state;
+  List<DiffSeg> _segs = const [];
 
   @override
   void initState() {
     super.initState();
-    _state = _deriveState();
-    _span = null;
+    final derived = _deriveState();
+    _state = derived.$1;
+    _segs = derived.$2;
     _anim = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 850),
@@ -68,11 +64,17 @@ class _UserTurnCardState extends State<UserTurnCard>
     }
   }
 
-  _UserState _deriveState() {
-    final s = widget.structured;
-    if (s == null) return _UserState.plain;
-    if (s.hasCorrection) return _UserState.corrected;
-    return _UserState.good;
+  /// Returns the state plus the segments to render (non-empty only when the
+  /// state is corrected with a usable diff).
+  (_UserState, List<DiffSeg>) _deriveState() {
+    final c = widget.correction;
+    if (c == null) return (_UserState.plain, const []);
+    if (!c.hasMistakes) return (_UserState.good, const []);
+    final segs = c.segments(widget.text);
+    final useful =
+        segs.any((s) => s.op == DiffOp.del) && segs.any((s) => s.op == DiffOp.ins);
+    if (!useful) return (_UserState.plain, const []);
+    return (_UserState.corrected, segs);
   }
 
   @override
@@ -83,90 +85,81 @@ class _UserTurnCardState extends State<UserTurnCard>
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.structured;
     switch (_state) {
       case _UserState.corrected:
-        return _buildCorrected(context, s);
+        return _buildCorrected(context);
       case _UserState.good:
         return _buildGood(context);
-      case _UserState.info:
-        return _buildBubble(context);
       case _UserState.plain:
         return _buildBubble(context);
     }
   }
 
-  /// Correction view: struck mistake + easing-in corrected phrase + optional
-  /// explanation bubble.
-  Widget _buildCorrected(BuildContext context, StructuredReply? s) {
+  /// Correction view: red-struck wrong parts + green easing-in fixes +
+  /// explanation bubble (appears once the animation mostly played out).
+  Widget _buildCorrected(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final text = widget.text;
-
-    final span = _span;
-    final Widget content;
-    if (span == null) {
-      content = Text(
-        text,
-        textAlign: TextAlign.center,
-        style: _baseStyle(context),
-      );
-    } else {
-      content = AnimatedBuilder(
-        animation: _anim,
-        builder: (context, _) {
-          final t = Curves.easeOutCubic.transform(_anim.value);
-          final mistakenFade = (1 - (t / 0.35).clamp(0.0, 1.0));
-          final fixFade = ((t - 0.22) / 0.55).clamp(0.0, 1.0);
-          return RichText(
-            textAlign: TextAlign.center,
-            text: TextSpan(
-              style: _baseStyle(context),
-              children: [
-                TextSpan(text: span.before),
-                if (span.mistake.isNotEmpty)
-                  TextSpan(
-                    text: span.mistake,
-                    style: TextStyle(
-                      color: Color.lerp(
-                        Colors.white,
-                        const Color(0xFFFFB4B4),
-                        mistakenFade,
-                      ),
-                      decoration: TextDecoration.lineThrough,
-                      decorationColor: const Color(0xFFFFB4B4),
-                      decorationThickness: 2.5,
-                    ),
-                  ),
-                TextSpan(
-                  text: ' corrected',
-                  style: TextStyle(
-                    color: cs.onPrimary.withValues(alpha: 1),
-                    fontWeight: FontWeight.w800,
-                    backgroundColor: Colors.white.withValues(
-                      alpha: 0.16 * fixFade,
-                    ),
-                  ),
-                ),
-                if (span.after.isNotEmpty)
-                  TextSpan(
-                    text: span.after.startsWith(' ') ? span.after : ' ${span.after}',
-                  ),
-              ],
-            ),
-          );
-        },
-      );
-    }
-
-    final explanationCard = null;
-
+    final explanations = _clean(widget.correction?.explanations ?? const <String>[]);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _buildBubbleContent(content, cs),
+        _buildBubbleContent(
+          AnimatedBuilder(
+            animation: _anim,
+            builder: (context, _) {
+              final t = Curves.easeOutCubic.transform(_anim.value);
+              final mistakenFade = (1 - (t / 0.35).clamp(0.0, 1.0));
+              final fixFade = ((t - 0.22) / 0.55).clamp(0.0, 1.0);
+              return RichText(
+                textAlign: TextAlign.center,
+                text: TextSpan(
+                  style: _baseStyle(context),
+                  children: [
+                    for (final s in _segs)
+                      if (s.op == DiffOp.same)
+                        TextSpan(text: s.text)
+                      else if (s.op == DiffOp.del)
+                        TextSpan(
+                          text: s.text,
+                          style: TextStyle(
+                            color: Color.lerp(
+                              Colors.white,
+                              kMistakeColor,
+                              mistakenFade,
+                            ),
+                            decoration: TextDecoration.lineThrough,
+                            decorationColor: kMistakeColor,
+                            decorationThickness: 2.5,
+                          ),
+                        )
+                      else
+                        TextSpan(
+                          text: s.text,
+                          style: TextStyle(
+                            color: Color.lerp(Colors.white, kFixColor, fixFade),
+                            fontWeight: FontWeight.w800,
+                            backgroundColor: Colors.greenAccent.withValues(
+                              alpha: 0.22 * fixFade,
+                            ),
+                          ),
+                        ),
+                  ],
+                ),
+              );
+            },
+          ),
+          cs,
+        ),
+        if (explanations.isNotEmpty)
+          _AnimatedExplanation(animation: _anim, explanations: explanations),
       ],
     );
   }
+
+  /// Drops blank/whitespace-only entries so the bubble never shows an empty
+  /// bullet, and trims each one.
+  static List<String> _clean(List<String> raw) =>
+      [for (final e in raw) if (e.trim().isNotEmpty) e.trim()];
 
   Widget _buildGood(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -244,16 +237,25 @@ class _UserTurnCardState extends State<UserTurnCard>
 }
 
 /// Description bubble that scales + fades in once the correction animation has
-/// mostly played out.
+/// mostly played out. ONE bullet per mistake, so a message with three errors
+/// reads as three separate explanations rather than one run-on sentence.
 class _AnimatedExplanation extends StatelessWidget {
-  const _AnimatedExplanation({required this.animation, required this.text});
+  const _AnimatedExplanation({
+    required this.animation,
+    required this.explanations,
+  });
 
   final Animation<double> animation;
-  final String text;
+  final List<String> explanations;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final style = TextStyle(
+      fontSize: 13.5,
+      height: 1.4,
+      color: cs.onSurface,
+    );
     return AnimatedBuilder(
       animation: animation,
       builder: (context, _) {
@@ -274,18 +276,39 @@ class _AnimatedExplanation extends StatelessWidget {
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.lightbulb_outline_rounded, size: 16, color: cs.tertiary),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Icon(Icons.lightbulb_outline_rounded,
+                        size: 16, color: cs.tertiary),
+                  ),
                   const SizedBox(width: 8),
                   Flexible(
-                    child: Text(
-                      text,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        height: 1.4,
-                        color: cs.onSurface,
-                      ),
-                    ),
+                    child: explanations.length == 1
+                        ? Text(explanations.first, style: style)
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final e in explanations)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 3),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text('• ',
+                                          style: style.copyWith(
+                                              color: cs.tertiary,
+                                              fontWeight: FontWeight.w700)),
+                                      Flexible(child: Text(e, style: style)),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
                   ),
                 ],
               ),

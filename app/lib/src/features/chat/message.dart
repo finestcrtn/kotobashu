@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../core/brain/compaction/scene_reviewer.dart';
+import '../../core/brain/correct_reply.dart';
 import '../../core/brain/output/json_reply.dart';
 import '../../core/brain/output/reply_parser.dart';
 
@@ -18,7 +19,10 @@ class ChatMessage {
     this.sceneReport,
     this.sentences,
     this.mode,
-  }) : timestamp = timestamp ?? DateTime.now();
+    this.correction,
+    String? id,
+  }) : timestamp = timestamp ?? DateTime.now(),
+       id = id ?? DateTime.now().microsecondsSinceEpoch.toString();
 
   final MessageRole role;
   final String text;
@@ -26,7 +30,7 @@ class ChatMessage {
   final String? audioPath;
   final Duration? audioDuration;
   final DateTime timestamp;
-  final String id = DateTime.now().microsecondsSinceEpoch.toString();
+  final String id;
   final ValueNotifier<bool> isPlaying = ValueNotifier(false);
 
   /// mode in effect for this message ("free"|"roleplay"|"learn").
@@ -35,6 +39,10 @@ class ChatMessage {
   /// Rich UI metadata parsed from the turn's `<json>` block (corrections,
   /// suggested replies, turn type…). Null → plain-text rendering only.
   final StructuredReply? structured;
+
+  /// App-computed LLM-D correction verdict for a user message. Null → not
+  /// checked (plain bubble, no tick).
+  final UserCorrection? correction;
 
   /// End-of-scene review attached to the assistant turn that closed a scene.
   final SceneReport? sceneReport;

@@ -1,96 +1,130 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kotoba/src/core/brain/output/json_reply.dart';
+import 'package:kotoba/src/core/brain/correct_reply.dart';
 import 'package:kotoba/src/features/chat/user_turn_card.dart';
 
 void main() {
   Widget wrap(Widget child) => MaterialApp(home: Scaffold(body: child));
 
-  group('findMistakeSpan', () {
-    test('locates the first occurrence', () {
-      final span = findMistakeSpan('パンの食べます が好き', 'パンの食べます')!;
-      expect(span.before, isEmpty);
-      expect(span.mistake, 'パンの食べます');
-      expect(span.after, ' が好き');
-    });
+  List<TextSpan> spansOf(WidgetTester tester) {
+    final out = <TextSpan>[];
+    for (final rt in tester.widgetList<RichText>(find.byType(RichText))) {
+      void walk(InlineSpan? s) {
+        if (s is TextSpan) {
+          out.add(s);
+          s.children?.forEach(walk);
+        }
+      }
 
-    test('null for empty or absent mistake', () {
-      expect(findMistakeSpan('こんにちは', ''), isNull);
-      expect(findMistakeSpan('こんにちは', 'ありません'), isNull);
-    });
-  });
+      walk(rt.text);
+    }
+    return out;
+  }
 
-  StructuredReply correction({String? mistake, String? better}) =>
-      StructuredReply(
-        speechText: 'いいね。',
-        hasCorrection: true,
-        userMistake: mistake,
-        betterPhrase: better,
-        explanation: 'の replaces を before 食べます.',
-        suggestedReplies: const [],
-      );
-
-  testWidgets('correction: strike + replacement + explanation render',
+  testWidgets('correction: red strike + green inject + explanations',
       (tester) async {
-    await tester.pumpWidget(wrap(UserTurnCard(
-      text: 'パンの食べます',
-      structured: correction(mistake: 'パンの食べます', better: 'パンを食べます'),
+    await tester.pumpWidget(wrap(const UserTurnCard(
+      text: '寿司を好きです。',
+      correction: UserCorrection(
+        corrected: '寿司が好きです。',
+        explanations: ['が with 好き.'],
+        hasMistakes: true,
+      ),
     )));
     await tester.pumpAndSettle();
 
+    final spans = spansOf(tester);
+    // Wrong part struck through red.
     expect(
-        find.textContaining('パン', findRichText: true), findsWidgets);
-    expect(find.textContaining('パンを食べます', findRichText: true), findsOneWidget);
+        spans.any((s) =>
+            s.text == 'を' &&
+            s.style?.decoration == TextDecoration.lineThrough &&
+            s.style?.decorationColor == kMistakeColor),
+        isTrue);
+    // Corrected part injected green.
     expect(
-        find.textContaining('の replaces を', findRichText: true), findsOneWidget);
+        spans.any((s) => s.text == 'が' && s.style?.color == kFixColor),
+        isTrue);
+    // Explanation bubble present.
+    expect(find.text('が with 好き.'), findsOneWidget);
+    // No "good" tick on a corrected turn.
+    expect(find.byIcon(Icons.check_circle_rounded), findsNothing);
   });
 
-  testWidgets('invalid correction data degrades to a plain bubble with the '
-      'explanation intact', (tester) async {
-    // hasCorrection but the mistake is not a substring of the message.
-    await tester.pumpWidget(wrap(UserTurnCard(
-      text: '私は元気です',
-      structured: correction(mistake: '全然ない', better: '元気だよ'),
-    )));
-    await tester.pumpAndSettle();
-    expect(find.text('私は元気です'), findsOneWidget);
-    expect(find.textContaining('の replaces'), findsOneWidget);
-  });
-
-  testWidgets('no correction on a conversation turn shows the good check',
-      (tester) async {
-    await tester.pumpWidget(wrap(UserTurnCard(
-      text: '元気です。',
-      structured: const StructuredReply(
-        speechText: 'いいね。',
-        hasCorrection: false,
-        suggestedReplies: ['ありがとう'],
+  testWidgets('checked-clean shows the good tick', (tester) async {
+    await tester.pumpWidget(wrap(const UserTurnCard(
+      text: '学生です。',
+      correction: UserCorrection(
+        corrected: '学生です。',
+        explanations: const [],
+        hasMistakes: false,
       ),
     )));
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
-    expect(find.text('元気です。'), findsOneWidget);
+    expect(find.text('学生です。'), findsOneWidget);
   });
 
-  testWidgets('info turns are neutral — no correction markup, no check',
-      (tester) async {
-    await tester.pumpWidget(wrap(const UserTurnCard(
-      text: '「そと」はどういう意味？',
-      structured: StructuredReply(
-        speechText: '「そと」means outside.',
-        turnType: 'info',
-      ),
-    )));
+  testWidgets('unchecked (no correction) → plain bubble, NO tick', (tester) async {
+    // Regression: the old card ticked every message even without a check.
+    await tester.pumpWidget(wrap(const UserTurnCard(text: '学生です。')));
     await tester.pumpAndSettle();
-    expect(find.text('「そと」はどういう意味？'), findsOneWidget);
+    expect(find.text('学生です。'), findsOneWidget);
     expect(find.byIcon(Icons.check_circle_rounded), findsNothing);
   });
 
-  testWidgets('no structured data → plain bubble', (tester) async {
+  testWidgets('degenerate diff degrades to plain, no tick', (tester) async {
     await tester.pumpWidget(wrap(const UserTurnCard(
-      text: 'こんにちは。',
+      text: '学生です。',
+      correction: UserCorrection(
+        corrected: '学生です。',
+        explanations: const [],
+        hasMistakes: true,
+      ),
     )));
-    expect(find.text('こんにちは。'), findsOneWidget);
-    expect(find.byType(RichText), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('学生です.'), findsNothing);
+    expect(find.text('学生です。'), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_rounded), findsNothing);
+  });
+
+  testWidgets('multiple mistakes → EVERY explanation is rendered',
+      (tester) async {
+    // The headline requirement: a message with 3 errors must surface 3
+    // explanations, not just the first one.
+    await tester.pumpWidget(wrap(const UserTurnCard(
+      text: '昨日 cinema 行く、私は学生です。',
+      correction: UserCorrection(
+        corrected: '昨日映画館に行きます、私は学生です。',
+        explanations: const [
+          'cinema should be written in Japanese as 映画館.',
+          '行く is the plain form; the present tense needs 行きます.',
+          '私は marks the speaker as the topic — fine here.',
+        ],
+        hasMistakes: true,
+      ),
+    )));
+    await tester.pumpAndSettle();
+
+    expect(find.text('cinema should be written in Japanese as 映画館.'),
+        findsOneWidget);
+    expect(find.text('行く is the plain form; the present tense needs 行きます.'),
+        findsOneWidget);
+    expect(find.text('私は marks the speaker as the topic — fine here.'),
+        findsOneWidget);
+  });
+
+  testWidgets('blank explanations are dropped, not shown as empty bullets',
+      (tester) async {
+    await tester.pumpWidget(wrap(const UserTurnCard(
+      text: '寿司を好きです。',
+      correction: UserCorrection(
+        corrected: '寿司が好きです。',
+        explanations: const ['', '   ', 'が with 好き.'],
+        hasMistakes: true,
+      ),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('が with 好き.'), findsOneWidget);
   });
 }

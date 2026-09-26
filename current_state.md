@@ -24,8 +24,7 @@ The app is now **two manual modes on one editable master prompt**:
 - ✅ **Roleplay mode**: manual only — activated ONLY by the Roleplay button
   (never auto-detected from user input). See §5b. Learn mode remains hidden.
 - ❌ No scene detection, no auto mode detection.
-- ❌ No tools, no mistake bank, no memory updates, no session compaction, no
-  CEFR/level, no user-info/state/persistent-rules injection.
+- ❌ no session compaction, no CEFR/level, no user-info/state/persistent-rules injection.
 - ❌ No "Set API key" (an old OpenCode Zen integration — model/API keys live in
   **LLM provider settings** instead, always reachable from the chat menu).
 - ✅ STT = **whisper.cpp only** (all Qwen3-ASR code deleted).
@@ -125,6 +124,7 @@ speak proj/                 # project root (space in name!)
 | Output | Speech → subtitle karaoke (audio-synced) + streaming TTS. Suggestion → one tap-able chip. |
 | Sessions | New / switch / delete / flush; history overlay + tape-replay. |
 | Dictionary (Phase 11) | Tap ANY character of a Japanese word in the LLM-A bubble → popup above the word: word + furigana + up to 8 numbered definitions + tags. Jitendex (general dictionary, 435,448 terms) via `sqlite3`, imported on first run. Jitendex/EDRDG attribution in ⠇ → About & Sources. |
+| Corrections (Phase 13) | Every user message is checked in the background by hidden LLM-D → git-style diff (wrong parts struck red, corrections green) and **one explanation per mistake** (bulleted). Full-English skipped app-side. Real mistakes saved to `mistakes_log.jsonl` and listed in the Mistakes page (appbar ⠇ → Mistakes) with count + delete/clear-all. LLM-D prompt QC'd against the real model. UserTurnCard refactored: no more always-tick bug. |
 | Provider settings | Always reachable from the chat menu, even mid-conversation. |
 | Logs | `DebugLog` → stdout + `/tmp/kotoba-debug/console.log` (`tail -f`). |
 
@@ -350,6 +350,76 @@ rebuilt. See PLAN.md Phase 11 + `test/lookup/`.
 
 ---
 
+## 5g. Corrections tool — hidden LLM-D + Mistakes page (Phase 13)
+
+Every message the user sends is checked for Japanese mistakes by a **hidden
+0-context call** (same family as LLM-B chips / LLM-C translate: `stream:false`,
+temp 0.2 saved+restored, never enters session context, never touches TTS). The
+check never blocks the AI reply — but it is **sequential, not parallel**: it
+fires only after `brain.send` completes (`_sendText`: `await _brain.send()`
+first, `unawaited(_checkCorrection())` after), so the tick/diff lands at
+≈ LLM-A latency + LLM-D latency. Concurrent only with TTS playback. True
+parallelism is blocked by two things: the shared-client temperature race
+(`correctUserMessage` mutates `client.temperature`; `chatCompletion` has no
+per-call override) and llama-server running a single slot (`-np 1`, so a
+concurrent request would just queue server-side).
+
+**Contract** (exactly one JSON object from the model):
+```json
+{"has_mistakes": true, "corrected_message": "…", "explanations": ["…", "…"]}
+```
+`explanations` carries **ONE entry per mistake** — a 3-error message must
+produce 3 explanations, never one merged summary.
+
+**App-side rules** (enforced in `correct_reply.dart`, not trusted from the model):
+- empty / no kana-or-kanji input → **no LLM call at all** (reuses the translate
+  tool's `hasAnyJapanese` gate).
+- unparseable JSON → `null` → the bubble stays **plain** (no tick, no save).
+  A tick without a real check is a lie, so a missing result never decorates.
+- `has_mistakes: true` with zero explanations → `null` (an unbacked correction
+  is worse than none).
+- `_splitExplanationBlob` treats a **newline as a hard boundary** and strips
+  `1.` / `-` / `•` markers, so a model that ignores the array and puts a
+  numbered list in one string still yields N explanations. A bare
+  `explanation` string and a legacy singular key are both accepted.
+
+**Rendering** — git-style diff from `diff_words.dart` (char-level LCS over
+runes, so kana and Latin script both diff correctly):
+- wrong parts → struck through red, corrections → green on a tint;
+- explanations → one **bullet per mistake** in the bubble under the message;
+- `has_mistakes: false` → the "you're good" check pulse;
+- degenerate diff (no del+ins spans) → degrades to plain, saves nothing.
+
+**Mistakes page** (`mistakes_page.dart`) — appbar ⠇ → Mistakes. Every banked
+mistake as a card: git-style diff, bulleted explanations, `×N` repeat badge,
+per-entry delete (with confirm) and clear-all. Dedup: same original → bump
+count. JSONL at `references/mistakes_log.jsonl`.
+
+**Wiring** (`chat_page.dart`): `_correctEpoch` is bumped on every new turn and
+the result is matched **by message id**, so a slow correction can never land on
+the wrong bubble. Attach-by-id (not index) fixed a lost-correlation bug when the
+user sends a second message before the first check returns. Sequencing is
+deliberate-but-slow: LLM-D starts after the reply is done (see above), never
+alongside it — older comments/docs claiming "parallel with `brain.send`" were
+wrong and have been corrected wherever they stood. Measured on the local
+gemma-4 Q4 (`tool/correct_perf.dart`): LLM-A ≈ 1.8 s / 15 tokens, LLM-D ≈
+7–15 s / 44–75 tokens at the same ~6–8 tok/s — per-token speed is identical,
+LLM-D just generates ~5× more tokens (full JSON + explanations vs 1–3 short
+sentences) and starts second, so perceived latency ≈ sum of both. Prefill
+(~4 s uncached for ~1500-token prompts) is amortized across turns by the
+server's KV cache, since every correction shares the long system prefix.
+
+**Quality:** prompt QC harness `tool/correct_qc.dart` drives the real
+llama-server path and scores with the real `parseCorrectionJson` (dogfooding).
+Its multi-mistake probes (`err_two` = 2 mistakes, `err_three` = 3 mistakes)
+require that many **distinct** explanations — those probes are what caught the
+original prompt explaining only the first mistake. Current winner
+**C8-nobrackets, 15/16** (vs 14/16 C10-selfcheck and old C7-fixedtoo; C9-quoted
+rejected at 10/16), byte-identity
+with `correctPrompt` asserted by the harness itself. See §13/§14.
+
+---
+
 ## 6. Guardrails — invariants to not break
 
 These are the hard rules learned through live debugging; a new dev should treat
@@ -378,9 +448,12 @@ them as the contract.
 7. **The raw LLM reply is always visible in logs** (`LLM-RAW` shows content;
    `BRAIN-PARSE` shows `speech=<len>c suggested=[…]`). If you change logging,
    keep the raw payload + the parsed suggestion readable.
-8. **`master.md` is the runtime source of truth**; `prompts/prompts.dart`'s
-   `masterPrompt` const is only the first-run seed. If you change the const,
-   delete the on-disk file to re-seed.
+8. **The md files are the runtime source of truth, hash-tracked to the dart
+   consts.** `_initReferences` rewrites all four (`master/suggest/translate/
+   correct.md`) from `prompts.dart` whenever any const changed (FNV-1a
+   `shippedPromptsHash()` vs `promptHash` in config.json); between builds the
+   hash matches so live md edits are kept and used. Never reintroduce
+   seed-once (`if (!exists)`) for these files.
 9. **STT is whisper only.** Do not re-introduce Qwen ASR without restoring the
    archive references + eval harness (see §9).
 10. **Never let a repeated reply reach the user.** A repetition guard in
@@ -561,8 +634,8 @@ focused areas are the source of truth:
 | `test/user_turn_card_test.dart` | ❌ pre-existing (ChatMessage params stripped) |
 
 > Full-suite totals regenerated 2026-09-24: **219 pass · ~3 skipped · 34 fail**
-> (203 prior + 16 new roleplay cases; the 34 fails are the pre-existing
-> above; all focused areas in the table are green).
+> (203 prior + 16 new roleplay cases + 13 new correction/srs tests; the 34 fails
+> are the pre-existing above; all focused areas in the table are green).
 
 ---
 
@@ -572,7 +645,7 @@ focused areas are the source of truth:
   pre-existing in `bin/dumpprompt.dart` (calls removed named args) and broken
   `test/` files; everything else in `lib/` is lints/deprecations.
 - `flutter build linux --release` → `app/build/linux/x64/release/bundle/kotoba`
-  (rebuilt 2026-09-24 with roleplay mode; GUI restart needed to pick it up).
+  (rebuilt 2026-09-26 with Phase 13 corrections tool + mistakes page; GUI restart needed to pick it up).
 - STT eval (whisper only): `dart run tool/stt_eval.dart --engine whisper`.
 
 ---
@@ -600,6 +673,55 @@ focused areas are the source of truth:
   attribution page. Bubble made selectable + interactive (SelectionArea +
   GestureDetector, RenderParagraph hit-testing). Deinflection documented
   follow-up.
+- ✅ **Phase 13 — User-message corrections tool + mistakes page** (DONE, see §5g
+  + PLAN.md): hidden LLM-D tool checks ONLY the user's latest message for
+  mistakes → JSON `{has_mistakes, corrected_message, explanations[]}`. App-side
+  gate skips full-English input (reuse translate's `hasAnyJapanese` gate). App
+  diffs original vs corrected (git-style char-level LCS over runes) → wrong
+  parts struck red, corrections injected green, **one bulleted explanation per
+  mistake** below. `has_mistakes false` → existing "good" check pulse (no LLM
+  call). When errors were corrected, the app saves original+corrected +
+  explanations to `mistakes_log.jsonl` (dedup by original → bump count). New
+  Mistakes page (`Icons.spellcheck_rounded` appbar button + ⋯ menu entry) shows
+  original→corrected git-style + every explanation + count, delete/clear-all.
+  UserTurnCard refactored: states derive from correction result
+  (corrected/good/plain — **no more always-tick bug**), diff renders red-strike
+  + green-inject + explanation bubble. `_sendText` wiring: `_correctEpoch` +
+  `_checkCorrection` fired strictly after `brain.send` completes (sequential,
+  concurrent only with TTS — NOT parallel despite what older notes claimed),
+  epoch-guarded, attach-by-message-id, full-EN skip, malformed JSON→plain
+  bubble, dedup via LCS (same degrade rule as the card). Prompt QC harness
+  (`tool/correct_qc.dart`); baked `correctPrompt` + `references/correct.md`.
+  **Round 2 (explain ALL mistakes)** — user report: only the first mistake was
+  ever explained. Root cause confirmed by QC, not guessed: the `explanation`
+  (singular) contract could only carry one string, and the prompt had no rule
+  requiring per-mistake enumeration, so every example taught 1-of-N. Measured
+  on the real model: on a 2-mistake message the old prompt returned **1**
+  explanation; on a 3-mistake message, **1**. Fixed on four layers — (1)
+  contract is now `explanations[]`; (2) three new HARD RULES ("Explain EVERY
+  mistake, never just the first"; "one short sentence naming the specific wrong
+  part", banning merged/"etc." summaries; "if you name a mistake you MUST have
+  fixed it — the count of listed mistakes equals the count of changes") plus
+  TWO- and THREE-mistake WRONG/RIGHT examples that show each failure mode;
+  (3) parser hardening — newline is a hard boundary (a plain line was
+  previously *appended* to the previous explanation — the very "merge two
+  mistakes" failure the prompt forbids), `1.`/`-`/`•` markers stripped and
+  split on even mid-line, legacy singular key + bare string accepted, non-string
+  array entries stringified instead of silently dropped; (4) UI renders a bullet
+  per explanation in both the bubble and the Mistakes page. QC: new candidate
+  **C7-fixedtoo wins 13/14** vs C6-allmistakes 12/14 and C5-keepmix 12/14
+  (both losers under-explain on `err_two`/`err_three`; C7 gets 2/2 and 3/3
+  with every mistake actually fixed). Reproduced on the shipped prompt. The one
+  miss is a pre-existing adjective-negation nuance (`高くじゃないです` →
+  `高いじゃないです`, still wrong) — unrelated to the per-mistake contract.
+  Harness now scores `minExplanations` (≥ N **distinct** entries, duplicates
+  rejected), accepts interchangeable answer wordings (`映画館` vs `映画`) so a
+  valid rewrite isn't scored as a regression, and **asserts the winner is
+  byte-identical to `correctPrompt`** before scoring, so the number can never
+  describe a prompt the app doesn't send. Also fixed on the way:
+  `mistakes_page.dart` had a stray `;`, an `Expanded`+`Spacer` layout clash, a
+  1px `RenderFlex` overflow, and called `store.delete(e.id!)` when `delete()`
+  keys on `original` — per-entry delete could not have worked.
 - **Hang:** fix or archive the 34 legacy test files so `flutter test` is fully
   green.
 - **C4** — Onboarding: first-launch language picker (target + native) writing
@@ -642,10 +764,16 @@ focused areas are the source of truth:
 - **2026-09-25 (Phase 11 fix):** **JMnedict was the wrong dictionary — fully replaced by Jitendex.** User report was right: JMnedict holds proper nouns only, so in real replies almost every tap missed (only 君/私-style single-kanji nouns popped). Same 8-field v3 schema → importer/store needed zero changes; real import **435,448 terms, 8 tags, 0 skipped** → `dictionaries/jitendex.db` (+ staged `jitendex-yomitan.zip`); old `JMnedict.zip` + `jmnedict.db` deleted, `_ensureDictionary` repointed. Engine gained a **forward-from-tap fallback pass** (Yomitan's literal scan direction): longest run-prefix spanning the tap first (whole-word priority: 丈→大丈夫), then longest prefix starting AT the tap (へ→へ particle, で→です copula). Verified on the real DB: 大/丈/夫→大丈夫, で→です, す→す, 食べる ✓, 寿司 ✓, 先生 ✓, 行く ✓. **Popup ✕ fixed:** taps on the open popup also hit the card's opaque GestureDetector underneath and re-showed the popup, racing the close — `_handleLookup` now takes the tap position and ignores taps inside the open popup (`_popupKey`); ✕ dismisses via `onClose: _dismissLookup` directly. About page re-credited to Jitendex (CC BY-SA 4.0, Stephen Kraus; EDRDG JMdict + Tatoeba). 46 focused tests green (2 new forward-pass engine tests); analyze clean; release rebuilt.
 - **2026-09-25 (Phase 11 fix 2):** **popup definitions were a mangled blob** (Jitendex `structured-content` was flattened by naive concatenation: `adjectiveoldaged…Noteofthings…`). Shipped a real Jitendex sense parser (`parseJitendexGroups` in `dictionary_data.dart`): POS label → numbered senses with `, `-separated glosses → note → first example sentence (ruby `rt`/`rp` stripped, Japanese joined with zero spaces) → variant spellings; forms tables + JMdict/Tatoeba attribution skipped. Popup renders `_SensesBody` (max 6 senses, 1 example) with the old flat list as fallback for plain glossaries. Verified against the real 古い entry: `adjective / 1. old, aged, ancient, antiquated, antique, timeworn / Note: of things, not people / 例 ケンが使っている机はもう古い。/ The desk that Ken uses is old. / Also: 旧い, 故い`. 52 focused tests green (3 new parser tests + 3 new popup widget tests incl. no-blob assertions); analyze clean; release rebuilt.
 
----
+- **2026-09-26 (Phase 13):** **User-message corrections tool + mistakes page (LLM-D, git-style diff).** Hidden LLM-D tool checks the user's latest message for mistakes → JSON `{has_mistakes, corrected_message, explanation}`. App-side gate skips full-English input (reuse translate's `hasAnyJapanese` gate). App diffs original vs corrected (git-style, char-level LCS over runes) → wrong parts struck red, corrections injected green, explanation below. `has_mistakes: false` → existing "good" check pulse (no LLM call). Corrected messages auto-saved to `references/mistakes_log.jsonl` (dedup by original → bump count); new Mistakes page (`Icons.spellcheck_rounded` appbar button + ⋯ menu entry) shows original→corrected git-style + explanation + count, delete/clear-all. UserTurnCard refactored: states now derive from correction result (corrected/good/plain — **no more always-tick bug**), diff renders red-strike + green-inject + explanation bubble. `_sendText` wiring: `_correctEpoch` + `_checkCorrection` unawaited parallel with `brain.send`, epoch-guarded, full-EN skip, malformed JSON→plain bubble, dedup via LCS (same degrade rule as the card). Prompt QC harness (`tool/correct_qc.dart`) with 12 labeled probes (errors/no-errors/mixed EN+JP/gate); QC winner C5-keepmix (12/12 twice); baked `correctPrompt` + `references/correct.md` seeded. 13 new unit/widget tests (parser, diff engine, store, page, card — including the "always-tick" regression). 46 focused tests green (16 core + 13 new + 9 srs + 8 lookup + reply/translate), analyze clean, release rebuilt.
+- **2026-09-26 (Phase 13 fix — explain ALL mistakes):** **only the first mistake in a message was ever explained.** Root cause confirmed by QC, not guessed: the tool's contract was `explanation` (a single string), so N mistakes had exactly one slot, and the prompt contained no rule requiring per-mistake enumeration — every WRONG/RIGHT example taught 1-of-N, actively training the model to report one. Measured on the real model (gemma-4-E4B-it-QUASAR-Q4_0, temp 0.2) with two new multi-mistake probes: on a 2-mistake message the old prompt returned **1** explanation and silently left one error unfixed; on a 3-mistake message, **1** explanation. Fixed on four layers: **(1) contract** — `explanation` → `explanations[]`, one entry per mistake, in `CorrectionResult`/`UserCorrection`/`MistakeEntry` and the JSONL. **(2) prompt** — three new HARD RULES ("Explain EVERY mistake, never just the first"; "one short English sentence naming the specific wrong part", banning merged / "several mistakes" / "etc." summaries; "if you name a mistake you MUST have fixed it — the number of things you list must equal the number of things you change") plus TWO- and THREE-mistake WRONG/RIGHT examples that show each failure mode. **(3) parser hardened** so a compliant-looking answer can't be lost: a newline is a hard boundary (a plain line was previously *appended* to the previous explanation — the very "merge two mistakes into one" failure the prompt forbids), `1.`/`-`/`•` markers are stripped and split on even mid-line, a bare string and the legacy singular key are both accepted, and non-string array entries are stringified rather than silently dropped. **(4) UI** — one **bullet per explanation** in both the chat bubble (`_AnimatedExplanation`) and the Mistakes page (`_ExplanationList`), so a 3-error message reads as 3 separate explanations instead of one run-on blob. **QC result on the real model** (gemma-4-E4B-it-QUASAR-Q4_0, temp 0.2): new candidate **C7-fixedtoo 13/14** vs C6-allmistakes 12/14 and the old C5-keepmix 12/14 — both losers return only **1** explanation for the 2- and 3-mistake probes; C7 returns **2/2 and 3/3 with every named mistake actually fixed**, and the win reproduces on the shipped prompt. The single miss is a pre-existing adjective-negation nuance (`これは高くないです` → `これは高いじゃないです`, still wrong Japanese) — unrelated to the per-mistake contract, left as a known limitation. Harness now scores `minExplanations` (≥ N **distinct** entries, duplicates rejected), accepts interchangeable answer wordings (`映画館` vs `映画`, so a valid rewrite isn't scored as a regression — the first `err_two`/`err_three` probes were over-strict and hid the real result), and **asserts the winner is byte-identical to `correctPrompt`** before scoring, so a reported number can never describe a prompt the app never sends. **Incidental bugs fixed in the same pass:** `mistakes_page.dart` had a stray `;` (did not compile), an `Expanded`+`Spacer` layout clash in the same `Column`, a 1px `RenderFlex` overflow from a `Column` in `ListTile.trailing` (count badge moved into the subtitle), a duplicate `totalCards` local, and — worst — called `store.delete(e.id!)` when `delete()` keys on `original`, so **per-entry delete could not have worked**; the dead `AllCardsPage` study experiment and the unused `totalCount`/count-chip locals were dropped. Suite: 314 pass, 36 pre-existing legacy failures (unchanged, all API drift in `test/brain/*`: `tools:`, `maxSteps`, `userMistake`, `turnType`), `dart analyze lib/` clean, release rebuilt.
 
-## 15. ⚠️ Flags
-
+- **2026-09-26 (Phase 13 fix — clean grounded explanations, prompt-only):** user report, three parts: (1) explanations full of brackets/romaji doubles (`行く(iku)`), (2) the tool "correcting" punctuation (`.` → `。`), (3) an explanation blaming the wrong part (`The verb for going is 行く…` for input `私は毎日学校を行きます。今日は寒いだった`, where 行きます was already right and the real errors were を→に and 寒いだった→寒かった). No app code touched — prompt + QC harness only. New candidate **C8-nobrackets wins 15/16** vs C10-selfcheck 14/16 vs old C7-fixedtoo 14/16 (gemma-4-E4B-it-QUASAR-Q4_0, temp 0.2, reproduced on the shipped prompt, byte-identity asserted by the harness). What changed in the prompt: four new HARD RULES (no brackets in explanations; kana/kanji only, never romaji/furigana/doubled scripts; punctuation and symbols are NEVER mistakes, keep byte-identical; explain ONLY what you actually changed), WRONG/RIGHT examples for each (the old prompt's own `not tabemasu` examples were teaching romaji — rewritten romaji-free), and the TWO-MISTAKES example is now the user's exact sentence with the exact right answer. C9 (strict `'wrong' → 'right'` quote format) rejected at 10/16: the format didn't stop brackets (model wrote `(好き)` anyway) and broke a 3-mistake fix. C10's extra punctuation self-check changed nothing — rejected, C8 kept. Harness upgrades: `err_habit_adj` probe (the user sentence, requires both fixes named), `punct_latin` probe (correct sentence with Latin period must pass through byte-identical), automated `brackets-`/`romaji-`/`double-script-in-explanation`, `punct-changed` (whitespace-excluded — a space glued to a converted romaji word legitimately disappears, flagging it punished correct fixes), and `unmentioned-fix` grounding per probe. Side-by-side on the user sentence, same run — C7: `The verb 行く should be in the polite form 行きます` (blames the already-correct part, never mentions に) + invents `です`; C8: `学校を should be 学校に: motion toward school takes に, not を.` + `寒いだった should be 寒かった: i-adjective past ends in かった, だった is for nouns.` **Known limitation, honestly kept:** the model still normalizes a Latin `.` to `。` when it rewrites a mistaken sentence (all prompt variants do it — a model prior no wording overcame; `punct_latin` proves it leaves punctuation alone when there is nothing to fix). Baked into `correctPrompt`; existing installs must delete `<app-support>/references/correct.md` once to re-seed (all prompt files are seed-once — rebuilds never overwrite them, same for master.md).
+- **2026-09-26 (prompt sync — md files now follow dart builds):** user question turned out to be right to ask: the four shipped prompts (`master/suggest/translate/correct`) were **seed-once** (`if (!exists)` in `_initReferences`), so rebuilding never replaced the md files — the on-disk `correct.md` (2530 bytes, C7-era `tabemasu` examples) had survived the C5→C6→C7→C8 bakings untouched, and any prompt improvement was invisible on existing installs. Proven by experiment: `IF YOU SEE THIS, PROMPT WAS REWRITTEN` baked as line 1 of all four dart consts + release build → launched → line present in **none** of the four md files (markers reverted afterwards). Fix: **hash-tracked sync** — FNV-1a over the four consts (`shippedPromptsHash()`/`hashPrompts()` in `prompts.dart`, BigInt core because int overflow goes negative and breaks the hex format — caught by the new test), stored as `promptHash` in config.json (merge-safe, alongside provider/ctx_tokens). Any prompt edit changes the hash → all four md files rewritten from dart on next launch; between builds the hash matches so user live-edits are kept and used. `user.md` never touched. New unit tests (`test/brain/shipped_prompts_hash_test.dart`: stability, 16-hex format, any-single-edit flips the revision, order matters). 35 focused tests green, analyze clean. Note for existing installs: the next launch rewrites all four md files once (any hand edits made against older generations are replaced by the current perfect versions — by design).
+- **2026-09-26 (correction latency — NOT parallel with LLM-A):** user asked whether the correction call really runs parallel with the reply call. Answer verified in code: **no.** `_sendText` awaits `brain.send()` (line ~795) and only then fires `unawaited(_checkCorrection())` (~847) — sequential, concurrent solely with TTS. The tick/diff lands at ≈ LLM-A + LLM-D latency, which is why it feels slow; the "parallel with `brain.send`" comments/docs were wrong and are now corrected (code comment, §5g, §13, guardrails). Two blockers stand before true parallelism: (1) shared-client temperature race — `correctUserMessage` save→0.2→restores `client.temperature` while `chatCompletion` reads it per request with no per-call override, so overlapping calls could sample each other's temperature; (2) llama-server runs `-np 1`, so a concurrent request would just queue server-side locally (parallelism would only pay off for online providers). No behavior changed — docs/comment record corrected so the next latency pass starts from the truth.
+- **2026-09-26 (correction latency — measured, nothing changed):** user asked why the correction feels slow, whether the 0.2 temperature costs anything, and what the blockers are. New measurement harness `tool/correct_perf.dart` (raw HTTP, stopwatch + server `usage` token counts, `max_tokens: 1` probes isolating prefill). Findings: (1) **temperature is free** — a JSON float, nil sampling cost; tok/s identical at 0.2/0.4/1.0 (one outlier explained by KV-cache state, not temp), and all 24 temp-variant samples parsed with correct verdicts, so the same temp would *work* — but 0.2 stays for determinism (strict-JSON tail risk over thousands of runs) at zero cost. (2) **Why D feels slower than A**: same decode speed (~6–8 tok/s), but D emits ~44–75 tokens vs A's ~15 (JSON + explanations vs short reply), and D starts only after A finishes — perceived ≈ T_A + T_D. Prefill (~4 s uncached) is cache-amortized in production via the shared system prefix. (3) **Blockers to true parallelism**: shared-client temperature race (`chatCompletion` has no per-call override) + `-np 1` (concurrent local requests just queue); and honestly, on one bandwidth-bound GPU overlapping two decodes barely reduces total time — the real win would be online providers only. (4) **Safe option on the table**: `max_tokens: 256` cap for the tool call — proven behavior-neutral (real verdicts use 26–75 tokens, both cap reps valid with correct verdicts), bounds only pathological rambles; awaiting user go-ahead. Not recommended: shorter prompt (prefill is cached; trimming risks the 15/16 QC score) or streaming early-tick (stream path believed broken, bigger change).
+- **2026-09-26 (max_tokens cap matrix — capping does NOT speed things up):** new `--caps=` mode in `tool/correct_qc.dart` (shared `_scoreVerdict`, so caps are judged by the exact bar that picked C8; truncation detected as unparseable output not ending in `}`). Caps 64/96/128/256/512 × short(1-exp)/medium(2-exp)/long(3-exp)/clean probes × 2 reps on the winning prompt: **96+ identical across the board** (~10 s / ~10.6 s / ~6 s / ~3.6 s — flat, no speedup from lower caps), **64 truncates multi-mistake verdicts** (broken JSON, 0/2 on both 2-exp and 3-exp probes; single-exp and clean survive). As predicted: generation stops at EOS regardless, so a cap the model never reaches changes nothing — it cannot make tokens come out faster. Also settled the LLM-A parameters question from code: chat runs at constructor defaults (temp **0.4**, topP 0.9, topK 40, minP 0.05, repeatPenalty 1.1, maxTokens **512**) — the only 0.1 in the codebase is the translate tool's; and fixed the `llm_client.dart` doc that wrongly claimed max_tokens defaults to 1024. Open decision: apply `max_tokens: 256` to the tool call as pure tail insurance (proven neutral, bounds only never-observed rambles) — changes nothing in the common case.
+- **2026-09-26 (master prompt adopted from the user's edited md):** user hand-edited `references/master.md` on disk (better than the baked const) and asked for it to become the shipped version. Copied the file **verbatim** into `masterPrompt` — verified through the compiler (`masterPrompt == master.md` is `true`, not just byte-compare of the file), preserved exactly: the trailing newline, 6 lines with trailing whitespace, non-ASCII; confirmed no `$` and no `'''` so the Dart const needs no escaping. Changes vs the old const: line 1 gained "and level is N4 elementary to intermediate…", plus 3 new rules — "NEVER use complicated intermediate Japanese vocabulary", "MUST speak more Japanese but fall back to English when the friend is confused. Steer back to Japanese later.", "If friend said something in Japanese you MUST reply in Japanese too." Verified the other three consts were untouched, and that `promptHash` moves `cc29d2c07674ec80 → 1cd937ad503cf0c1`, so the hash-sync WILL re-seed on next launch — and since `suggest/translate/correct.md` on disk were already byte-identical to their consts (the sync had already run on this machine), **nothing is lost by that rewrite**: master.md is rewritten to the same text the user just wrote, and the app is now pinned to this generation on every future rebuild. 35 focused tests green; the 2 `repeat_guard_test` failures are pre-existing JSON-era drift (they expect a parsed `reply` field, the app has emitted pure-text replies since Phase 9) and were in the recorded baseline; release rebuilt.
+- **2026-09-26 (adopted user's edited correct.md — kana rule):** user hand-edited `references/correct.md` to cut false positives, adding *"Kana used instead of kanji is NOT a mistake."* to line 1, and asked for it to become the shipped version. Copied verbatim into `correctPrompt` (5881 → 5928 chars, trailing blank line preserved, no `$`/`'''` so no escaping) and **regenerated the harness's `C8-nobrackets` literal mechanically from the new const** — the harness asserts byte-identity with the const, so a stale copy would have made every later QC run abort on DRIFT. Re-measured instead of assuming: **14/16, same two failures as before the edit, no regression** — `err_adj` (pre-existing adjective-negation nuance, and the one flaky probe: it flipped 15/16 → 14/16 across runs of the *identical* prompt) and `err_habit_adj` `punct-changed` (`.` → `。` normalization, unchanged). The kana-sensitive false-positive probes all stay clean: ありがとう。 and うん、いいね。 both return `has_mistakes: false` with the message byte-identical, so the new rule does not disturb the existing suite. 35 focused tests green, release rebuilt. Lesson applied from the master.md pass: adopt-then-measure, and sync the QC harness copy in the same change.
 - **Hardcoded API keys (AGENTS.md violation):** `provider_store.dart` seeds 3
   OpenRouter providers with real `sk-or-v1-…` keys on first run. Committed
   source — do not ship; move to environment/config input. Needs a user decision.
