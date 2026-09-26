@@ -2107,26 +2107,29 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
             ),
             const SizedBox(height: 14),
           ],
-          // Replay sits to the LEFT of the LLM-A bubble, on its own vertical
-          // centre line, so "this replays that speech" needs no explanation.
+          // [speaker] [LLM-A card] grouped tightly and centred as a unit: the
+          // button sits immediately left of the card on its vertical centre
+          // line. (Wrapping the card in Center() inside an Expanded leaves a
+          // gap once the 0.72 width cap kicks in, which stranded the button at
+          // the far left of the screen.) Flexible lets the card shrink rather
+          // than overflow on narrow windows.
           Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               if (_speech.hasReplayAudio) ...[
                 _buildReplayButton(cs),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
               ],
-              Expanded(
-                child: Center(
-                  child: ReplySubtitles(
-                    sentences: mainCardSentences,
-                    maxWidth: MediaQuery.of(context).size.width * 0.72,
-                    fontSize: 22,
-                    minHeight: 110,
-                    lookupEngine: _lookupEngine,
-                    onLookup: _handleLookup,
-                    onMissedTap: _handleLookupMiss,
-                  ),
+              Flexible(
+                child: ReplySubtitles(
+                  sentences: mainCardSentences,
+                  maxWidth: MediaQuery.of(context).size.width * 0.72,
+                  fontSize: 22,
+                  minHeight: 110,
+                  lookupEngine: _lookupEngine,
+                  onLookup: _handleLookup,
+                  onMissedTap: _handleLookupMiss,
                 ),
               ),
             ],
@@ -2427,6 +2430,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       onTap: _toggleHistory,
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        // The parent Column stretches this row to full width, so without an
+        // explicit centre the label hugs the left edge. It belongs in the
+        // middle, on its own line under the reply.
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Icon(
             Icons.chat_bubble_outline_rounded,
