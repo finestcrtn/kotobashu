@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -2107,32 +2108,54 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
             ),
             const SizedBox(height: 14),
           ],
-          // [speaker] [LLM-A card] grouped tightly and centred as a unit: the
-          // button sits immediately left of the card on its vertical centre
-          // line. (Wrapping the card in Center() inside an Expanded leaves a
-          // gap once the 0.72 width cap kicks in, which stranded the button at
-          // the far left of the screen.) Flexible lets the card shrink rather
-          // than overflow on narrow windows.
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              if (_speech.hasReplayAudio) ...[
-                _buildReplayButton(cs),
-                const SizedBox(width: 8),
-              ],
-              Flexible(
-                child: ReplySubtitles(
-                  sentences: mainCardSentences,
-                  maxWidth: MediaQuery.of(context).size.width * 0.72,
-                  fontSize: 22,
-                  minHeight: 110,
-                  lookupEngine: _lookupEngine,
-                  onLookup: _handleLookup,
-                  onMissedTap: _handleLookupMiss,
-                ),
-              ),
-            ],
+          // [speaker] [LLM-A card] glued together and centred as a unit.
+          //
+          // LayoutBuilder + an explicit TIGHT width is required, not optional:
+          // ReplySubtitles wraps its card in an internal `Center`, which expands
+          // to any LOOSE max width and then centres the 0.72-width card inside
+          // itself. Given only a loose constraint (Expanded or Flexible) the
+          // card therefore floats centred while the button stays pinned to the
+          // row's left edge, leaving a big gap — which is exactly the bug this
+          // replaces. A tight width leaves the internal Centre nothing to
+          // distribute, so the card fills its box and sits against the button.
+          // The width is also capped by what is actually free, so the pair can
+          // never overflow a narrow window.
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final hasReplay = _speech.hasReplayAudio;
+              const buttonW = 44.0;
+              // 0 on purpose: ReplySubtitles carries its own 20px horizontal
+              // gutter inside its box, and that gutter is what visually
+              // separates the round button from the bubble. An explicit gap on
+              // top of it only reads as a stray gap.
+              const gap = 0.0;
+              final reserved = hasReplay ? buttonW + gap : 0.0;
+              final free = constraints.maxWidth - reserved;
+              final boxW = math.min(
+                MediaQuery.of(context).size.width * 0.72,
+                free,
+              );
+              return Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  if (hasReplay) _buildReplayButton(cs),
+                  if (hasReplay) const SizedBox(width: gap),
+                  SizedBox(
+                    width: boxW,
+                    child: ReplySubtitles(
+                      sentences: mainCardSentences,
+                      maxWidth: boxW,
+                      fontSize: 22,
+                      minHeight: 110,
+                      lookupEngine: _lookupEngine,
+                      onLookup: _handleLookup,
+                      onMissedTap: _handleLookupMiss,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
           if (showMainTranslate) ...[
             const SizedBox(height: 8),
