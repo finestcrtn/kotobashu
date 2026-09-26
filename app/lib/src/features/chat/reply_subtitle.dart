@@ -94,10 +94,19 @@ class _ReplySubtitlesState extends State<ReplySubtitles> {
                 borderRadius: BorderRadius.circular(22),
                 border: Border.all(color: cs.outline.withValues(alpha: 0.12)),
                 boxShadow: [
+                  // Two layers: a tight contact shadow for the "lifted card"
+                  // edge plus a wide soft ambient one. A single 6% layer was
+                  // effectively invisible against the near-white page.
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.06),
-                    blurRadius: 16,
-                    offset: const Offset(0, 4),
+                    color: Colors.black.withValues(alpha: 0.16),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.10),
+                    blurRadius: 22,
+                    spreadRadius: -2,
+                    offset: const Offset(0, 10),
                   ),
                 ],
               ),

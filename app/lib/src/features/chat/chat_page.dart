@@ -38,7 +38,9 @@ import '../../core/llm/provider_store.dart';
 import '../../core/speech/speech_service.dart';
 import '../../core/storage/app_storage.dart';
 import '../../core/text/wire_clean.dart';
+import 'app_toast.dart';
 import 'chat_history.dart';
+import 'count_badge.dart';
 import 'about_page.dart';
 import 'message.dart';
 import 'mistake_store.dart';
@@ -122,6 +124,36 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// switches the drawer contents in place (with a back chevron) instead of
   /// pushing a second overlay, so the drawer never stacks on itself.
   bool _drawerShowsChats = false;
+
+  /// Rail badge counts (visual only). `_srsBadge` is words still to learn
+  /// (new + learning + due), recomputed whenever the deck page closes;
+  /// `_mistakesBadge` is banked mistakes the user has not opened yet and is
+  /// cleared by visiting the Mistakes page. Both hide themselves at 0.
+  int _srsBadge = 0;
+  int _mistakesBadge = 0;
+
+  /// Recomputes the deck count from the live store (cheap COUNT queries) and can
+  /// seed the mistakes count the first time the store has been read.
+  void _refreshBadges({bool seedMistakes = false}) {
+    var srs = 0;
+    final store = _srsStore;
+    if (store != null) {
+      try {
+        final c = store.counts(DateTime.now().millisecondsSinceEpoch);
+        srs = c.newCount + c.learnCount + c.dueCount;
+      } catch (_) {
+        srs = 0;
+      }
+    }
+    final mistakes =
+        seedMistakes ? (_mistakeStore?.entries.length ?? 0) : _mistakesBadge;
+    if (!mounted) return;
+    if (srs == _srsBadge && mistakes == _mistakesBadge) return;
+    setState(() {
+      _srsBadge = srs;
+      _mistakesBadge = mistakes;
+    });
+  }
 
   /// LLM-C translate results keyed by assistant message id. The swap it drives
   /// is PURELY VISUAL — it never enters the session/brain context and never
@@ -312,6 +344,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       final path = '${support.path}/srs.db';
       _srsStore = SrsStore.open(path);
       DebugLog.log('SRS', 'ready: $path total=${_srsStore!.totalCount}');
+      _refreshBadges();
     } catch (e) {
       DebugLog.log('SRS', 'open failed: $e');
     }
@@ -329,6 +362,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       await store.load();
       _mistakeStore = store;
       DebugLog.log('MISTAKES', 'ready: ${store.entries.length} entries');
+      // Seed the unseen badge from the freshly loaded bank.
+      _refreshBadges(seedMistakes: true);
     } catch (e) {
       DebugLog.log('MISTAKES', 'open failed: $e');
     }
@@ -928,12 +963,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                   'switch to Local in ⋯ → Provider.',
             );
           });
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content:
-                  Text('Free tier blocked — try another model or Local.'),
-              duration: Duration(seconds: 8),
-            ),
+          showAppToast(
+            context,
+            'Free tier blocked — try another model or Local.',
+            icon: Icons.cloud_off_rounded,
+            duration: const Duration(seconds: 8),
           );
         } else {
           setState(() {
@@ -1112,7 +1146,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                         final sentence = _contextSentenceFor(bubbleText, result.start);
                         final now = DateTime.now().millisecondsSinceEpoch;
                         if (srs.findByExpression(primary.expression) != null) {
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Already in deck')));
+                          showAppToast(context, 'Already in deck',
+                              icon: Icons.info_outline_rounded);
                           return;
                         }
                         srs.insertCard(
@@ -1122,8 +1157,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                           contextSentence: sentence,
                           nowMs: now,
                         );
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Added ${primary.expression} to deck')));
+                        showAppToast(context,
+                            'Added ${primary.expression} to deck');
                         _refreshLookupOverlay();
+                        // One more word waiting to be learned.
+                        _refreshBadges();
                       },
               ),
             ),
@@ -1357,9 +1395,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       }
       if (!mounted) return;
       DebugLog.log('FLUSH-DONE', 'fresh session=«$_sessionId»');
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Everything reset to a fresh start.')),
-      );
+      showAppToast(context, 'Everything reset to a fresh start.',
+          icon: Icons.restart_alt_rounded, duration: const Duration(seconds: 4));
     } catch (e) {
       DebugLog.log('FLUSH-ERR', '$e');
     }
@@ -1455,9 +1492,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       await _restartLocal();
     }
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Context window set to $tokens tokens.')),
-      );
+      showAppToast(context, 'Context window set to $tokens tokens.',
+          icon: Icons.memory_rounded);
     }
   }
 
@@ -1528,18 +1564,16 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       if (mounted) setState(() {});
       await _useOnlineProvider();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Switched to Online AI.')),
-        );
+        showAppToast(context, 'Switched to Online AI.',
+            icon: Icons.cloud_done_rounded);
       }
     } else {
       _brainReady = false;
       if (mounted) setState(() {});
       await _startLocalProvider();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Switched to Local AI.')),
-        );
+        showAppToast(context, 'Switched to Local AI.',
+            icon: Icons.memory_rounded);
       }
     }
   }
@@ -1547,25 +1581,34 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   Future<void> _openSrs() async {
     final srs = _srsStore;
     if (srs == null) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('SRS not ready yet')));
+      if (mounted) {
+        showAppToast(context, 'SRS not ready yet',
+            icon: Icons.hourglass_empty_rounded);
+      }
       return;
     }
     await Navigator.push(context, MaterialPageRoute(builder: (_) => DeckPage(store: srs)));
+    // Words may have been learned/deleted in there — recount the badge.
+    if (mounted) _refreshBadges();
   }
 
   Future<void> _openMistakes() async {
     final store = _mistakeStore;
     if (store == null) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Mistakes not ready yet')));
+        showAppToast(context, 'Mistakes not ready yet',
+            icon: Icons.hourglass_empty_rounded);
       }
       return;
     }
     await store.load();
     if (!mounted) return;
+    // The user is looking at them now, so the "unseen" badge is satisfied.
+    setState(() => _mistakesBadge = 0);
     await Navigator.push(
         context, MaterialPageRoute(builder: (_) => MistakesPage(store: store)));
+    // They may have deleted some while in there.
+    if (mounted) _refreshBadges();
   }
 
   Future<void> _deleteSession(String id) async {
@@ -1909,8 +1952,20 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
             child: Divider(height: 1, color: cs.outline.withValues(alpha: 0.15)),
           ),
-          _railItem(cs, Icons.style_rounded, 'Cards', _openSrs),
-          _railItem(cs, Icons.spellcheck_rounded, 'Mistakes', _openMistakes),
+          _railItem(
+            cs,
+            Icons.style_rounded,
+            'Cards',
+            _openSrs,
+            badge: _srsBadge,
+          ),
+          _railItem(
+            cs,
+            Icons.spellcheck_rounded,
+            'Mistakes',
+            _openMistakes,
+            badge: _mistakesBadge,
+          ),
           _railItem(cs, Icons.forum_outlined, 'Chats', () {
             // Direct tap: open the drawer straight onto the chats page.
             setState(() => _drawerShowsChats = true);
@@ -1921,14 +1976,24 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     );
   }
 
-  Widget _railItem(ColorScheme cs, IconData icon, String label, VoidCallback onTap) {
+  Widget _railItem(
+    ColorScheme cs,
+    IconData icon,
+    String label,
+    VoidCallback onTap, {
+    int badge = 0,
+  }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: IconButton(
         onPressed: onTap,
         tooltip: label,
         iconSize: 20,
-        icon: Icon(icon, color: cs.primary),
+        // Badge sits on the icon's top-right corner; hidden at 0.
+        icon: BadgedIcon(
+          count: badge,
+          child: Icon(icon, color: cs.primary),
+        ),
       ),
     );
   }
@@ -2227,12 +2292,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       DebugLog.log('RP', 'start failed: $e');
       if (mounted) {
         setState(() => _mode = ChatMode.free);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('No roleplay scenarios available.'),
-            duration: Duration(seconds: 4),
-          ),
-        );
+        showAppToast(context, 'No roleplay scenarios available.',
+            icon: Icons.error_outline_rounded,
+            duration: const Duration(seconds: 4));
       }
       return;
     }
@@ -2289,12 +2351,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       _roleplay.cancel();
       if (mounted) {
         setState(() => _mode = ChatMode.free);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Roleplay could not start.'),
-            duration: Duration(seconds: 4),
-          ),
-        );
+        showAppToast(context, 'Roleplay could not start.',
+            icon: Icons.error_outline_rounded,
+            duration: const Duration(seconds: 4));
         _resetToIdle();
       }
       return;
@@ -2439,11 +2498,18 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     if (result.hasMistakes && useful) {
       try {
         await _ensureMistakeStore();
+        final before = _mistakeStore?.entries.length ?? 0;
         await _mistakeStore?.addOrBump(
           original: msg.text,
           corrected: result.correctedMessage,
           explanations: result.explanations.join('\n'),
         );
+        // A brand-new mistake is unseen again; a repeat of one the user has
+        // already cleared must NOT re-raise the badge, so only a new entry
+        // (not a dedup bump) counts.
+        if (mounted && (_mistakeStore?.entries.length ?? 0) > before) {
+          setState(() => _mistakesBadge++);
+        }
       } catch (e) {
         DebugLog.log('MISTAKES', 'save failed: $e');
       }
