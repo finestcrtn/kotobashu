@@ -38,10 +38,10 @@ class CountBadge extends StatelessWidget {
   final int count;
 
   /// Kept in sync with the clamp below; a longer label would be clipped.
-  static const double _minWidth = 11;
-  static const double _maxWidth = 20;
-  static const double _height = 11;
-  static const double _pad = 3;
+  static const double _minWidth = 12.5;
+  static const double _maxWidth = 23;
+  static const double _height = 12.5;
+  static const double _pad = 3.5;
 
   /// Abbreviates so the pill stays narrow: 1..99 verbatim, 100+ -> "99+".
   static String label(int n) {
@@ -83,7 +83,7 @@ class CountBadge extends StatelessWidget {
           softWrap: false,
           style: const TextStyle(
             color: Colors.white,
-            fontSize: 7.5,
+            fontSize: 8.5,
             height: 1,
             fontWeight: FontWeight.w700,
           ),

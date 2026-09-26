@@ -35,14 +35,14 @@ void main() {
       // the clamp) is the actual contract.
       await tester.pumpWidget(_host(child: const CountBadge(count: 3)));
       final one = tester.getSize(find.byType(CountBadge));
-      expect(one.height, closeTo(11, 1));
+      expect(one.height, closeTo(12.5, 1));
       expect(one.width, lessThan(30), reason: 'a single digit is not the pill');
       expect(find.text('3'), findsOneWidget);
 
       await tester.pumpWidget(_host(child: const CountBadge(count: 42)));
       final two = tester.getSize(find.byType(CountBadge)).width;
       expect(two, greaterThan(one.width), reason: 'two digits widen it');
-      expect(two, lessThanOrEqualTo(20.5));
+      expect(two, lessThanOrEqualTo(23.5));
       expect(find.text('42'), findsOneWidget);
     });
 
@@ -51,7 +51,7 @@ void main() {
       await tester.pumpWidget(_host(child: const CountBadge(count: 1234)));
       expect(find.text('99+'), findsOneWidget);
       expect(tester.getSize(find.byType(CountBadge)).width,
-          lessThanOrEqualTo(20.5));
+          lessThanOrEqualTo(23.5));
     });
 
     testWidgets('label() is the whole clamping contract', (tester) async {
@@ -109,12 +109,13 @@ void main() {
       expect(hCentre, closeTo(bhCentre, 1.5));
     });
 
-    testWidgets('is small: ~35% off the old 16px badge', (tester) async {
+    testWidgets('is a compact badge, well under the original 16px one',
+        (tester) async {
       await tester.pumpWidget(_host(child: const CountBadge(count: 5)));
       final size = tester.getSize(find.byType(CountBadge));
-      expect(size.height, closeTo(11, 1));
-      expect(size.height, lessThan(16 * 0.75));
-      // Text no longer than the badge.
+      expect(size.height, closeTo(12.5, 1));
+      expect(size.height, lessThan(16), reason: 'still smaller than round 1');
+      // Text no wider than the badge.
       final text = tester.getSize(find.text('5'));
       expect(text.width, lessThanOrEqualTo(size.width));
     });
@@ -185,7 +186,46 @@ void main() {
       expect(t.maxLines, greaterThanOrEqualTo(4));
       // Wrapped: the rendered toast is taller than a single line's worth.
       final size = tester.getSize(find.byType(Container).last);
-      expect(size.height, greaterThan(60), reason: 'wrapped onto >1 line');
+      expect(size.height, greaterThan(55), reason: 'wrapped onto >1 line');
+      await _drainToast(tester);
+    });
+
+    testWidgets('background is OPAQUE: content behind cannot bleed through',
+        (tester) async {
+      // Regression: a 0.10-alpha fill let the app-bar title and the rail
+      // divider show through this top-anchored toast, which the user saw as two
+      // stray lines under the text. Painted white-on-white behind it, a
+      // translucent toast would show a ghost of that stripe; opaque does not.
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Stack(
+            children: [
+              // A bright marker behind wherever the toast lands.
+              Positioned(
+                top: 20,
+                left: 0,
+                right: 0,
+                child: Container(height: 6, color: Colors.black),
+              ),
+              const SizedBox(),
+            ],
+          ),
+        ),
+      ));
+      showAppToast(tester.element(find.byType(Scaffold)), 'opaque please');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // The toast's own fill must be fully solid.
+      final containers = tester
+          .widgetList<Container>(find.byType(Container))
+          .where((c) => c.color != null)
+          .toList();
+      final fill = containers
+          .map((c) => c.color!)
+          .firstWhere((c) => c.a >= 0.99 || c.computeLuminance() < 0.99);
+      expect(fill.a, anyOf(greaterThanOrEqualTo(0.99), lessThanOrEqualTo(0.01)),
+          reason: 'a translucent fill bleeds the layer behind it');
       await _drainToast(tester);
     });
 

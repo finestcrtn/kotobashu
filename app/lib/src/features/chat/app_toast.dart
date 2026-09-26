@@ -108,7 +108,12 @@ class _AppToastState extends State<_AppToast>
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    // Inherit the app's own body style (family + letter spacing) and only
+    // override size/weight, so the toast is set in exactly the same typeface as
+    // the rest of the UI rather than a hand-rolled one.
+    final base = theme.textTheme.bodyMedium;
     final media = MediaQuery.of(context);
     // About half the screen, but never a sliver on a narrow window and never a
     // banner across a wide one.
@@ -134,10 +139,16 @@ class _AppToastState extends State<_AppToast>
                   padding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   decoration: BoxDecoration(
-                    // Light chip, matching the pale-blue pills elsewhere in the
-                    // app — the previous dark primary tint read as a solid blue
-                    // banner and was far too heavy for a passive notification.
-                    color: cs.primary.withValues(alpha: 0.10),
+                    // Opaque pale-blue chip: `alphaBlend` of a 12% primary tint
+                    // over white, so it KEEPS the light blue look but is
+                    // fully solid. A genuinely translucent fill (0.10 alpha)
+                    // let the app-bar title and the rail divider show through
+                    // this top-anchored toast, which read as two stray lines
+                    // under the text.
+                    color: Color.alphaBlend(
+                      cs.primary.withValues(alpha: 0.12),
+                      Colors.white,
+                    ),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
                       color: cs.primary.withValues(alpha: 0.28),
@@ -166,13 +177,13 @@ class _AppToastState extends State<_AppToast>
                           // than being cut off.
                           maxLines: 4,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                          style: (base ?? const TextStyle()).copyWith(
                             color: cs.onSurface,
-                            // 12.5 -> 19: the old size was unreadable at a
-                            // glance. Tight line height keeps the block from
-                            // growing a phantom extra line above/below.
-                            fontSize: 19,
-                            height: 1.2,
+                            // Bigger than the original 12.5 (the old toast was
+                            // unreadable), but back off 19 -> 17 so a
+                            // multi-line block does not dominate the screen.
+                            fontSize: 17,
+                            height: 1.25,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
