@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import '../chat/app_toast.dart';
 
 import 'srs_card.dart';
 import 'srs_scheduler.dart';
@@ -60,7 +61,7 @@ class _StudyPageState extends State<StudyPage> {
       _idx++;
       if (_idx >= _queue.length) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Done 🎉')));
+          showAppToast(context, 'Done 🎉', icon: Icons.celebration_rounded);
           Navigator.pop(context);
         }
         return;
@@ -95,7 +96,7 @@ class _StudyPageState extends State<StudyPage> {
     }
     if (_queue.isEmpty) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Done 🎉')));
+        showAppToast(context, 'Done 🎉', icon: Icons.celebration_rounded);
         Navigator.pop(context);
       }
       return;

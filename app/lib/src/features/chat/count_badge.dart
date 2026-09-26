@@ -23,7 +23,9 @@ class BadgedIcon extends StatelessWidget {
       clipBehavior: Clip.none,
       children: [
         child,
-        Positioned(top: -2, right: -6, child: CountBadge(count: count)),
+        // Pushed further out than a "tacked on" offset so the badge really
+        // sits ON the corner rather than beside the icon.
+        Positioned(top: -3, right: -7, child: CountBadge(count: count)),
       ],
     );
   }
@@ -36,10 +38,10 @@ class CountBadge extends StatelessWidget {
   final int count;
 
   /// Kept in sync with the clamp below; a longer label would be clipped.
-  static const double _minWidth = 16;
-  static const double _maxWidth = 30;
-  static const double _height = 16;
-  static const double _pad = 5;
+  static const double _minWidth = 11;
+  static const double _maxWidth = 20;
+  static const double _height = 11;
+  static const double _pad = 3;
 
   /// Abbreviates so the pill stays narrow: 1..99 verbatim, 100+ -> "99+".
   static String label(int n) {
@@ -62,23 +64,29 @@ class CountBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: const Color(0xFFE53935),
         borderRadius: BorderRadius.circular(_height / 2),
-        border: Border.all(color: Colors.white, width: 1.5),
+        border: Border.all(color: Colors.white, width: 1),
       ),
-      // NO `alignment:` on purpose — a Container with a non-null alignment
-      // expands to its maxWidth, which would make every badge the same width
-      // instead of hugging its number. The line height below fills the 16px
-      // box instead, so the digit still sits centred.
-      child: Text(
-        text,
-        maxLines: 1,
-        overflow: TextOverflow.clip,
-        softWrap: false,
-        textAlign: TextAlign.center,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 10,
-          height: 1.5,
-          fontWeight: FontWeight.w700,
+      // Align (not Center) with BOTH factors set: it hugs the digit instead of
+      // expanding to maxWidth — a Center here would make every badge the same
+      // width — while still positioning the digit at the centre of whatever box
+      // the min/max constraints produce. That is what actually centres the
+      // number on both axes; the earlier line-height trick sat a couple of
+      // pixels low.
+      child: Align(
+        alignment: Alignment.center,
+        widthFactor: 1,
+        heightFactor: 1,
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.clip,
+          softWrap: false,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 7.5,
+            height: 1,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
     );

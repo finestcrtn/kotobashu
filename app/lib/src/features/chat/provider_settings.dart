@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'app_toast.dart';
 import 'package:flutter/services.dart';
 import '../../core/llm/llm_provider.dart';
 import '../../core/llm/provider_store.dart';
@@ -260,9 +261,8 @@ class _ProviderEditPageState extends State<ProviderEditPage> {
   void _save() {
     if (!_formKey.currentState!.validate()) return;
     if (_models.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Add at least one model.')),
-      );
+      showAppToast(context, 'Add at least one model.',
+          icon: Icons.error_outline_rounded);
       return;
     }
     final provider = LlmProvider(

@@ -35,14 +35,14 @@ void main() {
       // the clamp) is the actual contract.
       await tester.pumpWidget(_host(child: const CountBadge(count: 3)));
       final one = tester.getSize(find.byType(CountBadge));
-      expect(one.height, closeTo(16, 1));
+      expect(one.height, closeTo(11, 1));
       expect(one.width, lessThan(30), reason: 'a single digit is not the pill');
       expect(find.text('3'), findsOneWidget);
 
       await tester.pumpWidget(_host(child: const CountBadge(count: 42)));
       final two = tester.getSize(find.byType(CountBadge)).width;
       expect(two, greaterThan(one.width), reason: 'two digits widen it');
-      expect(two, lessThanOrEqualTo(30.5));
+      expect(two, lessThanOrEqualTo(20.5));
       expect(find.text('42'), findsOneWidget);
     });
 
@@ -51,7 +51,7 @@ void main() {
       await tester.pumpWidget(_host(child: const CountBadge(count: 1234)));
       expect(find.text('99+'), findsOneWidget);
       expect(tester.getSize(find.byType(CountBadge)).width,
-          lessThanOrEqualTo(30.5));
+          lessThanOrEqualTo(20.5));
     });
 
     testWidgets('label() is the whole clamping contract', (tester) async {
@@ -90,6 +90,33 @@ void main() {
       final badge = tester.getRect(find.byType(CountBadge));
       expect(badge.right, greaterThan(icon.right));
       expect(badge.top, lessThan(icon.top));
+    });
+  });
+
+  group('badge centring and size', () {
+    testWidgets('digit is centred on BOTH axes inside the badge', (tester) async {
+      await tester.pumpWidget(_host(child: const CountBadge(count: 1)));
+      final badge = tester.getRect(find.byType(CountBadge));
+      final digit = tester.getRect(find.text('1'));
+      // Vertical: the earlier line-height trick sat a couple of px low, which is
+      // what the user reported as "not centred on the y axis".
+      final vCentre = (digit.top + digit.bottom) / 2;
+      final bCentre = (badge.top + badge.bottom) / 2;
+      expect(vCentre, closeTo(bCentre, 1.5));
+      // Horizontal too, even with the min-width box wider than the digit.
+      final hCentre = (digit.left + digit.right) / 2;
+      final bhCentre = (badge.left + badge.right) / 2;
+      expect(hCentre, closeTo(bhCentre, 1.5));
+    });
+
+    testWidgets('is small: ~35% off the old 16px badge', (tester) async {
+      await tester.pumpWidget(_host(child: const CountBadge(count: 5)));
+      final size = tester.getSize(find.byType(CountBadge));
+      expect(size.height, closeTo(11, 1));
+      expect(size.height, lessThan(16 * 0.75));
+      // Text no longer than the badge.
+      final text = tester.getSize(find.text('5'));
+      expect(text.width, lessThanOrEqualTo(size.width));
     });
   });
 
@@ -158,7 +185,7 @@ void main() {
       expect(t.maxLines, greaterThanOrEqualTo(4));
       // Wrapped: the rendered toast is taller than a single line's worth.
       final size = tester.getSize(find.byType(Container).last);
-      expect(size.height, greaterThan(38), reason: 'wrapped onto >1 line');
+      expect(size.height, greaterThan(60), reason: 'wrapped onto >1 line');
       await _drainToast(tester);
     });
 

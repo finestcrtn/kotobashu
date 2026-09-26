@@ -1768,8 +1768,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
           ),
         ),
         const Divider(height: 1),
-        _drawerNavItem(cs, Icons.style_rounded, 'Cards', _openSrs),
-        _drawerNavItem(cs, Icons.spellcheck_rounded, 'Mistakes', _openMistakes),
+        _drawerNavItem(cs, Icons.style_rounded, 'Cards', _openSrs,
+            badge: _srsBadge),
+        _drawerNavItem(cs, Icons.spellcheck_rounded, 'Mistakes', _openMistakes,
+            badge: _mistakesBadge),
         // Stays open and swaps the drawer's page — the chats list lives in the
         // same left sidebar.
         _drawerNavItem(
@@ -1789,9 +1791,14 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     String label,
     VoidCallback onTap, {
     bool keepOpen = false,
+    int badge = 0,
   }) {
     return ListTile(
-      leading: Icon(icon, size: 22, color: cs.primary),
+      // Same badge component as the rail, so the two never drift apart.
+      leading: BadgedIcon(
+        count: badge,
+        child: Icon(icon, size: 22, color: cs.primary),
+      ),
       title: Text(
         label,
         style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),

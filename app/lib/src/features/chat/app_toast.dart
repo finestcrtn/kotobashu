@@ -132,31 +132,33 @@ class _AppToastState extends State<_AppToast>
                 child: Container(
                   width: width,
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   decoration: BoxDecoration(
-                    // Soft translucent tint, not the default near-black slab.
-                    color: cs.primary.withValues(alpha: 0.92),
+                    // Light chip, matching the pale-blue pills elsewhere in the
+                    // app — the previous dark primary tint read as a solid blue
+                    // banner and was far too heavy for a passive notification.
+                    color: cs.primary.withValues(alpha: 0.10),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.18),
+                      color: cs.primary.withValues(alpha: 0.28),
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.18),
-                        blurRadius: 18,
-                        offset: const Offset(0, 6),
+                        color: Colors.black.withValues(alpha: 0.10),
+                        blurRadius: 16,
+                        offset: const Offset(0, 4),
                       ),
                     ],
                   ),
                   child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Icon(
                         widget.icon,
-                        size: 17,
-                        color: widget.accent ?? Colors.white,
+                        size: 22,
+                        color: widget.accent ?? cs.primary,
                       ),
-                      const SizedBox(width: 9),
+                      const SizedBox(width: 11),
                       Expanded(
                         child: Text(
                           widget.message,
@@ -164,11 +166,14 @@ class _AppToastState extends State<_AppToast>
                           // than being cut off.
                           maxLines: 4,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12.5,
-                            height: 1.35,
-                            fontWeight: FontWeight.w500,
+                          style: TextStyle(
+                            color: cs.onSurface,
+                            // 12.5 -> 19: the old size was unreadable at a
+                            // glance. Tight line height keeps the block from
+                            // growing a phantom extra line above/below.
+                            fontSize: 19,
+                            height: 1.2,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
