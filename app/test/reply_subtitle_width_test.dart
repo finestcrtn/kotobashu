@@ -94,6 +94,69 @@ void main() {
     final cardLeft = tester.getTopLeft(_card()).dx;
     expect(cardLeft - button.right, closeTo(kInnerGutter, 0.5));
   });
+
+  // ── Shrink-to-fit ────────────────────────────────────────────────────────
+  // User report: a short reply still produced a very wide bubble. The
+  // composition chat_page uses is IntrinsicWidth + ConstrainedBox(maxWidth),
+  // because ReplySubtitles fills whatever width it is given.
+
+  Widget shrinkToFit(String sentence, double screenW) => MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: IntrinsicWidth(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: screenW * 0.72),
+                child: ReplySubtitles(
+                  sentences: [sentence],
+                  maxWidth: double.infinity,
+                  fontSize: 22,
+                  minHeight: 110,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  testWidgets('SHORT text: the bubble shrinks to the text, not to the cap',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(shrinkToFit('はい。', 800));
+    final w = tester.getSize(find.byType(ReplySubtitles)).width;
+    expect(w, lessThan(800 * 0.72),
+        reason: 'a three-character reply must not get a 576px bubble');
+    // Still a sensible little bubble, not a sliver.
+    expect(w, greaterThan(60));
+  });
+
+  testWidgets('LONG text: the bubble is capped at the measure and wraps',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const long = '昨日友達と一緒に映画館に行って、美味しいもの食べてJpaRealmongodbを勉強しました';
+    await tester.pumpWidget(shrinkToFit(long, 800));
+    final size = tester.getSize(find.byType(ReplySubtitles));
+    expect(size.width, closeTo(800 * 0.72, 1));
+    // Wrapped onto more than one line rather than one very long line.
+    expect(size.height, greaterThan(110));
+  });
+
+  testWidgets('a longer reply grows the bubble monotonically', (tester) async {
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(shrinkToFit('はい。', 800));
+    final narrow = tester.getSize(find.byType(ReplySubtitles)).width;
+    await tester.pumpWidget(shrinkToFit('今日はとてもいい天気でした。', 800));
+    final wider = tester.getSize(find.byType(ReplySubtitles)).width;
+    expect(wider, greaterThan(narrow));
+  });
 }
 
 class _Subtitles extends StatelessWidget {

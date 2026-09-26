@@ -2130,10 +2130,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
               // top of it only reads as a stray gap.
               const gap = 0.0;
               final reserved = hasReplay ? buttonW + gap : 0.0;
-              final free = constraints.maxWidth - reserved;
-              final boxW = math.min(
+              // Ceiling only: short replies must not get a wide empty bubble,
+              // long ones still wrap at a comfortable measure.
+              final maxBoxW = math.min(
                 MediaQuery.of(context).size.width * 0.72,
-                free,
+                constraints.maxWidth - reserved,
               );
               return Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -2141,16 +2142,24 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                 children: [
                   if (hasReplay) _buildReplayButton(cs),
                   if (hasReplay) const SizedBox(width: gap),
-                  SizedBox(
-                    width: boxW,
-                    child: ReplySubtitles(
-                      sentences: mainCardSentences,
-                      maxWidth: boxW,
-                      fontSize: 22,
-                      minHeight: 110,
-                      lookupEngine: _lookupEngine,
-                      onLookup: _handleLookup,
-                      onMissedTap: _handleLookupMiss,
+                  // Shrink-to-fit. ReplySubtitles fills whatever width it is
+                  // given (its internal Container is width: infinity), so a
+                  // plain box would make a two-word reply as wide as a
+                  // paragraph. IntrinsicWidth measures the text instead and
+                  // ConstrainedBox caps it at maxBoxW — which also keeps the
+                  // tight width the button-gluing fix depends on.
+                  IntrinsicWidth(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: maxBoxW),
+                      child: ReplySubtitles(
+                        sentences: mainCardSentences,
+                        maxWidth: double.infinity,
+                        fontSize: 22,
+                        minHeight: 110,
+                        lookupEngine: _lookupEngine,
+                        onLookup: _handleLookup,
+                        onMissedTap: _handleLookupMiss,
+                      ),
                     ),
                   ),
                 ],
