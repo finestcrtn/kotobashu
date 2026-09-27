@@ -1,7 +1,9 @@
 import 'chat_session.dart';
+import 'context_budget.dart';
 import 'llm_client.dart';
 import 'output/json_reply.dart';
 import 'prompts/prompts.dart';
+import 'token_estimate.dart';
 import '../debug/debug_log.dart';
 
 class SorryError implements Exception {
@@ -105,6 +107,42 @@ class Brain {
 
   LlmClient get client => _session.client;
 
+  /// What the most recent [send] did about context pressure: null when no
+  /// compaction was needed, otherwise the report. Diagnostics/tests only.
+  CompactionReport? get lastCompaction => _session.lastCompaction;
+
+  /// Context window the request must fit in. Set by the app to the local
+  /// server's window (or the cloud provider's larger one) so the history is
+  /// compacted BEFORE the server would reject the request.
+  int contextLimit = kLocalContextTokens;
+
+  /// Fraction of [contextLimit] the history may fill before compaction fires.
+  double compactionThreshold = kCompactionThreshold;
+
+  /// Token overhead compaction may not reclaim: the system prompt plus the room
+  /// reserved for this turn's reply.
+  int get _fixedTokens =>
+      estimateTokens(_session.systemPrompt) + (_session.client.maxTokens ?? 512);
+
+  /// Drops the older half of the history when the request approaches
+  /// [contextLimit]. No LLM involved — pure truncation, invisible to the user,
+  /// and the very next turn is nowhere near the limit. See
+  /// `context_budget.dart`.
+  void _compactIfNeeded() {
+    final report = _session.compactIfNeeded(
+      limit: contextLimit,
+      fixedTokens: _fixedTokens,
+      threshold: compactionThreshold,
+    );
+    if (report != null) {
+      DebugLog.log(
+        'BRAIN-CTX',
+        '$report limit=$contextLimit '
+            'threshold=${compactionThreshold.toStringAsFixed(2)}',
+      );
+    }
+  }
+
   void setSystemPrompt(String prompt) {
     _session.systemPrompt = prompt;
     _rememberPromptExamples(prompt);
@@ -127,6 +165,11 @@ class Brain {
     try {
       _session.addUserMessage(text);
       _rememberPromptExamples(_session.systemPrompt);
+
+      // Compaction runs AFTER the new user message is recorded (so the newest
+      // turn is always inside the budget) and BEFORE the request is built, so
+      // what leaves the app is already trimmed. No LLM, no UI, no await.
+      _compactIfNeeded();
 
       // Build API messages with optional preload
       final apiMessages = <Map<String, dynamic>>[
@@ -249,6 +292,7 @@ class Brain {
     final before = _session.messageCount;
     try {
       _session.addUserMessage(text);
+      _compactIfNeeded();
       final apiMessages = <Map<String, dynamic>>[
         {'role': 'system', 'content': _session.systemPrompt},
         ..._session.messages,

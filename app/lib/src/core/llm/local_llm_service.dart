@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../brain/context_budget.dart';
 import '../debug/debug_log.dart';
 
 /// Uses the official `llama-server` binary compiled with Vulkan as a local
@@ -41,7 +42,7 @@ class LocalLlmService {
   Future<String> start({
     required String modelPath,
     int? gpuLayers = 99,
-    int? contextSize = 4096,
+    int? contextSize = kLocalContextTokens,
     int? threads,
     String? serverBinary,
   }) async {

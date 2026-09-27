@@ -478,3 +478,71 @@ Safety: baseline committed first (`1290256` pre-corrections-tool baseline) —
 5. 13e store + page + entry + tests.
 6. 13f _sendText wiring (parallel, epoch-guarded, full-EN skip).
 7. 13g gates + docs + build.
+
+---
+
+## Phase 14 — Context compaction + fixed 8k window  ✅ SHIPPED 2026-09-28
+
+### Why
+The app sent the **entire** history on every turn (`Brain.send()` = system prompt
++ all of `ChatSession.messages`). Nothing counted tokens, so a long conversation
+grew until llama-server rejected the request. The 4k…32k settings slider was a
+band-aid: it changed the window but did nothing about overflow, and 4k was half
+the model's native window (unnecessarily lossy).
+
+### 14a. Fixed 8k window, slider removed
+- `kLocalContextTokens = 8192` — the model's **native** window, so no RoPE
+  scaling and only ~32 KB of KV cache (noise next to the ~2 GB of weights).
+- `kOnlineContextTokens = 32768` for cloud providers, so a big-window model is
+  not forced to forget context it could still use.
+- Deleted: `_openCtxDialog` (the slider), the `ctx` popup item + menu case, the
+  `ctx_tokens` config read/write, `_ctxDefault/_ctxMin/_ctxMax/_ctxTokens`, and
+  `_restartLocal` (dead once the slider went — nothing else called it).
+- `LocalLlmService.start(contextSize:)` now defaults to `kLocalContextTokens`.
+
+### 14b. Compaction — pure truncation, no LLM (`context_budget.dart`, NEW)
+Deliberately the simplest thing that works:
+- **Trigger**: before building the request, if `fixedTokens + history` ≥
+  `limit × 0.8`. The free 20% absorbs the reply being generated, tokenizer
+  drift, and an unusually long next message, so compaction is never immediately
+  followed by an over-limit request.
+- **Action**: keep the **LATEST HALF** of the messages (`ceil(n/2)`), drop the
+  older half. A conversation at ~100% of the window comes back to ~50%, so the
+  next turn is nowhere near the limit again.
+- **Safety loop**: if the latest half alone still does not fit (one enormous
+  message, or a very small window), keep dropping the oldest — but **never the
+  newest message**. Losing the turn the user just sent is worse than one
+  over-long request.
+- **System prompt is never cut**: it is not in `messages` at all, only counted as
+  `fixedTokens` (prompt + `maxTokens` reserved for the reply).
+- **Role alignment**: any leading `assistant` turn left by the cut is dropped, so
+  the history still opens with a user turn — small models react badly to an
+  orphan reply. This is why an observed cut is `15→7` rather than `15→8`.
+- No LLM call, no summarisation, no new prompt, no UI, no await: it happens
+  between recording the user message and building the request.
+
+### 14c. Quality gates
+- `test/brain/context_compaction_test.dart` (20) — pure rules and
+  `ChatSession` behaviour, all against a **tiny synthetic window** (tens–hundreds
+  of tokens) so the trigger is reachable without a model: fits→untouched,
+  over→exactly the latest half, odd→`ceil(n/2)`, result is always a suffix,
+  fixed overhead counts, oversized newest message kept, safety loop, role
+  alternation preserved, idempotent, system prompt never in the cut.
+- `test/brain/brain_compaction_test.dart` (4) — the **real send path** with a
+  scripted client and a 200–220 token window: compaction fires, the request that
+  leaves the app is under budget, the system prompt always leads and survives,
+  and a short conversation is untouched.
+- `tool/compaction_probe.dart` — end-to-end on the real model: drives N turns at
+  a chosen `--ctx` and prints each compaction. At `--ctx=3072` compaction fires
+  (e.g. `15→7 msgs, 2569→2236 tokens`) and the model keeps replying with no
+  request errors; at the shipped `--ctx=8192` a 12-turn conversation fits with
+  zero compactions.
+- `dart analyze lib/` clean; full `flutter test` (legacy failures only);
+  `flutter build linux --release`.
+
+### Known limit
+If the **system prompt + reserved output** alone exceed the window (measured
+~1.2 k real tokens for the shipped `master.md` + 512 output reserve), compaction
+cannot help and the server rejects the request — verified: at `--ctx=1024` the
+first turn already failed with `request (1297 tokens) exceeds ... (1024)`. The
+8k default keeps a wide margin over that floor.

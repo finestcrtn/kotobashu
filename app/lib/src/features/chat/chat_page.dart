@@ -16,6 +16,7 @@ import '../srs/deck_page.dart';
 import '../srs/srs_store.dart';
 
 import '../../core/brain/brain.dart';
+import '../../core/brain/context_budget.dart';
 import '../../core/brain/llm_client.dart';
 import '../../core/brain/memory/user_profile_file.dart';
 import '../../core/brain/mode.dart';
@@ -206,12 +207,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   static const _providerLocal = 'local';
   late String _provider = _providerOnline;
 
-  /// Local context window (tokens), persisted as `ctx_tokens`. Only affects
-  /// the local provider (online uses the cloud model's window).
-  static const _ctxDefault = 4096;
-  static const _ctxMin = 4096;
-  static const _ctxMax = 32768;
-  late int _ctxTokens = _ctxDefault;
+  /// The local context window is FIXED at 8k — the model's native window, so no
+  /// RoPE scaling and only ~32 KB of KV cache. The old 4k…32k settings slider is
+  /// gone: a larger window costs nothing measurable, and the overflow it used
+  /// to paper over is now handled properly by compaction (`context_budget.dart`).
 
   /// Dev shortcut: a GGUF already downloaded on this machine, used directly
   /// (no copy, no download) so development doesn't re-fetch the model.
@@ -405,11 +404,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
           DebugLog.log('PROVIDER', 'auto-rotated to ${next.name}');
         }
       };
-      _ctxTokens = (cfg?['ctx_tokens'] is int &&
-              (cfg!['ctx_tokens'] as int) >= _ctxMin &&
-              (cfg['ctx_tokens'] as int) <= _ctxMax)
-          ? cfg['ctx_tokens'] as int
-          : _ctxDefault;
       await _initReferences();
       _brain.setSystemPrompt(_buildSystemPrompt());
       DebugLog.log(
@@ -433,14 +427,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// overrides, and writes it back atomically.
   Future<void> _writeConfig({
     String? provider,
-    int? ctxTokens,
     String? promptHash,
   }) async {
     final cfg = (await _storage.readJson(_storage.configFile())) ?? {};
     if (provider != null) cfg['provider'] = provider;
-    if (ctxTokens != null) {
-      cfg['ctx_tokens'] = ctxTokens.clamp(_ctxMin, _ctxMax);
-    }
     if (promptHash != null) cfg['promptHash'] = promptHash;
     await _storage.writeJson(_storage.configFile(), cfg);
   }
@@ -584,6 +574,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
           ..model = model
           ..apiKey = onlineKey
           ..streaming = false;
+        // Compaction budget follows the ACTIVE window: the local server's fixed
+        // 8k, or a much larger budget online so a cloud model is not forced to
+        // forget context it could still have used.
+        _brain.contextLimit =
+            isLocal ? kLocalContextTokens : kOnlineContextTokens;
         _modelLoadStatus = isLocal ? 'Warming up local model…' : 'Connecting to AI…';
       });
     }
@@ -654,10 +649,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       final threads = cores > 4 ? cores - 2 : cores;
       final baseUrl = await _localLlm.start(
         modelPath: modelPath,
-        contextSize: _ctxTokens,
+        contextSize: kLocalContextTokens,
         threads: threads,
       );
-      DebugLog.log('PROVIDER-SWITCH', 'local url=$baseUrl ctx=$_ctxTokens');
+      DebugLog.log(
+          'PROVIDER-SWITCH', 'local url=$baseUrl ctx=$kLocalContextTokens');
       await _finishProviderReady(
         isLocal: true,
         baseUrl: baseUrl,
@@ -1417,8 +1413,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         if (activeProv != null && _provider == _providerOnline) {
           _brain.client.configureProvider(activeProv);
         }
-      case 'ctx':
-        await _openCtxDialog();
       case 'reset':
         await _flushUser();
       case 'about':
@@ -1436,75 +1430,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     return s.contains('FreeTierError') ||
         s.contains('can only be used from within OpenCode') ||
         s.contains('Free usage exceeded');
-  }
-
-  /// Local context-window slider. Persists to config; restarts the local server
-  /// if it is active so the new window applies immediately.
-  Future<void> _openCtxDialog() async {
-    if (!mounted) return;
-    var value = _ctxTokens.toDouble();
-    final chosen = await showDialog<double>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Local context window'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'How many tokens of context the local model keeps in memory. '
-                'Bigger = more conversation remembered. Applies on restart; if '
-                'the local provider is active it restarts now.',
-              ),
-              const SizedBox(height: 12),
-              Text('${value.round()} tokens',
-                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-              Slider(
-                value: value,
-                min: _ctxMin.toDouble(),
-                max: _ctxMax.toDouble(),
-                divisions: (_ctxMax - _ctxMin) ~/ 512,
-                label: '${value.round()}',
-                onChanged: (v) => setDialogState(() => value = v),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, value),
-              child: const Text('Apply'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (chosen == null || !mounted) return;
-    final tokens = chosen.round();
-    if (tokens == _ctxTokens) return;
-    setState(() => _ctxTokens = tokens);
-    await _writeConfig(ctxTokens: tokens);
-    DebugLog.log('CONFIG', 'ctx_tokens=$tokens');
-    if (_provider == _providerLocal && _localLlm.isRunning) {
-      await _restartLocal();
-    }
-    if (mounted) {
-      showAppToast(context, 'Context window set to $tokens tokens.',
-          icon: Icons.memory_rounded);
-    }
-  }
-
-  Future<void> _restartLocal() async {
-    try {
-      await _localLlm.stop();
-      if (mounted) setState(() => _brainReady = false);
-      await _startLocalProvider();
-    } catch (e) {
-      DebugLog.log('LLM-ENGINE', 'context restart failed: $e');
-    }
   }
 
   /// Offers a Local/Online provider picker and applies the choice on the fly.
@@ -2049,14 +1974,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                   title: Text(_providerStore.activeProvider != null
                       ? 'LLM: ${_providerStore.activeProvider!.name}'
                       : 'Configure LLM provider'),
-                ),
-              ),
-              PopupMenuItem(
-                value: 'ctx',
-                child: ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.memory_outlined, size: 20),
-                  title: Text('Local context: $_ctxTokens tokens'),
                 ),
               ),
               const PopupMenuItem(
