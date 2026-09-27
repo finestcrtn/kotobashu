@@ -540,6 +540,19 @@ Deliberately the simplest thing that works:
 - `dart analyze lib/` clean; full `flutter test` (legacy failures only);
   `flutter build linux --release`.
 
+### 14f. Chat display names (cosmetic only)
+- Chats list shows `chat #N` by list position instead of the raw session id
+  (`s1790540932843`), with a pencil per row to rename.
+- Name is stored in an optional `name` field of the transcript JSON. The id
+  stays the identity: switching, deleting and "which chat a launch reopens" are
+  unchanged.
+- **`setName` must not re-date the session** — bumping `updatedAt` would change
+  which chat the app reopens. `save({touchUpdatedAt})` keeps that explicit.
+- **Rename is edited in place**, not via `showDialog`: dismissing a dialog over
+  an open Scaffold drawer closes that drawer (measured), ejecting the user from
+  the list being renamed in.
+- Gates: `test/chat/chat_names_test.dart` (9), `test/chat/chat_list_names_ui_test.dart` (10).
+
 ### 14e. Session resume — a saved session must be *sent*, not just shown
 Found by the 14d meter reading `0 msgs` while the transcript showed a full
 conversation. Three defects, all pre-dating compaction:

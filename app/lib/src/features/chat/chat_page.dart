@@ -144,6 +144,18 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// pushing a second overlay, so the drawer never stacks on itself.
   bool _drawerShowsChats = false;
 
+  /// Display names of the sessions the user has renamed, keyed by session id.
+  /// Purely cosmetic — the id stays the identity of the session everywhere else
+  /// (switching, deleting, which chat a launch reopens).
+  final Map<String, String> _sessionNames = {};
+
+  /// The chat whose name is being edited in place (null = none), plus the single
+  /// editor controller/focus node backing it. Only one row can be edited at a
+  /// time, so one of each is enough.
+  String? _editingChatId;
+  TextEditingController? _renameController;
+  FocusNode? _renameFocus;
+
   /// Rail badge counts (visual only). `_srsBadge` is words still to learn
   /// (new + learning + due), recomputed whenever the deck page closes;
   /// `_mistakesBadge` is banked mistakes the user has not opened yet and is
@@ -712,6 +724,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     _lookupOverlay?.remove();
     _inputController.dispose();
     _inputFocus.dispose();
+    _disposeRenameEditor();
     _brain.client.dispose();
     _speech.dispose();
     _localLlm.stop();
@@ -1576,6 +1589,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       final cf = _storage.sessionContextFile(id);
       if (await cf.exists()) await cf.delete();
       DebugLog.log('SESSION-DELETE', '«$id»');
+      _sessionNames.remove(id);
       if (id == _sessionId) _resetSession();
     } catch (e) {
       DebugLog.log('SESSION-ERR', 'delete: $e');
@@ -1750,7 +1764,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
           cs,
           Icons.forum_outlined,
           'Chats',
-          () => setState(() => _drawerShowsChats = true),
+          _showChatsPage,
           keepOpen: true,
         ),
       ],
@@ -1780,6 +1794,85 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         onTap();
       },
     );
+  }
+
+  /// Opens the drawer's chats page, refreshing the saved names on the way in.
+  /// The single entry point so the rail shortcut, the drawer nav item and a
+  /// post-rename rebuild can never show a stale list.
+  void _showChatsPage() {
+    setState(() => _drawerShowsChats = true);
+    unawaited(_refreshSessionNames());
+  }
+
+  /// Re-reads the user-chosen chat names from disk. Cheap enough to do on every
+  /// visit to the list (it is the same read [latestSessionId] already does), and
+  /// it means a rename is reflected the moment it is saved.
+  Future<void> _refreshSessionNames() async {
+    final names = await _storage.loadSessionNames();
+    if (!mounted) return;
+    setState(() {
+      _sessionNames
+        ..clear()
+        ..addAll(names);
+    });
+  }
+
+  /// The label shown for a chat: the user's name if they gave one, otherwise a
+  /// generated `chat #N` from its position in the list. The number is cosmetic
+  /// and can repeat — it is never used to identify a session.
+  String _chatNameFor(String id, int index) =>
+      _sessionNames[id] ?? 'chat #${index + 1}';
+
+  /// Renames a chat. Writes only the `name` field of its transcript: the id, the
+  /// turns, and the file's `updatedAt` are all left alone, so renaming cannot
+  /// change which chat is current or which one a launch reopens.
+  Future<void> _renameSession(String id, String current) async {
+    // The row is edited IN PLACE rather than through a dialog. A route-based
+    // dialog is the wrong tool here: dismissing a dialog over an open Scaffold
+    // drawer closes that drawer (verified), which would eject the user from the
+    // very list they are renaming in. Editing the row also matches the "New
+    // chat" row, which has always edited in place.
+    _disposeRenameEditor();
+    final controller = TextEditingController(text: current);
+    final focus = FocusNode();
+    _renameController = controller;
+    _renameFocus = focus;
+    setState(() => _editingChatId = id);
+    // Focus after the row has actually been built, otherwise the TextField does
+    // not exist yet to take the focus.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _editingChatId == id) focus.requestFocus();
+    });
+  }
+
+  void _disposeRenameEditor() {
+    _renameController?.dispose();
+    _renameFocus?.dispose();
+    _renameController = null;
+    _renameFocus = null;
+    _editingChatId = null;
+  }
+
+  /// Commits the inline rename. An empty value clears the custom name, so the
+  /// chat falls back to its generated `chat #N` label.
+  Future<void> _commitRename(String id) async {
+    final value = _renameController?.text ?? '';
+    final done = _editingChatId;
+    _disposeRenameEditor();
+    if (!mounted) return;
+    setState(() {});
+    if (done == null) return;
+
+    final store = id == _sessionId ? _sessionStore : SessionStore(_storage, id);
+    await store.setName(value);
+    if (!mounted) return;
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      _sessionNames.remove(id);
+    } else {
+      _sessionNames[id] = trimmed;
+    }
+    setState(() {});
   }
 
   /// Chats page inside the drawer: the saved chats plus "New chat" and
@@ -1845,33 +1938,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
               : ListView(
                   padding: EdgeInsets.zero,
                   children: [
-                    for (final id in ids)
-                      ListTile(
-                        dense: true,
-                        leading:
-                            Icon(Icons.forum_outlined, color: cs.primary),
-                        title: Text(
-                          id == 'main' ? 'Main chat' : id,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w600, fontSize: 15),
-                        ),
-                        subtitle: Text(
-                          _sessionId == id ? 'Current chat' : 'Tap to switch',
-                          style: TextStyle(fontSize: 12, color: cs.outline),
-                        ),
-                        onTap: () {
-                          _closeDrawer();
-                          _switchToSession(id);
-                        },
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          tooltip: 'Delete chat',
-                          onPressed: () {
-                            _closeDrawer();
-                            _deleteSession(id);
-                          },
-                        ),
-                      ),
+                    for (var i = 0; i < ids.length; i++)
+                      _buildChatTile(cs, ids[i], i),
                   ],
                 ),
         ),
@@ -1893,6 +1961,77 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   }
 
   void _openDrawer() => _scaffoldKey.currentState?.openDrawer();
+
+  /// One row in the chats list: the display name, a pencil to rename it and a
+  /// bin to delete it, both on the trailing side of the name. While renaming,
+  /// the name is replaced by a text field in place and the pencil becomes a
+  /// tick to save.
+  Widget _buildChatTile(ColorScheme cs, String id, int index) {
+    final name = _chatNameFor(id, index);
+    final editing = _editingChatId == id;
+    return ListTile(
+      dense: true,
+      leading: Icon(Icons.forum_outlined, color: cs.primary),
+      title: editing
+          ? TextField(
+              key: ValueKey('rename-field-$id'),
+              controller: _renameController,
+              focusNode: _renameFocus,
+              autofocus: true,
+              textInputAction: TextInputAction.done,
+              style: const TextStyle(
+                  fontWeight: FontWeight.w600, fontSize: 15),
+              decoration: const InputDecoration(
+                isDense: true,
+                contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                border: OutlineInputBorder(),
+              ),
+              onSubmitted: (_) => _commitRename(id),
+            )
+          : Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontWeight: FontWeight.w600, fontSize: 15),
+            ),
+      subtitle: Text(
+        _sessionId == id ? 'Current chat' : 'Tap to switch',
+        style: TextStyle(fontSize: 12, color: cs.outline),
+      ),
+      // A tap on the row switches chats — never while the name is being edited,
+      // which would throw the edit away.
+      onTap: editing
+          ? null
+          : () {
+              _closeDrawer();
+              _switchToSession(id);
+            },
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            icon: Icon(
+                editing ? Icons.check_rounded : Icons.edit_outlined, size: 18),
+            tooltip: editing ? 'Save name' : 'Rename chat',
+            visualDensity: VisualDensity.compact,
+            onPressed: editing
+                ? () => _commitRename(id)
+                : () => _renameSession(id, name),
+          ),
+          IconButton(
+            icon: const Icon(Icons.delete_outline, size: 18),
+            tooltip: 'Delete chat',
+            visualDensity: VisualDensity.compact,
+            onPressed: () {
+              _closeDrawer();
+              _deleteSession(id);
+            },
+          ),
+        ],
+      ),
+    );
+  }
 
   void _closeDrawer() {
     final state = _scaffoldKey.currentState;
@@ -1947,7 +2086,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
           ),
           _railItem(cs, Icons.forum_outlined, 'Chats', () {
             // Direct tap: open the drawer straight onto the chats page.
-            setState(() => _drawerShowsChats = true);
+            _showChatsPage();
             _openDrawer();
           }),
         ],

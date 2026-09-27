@@ -74,6 +74,20 @@ class AppStorage {
     return ids.toList()..sort();
   }
 
+  /// The user-chosen display names, keyed by session id. Only sessions that
+  /// actually have one appear; everything else falls back to a generated
+  /// `chat #N` label in the UI. Reads only the name field, so the cost is the
+  /// same one-file-per-session read the app already does on launch.
+  Future<Map<String, String>> loadSessionNames() async {
+    final names = <String, String>{};
+    for (final id in sessionIds()) {
+      final json = await readJson(sessionTranscript(id));
+      final n = json?['name'];
+      if (n is String && n.trim().isNotEmpty) names[id] = n.trim();
+    }
+    return names;
+  }
+
   /// The session to open on launch: the one written most recently. Returns null
   /// on a first run (no transcripts at all), which the app treats as "start a
   /// new session".

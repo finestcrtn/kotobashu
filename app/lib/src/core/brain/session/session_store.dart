@@ -123,9 +123,24 @@ class SessionStore {
 
   final List<StoredTurn> turns = [];
 
+  /// User-chosen display name, or null to use the generated `chat #N`. Purely
+  /// cosmetic: it is never sent to the model and never affects the id, which
+  /// stays the timestamp the session was created with.
+  String? name;
+
+  /// The transcript's own `updatedAt`, preserved across [save] so a rename does
+  /// not re-date the session (that would change which chat a launch reopens).
+  int updatedAt = 0;
+
+  bool _loaded = false;
+
   Future<void> load() async {
     final json = await storage.readJson(storage.sessionTranscript(id));
     if (json == null) return;
+    _loaded = true;
+    updatedAt = json['updatedAt'] is int ? json['updatedAt'] as int : 0;
+    final n = json['name'];
+    name = n is String && n.trim().isNotEmpty ? n.trim() : null;
     final list = json['turns'];
     if (list is List) {
       turns.clear();
@@ -133,6 +148,20 @@ class SessionStore {
         if (t is Map) turns.add(StoredTurn.fromJson(t.cast<String, dynamic>()));
       }
     }
+  }
+
+  /// Renames the chat. An empty/whitespace [value] clears the custom name and
+  /// the chat falls back to its generated `chat #N` label.
+  ///
+  /// Deliberately does NOT touch [updatedAt]: renaming is a cosmetic edit, and
+  /// re-dating the session would silently change which chat the app reopens.
+  Future<void> setName(String value) async {
+    // Renaming a session that was never loaded here would otherwise save over
+    // its turns with the empty in-memory list.
+    if (!_loaded) await load();
+    final trimmed = value.trim();
+    name = trimmed.isEmpty ? null : trimmed;
+    await save(touchUpdatedAt: false);
   }
 
   Future<void> append(StoredTurn turn) async {
@@ -145,10 +174,14 @@ class SessionStore {
     await save();
   }
 
-  Future<void> save() async {
+  Future<void> save({bool touchUpdatedAt = true}) async {
+    if (touchUpdatedAt) {
+      updatedAt = DateTime.now().millisecondsSinceEpoch;
+    }
     await storage.writeJson(storage.sessionTranscript(id), {
       'id': id,
-      'updatedAt': DateTime.now().millisecondsSinceEpoch,
+      'updatedAt': updatedAt,
+      if (name != null) 'name': name,
       'turns': turns.map((t) => t.toJson()).toList(),
     });
   }
