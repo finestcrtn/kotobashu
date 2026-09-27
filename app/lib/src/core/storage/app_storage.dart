@@ -11,7 +11,9 @@ import '../debug/debug_log.dart';
 ///   references/user.md        editable user profile/learning (wiped on reset)
 ///   references/…              skills + data files (discovered, reset-safe)
 ///   sessions/`<id>`.json      full transcript (user can scroll/read)
-///   sessions/`<id>`.context.json  compacted context served to the AI
+///   sessions/`<id>`.context.json  reserved; the LLM context is REBUILT from
+///                             the transcript in memory (contextFromTurns) and
+///                             compacted per request, never persisted
 ///   sessions/`<id>`/          audio files for the session
 class AppStorage {
   AppStorage(this.root);
@@ -70,6 +72,39 @@ class AppStorage {
     }
     ids.removeWhere((id) => id.isEmpty || id == '_scratch');
     return ids.toList()..sort();
+  }
+
+  /// The session to open on launch: the one written most recently. Returns null
+  /// on a first run (no transcripts at all), which the app treats as "start a
+  /// new session".
+  ///
+  /// Ranked by the transcript's own `updatedAt`, falling back to the file's mtime
+  /// for transcripts written before that field existed. This is what makes the
+  /// app reopen where the user left off instead of hard-coding an id that may
+  /// hold a different conversation — or nothing at all.
+  Future<String?> latestSessionId() async {
+    final dir = Directory('$root/sessions');
+    if (!dir.existsSync()) return null;
+    String? bestId;
+    var bestAt = -1;
+    for (final f in dir.listSync().whereType<File>()) {
+      final name = f.uri.pathSegments.last;
+      if (!name.endsWith('.json') || name.endsWith('.context.json')) {
+        continue;
+      }
+      final id = name.substring(0, name.length - '.json'.length);
+      if (id.isEmpty || id == '_scratch') continue;
+      var at = f.statSync().modified.millisecondsSinceEpoch;
+      final json = await readJson(f);
+      if (json != null && json['updatedAt'] is int) {
+        at = json['updatedAt'] as int;
+      }
+      if (at > bestAt) {
+        bestAt = at;
+        bestId = id;
+      }
+    }
+    return bestId;
   }
 
   Future<Map<String, dynamic>?> readJson(File file) async {

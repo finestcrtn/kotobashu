@@ -540,6 +540,30 @@ Deliberately the simplest thing that works:
 - `dart analyze lib/` clean; full `flutter test` (legacy failures only);
   `flutter build linux --release`.
 
+### 14e. Session resume — a saved session must be *sent*, not just shown
+Found by the 14d meter reading `0 msgs` while the transcript showed a full
+conversation. Three defects, all pre-dating compaction:
+- **launch loaded nothing** — `_sessionId` was hard-coded `'main'` and
+  `_initPersistence` never called `_sessionStore.load()`, so every launch opened
+  a blank chat;
+- **launch destroyed the transcript** — appending into that never-loaded store
+  called `save()` and overwrote the file. Confirmed on real data: `main` went
+  from 6 turns to 1 simply by opening the app;
+- **the brain was never seeded** — `Brain.restoreContext` existed but no call
+  site existed, so `_switchToSession` reset the brain to empty and every reply
+  was generated as a first message.
+
+Fix: `contextFromTurns` (transcript → API messages: assistant replays `raw`,
+falls back to `text`, drops empties, merges same-role, drops leading
+assistants), `AppStorage.latestSessionId()` (newest `updatedAt`, mtime
+fallback), and `session_open.dart` (`openLatestSession` / `openSessionInto`) as
+the single open-and-seed path used by launch, session switch and reset.
+`ChatSession.addUserMessage` merges a trailing user turn so a transcript that
+ended mid-reply does not produce two user turns in a row.
+**Harness lesson**: a widget's own real I/O never completes inside
+`testWidgets` (proved with a minimal probe), which is why the open-and-seed
+logic is free functions the app and the tests both call.
+
 ### 14d. Context meter (TEMPORARY — remove before release)
 Auto-compaction that cannot be seen is unverifiable, so a live readout sits in
 the **bottom-right corner** of the chat page while the behaviour is being

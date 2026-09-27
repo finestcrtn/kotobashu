@@ -158,8 +158,37 @@ class Brain {
     _rememberPromptExamples(prompt);
   }
   void setCurrentMode(String mode) {}
-  void restoreContext(List<Map<String, dynamic>> context) =>
-      _session.loadContext(context);
+
+  /// Puts a persisted conversation BACK INTO the brain, replacing whatever is
+  /// there. This is what makes a reopened (or switched-to) session remember
+  /// itself: without it the transcript is only ever shown, never sent, and the
+  /// model starts every reply as if it had just met the user.
+  ///
+  /// [context] is the raw API message list (see `contextFromTurns`). It is
+  /// loaded verbatim — compaction still runs before the next request, so a
+  /// long history is trimmed then, not here, which keeps the transcript the
+  /// single source of truth.
+  ///
+  /// The repeat guard's memory is seeded from the restored tail too, so the
+  /// model cannot copy a reply it gave before the app was closed.
+  void restoreContext(List<Map<String, dynamic>> context) {
+    _session.loadContext(context);
+    _recentSpeeches
+      ..clear()
+      ..addAll(
+        context
+            .where((m) => m['role'] == 'assistant')
+            .map((m) => sanitizeSpeech(m['content'] ?? ''))
+            .where((t) => t.isNotEmpty),
+      );
+    if (_recentSpeeches.length > 4) {
+      _recentSpeeches.removeRange(0, _recentSpeeches.length - 4);
+    }
+    DebugLog.log(
+      'BRAIN-RESTORE',
+      'messages=${_session.messageCount} tokens=${_session.messages.fold<int>(0, (sum, m) => sum + estimateTokens(m['content'] ?? ''))}',
+    );
+  }
 
   /// Sends a user message and returns the parsed reply.
   /// Non-streaming only. No retries. No tool loop.

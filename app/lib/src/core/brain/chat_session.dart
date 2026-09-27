@@ -35,7 +35,23 @@ class ChatSession {
     _messages.add({'role': 'assistant', 'content': text});
   }
 
+  /// Records the user's turn.
+  ///
+  /// If the history already ends on a user turn, the two are **merged** rather
+  /// than appended, because chat templates expect alternating roles. In normal
+  /// live use this cannot happen (a user turn is always recorded after a reply),
+  /// so it is a no-op there. It fires after a *resumed* session whose last turn
+  /// was never answered — the app can be closed between appending the user turn
+  /// and persisting the reply — and it keeps that unanswered question in the
+  /// context instead of silently dropping it.
   void addUserMessage(String text) {
+    if (_messages.isNotEmpty && _messages.last['role'] == 'user') {
+      _messages[_messages.length - 1] = {
+        'role': 'user',
+        'content': '${_messages.last['content']}\n\n$text',
+      };
+      return;
+    }
     _messages.add({'role': 'user', 'content': text});
   }
 

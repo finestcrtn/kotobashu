@@ -66,9 +66,55 @@ class StoredTurn {
       );
 }
 
+/// Rebuilds the API message list the model must be given when a session is
+/// resumed. This is the missing half of persistence: the transcript on disk is
+/// the full record the user scrolls through, and this is what actually gets
+/// SENT to the LLM, so a reopened conversation keeps its memory.
+///
+/// Rules, each one earned by a real transcript shape:
+///  * **assistant → `raw`, not `text`.** `Brain.send` records the model's raw
+///    output in the history (`recordReply(rawReply)`); `text` is the cleaned
+///    speak copy. Replaying `raw` makes a resumed history identical to one that
+///    was never interrupted. `text` is the fallback for transcripts written
+///    before `raw` was persisted.
+///  * **empty turns are dropped** — a blank turn teaches the model nothing and
+///    wastes budget.
+///  * **consecutive same-role turns are merged.** This is not hypothetical: the
+///    app can be closed after the user turn is appended but before the reply
+///    lands, so a transcript legitimately ends on a user turn. Merging keeps
+///    that question in the context (dropping it would be exactly the memory loss
+///    this fixes) while keeping roles alternating for the chat template.
+///  * **leading assistant turns are dropped** so the history opens with a user
+///    turn — the same rule compaction applies, for the same reason (small
+///    models react badly to an orphan reply).
+List<Map<String, dynamic>> contextFromTurns(List<StoredTurn> turns) {
+  final out = <Map<String, dynamic>>[];
+  for (final t in turns) {
+    final role = t.isAssistant ? 'assistant' : 'user';
+    final raw = t.raw?.trim() ?? '';
+    final content = (t.isAssistant && raw.isNotEmpty) ? raw : t.text.trim();
+    if (content.isEmpty) continue;
+    if (out.isNotEmpty && out.last['role'] == role) {
+      out[out.length - 1] = {
+        'role': role,
+        'content': '${out.last['content']}\n\n$content',
+      };
+      continue;
+    }
+    out.add({'role': role, 'content': content});
+  }
+  var lead = 0;
+  while (lead < out.length && out[lead]['role'] == 'assistant') {
+    lead++;
+  }
+  if (lead > 0) out.removeRange(0, lead);
+  return out;
+}
+
 /// One conversation/session: full transcript persisted to
-/// `sessions/<id>.json` (the user can always scroll/read everything — the AI
-/// is served the compacted version separately, built by the compactor).
+/// `sessions/<id>.json` (the user can always scroll/read everything — the AI is
+/// served a subset of the same turns, rebuilt by [contextFromTurns] and
+/// compacted in memory before the request is built).
 class SessionStore {
   SessionStore(this.storage, this.id);
 
@@ -110,6 +156,10 @@ class SessionStore {
   int get charSize => jsonCharSize(
         {'turns': turns.map((t) => t.toJson()).toList()},
       );
+
+  /// The messages to hand the LLM when this session is resumed — the in-memory
+  /// context, before compaction. Empty until [load] has run.
+  List<Map<String, dynamic>> get contextMessages => contextFromTurns(turns);
 
   /// Token estimate of the whole transcript, used by the compaction trigger.
   int get tokenSize => estimateTokens(

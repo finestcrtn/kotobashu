@@ -13,13 +13,31 @@
 // test should do. Those three changes are covered by the build + review, not
 // here. Also note `pumpAndSettle` cannot be used: the loading spinner animates
 // forever, so every wait is an explicit pump.
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/features/chat/chat_page.dart';
 
 void main() {
+  late Directory tmp;
+
+  setUp(() async {
+    // A temp data root: ChatPage boots against the real XDG dir by default, and
+    // boot now OPENS the latest saved session — so a hermetic root keeps these
+    // chrome assertions independent of whatever the user has been chatting
+    // about, and keeps the test from writing to it.
+    tmp = await Directory.systemTemp.createTemp('kotoba_drawer_');
+  });
+
+  tearDown(() async {
+    if (tmp.existsSync()) await tmp.delete(recursive: true);
+  });
+
   Future<void> pumpPage(WidgetTester tester) async {
-    await tester.pumpWidget(const MaterialApp(home: ChatPage()));
+    await tester.pumpWidget(MaterialApp(
+      home: ChatPage(storageRoot: tmp.path, bootLlm: false),
+    ));
     await tester.pump();
   }
 

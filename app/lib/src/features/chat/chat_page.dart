@@ -25,6 +25,7 @@ import '../../core/brain/prompts/prompts.dart';
 import '../../core/brain/roleplay/roleplay_mode.dart';
 import '../../core/brain/roleplay/roleplay_tools.dart';
 import '../../core/brain/roleplay/scenario.dart';
+import '../../core/brain/session/session_open.dart';
 import '../../core/brain/session/session_store.dart';
 import '../../core/brain/correct_reply.dart';
 import '../../core/brain/suggest_reply.dart';
@@ -62,7 +63,23 @@ import 'user_turn_card.dart';
 /// read from `references/master.md` on every turn. No modes, no scene/roleplay,
 /// no injection blocks, no tools, no mistake bank, no compaction.
 class ChatPage extends StatefulWidget {
-  const ChatPage({super.key});
+  const ChatPage({
+    super.key,
+    this.storageRoot,
+    this.bootLlm = true,
+  });
+
+  /// Data root. Null in the app (the real XDG dir); tests inject a temp dir so
+  /// boot — which now *opens the latest session* — is exercised against fixture
+  /// data instead of the user's own chats.
+  final String? storageRoot;
+
+  /// Whether to start/warm the LLM on open. Only tests turn this off: booting
+  /// spawns a real llama-server, which no unit test should do — and the boot
+  /// behaviour these tests cover (opening the latest session, restoring its
+  /// context) happens before the LLM is even involved.
+  @visibleForTesting
+  final bool bootLlm;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -261,7 +278,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _speech = SpeechService();
-    _storage = AppStorage(AppStorage.systemDefaultRoot());
+    _storage = AppStorage(widget.storageRoot ?? AppStorage.systemDefaultRoot());
     _localLlm = LocalLlmService();
     _providerStore = ProviderStore('${_storage.path}/config.json');
     _brain = Brain(
@@ -383,6 +400,18 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   Future<void> _initPersistence() async {
     try {
       await _storage.init();
+      // Reopen where the user left off. Previously the id was hard-coded to
+      // 'main' and the transcript was never even read, so every launch showed a
+      // blank chat — and the first append then OVERWROTE main.json with a
+      // single turn, silently destroying the conversation that was in it.
+      final opened = await openLatestSession(
+        storage: _storage,
+        brain: _brain,
+      );
+      if (opened != null) {
+        _sessionId = opened.id;
+        _sessionStore = opened;
+      }
       final cfg = await _storage.readJson(_storage.configFile());
       _provider = (cfg?['provider'] is String &&
               (cfg!['provider'] == _providerLocal ||
@@ -421,7 +450,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     } catch (e) {
       DebugLog.log('BOOT', 'persistence init failed: $e');
     }
-    _initLlm();
+    if (widget.bootLlm) _initLlm();
   }
 
   /// Merge-safe config writer: reads the current config.json, applies the given
@@ -1369,8 +1398,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       _roleplay.cancel();
       _brain.setSystemPrompt(_buildSystemPrompt());
       _sessionId = 'main';
-      _sessionStore = SessionStore(_storage, _sessionId);
-      await _sessionStore.load();
+      _sessionStore = await openSessionInto(
+        storage: _storage,
+        id: _sessionId,
+        brain: _brain,
+      );
       await _speech.clearReplayAudio();
       if (mounted) {
         setState(() {
@@ -1553,10 +1585,15 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   Future<void> _switchToSession(String id) async {
     _sessionId = id;
     _roleplay.cancel();
-    _sessionStore = SessionStore(_storage, id);
-    await _sessionStore.load();
-    _brain.reset();
-    DebugLog.log('SESSION-SWITCH', '«$id» turns=${_sessionStore.turns.length}');
+    // Loads the transcript AND seeds the brain with it. Resetting the brain
+    // alone left the model with an empty history, so switching chats looked
+    // fine — the transcript was on screen — while every reply was generated as
+    // a brand-new conversation.
+    _sessionStore =
+        await openSessionInto(storage: _storage, id: id, brain: _brain);
+    DebugLog.log('SESSION-SWITCH',
+        '«$id» turns=${_sessionStore.turns.length} '
+        'context=${_brain.contextUsage.messageCount}');
 
     final msgs = <ChatMessage>[];
     for (final t in _sessionStore.turns) {
