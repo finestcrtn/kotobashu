@@ -540,6 +540,23 @@ Deliberately the simplest thing that works:
 - `dart analyze lib/` clean; full `flutter test` (legacy failures only);
   `flutter build linux --release`.
 
+### 14d. Context meter (TEMPORARY — remove before release)
+Auto-compaction that cannot be seen is unverifiable, so a live readout sits in
+the **bottom-right corner** of the chat page while the behaviour is being
+evaluated:
+- `ContextUsage` + `measureUsage` in `context_budget.dart`, exposed as
+  `Brain.contextUsage`. Same estimator `compactHistory` uses, so the meter
+  cannot disagree with the rule that acts on it.
+- `features/chat/context_meter.dart` — `CONTEXT n%` of the window, absolute
+  `total / limit tok`, `n msgs · n fixed` (the non-droppable prompt+reserve,
+  broken out so growth is not misread), `compacts at <budget> (n%)`, and a red
+  `⚠ WILL COMPACT NEXT TURN`. Colour ramps green → amber (75% of budget) → red
+  (over). `IgnorePointer`-wrapped so it never blocks a tap.
+- **Kill-switch**: `const bool kShowContextMeter` in that file. Set `false` to
+  remove the whole feature (the call site is already guarded), then delete the
+  file + its import.
+- Gates: `test/chat/context_meter_test.dart` (11).
+
 ### Known limit
 If the **system prompt + reserved output** alone exceed the window (measured
 ~1.2 k real tokens for the shipped `master.md` + 512 output reserve), compaction

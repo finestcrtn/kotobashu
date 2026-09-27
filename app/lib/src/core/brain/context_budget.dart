@@ -39,6 +39,73 @@ const int kOnlineContextTokens = 32768;
 /// followed by an over-limit request.
 const double kCompactionThreshold = 0.8;
 
+/// How full the context currently is, for the temporary context meter and for
+/// tests. Mirrors exactly what [compactHistory] measures, so the number shown on
+/// screen is the number the compaction rule acts on.
+class ContextUsage {
+  const ContextUsage({
+    required this.limit,
+    required this.threshold,
+    required this.fixedTokens,
+    required this.historyTokens,
+    required this.messageCount,
+  });
+
+  final int limit;
+  final double threshold;
+
+  /// System prompt + reserved output — not droppable.
+  final int fixedTokens;
+
+  /// Everything in the history that would be sent.
+  final int historyTokens;
+  final int messageCount;
+
+  int get totalTokens => fixedTokens + historyTokens;
+
+  /// The level at which compaction fires.
+  int get budget => (limit * threshold).floor();
+
+  /// Fraction of the whole window in use.
+  double get windowRatio => limit <= 0 ? 0 : totalTokens / limit;
+
+  /// Fraction of the compaction budget in use; >= 1 means it fires on the next
+  /// request.
+  double get budgetRatio => budget <= 0 ? 0 : totalTokens / budget;
+
+  /// True when the NEXT request would be compacted.
+  bool get willCompact => totalTokens >= budget;
+
+  /// Tokens still available before compaction fires (negative = over).
+  int get headroom => budget - totalTokens;
+
+  @override
+  String toString() => 'ContextUsage(${totalTokens}/$limit, '
+      'budget=$budget, messages=$messageCount, willCompact=$willCompact)';
+}
+
+/// Measures current usage. [tokenOf] is the per-message estimator — the same
+/// one the compaction rule uses.
+ContextUsage measureUsage<T>({
+  required List<T> history,
+  required int fixedTokens,
+  required int limit,
+  required double threshold,
+  required int Function(T) tokenOf,
+}) {
+  var historyTokens = 0;
+  for (final m in history) {
+    historyTokens += tokenOf(m);
+  }
+  return ContextUsage(
+    limit: limit,
+    threshold: threshold,
+    fixedTokens: fixedTokens,
+    historyTokens: historyTokens,
+    messageCount: history.length,
+  );
+}
+
 /// What a compaction pass decided, for logging and tests.
 class CompactionReport {
   const CompactionReport({

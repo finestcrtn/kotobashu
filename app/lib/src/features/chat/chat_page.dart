@@ -41,6 +41,7 @@ import '../../core/storage/app_storage.dart';
 import '../../core/text/wire_clean.dart';
 import 'app_toast.dart';
 import 'chat_history.dart';
+import 'context_meter.dart';
 import 'count_badge.dart';
 import 'about_page.dart';
 import 'message.dart';
@@ -1643,6 +1644,15 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                             onTranslateToggle: _toggleTranslate,
                           ),
                         ),
+                      ),
+                    // TEMPORARY context meter (Phase 14 observation). Flip
+                    // kShowContextMeter to false in context_meter.dart to
+                    // remove it entirely.
+                    if (kShowContextMeter)
+                      Positioned(
+                        right: 0,
+                        bottom: 0,
+                        child: ContextMeter(usage: _brain.contextUsage),
                       ),
                   ],
                 ),

@@ -111,6 +111,16 @@ class Brain {
   /// compaction was needed, otherwise the report. Diagnostics/tests only.
   CompactionReport? get lastCompaction => _session.lastCompaction;
 
+  /// How full the context is right now, measured exactly the way the compaction
+  /// rule measures it. Read by the temporary context meter and by tests.
+  ContextUsage get contextUsage => measureUsage(
+        history: _session.messages,
+        fixedTokens: _fixedTokens,
+        limit: contextLimit,
+        threshold: compactionThreshold,
+        tokenOf: (m) => estimateTokens(m['content'] ?? ''),
+      );
+
   /// Context window the request must fit in. Set by the app to the local
   /// server's window (or the cloud provider's larger one) so the history is
   /// compacted BEFORE the server would reject the request.
