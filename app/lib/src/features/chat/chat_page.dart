@@ -48,7 +48,7 @@ import 'about_page.dart';
 import 'message.dart';
 import 'mistake_store.dart';
 import 'mistakes_page.dart';
-import 'mode_bar.dart';
+import 'mode_chooser.dart';
 import 'provider_settings.dart';
 import 'reply_subtitle.dart';
 import 'sentence_split.dart';
@@ -143,6 +143,15 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// switches the drawer contents in place (with a back chevron) instead of
   /// pushing a second overlay, so the drawer never stacks on itself.
   bool _drawerShowsChats = false;
+
+  /// True until the user has picked how to start their first chat. Set on boot
+  /// when there are no saved chats at all (first launch, or "Reset
+  /// everything"), which is the one moment there is nothing to fall back on.
+  ///
+  /// It is NOT derived from "no transcript files exist": a brand-new chat has no
+  /// file until its first message, so that test would send the user straight
+  /// back to the chooser after they had already started talking.
+  bool _needsStartChoice = false;
 
   /// Display names of the sessions the user has renamed, keyed by session id.
   /// Purely cosmetic — the id stays the identity of the session everywhere else
@@ -298,6 +307,17 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     );
     _sessionId = 'main';
     _sessionStore = SessionStore(_storage, _sessionId);
+    // Roleplay controller, built HERE rather than at the end of the boot chain.
+    // It used to be constructed in _initReferences, which left it `late final`
+    // and uninitialised for the whole boot — so opening the Chats drawer and
+    // tapping a chat (or New chat) during boot threw
+    // `LateInitializationError: _roleplay`. Nothing it needs is unavailable
+    // now: the tools take the client, and the scenario pool is read lazily
+    // through the closure, by which time _referencesDir is set.
+    _roleplay = RoleplayModeController(
+      tools: RoleplayTools(_brain.client),
+      scenarios: () => loadScenarios(_referencesDir),
+    );
     _historyAnimCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 400),
@@ -423,6 +443,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       if (opened != null) {
         _sessionId = opened.id;
         _sessionStore = opened;
+      } else {
+        // No saved chats at all: ask how the first one should start before any
+        // chat UI is shown.
+        _needsStartChoice = true;
       }
       final cfg = await _storage.readJson(_storage.configFile());
       _provider = (cfg?['provider'] is String &&
@@ -544,12 +568,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       _profile = UserProfileFile('$_referencesDir/user.md');
       await _profile.load();
       _speech.updateLanguagePair(_profile.languagePair);
-      // Roleplay controller: hidden tool calls use the ACTIVE client; the
-      // scenario pool is loaded lazily from references/scenarios.jsonl.
-      _roleplay = RoleplayModeController(
-        tools: RoleplayTools(_brain.client),
-        scenarios: () => loadScenarios(_referencesDir),
-      );
       _refsReady = true;
       await _ensureMistakeStore();
     } catch (e) {
@@ -1420,6 +1438,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       if (mounted) {
         setState(() {
           _mode = ChatMode.free;
+          // Every chat is gone, so there is nothing to resume: the start menu
+          // becomes the page again, exactly like a first launch.
+          _needsStartChoice = true;
           _messages.clear();
           _speakMode = SpeakMode.idle;
           _statusText = 'Tap to speak';
@@ -1902,29 +1923,16 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
           ],
         ),
         const Divider(height: 1),
-        // Same rule as the main-page button: nothing to leave in an empty chat.
-        Builder(
-          builder: (context) {
-            final canStartChat = _messages.isNotEmpty;
-            final color =
-                canStartChat ? null : cs.outline.withValues(alpha: 0.45);
-            return ListTile(
-              enabled: canStartChat,
-              leading: Icon(Icons.add_comment_outlined,
-                  size: 22, color: color ?? cs.primary),
-              title: Text(
-                'New chat',
-                style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 15,
-                    color: color),
-              ),
-              onTap: () {
-                _closeDrawer();
-                _resetSession();
-              },
-            );
-          },
+        // Always enabled, same as the main-page button: it opens the start menu
+        // rather than resetting straight away, so an empty chat is not a dead
+        // end.
+        ListTile(
+          leading: Icon(Icons.add_comment_outlined, size: 22, color: cs.primary),
+          title: Text(
+            'New chat',
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+          ),
+          onTap: () => _promptNewChat(),
         ),
         const Divider(height: 1),
         Expanded(
@@ -2192,6 +2200,13 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       return _buildModelLoading(cs);
     }
 
+    // Nothing saved anywhere (first launch / after a reset): the start menu IS
+    // the page. There is no chat to talk in yet, so there is no talk button and
+    // no mode indicator — the user picks how this chat begins.
+    if (_needsStartChoice) {
+      return _buildStartChooser(cs);
+    }
+
     if (_messages.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -2199,14 +2214,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const SizedBox(height: 6),
-            Center(
-              child: ModeBar(
-                mode: _mode,
-                onMode: _onModeSelected,
-                modes: const [ChatMode.free, ChatMode.roleplay],
-              ),
-            ),
-            const SizedBox(height: 8),
             _buildStatusPill(cs),
             const Spacer(flex: 2),
             _buildBottomControls(cs),
@@ -2261,14 +2268,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: 6),
-          Center(
-            child: ModeBar(
-              mode: _mode,
-              onMode: _onModeSelected,
-              modes: const [ChatMode.free, ChatMode.roleplay],
-            ),
-          ),
-          const SizedBox(height: 8),
           _buildStatusPill(cs),
           const SizedBox(height: 10),
           _buildActionRow(cs),
@@ -2378,22 +2377,61 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     );
   }
 
-  /// ModeBar segment tapped. Roleplay starts ONLY from here (never detected
-  /// from user input); going back to Free drops the pending roleplay pick.
-  Future<void> _onModeSelected(ChatMode m) async {
-    if (m == _mode) return;
-    if (m == ChatMode.roleplay) {
-      if (!_brainReady || _roleplay.awaitingChoice) return;
-      setState(() => _mode = ChatMode.roleplay);
-      await _startRoleplayMode();
-    } else {
-      _roleplay.cancel();
-      setState(() => _mode = ChatMode.free);
-    }
+  /// "New chat" was tapped (main page or the Chats list): show the start menu
+  /// so the user can pick how the new chat begins. Dismissing it leaves the
+  /// current chat untouched — nothing is created until a card is chosen.
+  Future<void> _promptNewChat() async {
+    // Close the Chats drawer first. A dialog opened over an open Scaffold
+    // drawer gets the drawer closed on dismissal anyway, and the list has no
+    // business being visible behind the chooser.
+    if (_drawerShowsChats) _closeDrawer();
+    final choice = await showModeChooser(context);
+    if (!mounted || choice == null) return;
+    _startNewChat(choice);
   }
 
-  /// User clicked Roleplay: NO LLM — pick a random scenario and reply with the
-  /// pre-prepared intro, spoken like a real partner message.
+  /// Creates a new chat and, for roleplay, immediately begins the roleplay
+  /// setup inside it.
+  ///
+  /// The order matters: the session is created FIRST, so the roleplay intro and
+  /// everything that follows land in a fresh chat. The old flow ran the roleplay
+  /// setup inside whichever chat happened to be open, which meant a roleplay
+  /// could be started in the middle of an existing conversation.
+  void _startNewChat(ChatMode choice) {
+    _needsStartChoice = false;
+    _resetSession();
+    if (choice != ChatMode.roleplay) return;
+    if (!_brainReady) {
+      // Reachable only from the Chats drawer while the model is still loading
+      // (the drawer is not gated on it). Be honest instead of failing silently.
+      DebugLog.log('RP', 'skipped: model not ready');
+      showAppToast(context, 'Still loading the model — start roleplay once it’s ready.',
+          icon: Icons.hourglass_empty_rounded,
+          duration: const Duration(seconds: 4));
+      return;
+    }
+    setState(() => _mode = ChatMode.roleplay);
+    unawaited(_startRoleplayMode());
+  }
+
+  /// Main page for "there are no chats at all": the same start menu, as the
+  /// page itself rather than as an overlay.
+  Widget _buildStartChooser(ColorScheme cs) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: ModeChooser(
+            onChoose: (m) => setState(() => _startNewChat(m)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The roleplay setup began: NO LLM — pick a random scenario and reply with
+  /// the pre-prepared intro, spoken like a real partner message.
   Future<void> _startRoleplayMode() async {
     final String intro;
     try {
@@ -2745,26 +2783,15 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                 size: 104,
               ),
               const SizedBox(width: 10),
-              // Mirror of the type button: starting a fresh chat is one tap
-              // from the main page, no menu needed. Disabled in an empty chat —
-              // there is nothing to leave, so tapping it would look broken.
-              Builder(
-                builder: (context) {
-                  final canStartChat = _messages.isNotEmpty;
-                  return IconButton(
-                    onPressed: canStartChat ? _resetSession : null,
-                    tooltip: canStartChat
-                        ? 'New chat'
-                        : 'Already in a new chat',
-                    iconSize: 22,
-                    icon: Icon(
-                      Icons.add_comment_outlined,
-                      color: canStartChat
-                          ? cs.primary
-                          : cs.outline.withValues(alpha: 0.35),
-                    ),
-                  );
-                },
+              // Starting a fresh chat is one tap from the main page. Always
+              // enabled: it now opens the start menu, so there is no "nothing
+              // to leave" dead end — an empty chat is exactly the state a user
+              // may want to restart as a roleplay instead.
+              IconButton(
+                onPressed: _promptNewChat,
+                tooltip: 'New chat',
+                iconSize: 22,
+                icon: Icon(Icons.add_comment_outlined, color: cs.primary),
               ),
             ],
           ),

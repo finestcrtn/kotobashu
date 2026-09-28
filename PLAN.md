@@ -540,6 +540,26 @@ Deliberately the simplest thing that works:
 - `dart analyze lib/` clean; full `flutter test` (legacy failures only);
   `flutter build linux --release`.
 
+### 14g. Phase 15 — start menu replaces the mode bar
+- **Delete the mode bar** (`mode_bar.dart` + its test, both call sites). No mode
+  indicator anywhere, and no way to switch a chat between modes — there is
+  nothing to switch.
+- **"New chat" (main page + Chats drawer) opens a centred card menu**
+  (`ModeChooser` via `showGeneralDialog`). Dismiss ⇒ current chat untouched.
+- **The session is created first**, then the roleplay setup runs in it. This is
+  the fix for "roleplay started inside an existing conversation".
+- **No saved chats** (first launch / after reset) ⇒ the same `ModeChooser` is
+  the whole main page. `_needsStartChoice` is explicit state, never derived from
+  "no transcript files" (a fresh chat has no file until its first message).
+- **Both New chat entries stay enabled** — an empty chat must not be a dead end
+  with no route to a roleplay.
+- **Extensible**: cards come from `const List<StartOption> kStartOptions`; a
+  future random-topic mode is one entry. `ChatMode.learn` has no card yet.
+- **Bug fixed**: `_roleplay` was `late final` but built at the end of the boot
+  chain, so any drawer action during boot threw `LateInitializationError`. Now
+  built in `initState`.
+- Gates: `test/mode_chooser_test.dart` (10), `test/chat/start_menu_flow_test.dart` (8).
+
 ### 14f. Chat display names (cosmetic only)
 - Chats list shows `chat #N` by list position instead of the raw session id
   (`s1790540932843`), with a pencil per row to rename.

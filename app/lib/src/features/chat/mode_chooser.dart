@@ -2,136 +2,187 @@ import 'package:flutter/material.dart';
 
 import '../../core/brain/mode.dart';
 
-/// Session-start chooser: the three modes as plain tap buttons (no preselection
-/// — none of them is "active"). Tapping one STARTS that mode; alternatively just
-/// speak/type and the mode is decided by what you say (detectMode + the model).
-class ModeChooser extends StatelessWidget {
-  const ModeChooser({super.key, required this.onChoose});
-
-  final ValueChanged<ChatMode> onChoose;
-
-  static const _cards = [
-    (
-      ChatMode.roleplay,
-      Icons.theater_comedy_outlined,
-      'Roleplay',
-      'Practice a scenario with a character — café, shopping, directions.',
-    ),
-    (
-      ChatMode.learn,
-      Icons.school_outlined,
-      'Learn',
-      'Study mode — drill your mistakes, grammar explanations, lessons.',
-    ),
-    (
-      ChatMode.free,
-      Icons.chat_bubble_outline_rounded,
-      'Free chat',
-      'Just talk — anything you want. Mistakes are tracked quietly.',
-    ),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          'Pick a mode to start — or just speak and let it decide',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: cs.onSurface,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Tap a card, or just say it — e.g. "ロールプレイしよう"',
-          style: TextStyle(fontSize: 12.5, color: cs.outline),
-        ),
-        const SizedBox(height: 18),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            for (final (m, icon, title, subtitle) in _cards)
-              _ModeCard(
-                mode: m,
-                icon: icon,
-                title: title,
-                subtitle: subtitle,
-                onTap: () => onChoose(m),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _ModeCard extends StatelessWidget {
-  const _ModeCard({
+/// One card in the start menu: the mode it starts, and how it looks.
+class StartOption {
+  const StartOption({
     required this.mode,
     required this.icon,
     required this.title,
-    required this.subtitle,
-    required this.onTap,
+    required this.description,
   });
 
   final ChatMode mode;
   final IconData icon;
   final String title;
-  final String subtitle;
+  final String description;
+}
+
+/// The cards offered when starting a chat.
+///
+/// A LIST, not a fixed pair: adding a mode later (e.g. a random-topic mode that
+/// has the app open a topic by itself) is one entry here and nothing else.
+///
+/// There is deliberately **no preselected state** — none of these is "active";
+/// a mode is simply how a chat was started, and nothing switches a chat between
+/// modes afterwards. That is why this menu only ever appears when a chat is
+/// about to be created.
+const List<StartOption> kStartOptions = [
+  StartOption(
+    mode: ChatMode.free,
+    icon: Icons.chat_bubble_outline_rounded,
+    title: 'Free chat',
+    description:
+        'Start an empty conversation. Say or type whatever you like and the '
+        'app answers you.',
+  ),
+  StartOption(
+    mode: ChatMode.roleplay,
+    icon: Icons.theater_comedy_outlined,
+    title: 'Roleplay',
+    description:
+        'The app sets the scene — café, concert, directions. Approve the '
+        'scenario it suggests or bring your own, then act it out.',
+  ),
+];
+
+/// Start menu: one big card per [kStartOptions] entry, each with an icon, a
+/// title and a description. Tapping a card reports that mode; nothing is
+/// preselected.
+///
+/// Used in two places, deliberately: as the whole main page when there are no
+/// chats at all (first launch, or after "Reset everything"), and inside a
+/// centred overlay when "New chat" is tapped in a live session. Same widget,
+/// same options, same callback.
+class ModeChooser extends StatelessWidget {
+  const ModeChooser({super.key, required this.onChoose, this.options});
+
+  final ValueChanged<ChatMode> onChoose;
+
+  /// Defaults to [kStartOptions]; overridable in tests.
+  final List<StartOption>? options;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final items = options ?? kStartOptions;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'How do you want to start?',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 19,
+            fontWeight: FontWeight.w700,
+            color: cs.onSurface,
+          ),
+        ),
+        const SizedBox(height: 16),
+        // A column, not a wrap: one card per row, so a third or fourth option
+        // reads as a longer list rather than a shrinking grid.
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0) const SizedBox(height: 12),
+          _StartCard(
+            option: items[i],
+            onTap: () => onChoose(items[i].mode),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _StartCard extends StatelessWidget {
+  const _StartCard({required this.option, required this.onTap});
+
+  final StartOption option;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        width: 240,
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: cs.outline.withValues(alpha: 0.25)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
+    return Semantics(
+      button: true,
+      label: '${option.title}. ${option.description}',
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: cs.outline.withValues(alpha: 0.25)),
             ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: 22, color: cs.primary),
-            const SizedBox(height: 10),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                color: cs.onSurface,
-              ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
+                    color: cs.primary.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Icon(option.icon, size: 21, color: cs.primary),
+                ),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        option.title,
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: cs.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        option.description,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.3,
+                          color: cs.onSurface.withValues(alpha: 0.65),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              subtitle,
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.35,
-                color: cs.onSurface.withValues(alpha: 0.65),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// The centred overlay "New chat" opens. Returns the chosen mode, or null if
+/// the user dismissed it without picking — in which case the current chat is
+/// left exactly as it was.
+Future<ChatMode?> showModeChooser(BuildContext context) {
+  return showGeneralDialog<ChatMode>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Cancel',
+    barrierColor: Colors.black.withValues(alpha: 0.32),
+    transitionDuration: const Duration(milliseconds: 180),
+    pageBuilder: (ctx, _, _) => Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Material(
+            type: MaterialType.transparency,
+            child: ModeChooser(onChoose: (m) => Navigator.of(ctx).pop(m)),
+          ),
+        ),
+      ),
+    ),
+  );
 }
