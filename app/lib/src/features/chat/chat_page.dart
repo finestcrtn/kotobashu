@@ -39,6 +39,7 @@ import '../../core/llm/llm_model_manager.dart';
 import '../../core/llm/local_llm_service.dart';
 import '../../core/llm/provider_store.dart';
 import '../../core/speech/speech_service.dart';
+import '../../core/speech/voice_bank.dart';
 import '../../core/storage/app_storage.dart';
 import '../../core/text/wire_clean.dart';
 import 'app_toast.dart';
@@ -473,6 +474,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       };
       await _initReferences();
       _brain.setSystemPrompt(_buildSystemPrompt());
+      // Stashed now, applied after speech init: the bank is not extracted yet,
+      // so the voice count (needed to clamp) is unknown at this point.
+      _voiceId = cfg?['voiceId'] is int ? cfg!['voiceId'] as int : kDefaultVoiceId;
       DebugLog.log(
         'BOOT',
         'root=${_storage.path} provider=$_provider '
@@ -495,16 +499,25 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   Future<void> _writeConfig({
     String? provider,
     String? promptHash,
+    int? voiceId,
   }) async {
     final cfg = (await _storage.readJson(_storage.configFile())) ?? {};
     if (provider != null) cfg['provider'] = provider;
     if (promptHash != null) cfg['promptHash'] = promptHash;
+    if (voiceId != null) cfg['voiceId'] = voiceId;
     await _storage.writeJson(_storage.configFile(), cfg);
   }
+
+  /// Selected TTS voice (an index into the bank). Read once at boot; the bank
+  /// is only available after speech init, so the id is stored and applied then.
+  int _voiceId = kDefaultVoiceId;
 
   Future<void> _initSpeech() async {
     try {
       await _speech.init();
+      // Now the bank is loaded, so its voice count is known and the stored
+      // choice can be clamped into range.
+      _voiceId = _speech.setVoice(_voiceId);
     } catch (e) {
       if (mounted) {
         setState(() => _statusText = 'Speech init failed');

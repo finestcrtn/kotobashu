@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -6,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:sherpa_onnx/sherpa_onnx.dart';
 
 import '../debug/debug_log.dart';
+import 'wav.dart';
 
 /// Result of a TTS synthesis performed inside the worker isolate:
 /// the complete WAV bytes and the audio duration.
@@ -311,6 +313,11 @@ void _drainVadSegments(SendPort controlPort, VoiceActivityDetector? vad) {
 
 OfflineTts _buildTts(String modelDir) {
   final dir = p.join(modelDir, 'supertonic');
+  // Prefer the merged bank (stock voices + any custom ones); fall back to the
+  // stock bank so a missing merged file still yields a working voice rather
+  // than a model that refuses to load.
+  final merged = p.join(dir, 'voice_bank.bin');
+  final stock = p.join(dir, 'voice.bin');
   return OfflineTts(
     OfflineTtsConfig(
       model: OfflineTtsModelConfig(
@@ -321,7 +328,7 @@ OfflineTts _buildTts(String modelDir) {
           vocoder: p.join(dir, 'vocoder.int8.onnx'),
           ttsJson: p.join(dir, 'tts.json'),
           unicodeIndexer: p.join(dir, 'unicode_indexer.bin'),
-          voiceStyle: p.join(dir, 'voice.bin'),
+          voiceStyle: File(merged).existsSync() ? merged : stock,
         ),
         numThreads: 8,
       ),
@@ -356,7 +363,7 @@ OfflineTts _buildTts(String modelDir) {
     }
 
     final durationMs = (audio.samples.length * 1000 / audio.sampleRate).round();
-    return SynthResult(_encodeWav(audio.samples, audio.sampleRate), durationMs);
+    return SynthResult(encodeWav(audio.samples, audio.sampleRate), durationMs);
   }
 
   /// Deterministic, reliability-first Supertonic generation knobs.
@@ -518,51 +525,5 @@ Uint8List _floatToPcm16LE(Float32List samples) {
     final int16 = (clamped * 32767).toInt();
     bd.setInt16(i * 2, int16, Endian.little);
   }
-  return result;
-}
-
-Uint8List _encodeWav(Float32List samples, int sampleRate) {
-  final numSamples = samples.length;
-  final byteRate = sampleRate * 2;
-  final dataSize = numSamples * 2;
-  final fileSize = 36 + dataSize;
-
-  final header = ByteData(44);
-  header.setUint8(0, 0x52); // R
-  header.setUint8(1, 0x49); // I
-  header.setUint8(2, 0x46); // F
-  header.setUint8(3, 0x46); // F
-  header.setUint32(4, fileSize, Endian.little);
-  header.setUint8(8, 0x57); // W
-  header.setUint8(9, 0x41); // A
-  header.setUint8(10, 0x56); // V
-  header.setUint8(11, 0x45); // E
-  header.setUint8(12, 0x66); // f
-  header.setUint8(13, 0x6D); // m
-  header.setUint8(14, 0x74); // t
-  header.setUint8(15, 0x20); // space
-  header.setUint32(16, 16, Endian.little);
-  header.setUint16(20, 1, Endian.little);
-  header.setUint16(22, 1, Endian.little);
-  header.setUint32(24, sampleRate, Endian.little);
-  header.setUint32(28, byteRate, Endian.little);
-  header.setUint16(32, 2, Endian.little);
-  header.setUint16(34, 16, Endian.little);
-  header.setUint8(36, 0x64); // d
-  header.setUint8(37, 0x61); // a
-  header.setUint8(38, 0x74); // t
-  header.setUint8(39, 0x61); // a
-  header.setUint32(40, dataSize, Endian.little);
-
-  final result = Uint8List(44 + dataSize);
-  result.setRange(0, 44, header.buffer.asUint8List());
-
-  final pcmData = ByteData.sublistView(result);
-  for (var i = 0; i < numSamples; i++) {
-    final clamped = samples[i].clamp(-1.0, 1.0);
-    final int16 = (clamped * 32767).toInt();
-    pcmData.setInt16(44 + i * 2, int16, Endian.little);
-  }
-
   return result;
 }

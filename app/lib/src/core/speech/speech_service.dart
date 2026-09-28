@@ -15,6 +15,7 @@ import '../stt/stt_service.dart';
 import '../stt/whisper_engine.dart';
 import '../text/wire_clean.dart';
 import 'play_gap.dart';
+import 'voice_bank.dart';
 import 'speech_worker.dart';
 
 class SpeakResult {
@@ -84,12 +85,49 @@ class SpeechService {
     'assets/models/supertonic/tts.json',
     'assets/models/supertonic/unicode_indexer.bin',
     'assets/models/supertonic/voice.bin',
+    // Merged bank (stock voices + custom). Preferred over voice.bin when
+    // present; see _buildTts in speech_worker.dart.
+    'assets/models/supertonic/voice_bank.bin',
   };
+
+  /// Voice used for synthesis when a call site does not pass one explicitly.
+  ///
+  /// The bank holds many voices indexed by `sid`; the app used to hard-code 0,
+  /// so this is the switch that makes the rest reachable. Set it from settings
+  /// (persisted in config.json) and every [speak] / [speakStreamed] follows.
+  int _voiceId = kDefaultVoiceId;
+
+  /// How many voices the loaded bank actually offers. Read from the bank header
+  /// during [init], so the UI can never offer a voice that does not exist.
+  int _voiceCount = kFallbackVoiceCount;
+
+  int get voiceId => _voiceId;
+
+  int get voiceCount => _voiceCount;
+
+  /// Selects a voice, clamped to the bank. Returns the id actually in effect —
+  /// an out-of-range request clamps rather than failing, because sherpa-onnx
+  /// would otherwise silently fall back to voice 0 and look like a dead switch.
+  int setVoice(int id) {
+    _voiceId = clampVoiceId(id, _voiceCount);
+    DebugLog.log('TTS-VOICE', 'sid=$_voiceId of $_voiceCount');
+    return _voiceId;
+  }
 
   Future<bool> init() async {
     if (_initialized) return true;
     try {
       final modelsDir = await _extractModels();
+
+      // How many voices the bank we are about to load actually holds.
+      final bank = p.join(modelsDir.path, 'supertonic', 'voice_bank.bin');
+      final stock = p.join(modelsDir.path, 'supertonic', 'voice.bin');
+      _voiceCount = File(bank).existsSync()
+          ? voiceCountFromBank(bank)
+          : voiceCountFromBank(stock);
+      _voiceId = clampVoiceId(_voiceId, _voiceCount);
+      DebugLog.log('TTS-VOICE', 'bank loaded: $_voiceCount voices, '
+          'current sid=$_voiceId');
 
       _worker = SpeechWorker();
       await _worker!.start(modelDir: modelsDir.path);
@@ -287,7 +325,10 @@ class SpeechService {
   }
 
   /// Synthesizes speech in the worker isolate, converts to OGG, and plays it.
-  Future<SpeakResult?> speak(String text, {int speakerId = 0}) async {
+  ///
+  /// [speakerId] overrides [voiceId] for this one call.
+  Future<SpeakResult?> speak(String text, {int? speakerId}) async {
+    final sid = speakerId ?? _voiceId;
     if (!_initialized || _worker == null) {
       throw StateError('SpeechService not initialized');
     }
@@ -295,7 +336,7 @@ class SpeechService {
 
     DebugLog.log('TTS-IN', '«$text»');
     debugPrint('[TTS] Generating for: ${text.length} chars');
-    final result = await _worker!.synthesize(text, sid: speakerId);
+    final result = await _worker!.synthesize(text, sid: sid);
     if (result.wavData.isEmpty || result.durationMs == 0) {
       debugPrint('[TTS] No audio samples returned');
       return null;
@@ -352,7 +393,7 @@ class SpeechService {
   /// [onFirstAudio] fires when the first segment begins playback.
   Future<SpeakResult?> speakStreamed(
     String text, {
-    int speakerId = 0,
+    int? speakerId,
     void Function()? onFirstAudio,
   }) async {
     if (!_initialized || _worker == null) {
@@ -363,7 +404,7 @@ class SpeechService {
 
     DebugLog.log('TTS-IN', '«${_truncate(safe)}»');
     DebugLog.log('TTS-REPLAY', 'one-shot speakStreamed (chat-history replay)');
-    _activeSpeakerId = speakerId;
+    _activeSpeakerId = speakerId ?? _voiceId;
     await beginReply(onFirstAudio: onFirstAudio);
     enqueueText(safe);
     return finishReply();
