@@ -23,6 +23,7 @@ import '../../core/brain/mode.dart';
 import '../../core/brain/output/json_reply.dart';
 import '../../core/brain/prompts/prompts.dart';
 import '../../core/brain/roleplay/roleplay_mode.dart';
+import '../../core/brain/topic/topic.dart';
 import '../../core/brain/roleplay/roleplay_tools.dart';
 import '../../core/brain/roleplay/scenario.dart';
 import '../../core/brain/session/session_open.dart';
@@ -2421,18 +2422,96 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   void _startNewChat(ChatMode choice) {
     _needsStartChoice = false;
     _resetSession();
-    if (choice != ChatMode.roleplay) return;
-    if (!_brainReady) {
-      // Reachable only from the Chats drawer while the model is still loading
-      // (the drawer is not gated on it). Be honest instead of failing silently.
-      DebugLog.log('RP', 'skipped: model not ready');
-      showAppToast(context, 'Still loading the model — start roleplay once it’s ready.',
-          icon: Icons.hourglass_empty_rounded,
+    if (choice == ChatMode.roleplay) {
+      if (!_brainReady) {
+        // Reachable only from the Chats drawer while the model is still loading
+        // (the drawer is not gated on it). Be honest instead of failing silently.
+        DebugLog.log('RP', 'skipped: model not ready');
+        showAppToast(context,
+            'Still loading the model — start roleplay once it’s ready.',
+            icon: Icons.hourglass_empty_rounded,
+            duration: const Duration(seconds: 4));
+        return;
+      }
+      setState(() => _mode = ChatMode.roleplay);
+      unawaited(_startRoleplayMode());
+      return;
+    }
+    if (choice == ChatMode.topic) {
+      if (!_brainReady) {
+        DebugLog.log('TOPIC', 'skipped: model not ready');
+        showAppToast(context,
+            'Still loading the model — try a random topic once it’s ready.',
+            icon: Icons.hourglass_empty_rounded,
+            duration: const Duration(seconds: 4));
+        return;
+      }
+      setState(() => _mode = ChatMode.topic);
+      unawaited(_startRandomTopic());
+    }
+  }
+
+  /// Random topic: pick one question and ask it AS IF THE MODEL HAD.
+  ///
+  /// No LLM and no hidden tools, unlike roleplay — there is nothing for the user
+  /// to approve. The difference that makes it work is one line: the question is
+  /// recorded in the brain's history as an ASSISTANT turn, so when the user
+  /// answers, the model sees "I asked this, they answered that" and replies to
+  /// their answer instead of starting cold.
+  Future<void> _startRandomTopic() async {
+    // Read the pool every time, exactly like the roleplay scenario pool: the
+    // file is user-editable, so an edit must take effect on the next topic chat
+    // without restarting the app.
+    final pool = await loadTopics(_referencesDir);
+    if (!mounted) return;
+    if (pool.isEmpty) {
+      DebugLog.log('TOPIC', 'no topics available');
+      showAppToast(context, 'No topics available.',
+          icon: Icons.error_outline_rounded,
           duration: const Duration(seconds: 4));
       return;
     }
-    setState(() => _mode = ChatMode.roleplay);
-    unawaited(_startRoleplayMode());
+    final topic = pickRandomTopic(pool);
+    final text = topic.message;
+    DebugLog.log('TOPIC', 'picked «${topic.topic}» text=$text');
+
+    // Synchronous, BEFORE the awaits below: the opener must already be in the
+    // brain's history in case the user answers while it is still being spoken.
+    _brain.recordAppAssistantTurn(text);
+
+    final msg = ChatMessage(role: MessageRole.assistant, text: text);
+    setState(() {
+      _messages.add(msg);
+      _subtitleSentences = SentenceSplitter.split(text);
+      _speakMode = SpeakMode.playing;
+      _statusText = 'Playing...';
+    });
+    // Tagged as an app opener so a later reload replays it into the model's
+    // context instead of dropping it as a dangling reply.
+    unawaited(_sessionStore.append(StoredTurn(
+      role: 'assistant',
+      text: text,
+      id: msg.id,
+      mode: kAppOpenerTurn,
+    )));
+    try {
+      await _speech.speakStreamed(text, onFirstAudio: () {
+        if (!mounted) return;
+        setState(() {
+          _subtitleSentences = SentenceSplitter.split(text);
+          _speakMode = SpeakMode.playing;
+          _statusText = 'Playing...';
+        });
+      });
+    } catch (e) {
+      DebugLog.log('TTS-ERR', 'topic opener: $e');
+    }
+    if (mounted) {
+      setState(() {
+        _speakMode = SpeakMode.idle;
+        _statusText = 'Tap to speak';
+      });
+    }
   }
 
   /// Main page for "there are no chats at all": the same start menu, as the

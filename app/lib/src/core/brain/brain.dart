@@ -319,6 +319,20 @@ class Brain {
     }
   }
 
+  /// Records an assistant turn the APP authored, exactly as if the model had
+  /// produced it — the model must believe it asked the question, because that is
+  /// what makes the user's answer a reply rather than a cold prompt.
+  ///
+  /// Used by the random-topic opener, which is the one place the app speaks in
+  /// the model's voice. Everything downstream is then an ordinary turn: the
+  /// user's answer goes through [send] and the model replies as usual.
+  void recordAppAssistantTurn(String text) {
+    _session.recordReply(text);
+    _recentSpeeches.add(sanitizeSpeech(text));
+    if (_recentSpeeches.length > 4) _recentSpeeches.removeAt(0);
+    DebugLog.log('BRAIN-OPENER', 'app turn recorded: ${text.length}c');
+  }
+
   void reset() {
     _session.reset();
     _recentSpeeches.clear();

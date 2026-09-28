@@ -540,6 +540,25 @@ Deliberately the simplest thing that works:
 - `dart analyze lib/` clean; full `flutter test` (legacy failures only);
   `flutter build linux --release`.
 
+### 14i. Phase 16 — random topic
+- **Third start card.** `kStartOptions` gains a Random topic entry; `ChatMode`
+  gains `topic`. No indicator, no switching — a mode is still only how a chat
+  began.
+- **Pool** (`core/brain/topic/topic.dart`): `references/topics.jsonl`, one JSON
+  object per line, seeded on first run, live-editable, malformed lines skipped,
+  re-read per topic chat. 45 seed openers of `{"topic","question","japanese"}`.
+- **No hidden tools**, unlike roleplay: there is nothing for the user to approve.
+- **`Brain.recordAppAssistantTurn`** puts the question into the model's history as
+  an ASSISTANT turn, called synchronously before the TTS await, so the user
+  answering mid-playback still lands on top of it. Without it the answer is a
+  cold prompt.
+- **The restore rule is narrowed, not weakened**: `contextFromTurns` keeps a
+  leading assistant turn only when tagged `kAppOpenerTurn` (in `StoredTurn.mode`).
+  The compaction path still drops leading assistant runs — a cut really can
+  leave an orphan.
+- Gates: `test/brain/random_topic_test.dart` (20), plus the chooser/start-menu
+  tests extended to three cards.
+
 ### 14h. Roleplay display polish (no behaviour change)
 - **Shorter intro**: the `cool,` opener and the lower-cased second sentence are
   gone. The setting, both roles and the "approve or pick another setting"

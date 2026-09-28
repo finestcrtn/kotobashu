@@ -151,6 +151,7 @@ void main() {
       expect(find.text('How do you want to start?'), findsOneWidget);
       expect(find.text('Free chat'), findsOneWidget);
       expect(find.text('Roleplay'), findsOneWidget);
+      expect(find.text('Random topic'), findsOneWidget);
     });
 
     testWidgets('the drawer is closed so the menu is not behind the list',
@@ -229,7 +230,7 @@ void main() {
     testWidgets('New chat opens the same menu as the start page',
         (tester) async {
       // Both entry points are the same widget, so the first chat gets the same
-      // two cards whichever way the user arrives.
+      // three cards whichever way the user arrives.
       await pumpPage(tester);
       await openChatsDrawer(tester);
 
@@ -239,6 +240,7 @@ void main() {
 
       expect(find.text('Free chat'), findsOneWidget);
       expect(find.text('Roleplay'), findsOneWidget);
+      expect(find.text('Random topic'), findsOneWidget);
     });
   });
 }

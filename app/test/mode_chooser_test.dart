@@ -14,9 +14,9 @@ void main() {
   Widget wrap(Widget child) => MaterialApp(home: Scaffold(body: child));
 
   group('the offered options', () {
-    test('are free chat and roleplay — nothing else for now', () {
+    test('are free chat, roleplay and random topic', () {
       expect(kStartOptions.map((o) => o.mode),
-          [ChatMode.free, ChatMode.roleplay]);
+          [ChatMode.free, ChatMode.roleplay, ChatMode.topic]);
     });
 
     test('each carries an icon, a title and a description', () {
@@ -28,18 +28,18 @@ void main() {
     });
 
     test('a new mode is added by adding ONE entry to the list', () {
-      // The list is the extension point: a random-topic mode later is a single
-      // StartOption here, with no change to the widget.
+      // The list is the extension point: a mode is a single StartOption here,
+      // with no change to the widget.
       final extended = [
         ...kStartOptions,
         const StartOption(
           mode: ChatMode.learn,
-          icon: Icons.casino_outlined,
-          title: 'Surprise me',
-          description: 'The app opens a random topic by itself.',
+          icon: Icons.school_outlined,
+          title: 'Drill',
+          description: 'Practice your weak points.',
         ),
       ];
-      expect(extended.length, 3);
+      expect(extended.length, 4);
       expect(extended.last.mode, ChatMode.learn);
     });
   });
@@ -51,8 +51,11 @@ void main() {
 
       expect(find.text('Free chat'), findsOneWidget);
       expect(find.text('Roleplay'), findsOneWidget);
+      expect(find.text('Random topic'), findsOneWidget);
       expect(find.textContaining('Start an empty conversation'), findsOneWidget);
       expect(find.textContaining('The app sets the scene'), findsOneWidget);
+      expect(find.textContaining('open question out of the blue'),
+          findsOneWidget);
       // The old copy promised automatic mode detection, which does not exist
       // (`detectMode` always returns null).
       expect(find.textContaining('or just say it'), findsNothing);
@@ -62,12 +65,14 @@ void main() {
       final chosen = <ChatMode>[];
       await tester.pumpWidget(wrap(ModeChooser(onChoose: chosen.add)));
 
+      await tester.tap(find.text('Random topic'));
+      await tester.pump();
       await tester.tap(find.text('Roleplay'));
       await tester.pump();
       await tester.tap(find.text('Free chat'));
       await tester.pump();
 
-      expect(chosen, [ChatMode.roleplay, ChatMode.free]);
+      expect(chosen, [ChatMode.topic, ChatMode.roleplay, ChatMode.free]);
     });
 
     testWidgets('no option looks pre-selected', (tester) async {
@@ -85,15 +90,15 @@ void main() {
           ...kStartOptions,
           const StartOption(
             mode: ChatMode.learn,
-            icon: Icons.casino_outlined,
-            title: 'Surprise me',
-            description: 'A random topic, chosen for you.',
+            icon: Icons.school_outlined,
+            title: 'Drill',
+            description: 'Practice your weak points.',
           ),
         ],
       )));
 
-      expect(find.text('Surprise me'), findsOneWidget);
-      expect(find.textContaining('A random topic'), findsOneWidget);
+      expect(find.text('Drill'), findsOneWidget);
+      expect(find.textContaining('Practice your weak points'), findsOneWidget);
     });
   });
 
@@ -123,6 +128,7 @@ void main() {
       expect(find.text('How do you want to start?'), findsOneWidget);
       expect(find.text('Free chat'), findsOneWidget);
       expect(find.text('Roleplay'), findsOneWidget);
+      expect(find.text('Random topic'), findsOneWidget);
     });
 
     testWidgets('returns the chosen mode', (tester) async {

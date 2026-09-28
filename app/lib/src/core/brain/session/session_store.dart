@@ -86,6 +86,16 @@ class StoredTurn {
       );
 }
 
+/// [StoredTurn.mode] value marking a turn the APP authored and deliberately put
+/// into the model's history as an assistant turn — the random-topic opener.
+///
+/// It leads the history ON PURPOSE, which is what separates it from a dangling
+/// reply: a leading assistant run left behind by a compaction cut must go (the
+/// model answers an orphan badly), but this one is a conversation OPENER, and
+/// dropping it on reload would leave the model with a user's answer to a
+/// question it never asked.
+const kAppOpenerTurn = 'topic';
+
 /// The two halves of a user turn, ready for a [StoredTurn]: the bubble text and
 /// — only when they differ — the text the model was given.
 ///
@@ -147,11 +157,20 @@ List<Map<String, dynamic>> contextFromTurns(List<StoredTurn> turns) {
     }
     out.add({'role': role, 'content': content});
   }
-  var lead = 0;
-  while (lead < out.length && out[lead]['role'] == 'assistant') {
-    lead++;
+  // Drop a leading run of assistant turns: an orphan reply confuses small
+  // models. EXCEPT when the app authored it as an opener (see
+  // [kAppOpenerTurn]) — that one leads the history deliberately and the model
+  // has to keep believing it asked the question.
+  final isAppOpener = turns.isNotEmpty &&
+      turns.first.isAssistant &&
+      turns.first.mode == kAppOpenerTurn;
+  if (!isAppOpener) {
+    var lead = 0;
+    while (lead < out.length && out[lead]['role'] == 'assistant') {
+      lead++;
+    }
+    if (lead > 0) out.removeRange(0, lead);
   }
-  if (lead > 0) out.removeRange(0, lead);
   return out;
 }
 

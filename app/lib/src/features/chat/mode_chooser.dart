@@ -43,6 +43,14 @@ const List<StartOption> kStartOptions = [
         'The app sets the scene — café, concert, directions. Approve the '
         'scenario it suggests or bring your own, then act it out.',
   ),
+  StartOption(
+    mode: ChatMode.topic,
+    icon: Icons.casino_outlined,
+    title: 'Random topic',
+    description:
+        'The app asks you one open question out of the blue — movies, food, '
+        'your week. You answer and the conversation takes off from there.',
+  ),
 ];
 
 /// Start menu: one big card per [kStartOptions] entry, each with an icon, a
