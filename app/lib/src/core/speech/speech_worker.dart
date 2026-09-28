@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -66,12 +65,14 @@ class SpeechWorker {
     String text, {
     int sid = 0,
     int numSteps = 8,
+    double? speed,
   }) async {
     final res = await _request<Map<dynamic, dynamic>>({
       'cmd': 'synthesize',
       'text': text,
       'sid': sid,
       'numSteps': numSteps,
+      if (speed != null) 'speed': speed,
     });
     final wav = (res['wavData'] as Uint8List?) ?? Uint8List(0);
     final ms = (res['durationMs'] as int?) ?? 0;
@@ -83,13 +84,15 @@ class SpeechWorker {
   /// messages, followed by `{'cmd': 'ttsDone', 'totalSamples': int}`.
   /// [id] is a session tag echoed in every message so the listener can
   /// ignore stale chunks from a previous cancelled session.
-  void synthesizeStream(String text, {int sid = 0, int numSteps = 8, int? id}) {
+  void synthesizeStream(String text,
+      {int sid = 0, int numSteps = 8, double? speed, int? id}) {
     final msgId = id ?? _nextId++;
     _sendPort!.send({
       'cmd': 'synthesizeStream',
       'text': text,
       'sid': sid,
       'numSteps': numSteps,
+      if (speed != null) 'speed': speed,
       'id': msgId,
     });
   }
@@ -99,13 +102,15 @@ class SpeechWorker {
   /// sent back as it completes: `{'cmd': 'sentenceDone', 'index': i,
   /// 'text': sentence, 'totalSamples': int, 'sampleRate': int, 'samples':
   /// Float32List}`. After all sentences, `{'cmd': 'allSentencesDone'}` is sent.
-  void synthesizeSentences(String text, {int sid = 0, int numSteps = 8}) {
+  void synthesizeSentences(String text,
+      {int sid = 0, int numSteps = 8, double? speed}) {
     final id = _nextId++;
     _sendPort!.send({
       'cmd': 'synthesizeSentences',
       'text': text,
       'sid': sid,
       'numSteps': numSteps,
+      if (speed != null) 'speed': speed,
       'id': id,
     });
   }
@@ -254,6 +259,7 @@ Future<void> _workerEntry(SendPort controlPort) async {
               msg['text'] as String,
               msg['sid'] as int? ?? 0,
               msg['numSteps'] as int? ?? 8,
+              _speedOf(msg),
             );
             controlPort.send({
               'id': id,
@@ -268,6 +274,7 @@ Future<void> _workerEntry(SendPort controlPort) async {
               msg['sid'] as int? ?? 0,
               msg['numSteps'] as int? ?? 8,
               msg['id'] as int? ?? 0,
+              _speedOf(msg),
             );
             break;
           case 'synthesizeSentences':
@@ -277,6 +284,7 @@ Future<void> _workerEntry(SendPort controlPort) async {
               msg['text'] as String,
               msg['sid'] as int? ?? 0,
               msg['numSteps'] as int? ?? 8,
+              _speedOf(msg),
             );
             break;
           case 'dispose':
@@ -311,13 +319,18 @@ void _drainVadSegments(SendPort controlPort, VoiceActivityDetector? vad) {
   }
 }
 
+/// Reads an optional speaking rate off a worker message, defaulting to natural.
+double _speedOf(Map<dynamic, dynamic> msg) {
+  final raw = msg['speed'];
+  if (raw is num) {
+    final v = raw.toDouble();
+    if (v > 0) return v;
+  }
+  return 1.0;
+}
+
 OfflineTts _buildTts(String modelDir) {
   final dir = p.join(modelDir, 'supertonic');
-  // Prefer the merged bank (stock voices + any custom ones); fall back to the
-  // stock bank so a missing merged file still yields a working voice rather
-  // than a model that refuses to load.
-  final merged = p.join(dir, 'voice_bank.bin');
-  final stock = p.join(dir, 'voice.bin');
   return OfflineTts(
     OfflineTtsConfig(
       model: OfflineTtsModelConfig(
@@ -328,7 +341,7 @@ OfflineTts _buildTts(String modelDir) {
           vocoder: p.join(dir, 'vocoder.int8.onnx'),
           ttsJson: p.join(dir, 'tts.json'),
           unicodeIndexer: p.join(dir, 'unicode_indexer.bin'),
-          voiceStyle: File(merged).existsSync() ? merged : stock,
+          voiceStyle: p.join(dir, 'voice.bin'),
         ),
         numThreads: 8,
       ),
@@ -337,7 +350,8 @@ OfflineTts _buildTts(String modelDir) {
 }
 
 /// Runs Supertonic TTS and returns the WAV bytes plus duration in ms.
-  SynthResult _runTts(OfflineTts? tts, String text, int sid, int numSteps) {
+  SynthResult _runTts(OfflineTts? tts, String text, int sid, int numSteps,
+      [double speed = 1.0]) {
     if (tts == null) throw StateError('TTS not initialized');
     if (text.trim().isEmpty) return SynthResult(Uint8List(0), 0);
 
@@ -353,7 +367,7 @@ OfflineTts _buildTts(String modelDir) {
       text: text,
       config: OfflineTtsGenerationConfig(
         sid: sid,
-        speed: 1.0,
+        speed: speed,
         numSteps: numSteps,
         extra: _generationExtra,
       ),
@@ -387,6 +401,7 @@ void _runTtsStream(
   int sid,
   int numSteps,
   int streamId,
+  double speed,
 ) {
   if (tts == null || text.trim().isEmpty) {
     controlPort.send({
@@ -405,7 +420,7 @@ void _runTtsStream(
     text: text,
     config: OfflineTtsGenerationConfig(
       sid: sid,
-      speed: 1.0,
+      speed: speed,
       numSteps: numSteps,
       extra: _generationExtra,
     ),
@@ -474,6 +489,7 @@ void _runTtsSentences(
   String text,
   int sid,
   int numSteps,
+  double speed,
 ) {
   if (tts == null || text.trim().isEmpty) {
     controlPort.send({'cmd': 'allSentencesDone'});
@@ -494,7 +510,7 @@ void _runTtsSentences(
       text: sentence,
       config: OfflineTtsGenerationConfig(
         sid: sid,
-        speed: 1.0,
+        speed: speed,
         numSteps: numSteps,
         extra: _generationExtra,
       ),

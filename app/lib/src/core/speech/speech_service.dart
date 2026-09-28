@@ -16,6 +16,7 @@ import '../stt/whisper_engine.dart';
 import '../text/wire_clean.dart';
 import 'play_gap.dart';
 import 'voice_bank.dart';
+import 'voice_catalog.dart';
 import 'speech_worker.dart';
 
 class SpeakResult {
@@ -85,9 +86,6 @@ class SpeechService {
     'assets/models/supertonic/tts.json',
     'assets/models/supertonic/unicode_indexer.bin',
     'assets/models/supertonic/voice.bin',
-    // Merged bank (stock voices + custom). Preferred over voice.bin when
-    // present; see _buildTts in speech_worker.dart.
-    'assets/models/supertonic/voice_bank.bin',
   };
 
   /// Voice used for synthesis when a call site does not pass one explicitly.
@@ -114,17 +112,27 @@ class SpeechService {
     return _voiceId;
   }
 
+  /// Speaking rate, 0.6–2.0 with 1.0 natural. Applied by the model itself (it
+  /// scales the predicted duration), so it changes the voice's tempo rather
+  /// than resampling the audio — pitch stays put.
+  double _speed = kDefaultSpeechSpeed;
+
+  double get speed => _speed;
+
+  double setSpeed(double v) {
+    _speed = clampSpeechSpeed(v);
+    DebugLog.log('TTS-SPEED', _speed.toStringAsFixed(2));
+    return _speed;
+  }
+
   Future<bool> init() async {
     if (_initialized) return true;
     try {
       final modelsDir = await _extractModels();
 
       // How many voices the bank we are about to load actually holds.
-      final bank = p.join(modelsDir.path, 'supertonic', 'voice_bank.bin');
-      final stock = p.join(modelsDir.path, 'supertonic', 'voice.bin');
-      _voiceCount = File(bank).existsSync()
-          ? voiceCountFromBank(bank)
-          : voiceCountFromBank(stock);
+      _voiceCount =
+          voiceCountFromBank(p.join(modelsDir.path, 'supertonic', 'voice.bin'));
       _voiceId = clampVoiceId(_voiceId, _voiceCount);
       DebugLog.log('TTS-VOICE', 'bank loaded: $_voiceCount voices, '
           'current sid=$_voiceId');
@@ -336,7 +344,7 @@ class SpeechService {
 
     DebugLog.log('TTS-IN', '«$text»');
     debugPrint('[TTS] Generating for: ${text.length} chars');
-    final result = await _worker!.synthesize(text, sid: sid);
+    final result = await _worker!.synthesize(text, sid: sid, speed: _speed);
     if (result.wavData.isEmpty || result.durationMs == 0) {
       debugPrint('[TTS] No audio samples returned');
       return null;
@@ -405,6 +413,7 @@ class SpeechService {
     DebugLog.log('TTS-IN', '«${_truncate(safe)}»');
     DebugLog.log('TTS-REPLAY', 'one-shot speakStreamed (chat-history replay)');
     _activeSpeakerId = speakerId ?? _voiceId;
+    _activeSpeed = _speed;
     await beginReply(onFirstAudio: onFirstAudio);
     enqueueText(safe);
     return finishReply();
@@ -414,6 +423,7 @@ class SpeechService {
   bool _replyActive = false;
   int _replySessionId = 0;
   int _activeSpeakerId = 0;
+  double _activeSpeed = kDefaultSpeechSpeed;
   int _outstandingTexts = 0;
   bool _finishAsked = false;
   int _estChars = 0;
@@ -600,7 +610,8 @@ class SpeechService {
     DebugLog.log('TTS-ENQ',
         'chars=${safe.length} totalChars=$_estChars out=$_outstandingTexts '
         'text=«${_truncate(safe)}»');
-    _worker!.synthesizeStream(safe, sid: _activeSpeakerId, id: _replySessionId);
+    _worker!.synthesizeStream(safe,
+        sid: _activeSpeakerId, speed: _activeSpeed, id: _replySessionId);
   }
 
   /// Number of enqueued-but-not-yet-synthesized text batches. Used by the UI to

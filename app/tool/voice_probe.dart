@@ -85,15 +85,15 @@ Future<int> main(List<String> argv) async {
 
   final outDir = arg('out', '/tmp/kotoba-voices');
   final text = arg('text', _defaultText);
-  final merged = arg('bank', p.join(_modelDir, 'voice_bank.bin'));
+  final bank = arg('bank', p.join(_modelDir, 'voice.bin'));
   final pristine = p.join(_modelDir, 'voice.bin');
 
-  final count = _bankCount(merged);
+  final count = _bankCount(bank);
   if (count <= 0) {
-    stderr.writeln('no voice bank at $merged — run tool/voice_bank_tool.dart');
+    stderr.writeln('no voice bank at $bank');
     return 1;
   }
-  stdout.writeln('bank : $merged ($count voices)');
+  stdout.writeln('bank : $bank ($count voices)');
   stdout.writeln('text : «$text»');
   stdout.writeln('');
 
@@ -104,7 +104,7 @@ Future<int> main(List<String> argv) async {
   initBindings();
   stdout.writeln('loading models (this takes a moment)…');
   final sw = Stopwatch()..start();
-  final tts = _build(merged);
+  final tts = _build(bank);
   stdout.writeln('loaded in ${sw.elapsedMilliseconds} ms, '
       'sampleRate=${tts.sampleRate}');
   stdout.writeln('');
@@ -136,13 +136,13 @@ Future<int> main(List<String> argv) async {
         'rms=${rms.toStringAsFixed(4)} synth=${ms}ms');
   }
 
-  // --- 2. is the merged bank safe? -------------------------------------------
-  // Voice 0 must render identically from the pristine 10-voice bank. Same seed
-  // -> same samples, so any difference would mean the header patch disturbed the
-  // existing voices.
+  // --- 2. determinism check --------------------------------------------------
+  // Same seed -> same samples. Rendering voice 0 twice must be bit-identical,
+  // otherwise the "seed" knob in _extra is not doing its job and replays would
+  // drift.
   stdout.writeln('');
   var verified = false;
-  if (_bankCount(pristine) > 0) {
+  if (File(pristine).existsSync()) {
     final ref = _build(pristine);
     final a = _say(ref, text, 0);
     final b = _say(tts, text, 0);

@@ -40,6 +40,7 @@ import '../../core/llm/local_llm_service.dart';
 import '../../core/llm/provider_store.dart';
 import '../../core/speech/speech_service.dart';
 import '../../core/speech/voice_bank.dart';
+import '../../core/speech/voice_catalog.dart';
 import '../../core/storage/app_storage.dart';
 import '../../core/text/wire_clean.dart';
 import 'app_toast.dart';
@@ -56,6 +57,7 @@ import 'reply_subtitle.dart';
 import 'sentence_split.dart';
 import 'speak_button.dart';
 import 'suggested_replies.dart';
+import 'voice_settings_page.dart';
 import 'user_turn_card.dart';
 
 /// Kotoba — a language-learning speaking partner.
@@ -477,6 +479,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       // Stashed now, applied after speech init: the bank is not extracted yet,
       // so the voice count (needed to clamp) is unknown at this point.
       _voiceId = cfg?['voiceId'] is int ? cfg!['voiceId'] as int : kDefaultVoiceId;
+      _speechSpeed = cfg?['ttsSpeed'] is num
+          ? clampSpeechSpeed((cfg!['ttsSpeed'] as num).toDouble())
+          : kDefaultSpeechSpeed;
       DebugLog.log(
         'BOOT',
         'root=${_storage.path} provider=$_provider '
@@ -500,11 +505,13 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     String? provider,
     String? promptHash,
     int? voiceId,
+    double? ttsSpeed,
   }) async {
     final cfg = (await _storage.readJson(_storage.configFile())) ?? {};
     if (provider != null) cfg['provider'] = provider;
     if (promptHash != null) cfg['promptHash'] = promptHash;
     if (voiceId != null) cfg['voiceId'] = voiceId;
+    if (ttsSpeed != null) cfg['ttsSpeed'] = ttsSpeed;
     await _storage.writeJson(_storage.configFile(), cfg);
   }
 
@@ -512,12 +519,46 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// is only available after speech init, so the id is stored and applied then.
   int _voiceId = kDefaultVoiceId;
 
+  /// Speaking rate, applied as soon as the service exists.
+  double _speechSpeed = kDefaultSpeechSpeed;
+
+  /// Name shown in the ⋯ menu. Falls back to the id so the row never reads
+  /// "Voice: " with nothing after it when the bank is unreadable.
+  String get _currentVoiceName => voiceById(_voiceId)?.name ?? '$_voiceId';
+
+  /// Opens the voice picker + speed control. Both apply immediately, so a change
+  /// is heard on the next reply without a restart.
+  Future<void> _openVoiceSettings() async {
+    _speechSpeed = _speech.speed;
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => VoiceSettingsPage(
+          voiceId: _voiceId,
+          speed: _speechSpeed,
+          voiceCount: _speech.voiceCount,
+          onVoiceChanged: (id) {
+            _voiceId = _speech.setVoice(id);
+            unawaited(_writeConfig(voiceId: _voiceId));
+            setState(() {});
+          },
+          onSpeedChanged: (v) {
+            _speechSpeed = _speech.setSpeed(v);
+            unawaited(_writeConfig(ttsSpeed: _speechSpeed));
+            setState(() {});
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> _initSpeech() async {
     try {
       await _speech.init();
       // Now the bank is loaded, so its voice count is known and the stored
       // choice can be clamped into range.
       _voiceId = _speech.setVoice(_voiceId);
+      _speechSpeed = _speech.setSpeed(_speechSpeed);
     } catch (e) {
       if (mounted) {
         setState(() => _statusText = 'Speech init failed');
@@ -1515,6 +1556,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         if (activeProv != null && _provider == _providerOnline) {
           _brain.client.configureProvider(activeProv);
         }
+      case 'voice':
+        await _openVoiceSettings();
       case 'reset':
         await _flushUser();
       case 'about':
@@ -2203,6 +2246,15 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                   title: Text(_providerStore.activeProvider != null
                       ? 'LLM: ${_providerStore.activeProvider!.name}'
                       : 'Configure LLM provider'),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'voice',
+                child: ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.record_voice_over_outlined,
+                      size: 20),
+                  title: Text('Voice: ${_currentVoiceName}'),
                 ),
               ),
               const PopupMenuItem(
