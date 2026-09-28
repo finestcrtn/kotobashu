@@ -833,9 +833,23 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   }
 
   /// Sends [text] through the normal pipeline (spoken, typed, or chip input).
-  Future<void> _sendText(String text, {bool hidden = false}) async {
+  ///
+  /// [displayText] is what the user SEES in their bubble, when it differs from
+  /// what the model receives. Exactly one caller uses it: the roleplay
+  /// initiator, where the user typed "yes" (or their own setting) and the model
+  /// gets the generated roleplay instruction instead. The transcript records
+  /// both halves, so a reload shows the same bubble AND restores the same
+  /// model memory. Everything else — the model, TTS, the correction tool — sees
+  /// [text] exactly as before.
+  Future<void> _sendText(
+    String text, {
+    bool hidden = false,
+    String? displayText,
+  }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
+    final shown = (displayText ?? text).trim();
+    if (shown.isEmpty) return;
 
     // Roleplay mode: while awaiting the user's choice after the intro, the
     // message is consumed by the hidden tool calls; the resulting roleplay
@@ -865,13 +879,20 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     ChatMessage? addedUserMsg;
     setState(() {
       if (!hidden) {
-        addedUserMsg = ChatMessage(role: MessageRole.user, text: trimmed);
+        addedUserMsg = ChatMessage(role: MessageRole.user, text: shown);
         _messages.add(addedUserMsg!);
       }
       _speakMode = SpeakMode.thinking;
       _statusText = 'Thinking...';
     });
-    unawaited(_sessionStore.append(StoredTurn(role: 'user', text: trimmed)));
+    // The transcript keeps both halves: `text` is the bubble, `contextText` is
+    // what the model was given. Identical turns store only one.
+    final turn = userTurnText(sent: trimmed, display: shown);
+    unawaited(_sessionStore.append(StoredTurn(
+      role: 'user',
+      text: turn.text,
+      contextText: turn.contextText,
+    )));
 
     // 2. Create empty assistant message placeholder
     final assistantMsg = ChatMessage(role: MessageRole.assistant, text: '');
@@ -2508,8 +2529,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     }
     DebugLog.log('RP',
         'initiator=«${choice.initiator}» usedSuggested=${choice.usedSuggested}');
-    // Display it as if the user just typed it, then run the real pipeline.
-    await _sendText(choice.initiator);
+    // The MODEL gets the generated initiator, as always. The user gets to see
+    // what they actually said — approving it ("yes") or proposing their own
+    // setting — because showing them a long instruction they never typed read as
+    // "I sent one thing and something else appeared in my bubble".
+    await _sendText(choice.initiator, displayText: userText);
   }
 
   /// Runs the hidden LLM-B suggestion call ON DEMAND (hint button tap).

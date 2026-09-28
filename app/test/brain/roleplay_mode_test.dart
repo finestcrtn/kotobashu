@@ -87,13 +87,19 @@ void main() {
       expect(pickRandom(pool, _SeededRandom(1)), _cafe);
     });
 
-    test('intro and initiator templates are exact', () {
+    test('intro template is exact', () {
+      // Display-only text. Reworded to drop the "cool," opener and the
+      // lowercased second sentence; the scenario values, the two roles and the
+      // "approve or pick another setting" invitation are all still there, so the
+      // roleplay that follows is unchanged.
       expect(
         buildIntro(_cafe),
-        "cool, let's role-play as if we are in a cafe — I will be the "
-            'barista, you will be the customer. tell me if you like it, or '
-            'give me your own topic.',
+        "Let's role-play in a cafe. I'm the barista, you're the customer. "
+            'Does that work, or would you rather choose a different setting?',
       );
+    });
+
+    test('initiator template is exact', () {
       // Active template = L (round 8–10 winner, field-order anchor).
       expect(
         buildInitiator(_cafe),

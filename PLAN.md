@@ -540,6 +540,22 @@ Deliberately the simplest thing that works:
 - `dart analyze lib/` clean; full `flutter test` (legacy failures only);
   `flutter build linux --release`.
 
+### 14h. Roleplay display polish (no behaviour change)
+- **Shorter intro**: the `cool,` opener and the lower-cased second sentence are
+  gone. The setting, both roles and the "approve or pick another setting"
+  invitation are all still there, so the resolved roleplay is unchanged.
+- **The user bubble shows what the user said.** The model still receives the
+  generated roleplay initiator; the bubble shows `"yes"` (or their own proposal)
+  instead of the long instruction.
+- Needs two fields, not one: `StoredTurn.contextText` (JSON `context_text`) is
+  the user-side twin of the assistant turn's `raw` — `text` is the bubble,
+  `contextText` is what the model was given, and it is set only when they
+  differ. Without it, a reloaded roleplay would give the model a session whose
+  whole user contribution was `"yes"`.
+- Rule lives in `userTurnText(sent:, display:)`; `_sendText` gained a
+  `displayText` parameter used by exactly one caller.
+- Gates: `test/brain/turn_display_text_test.dart` (12).
+
 ### 14g. Phase 15 — start menu replaces the mode bar
 - **Delete the mode bar** (`mode_bar.dart` + its test, both call sites). No mode
   indicator anywhere, and no way to switch a chat between modes — there is

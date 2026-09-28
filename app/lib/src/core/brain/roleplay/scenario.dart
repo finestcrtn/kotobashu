@@ -155,13 +155,20 @@ RpScenario pickRandom(List<RpScenario> pool, [Random? rng]) {
   return pool[r.nextInt(pool.length)];
 }
 
-/// The pre-prepared automated intro shown after the user clicks Roleplay —
-/// NO LLM involved. Proposes the picked scenario and invites approval or a
-/// replacement topic.
+/// The pre-prepared automated intro shown after the user picks Roleplay — NO
+/// LLM involved. Proposes the picked scenario and invites approval or a
+/// replacement setting.
+///
+/// Display-only text: the scenario, not this sentence, is what decides the
+/// roleplay, and the model never sees it during the live flow (it is not
+/// recorded in the brain's history). It is spoken by TTS and kept in the
+/// transcript, so it is also what a later reload of the session replays as that
+/// assistant turn — which is why it reads as a sentence rather than as a
+/// fragment.
 String buildIntro(RpScenario s) =>
-    'cool, let\'s role-play as if we are in a ${s.setting} — '
-    'I will be the ${s.llmRole}, you will be the ${s.userRole}. '
-    'tell me if you like it, or give me your own topic.';
+    'Let\'s role-play in a ${s.setting}. '
+    'I\'m the ${s.llmRole}, you\'re the ${s.userRole}. '
+    'Does that work, or would you rather choose a different setting?';
 
 /// The roleplay initiator "user message": the app writes it as a user turn so
 /// the real (master-prompt) session sees one clear instruction — mirroring the

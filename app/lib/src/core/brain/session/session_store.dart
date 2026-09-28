@@ -12,6 +12,7 @@ class StoredTurn {
     this.id,
     this.meta,
     this.raw,
+    this.contextText,
     this.sceneName,
     this.sceneReport,
     this.mode,
@@ -19,10 +20,27 @@ class StoredTurn {
   }) : timestamp = timestamp ?? DateTime.now();
 
   final String role; // 'user' | 'assistant'
-  final String text; // user's words, or the assistant's speak text
+
+  /// What the user SEES in the bubble: their own words, or the assistant's
+  /// speak text.
+  final String text;
+
   final String? id; // matches the ChatMessage.id this turn originated from
   final ReplyMeta? meta;
+
+  /// The assistant's raw model output, when that differs from [text].
   final String? raw;
+
+  /// Set only when the text the MODEL saw differs from the text the USER sees —
+  /// which happens for exactly one turn: the roleplay initiator. The user types
+  /// "yes" (or proposes their own setting) and that is what the bubble shows,
+  /// while the model receives the generated roleplay instruction.
+  ///
+  /// This is the user-side twin of [raw]: `text` is the display, this is the
+  /// context. Without it, either the bubble would show text the user never
+  /// wrote, or a reload would give the model a session that never mentions the
+  /// roleplay at all.
+  final String? contextText;
   final String? sceneName;
   final SceneReport? sceneReport;
 
@@ -40,6 +58,7 @@ class StoredTurn {
         if (id != null) 'id': id,
         if (meta != null) 'meta': meta!.toJson(),
         if (raw != null) 'raw': raw,
+        if (contextText != null) 'context_text': contextText,
         if (sceneName != null) 'scene_name': sceneName,
         if (sceneReport != null) 'scene_report': sceneReport!.toJson(),
         if (mode != null) 'mode': mode,
@@ -54,6 +73,7 @@ class StoredTurn {
             ? ReplyMeta.fromJson(json['meta'] as Map<String, dynamic>)
             : null,
         raw: json['raw'] as String?,
+        contextText: json['context_text'] as String?,
         sceneName: json['scene_name'] as String?,
         sceneReport: json['scene_report'] is Map
             ? SceneReport.fromJson(
@@ -64,6 +84,21 @@ class StoredTurn {
             ? DateTime.fromMillisecondsSinceEpoch(json['ts'] as int)
             : DateTime.now(),
       );
+}
+
+/// The two halves of a user turn, ready for a [StoredTurn]: the bubble text and
+/// — only when they differ — the text the model was given.
+///
+/// Kept as a function so the rule is stated once and testable: an ordinary turn
+/// stores a single field (so existing transcripts stay byte-identical), and only
+/// a turn like the roleplay initiator carries both.
+({String text, String? contextText}) userTurnText({
+  required String sent,
+  required String display,
+}) {
+  final s = sent.trim();
+  final d = display.trim();
+  return (text: d, contextText: d == s ? null : s);
 }
 
 /// Rebuilds the API message list the model must be given when a session is
@@ -77,6 +112,12 @@ class StoredTurn {
 ///    speak copy. Replaying `raw` makes a resumed history identical to one that
 ///    was never interrupted. `text` is the fallback for transcripts written
 ///    before `raw` was persisted.
+///  * **user → `contextText` when present, else `text`.** The one user turn
+///    where those differ is the roleplay initiator: the bubble shows what the
+///    user actually typed ("yes", or their own scenario), the model received
+///    the generated roleplay instruction. Replaying `text` there would make the
+///    resumed model think the user's entire contribution was "yes" and that the
+///    roleplay was never set up.
 ///  * **empty turns are dropped** — a blank turn teaches the model nothing and
 ///    wastes budget.
 ///  * **consecutive same-role turns are merged.** This is not hypothetical: the
@@ -92,7 +133,10 @@ List<Map<String, dynamic>> contextFromTurns(List<StoredTurn> turns) {
   for (final t in turns) {
     final role = t.isAssistant ? 'assistant' : 'user';
     final raw = t.raw?.trim() ?? '';
-    final content = (t.isAssistant && raw.isNotEmpty) ? raw : t.text.trim();
+    final asContext = t.contextText?.trim() ?? '';
+    final content = t.isAssistant
+        ? (raw.isNotEmpty ? raw : t.text.trim())
+        : (asContext.isNotEmpty ? asContext : t.text.trim());
     if (content.isEmpty) continue;
     if (out.isNotEmpty && out.last['role'] == role) {
       out[out.length - 1] = {
