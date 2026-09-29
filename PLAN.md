@@ -846,17 +846,19 @@ Measured, not guessed. Files in `app/lib/`, verified by reading each one.
 
 | # | Source | What | Volume |
 |---|---|---|---|
-| 1 | `brain/prompts/prompts.dart` `masterPrompt` | LLM-A system prompt | ~5.3 KB |
-| 2 | same, `suggestPrompt` | LLM-B suggestion chip | ~3.3 KB |
-| 3 | same, `correctPrompt` | LLM-D corrections | ~6.5 KB |
-| 4 | same, `translatePrompt` | LLM-C translate | ~1.0 KB |
+| 1 | `brain/prompts/prompts.dart` `masterPrompt` | LLM-A system prompt | 5 273 chars |
+| 2 | same, `suggestPrompt` | LLM-B suggestion chip | 3 252 |
+| 3 | same, `correctPrompt` | LLM-D corrections | 5 928 |
+| 4 | same, `translatePrompt` | LLM-C translate | 995 |
+
+Measured, not estimated: **15 448 chars (15.4 KB) of prompt text in total**.
 | 5 | `assets/levels.json` | 5 level rule blocks (N3/N4 + English) | 5 × ~550 chars |
 | 6 | `brain/topic/topic.dart` `topicSeedJsonl` | 45 topics, schema `{topic, question, japanese}` — `japanese` is a **field name** | 45 |
 | 7 | `brain/roleplay/scenario.dart` `scenarioSeedJsonl` | 50 scenarios, all-English cultural settings | 50 |
 | 8 | `brain/roleplay/roleplay_initiators.dart` | 14 templates, "japanese" in every one; 3 contain literal Japanese examples (`おすすめは何ですか？`) | 14 |
 | 9 | `brain/roleplay/scenario.dart` `buildIntro()` | TTS-spoken English string built from setting/roles | 1 template |
 | 10 | `brain/suggest_reply.dart` `userVoicePool` | 6 hardcoded Japanese fallback lines | 6 |
-| 11 | `brain/roleplay/tool_prompts.dart` | 5 approval + 4 create-setting variants; 2 contain Japanese (`うん`, `いいよ`) | 9 |
+| 11 | `brain/roleplay/tool_prompts.dart` | 11 approval/create-setting variant consts; 2 contain Japanese (`うん`, `いいよ`) | 11 |
 | 12 | `brain/compaction/scene_reviewer.dart` | review prompt with 2 Japanese examples | 1 |
 | 13 | `brain/correct_reply.dart` `correctPromptFallback` | second corrections prompt, says "Japanese" | 1 |
 
@@ -915,9 +917,18 @@ The whole refactor in one step that changes **nothing the user can observe**.
   `levels.json` into it. **Content is moved verbatim, not reworded.**
 - The app reads only `kEngJp` still. Folder layout is not introduced yet.
 
+**Shipped packs are Dart consts; community packs are files.** A pack we ship lives
+in Dart so it is hash-tracked, restorable if the folder is corrupted, and costs no
+I/O at boot. A community pack is a folder the user filled in and has no Dart
+presence at all. 15.4 KB of text per shipped pack is irrelevant next to the 9 MB
+voice bank. `tool/lang_pack_export.dart` writes a shipped pack's consts out to its
+folder so the user has something concrete to edit.
+
 **Verify**: a test that each moved string is byte-identical to the const it came
 from (kept in the test as a literal, not imported), so "moved, not edited" is
-enforced. Full suite stays at 667/36. Prompt length unchanged (5273 chars).
+enforced — this is the whole safety net of the stage. Plus exact length
+assertions: master 5273, suggest 3252, correct 5928, translate 995, total 15 448.
+Full suite stays at 667/36.
 
 ### Stage 3 — `references/<pair>/` folder layout
 
@@ -939,29 +950,58 @@ enforced. Full suite stays at 667/36. Prompt length unchanged (5273 chars).
 - A missing file falls back to the shipped pack and logs
   `LANGPACK pair=ru-en file=master.md FELL BACK to shipped` — a half-filled
   custom pack degrades to "mostly works, clearly reported", never to a crash.
+- **`levels.json` changes read path here.** It is a bundled asset today
+  (`rootBundle.loadString`), so this stage must move the read to `File` as well as
+  the location. Side effect worth wanting: the level text becomes user-editable,
+  which it is not today. Nothing may be left reading it from the bundle.
+- **Migration runs BEFORE seeding.** Seed first and `references/eng-jp/master.md`
+  is created from the const, then the "migration" overwrites it with the old
+  top-level file — or the reverse, and the user's hand edits are lost either way.
+  Fixed order: migrate, then seed only what is still missing.
+- **The `userOwned` rule, made checkable.** A file is the user's when its *current*
+  content hash differs from the *shipped* hash recorded in `meta.json` at seed
+  time. On a rebuild the shipped hash is updated, but a file whose current hash
+  still differs is NOT overwritten. That gives exactly the wanted behaviour with
+  no extra flag to set by hand: shipped files follow the build, edited files are
+  left alone, and a corrupted file (hash matches nothing and does not parse) is
+  restored from the shipped copy.
+- Delete the four vestigial empty subdirectories first (verified: zero code
+  references to `curriculum/`, `modes/`, `scenarios/`, `skills/`), so nothing
+  mistakes them for pack folders.
 
 **Verify**: files appear in the folder; a second launch rewrites nothing; editing
 a file survives a relaunch; migration is verified on a copy of the real
 references dir, not on the live one.
 
-### Stage 4 — the language pair becomes a real setting
+### Stage 4 — the pair becomes real storage (no UI yet)
+
+Deliberately **no picker in this stage**: the picker is Stage 6, after routing, so
+a user can never select a pair that nothing reads.
 
 - Persist `targetLang`/`nativeLang` in `config.json` via `_writeConfig`, not by
   parsing `user.md`. `user.md` currently duplicates the pair and is the only
   writer; after this it stops carrying it.
-- A picker in the ⋯ menu: target language, then native. Only pairs that have a
-  folder are offered, plus "Add custom pair…".
-- **Fix the boot race** found during exploration: `_initSpeech()` is fired
-  unawaited in `initState` and overwrites the STT pair with the hardcoded
-  `ja`/`en` (`speech_service.dart:241-242`), racing `_initReferences`. Whichever
-  finishes last wins. Must be made deterministic.
-- Keep `LanguagePair.supportedLanguages` as the list of *codes*, and the
-  available-pairs list as the set of folders on disk — a code with no folder is
-  not a usable pair.
+- **Remove the stale `- Level: 1` line from `UserProfileFile.defaultTemplate`.**
+  It is a second level source, clamped 0..3 against the setting's 1..5, and a user
+  who edits it gets no effect and no warning. `level()` and `setLevel` are dead
+  (one reference each) and go with it. The Level setting becomes the only level.
+- **Fix the boot race** (`speech_service.dart:241-242` writes the hardcoded
+  `ja`/`en` from an unawaited `_initSpeech()`, racing `_initReferences`). It
+  self-heals on the first turn because `_sendText` re-applies the pair every
+  turn, so the fix is to make the *boot* order deterministic, not to restructure
+  the turn path.
+- **Reset must clear the pair from `config.json`.** `_flushUser` resets `user.md`
+  to the Japanese/English template and never touches `config.json`. Without this,
+  Reset leaves the profile saying "Japanese" while the app behaves as Russian.
+- Write the pair into each new session file at creation, so a transcript knows
+  which pack produced it. Not filtered in the list — hiding old chats would look
+  like data loss — but recorded.
+- `LanguagePair.supportedLanguages` stays the list of *codes*; the usable pairs
+  are the folders on disk. A code with no folder is not a usable pair.
 
-**Verify**: switching pair changes what STT accepts; the chosen pair survives a
-relaunch; the race is gone (a test that boots with a config pair and asserts STT
-has it).
+**Verify**: a config-supplied pair reaches STT on the FIRST turn (not just after
+one message); Reset clears it; the pair survives a relaunch; `user.md` no longer
+carries a level.
 
 ### Stage 5 — every prompt read goes through the selected pack
 
@@ -971,16 +1011,30 @@ file loads a prompt directly. Logs `LANGPACK pair=X from=<folder|shipped>` on
 every build so the source is always visible.
 
 **Verify**: a test that with a custom pack installed, `{level}` injects the
-CUSTOM level text; and that no prompt const is still referenced by a runtime
-path (a grep-style test).
+CUSTOM level text; that no prompt const is still referenced by a runtime path (a
+grep-style test); and that switching pair mid-session changes the next reply's
+system prompt.
 
 ### Stage 6 — per-pair behavioural data
 
 `checks.json` (romaji list, `hasAnyJapanese` equivalent, dialogue brackets),
 `stt-hallucination.json` (whisper blocklist), `approval-words.json`,
-`user-voice.json`, warmup probe. Each default pair supplies its own; a missing
+`user-voice.json`, warmup probe. Each shipped pack supplies its own; a missing
 file means "no checks", not a crash. Everything becomes `target == 'ja'`-gated
-rather than hardcoded.
+rather than hardcoded. Plus the **mistake bank gets a `pair` field** on every
+record and the mistakes page filters by the current pair — chosen over per-pair
+files because it keeps existing history and needs no migration.
+
+### Stage 6b — the picker UI
+
+Only now, because it must not be able to select a pair that Stage 5 does not route.
+A picker in the ⋯ menu: target language, then native. Offers only pairs that have a
+folder, plus "Add custom pair…". Also in this stage: the translate-chip label
+becomes derived from the pair's native language name instead of the hardcoded
+`'Translate to English'` (`chat_page.dart:3386`).
+
+**Verify**: every offered pair is loadable; a pair with an incomplete folder shows
+as incomplete *before* it is selectable.
 
 ### Stage 7 — community packs
 
@@ -1013,15 +1067,117 @@ so a ru or ko Yomitan dictionary imports unchanged; only the deinflector,
 segmentation, gloss parser and the `CHECK (id = 1)` single-dictionary schema are
 Japanese).
 
+### Verification pass — corrections to the plan above
+
+The exploration was re-checked line by line and the plan was attacked. Findings are
+split into **things the plan got wrong** (corrected below), **things the plan
+missed** (added as items), and **things that look like problems but are not**
+(recorded so nobody "fixes" them later).
+
+#### A. Corrections — the plan above was wrong
+
+1. **`levels.json` is a BUNDLED asset, not a file.** `chat_page.dart:574` reads it
+   with `rootBundle.loadString('assets/levels.json')`. Moving it into
+   `references/<pair>/` is therefore not just a relocation — it changes the read
+   path to `File` and makes the level text **user-editable**, which it currently is
+   not. That is desirable, but it is a behaviour change and must be done
+   deliberately in Stage 3, not discovered as a null at runtime.
+2. **The boot race is milder than described.** `chat_page.dart:1099-1100` re-reads
+   the profile and calls `updateLanguagePair` on **every turn**, not just at boot.
+   So a lost race self-heals on the first user message; the visible damage is
+   limited to the first turn's speech recognition. Still worth fixing, but it is
+   a first-turn bug, not a persistent one, and it must not be over-engineered.
+3. **The stage order was wrong.** The plan put the picker (Stage 4) before the
+   routing (Stage 5). Between them a user could select a pair that nothing reads.
+   Corrected order: **storage → routing → picker**.
+4. **"userOwned" was hand-wavy.** Replaced with a checkable rule in Stage 3.
+5. **Exact sizes were estimates.** Now measured (see the table above).
+
+#### B. Missed items — now in the stages
+
+6. **`user.md` carries a SECOND stale level.** It has `- Level: 1`, and
+   `UserProfileFile.level()` reads it and clamps **0..3**, while the new Level
+   setting lives in `config.json` and clamps **1..5**. Two level sources with
+   different ranges; a user who edits the profile line will see no effect and no
+   warning. Stage 4 removes the line from the template and makes the setting the
+   single source. (`level()` and `setLevel` are both dead code — one reference
+   each — so the fix is deletion plus a template edit.)
+7. **Reset would desynchronise the pair.** `_flushUser` (`chat_page.dart:1605`)
+   deletes `sessions/`, calls `_profile.reset()` — which rewrites `user.md` to
+   the **Japanese/English** template — and **never touches `config.json`**. Once
+   the pair moves to `config.json`, Reset would leave `user.md` saying "Japanese"
+   while the app behaved as Russian. Stage 4 must clear the pair from config.json
+   in the same operation.
+8. **The mistake bank is per-pair content behind a neutral schema.**
+   `references/mistakes_log.jsonl` holds Japanese mistakes as
+   `{original, corrected, explanations, …}` — a language-free shape. A Russian
+   pack writing to the same file produces a mixed bank. Stage 6 adds a `pair`
+   field to each record and filters the mistakes page by the current pair. Chosen
+   over per-pair files because it loses no history and needs no migration.
+9. **Sessions carry no language tag.** `sessions/s<millis>.json`, nothing else, and
+   the session code has no language concept at all. After a pair switch the user
+   can open a Japanese transcript in a Russian session. Stage 4 writes the pair
+   into the session file at creation; the session list is not filtered by default
+   (hiding old chats would look like data loss) but the pair is recorded so it
+   *could* be.
+10. **Voice previews are baked-in English + Japanese audio.** The clips were
+    rendered from `_defaultText = 'Hey! How was your weekend? 週末はどうだった？'`
+    (`tool/voice_probe.dart:33`), so a Russian user auditioning voices hears the
+    wrong language. **Decision: accept it.** The voices themselves are
+    language-neutral in Supertonic — they are style vectors, not recordings — so
+    the audition still demonstrates the right voice. Re-rendering ten clips per
+    pack costs ~3 minutes of TTS per pack and buys nothing but a more appropriate
+    demo line. Recorded as a conscious limitation, not an oversight.
+11. **`'Translate to English'` is a hardcoded UI label** (`chat_page.dart:3386`).
+    Accidentally correct for every pair whose native language *is* English, wrong
+    for the rest. Stage 6 derives it from `LanguagePair.languageNames[native_]`.
+12. **The About page miscredits the dictionary.** `about_page.dart:56` falls back
+    to the title `'JMnedict / Jitendex'` and prints a Jitendex credit paragraph
+    **whether or not a dictionary is installed**. For a non-Japanese pack that is
+    a false attribution. Stage 9 makes the credit conditional on an open store.
+    (The file's own doc comment also says "Kotoba ships with JMnedict (Japanese
+    proper nouns)" — the app actually imports **Jitendex**. Comment is wrong
+    today, independent of this phase.)
+13. **Migration must run BEFORE pack seeding.** If Stage 3 seeds
+    `references/eng-jp/master.md` before moving the existing top-level
+    `references/master.md`, the seed overwrites the user's hand edits. Order is
+    fixed inside Stage 3: migrate, then seed-if-missing.
+14. **Shipped packs: Dart consts. Community packs: files.** A pack we ship lives
+    in Dart consts so it is hash-tracked, restorable if corrupted, and costs no
+    I/O at boot; a community pack is a folder the user filled in and has no Dart
+    presence at all. 15.4 KB of text per shipped pack is irrelevant next to the
+    9 MB voice bank. Stage 2 takes a `tool/lang_pack_export.dart` to write a
+    shipped pack's consts out to its folder for editing.
+
+#### C. Looked like a problem, is not — do not "fix" these
+
+15. **`token_estimate.dart` is fine for Cyrillic.** Its rule is "~4 chars/token for
+    ASCII, ~2 chars per token for other scripts", and Russian really is about 2
+    chars per token. No change needed; a Russian context meter will be roughly
+    right.
+16. **`reveal_planner.dart` is fine.** `isCjkRune` only drives per-glyph reveal
+    weights; without CJK the planner falls back to whitespace/word splitting,
+    which is exactly what it already does for English today.
+17. **`speech_worker.dart`'s Japanese sentence splitter is dead code.** The
+    `[。！？.!?]` regex at line 456 is only reachable via `synthesizeSentences`,
+    which has no callers. It is not a per-pair blocker.
+18. **`reply_tags.dart` is already multi-script.** The terminator set and the
+    uncased-letter ranges include Cyrillic, Hangul, Hebrew, Arabic, Devanagari,
+    Thai, Greek and Myanmar, and `\w` was already replaced with explicit ranges
+    during Phase 19. Tag injection needs no per-pair work.
+
 ### Landmines found during exploration — carry these into the stages
 
 1. **The hash mechanism wipes user edits today.** One `promptHash` for four
    prompts; any const change rewrites all four from Dart. Per-pair folders make
    this much more dangerous, not less: a rebuild could wipe a user's adapted pack.
    Must be per-file and per-pair from the start.
-2. **A boot race over the language pair.** `_initSpeech()` (unawaited,
-   `chat_page.dart:337`) writes `ja`/`en`; `_initReferences()` (line 727) writes
-   the real pair. Last writer wins, non-deterministically.
+2. **A boot race over the language pair — first turn only.**
+   `_initSpeech()` (unawaited, `chat_page.dart:337`) writes `ja`/`en`;
+   `_initReferences()` (line 727) writes the real pair; last writer wins. But
+   `_sendText` re-reads the profile and re-applies the pair on **every turn**
+   (`chat_page.dart:1099-1100`), so it self-heals on the first user message. The
+   cost is one bad speech recognition, not a stuck configuration.
 3. **`topic.dart` has a field literally named `japanese`.** Any ru pack needs the
    same data under a neutral name, so the field must be renamed (`target`) with a
    migration, or every pack inherits a Japanese-named field.
@@ -1037,8 +1193,16 @@ Japanese).
    `toFrontMatter`, `supportedLanguages`, `UserProfileFile.setLanguagePair`.
    Each has exactly one reference — its own definition.
 8. `references/` already contains empty `curriculum/`, `modes/`, `scenarios/`,
-   `skills/` subdirectories from an earlier attempt. Decide whether to reuse or
-   remove them before Stage 3 so they are not mistaken for pack folders.
+   `skills/` subdirectories from an earlier attempt. Verified: **zero code
+   references to any of them.** Delete them before Stage 3 so they are not
+   mistaken for pack folders.
+9. **`user.md` is a second, stale source for BOTH the level and the pair.** The
+   level line clamps 0..3 against the setting's 1..5. See correction 6.
+10. **Reset resets the pair in `user.md` but not in `config.json`.** See
+    correction 7. Introduced by moving the pair; must be handled in the same
+    change that moves it.
+11. **The mistake bank and the sessions are not pair-scoped.** See corrections 8
+    and 9.
 
 ### Not doing, on purpose
 
@@ -1046,3 +1210,12 @@ Japanese).
 - No rewriting of shared engines (SRS scheduler, dictionary store, TTS, STT
   cascade) — they are already pair-agnostic or gated.
 - No dictionary work before Stage 8 ships.
+- **The app's own UI language is a separate axis and is out of scope.** The
+  chrome stays English whatever the learning pair is. A Russian-speaking user
+  learning English gets an English UI and English prompts, which is a product
+  decision, not a bug in this phase. Naming it here so nobody assumes this phase
+  covers it.
+- **Voice previews stay one shared English+Japanese set.** The voices are
+  language-neutral style vectors, so the audition still shows the right voice;
+  re-rendering ten clips per pack buys a more appropriate demo line for ~3 minutes
+  of TTS each. A conscious accepted limitation.
