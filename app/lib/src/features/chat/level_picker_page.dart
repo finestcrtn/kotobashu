@@ -95,8 +95,13 @@ class _LevelPickerPageState extends State<LevelPickerPage> {
                       key: ValueKey('level-${l.level}'),
                       value: l.level,
                       title: Text('${l.level}. ${l.name}'),
+                      // [LevelInfo.blurb], never [LevelInfo.text]: this is the
+                      // short "what this level means" line, not the rule block
+                      // the model receives. Showing the rules here made the list
+                      // unreadable, and it meant a prompt-wording change
+                      // silently rewrote the settings copy too.
                       subtitle: Text(
-                        l.text,
+                        l.blurb,
                         style: TextStyle(
                             fontSize: 12.5, height: 1.35, color: cs.outline),
                       ),

@@ -33,18 +33,34 @@ const int kDefaultLevel = 1;
 /// The token in the master prompt that gets replaced.
 const String kLevelPlaceholder = '{level}';
 
-/// One level's description.
+/// One level: a short label, a one-line blurb, and the injected rules.
 class LevelInfo {
-  const LevelInfo(this.level, this.name, this.text);
+  const LevelInfo(this.level, this.name, this.text, [this.summary = '']);
 
   /// 1–5, matching [kMinLevel]..[kMaxLevel].
   final int level;
 
-  /// Short label for the settings list, e.g. "Total beginner".
+  /// Very short label for the settings list, e.g. "For starters". Scannable: it
+  /// is read at a glance, so a sentence here is a mistake.
   final String name;
 
-  /// The sentence injected into the master prompt.
+  /// The rules injected into the master prompt's `{level}` slot.
+  ///
+  /// This is the long imperative text the model actually receives, and it is
+  /// NOT what the settings list shows — see [summary].
   final String text;
+
+  /// One short line shown under the label in settings, so the user can tell the
+  /// levels apart without reading five paragraphs of rules.
+  ///
+  /// Separate from [text] on purpose. They used to be the same string, which
+  /// meant the settings list was a wall of injected rules, and every wording
+  /// change to the prompt rules silently rewrote the settings copy too. Falls
+  /// back to [text] for a file written before the split.
+  final String summary;
+
+  /// What the settings list should show under the label.
+  String get blurb => summary.trim().isEmpty ? text : summary.trim();
 
   @override
   String toString() => 'L$level $name';
@@ -99,9 +115,13 @@ List<LevelInfo> parseLevels(String raw) {
       throw FormatException('level $rawLevel appears more than once');
     }
     final name = entry['name'];
-    out.add(LevelInfo(rawLevel,
-        name is String && name.trim().isNotEmpty ? name : 'Level $rawLevel',
-        text.trim()));
+    final summary = entry['summary'];
+    out.add(LevelInfo(
+      rawLevel,
+      name is String && name.trim().isNotEmpty ? name : 'Level $rawLevel',
+      text.trim(),
+      summary is String ? summary : '',
+    ));
   }
   if (out.isEmpty) {
     throw const FormatException('levels.json lists no levels');

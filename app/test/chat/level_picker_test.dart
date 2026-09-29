@@ -6,11 +6,11 @@ import 'package:kotoba/src/core/brain/prompts/level_prompt.dart';
 import 'package:kotoba/src/features/chat/level_picker_page.dart';
 
 const _levels = [
-  LevelInfo(1, 'For starters', 'knows no Japanese'),
-  LevelInfo(2, 'Beginner', 'a few greetings'),
-  LevelInfo(3, 'Intermediate', 'simple sentences'),
-  LevelInfo(4, 'Advanced', 'everyday conversation'),
-  LevelInfo(5, 'Fluent', 'complicated things'),
+  LevelInfo(1, 'For starters', 'RULES BLOCK ONE', 'Complete beginner.'),
+  LevelInfo(2, 'Beginner', 'RULES BLOCK TWO', 'A few greetings.'),
+  LevelInfo(3, 'Intermediate', 'RULES BLOCK THREE', 'Simple sentences.'),
+  LevelInfo(4, 'Advanced', 'RULES BLOCK FOUR', 'Everyday conversation.'),
+  LevelInfo(5, 'Fluent', 'RULES BLOCK FIVE', 'Two natives talking.'),
 ];
 
 void main() {
@@ -46,14 +46,17 @@ void main() {
     }
   });
 
-  testWidgets('shows the sentence each level would inject', (tester) async {
-    // The setting is otherwise unreadable: "Level 3" says nothing about what
-    // choosing it does, and this is the only place the text is visible before
-    // it is sent.
+  testWidgets('shows the short blurb, NOT the rule block', (tester) async {
+    // The settings list must read as a list. It used to render LevelInfo.text --
+    // the rule block the model receives -- which made every entry a paragraph
+    // and meant a prompt-wording change silently rewrote the settings copy.
     tallSurface(tester);
     await tester.pumpWidget(wrap());
     for (final l in _levels) {
-      expect(find.text(l.text), findsOneWidget);
+      expect(find.text(l.blurb), findsOneWidget,
+          reason: 'level ${l.level} blurb missing');
+      expect(find.text(l.text), findsNothing,
+          reason: 'level ${l.level} is showing the injected rules');
     }
   });
 

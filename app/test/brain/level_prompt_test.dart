@@ -134,6 +134,73 @@ void main() {
     });
   });
 
+  group('the settings blurb is separate from the injected rules', () {
+    test('summary is used when present', () {
+      final parsed = parseLevels('{"levels": ['
+          '{"level": 1, "name": "For starters", '
+          '"summary": "Complete beginner.", "text": "LONG RULES HERE"}]}');
+      expect(parsed.single.blurb, 'Complete beginner.');
+      expect(parsed.single.text, 'LONG RULES HERE');
+    });
+
+    test('a file with no summary falls back to the text', () {
+      // A levels.json written before the split must still work, and must not
+      // silently render a blank subtitle.
+      final parsed = parseLevels(
+          '{"levels": [{"level": 1, "name": "n", "text": "only text"}]}');
+      expect(parsed.single.summary, isEmpty);
+      expect(parsed.single.blurb, 'only text');
+    });
+
+    test('the shipped file has a summary for every level, and it is short', () {
+      final raw = File('assets/levels.json').readAsStringSync();
+      for (final l in parseLevels(raw)) {
+        expect(l.summary, isNotEmpty,
+            reason: 'level ${l.level} has no settings blurb');
+        // A blurb is read at a glance in a list. If it runs long the settings
+        // page is a wall of text again, which is what this split exists to stop.
+        expect(l.summary.length, lessThanOrEqualTo(70),
+            reason: 'level ${l.level} blurb is too long: "${l.summary}"');
+        expect(l.blurb, isNot(contains('MUST')),
+            reason: 'a blurb is not a rule block: "${l.summary}"');
+      }
+    });
+  });
+
+  group('injected rules are written as imperatives', () {
+    test('the DRAFT injections use MUST / NEVER / ALWAYS', () {
+      // Structural gate on the draft, so the imperative style cannot be lost in
+      // a later edit of the level wording.
+      final raw = File('tool/levels_draft.json').readAsStringSync();
+      final parsed = parseLevels(raw);
+      expect(parsed, hasLength(5));
+      for (final l in parsed) {
+        final t = l.text;
+        expect(t, contains('MUST'), reason: 'level ${l.level} has no MUST');
+        expect(t, contains('NEVER'), reason: 'level ${l.level} has no NEVER');
+        expect(t, contains('ALWAYS'),
+            reason: 'level ${l.level} has no ALWAYS');
+        expect(t, contains('LEVEL ${l.level}'),
+            reason: 'level ${l.level} never states which level it is');
+      }
+    });
+
+    test('the ladder is ordered and the extremes hold their rules', () {
+      final parsed = parseLevels(
+          File('tool/levels_draft.json').readAsStringSync());
+      for (var i = 0; i < parsed.length; i++) {
+        expect(parsed[i].level, i + 1);
+      }
+      // Level 5 must be the strictest about not simplifying or teaching.
+      expect(parsed[4].text, contains('NEVER simplify'));
+      expect(parsed[4].text, contains('NEVER teach'));
+      // Level 1 must be the strictest about being simple. This is the removed
+      // "NEVER use complicated intermediate Japanese vocabulary" rule, which is
+      // a per-level fact now rather than a global one.
+      expect(parsed[0].text, contains('NEVER use complicated vocabulary'));
+    });
+  });
+
   group('levelTextFor', () {
     test('returns the text for an exact level', () {
       expect(levelTextFor(_levels, 1), 'LEVEL ONE TEXT. no Japanese at all.');
