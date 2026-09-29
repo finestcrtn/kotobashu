@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/speech/voice_catalog.dart';
+import 'app_toast.dart';
 import 'voice_preview.dart';
 
 /// Voice settings: pick the speaking voice and the speaking rate.
@@ -134,7 +135,16 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
                       // itself, so the host does it when it hands us a hook.
                       await widget.onBeforePreview?.call();
                       await _previews!.toggle(v.id);
-                      if (mounted) setState(() {});
+                      if (!mounted) return;
+                      final err = _previews!.lastError;
+                      if (err != null) {
+                        // A failed tap must not look like a broken button.
+                        showAppToast(context,
+                            'Preview unavailable for ${v.name}.',
+                            icon: Icons.volume_off_outlined,
+                            duration: const Duration(seconds: 3));
+                      }
+                      setState(() {});
                     },
             ),
           if (current != null)

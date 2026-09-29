@@ -1,29 +1,48 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
+import '../../core/brain/../debug/debug_log.dart';
 import '../../core/speech/voice_catalog.dart';
 
 /// Plays the bundled sample clip for a voice so it can be heard before it is
 /// chosen.
 ///
 /// The clips are pre-rendered at the default speed (see `tool/voice_probe.dart`),
-/// which is deliberate: this is a *voice* preview, and generating live would
-/// make an audition cost seconds per tap and would let a preview sound different
-/// from the speed the user has selected.
+/// which is deliberate: this is a *voice* preview, and generating live would make
+/// an audition cost seconds per tap and would let a preview sound different from
+/// the speed the user has selected.
 ///
 /// One player, one clip at a time. Tapping the currently-playing row stops it
 /// rather than restarting, so the button is a real toggle and there is never
 /// two voices talking over each other.
+///
+/// **Why the clip is written to a file before playing.** The obvious
+/// `play(BytesSource(...))` does not work on Linux. audioplayers converts a byte
+/// source to a temp file itself, but names it by a hash with **no extension**
+/// and the Linux backend's `setSourceUrl` ignores the `mimeType` argument
+/// entirely, so the GStreamer decoder gets an unidentifiable stream and plays
+/// nothing — silently, with no error. Naming the file `.wav` ourselves and
+/// using `DeviceFileSource` is what the TTS path already does successfully with
+/// its OGG segments.
 class VoicePreviewPlayer {
   final AudioPlayer _player = AudioPlayer();
+
+  /// One materialised clip per voice, reused across toggles.
+  final Map<int, File> _files = {};
 
   int? _playing;
 
   /// Which voice is sounding, or null when nothing is.
   int? get playing => _playing;
+
+  /// Set when a tap failed, so the caller can say so instead of appearing inert.
+  String? lastError;
 
   /// Asset path for [voiceId], e.g. `assets/voice_previews/nao.wav`.
   ///
@@ -35,16 +54,51 @@ class VoicePreviewPlayer {
     return 'assets/voice_previews/$name.wav';
   }
 
+  /// The bytes a [ByteData] from [rootBundle] actually represents.
+  ///
+  /// `rootBundle.load` returns a **view** into a larger buffer, and in a release
+  /// build that buffer is shared. `buffer.asUint8List()` with no offset hands
+  /// over the entire underlying buffer — so the WAV header is no longer at byte
+  /// 0 and the decoder plays silence. Both the offset and the length matter.
+  static Uint8List bytesOf(ByteData data) =>
+      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+
   /// Plays [voiceId], or stops it if it is already the one playing.
   Future<void> toggle(int voiceId) async {
+    lastError = null;
     if (_playing == voiceId) {
       await stop();
       return;
     }
     await stop();
-    final source = await rootBundle.load(assetFor(voiceId));
-    await _player.play(BytesSource(source.buffer.asUint8List()));
-    _playing = voiceId;
+    try {
+      final file = await _materialise(voiceId);
+      await _player.play(DeviceFileSource(file.path));
+      _playing = voiceId;
+      DebugLog.log('TTS-PREVIEW', 'sid=$voiceId ${p.basename(file.path)}');
+    } catch (e) {
+      // A failed tap used to be an unhandled async error: no sound, no icon
+      // change, nothing in the UI. Surface it instead.
+      lastError = '$e';
+      DebugLog.log('TTS-PREVIEW', 'sid=$voiceId FAILED: $e');
+    }
+  }
+
+  /// Copies the asset into a temp file with a real extension, once per voice.
+  Future<File> _materialise(int voiceId) async {
+    final cached = _files[voiceId];
+    if (cached != null && cached.existsSync()) return cached;
+    final dir = await getTemporaryDirectory();
+    final name = voiceById(voiceId)?.name.toLowerCase() ?? 'voice_$voiceId';
+    final file = File(p.join(dir.path, 'kotoba_preview_$name.wav'));
+    final data = await rootBundle.load(assetFor(voiceId));
+    final bytes = bytesOf(data);
+    if (bytes.isEmpty) {
+      throw StateError('${assetFor(voiceId)} loaded but was empty');
+    }
+    await file.writeAsBytes(bytes, flush: true);
+    _files[voiceId] = file;
+    return file;
   }
 
   Future<void> stop() async {
@@ -59,6 +113,12 @@ class VoicePreviewPlayer {
   Future<void> dispose() async {
     await stop();
     await _player.dispose();
+    for (final f in _files.values) {
+      try {
+        if (f.existsSync()) await f.delete();
+      } catch (_) {}
+    }
+    _files.clear();
   }
 }
 
