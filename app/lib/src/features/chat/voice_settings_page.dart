@@ -95,11 +95,7 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
     widget.onSpeedChanged(clamped);
   }
 
-  List<VoiceInfo> get _available {
-    final count = widget.voiceCount;
-    if (count == null) return kVoices;
-    return kVoices.where((v) => v.id < count).toList();
-  }
+  List<VoiceInfo> get _available => voicesForDisplay(widget.voiceCount);
 
   @override
   Widget build(BuildContext context) {

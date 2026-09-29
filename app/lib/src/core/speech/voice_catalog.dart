@@ -117,6 +117,42 @@ const List<VoiceInfo> kVoices = [
   ),
 ];
 
+/// The order voices are **shown** in, as bank ids.
+///
+/// Purely presentational. [kVoices] stays in bank order (its index IS the `sid`,
+/// and a test pins that), so reordering it would renumber the voices and point
+/// a saved selection at a different voice. This list is the only place display
+/// order lives, and it is just a permutation of every id.
+///
+/// The first three are the ones asked for up front; everything after them keeps
+/// bank order. The list is validated against [kVoices] by a test, so dropping or
+/// duplicating an id here is a failing test rather than a voice that silently
+/// disappears from the picker.
+const List<int> kVoiceDisplayOrder = [
+  2, // Shizuka
+  4, // Yuzu
+  9, // Hiro
+  0, // Nao
+  1, // Momo
+  3, // Hina
+  5, // Tora
+  6, // Rei
+  7, // Haru
+  8, // Hikaru
+];
+
+/// The voices to render in the picker, in [kVoiceDisplayOrder] and limited to
+/// the voices [count] the loaded bank can actually produce.
+List<VoiceInfo> voicesForDisplay(int? count) {
+  final out = <VoiceInfo>[];
+  for (final id in kVoiceDisplayOrder) {
+    if (count != null && id >= count) continue;
+    final v = voiceById(id);
+    if (v != null) out.add(v);
+  }
+  return out;
+}
+
 /// Slowest the speech slider goes. Below this the model starts dropping words.
 const double kMinSpeechSpeed = 0.5;
 

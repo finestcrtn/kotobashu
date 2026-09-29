@@ -44,6 +44,45 @@ void main() {
           List<int>.generate(10, (i) => i));
     });
 
+    test('the DISPLAY order is a pure permutation: no id changes', () {
+      // kVoices is bank order and its index IS the sid, so it must not be
+      // reordered. Presentation order lives in kVoiceDisplayOrder only.
+      expect(kVoiceDisplayOrder.toSet().toList()..sort(),
+          List<int>.generate(10, (i) => i),
+          reason: 'every voice must appear exactly once');
+      expect(kVoiceDisplayOrder.length, kVoices.length);
+      // The requested front of the list.
+      expect(voicesForDisplay(null).take(3).map((v) => v.name),
+          ['Shizuka', 'Yuzu', 'Hiro']);
+    });
+
+    test('display order does not renumber anything', () {
+      // A saved voiceId must keep selecting the same character regardless of
+      // where the row sits in the list.
+      for (final v in kVoices) {
+        final shown = voicesForDisplay(null).firstWhere((s) => s.name == v.name);
+        expect(shown.id, v.id, reason: '${v.name} changed id in the picker');
+      }
+    });
+
+    test('the rest keeps bank order after the three favourites', () {
+      expect(voicesForDisplay(null).map((v) => v.name), [
+        'Shizuka', 'Yuzu', 'Hiro', // asked to come first
+        'Nao', 'Momo', 'Hina', 'Tora', 'Rei', 'Haru', 'Hikaru', // bank order
+      ]);
+    });
+
+    test('display order still respects a bank with fewer voices', () {
+      // `count` is how many voices the BANK has, so the filter is on the id —
+      // a 3-voice bank holds ids 0,1,2 and the display order then applies
+      // within what survives.
+      expect(voicesForDisplay(3).map((v) => v.name),
+          ['Shizuka', 'Nao', 'Momo']);
+      expect(voicesForDisplay(5).map((v) => v.name),
+          ['Shizuka', 'Yuzu', 'Nao', 'Momo', 'Hina']);
+      expect(voicesForDisplay(10).map((v) => v.name).length, 10);
+    });
+
     test('every voice is fully named and described', () {
       for (final v in kVoices) {
         expect(v.name.trim(), isNotEmpty, reason: 'voice ${v.id} has no name');
@@ -168,13 +207,30 @@ void main() {
 
     testWidgets('the page scrolls, so every voice is reachable',
         (tester) async {
-      // Default surface: the last rows are off-screen and not yet built.
+      // Default surface: the last row is off-screen and not yet built. Its
+      // position comes from the DISPLAY order, not the bank order.
+      final lastOnScreen = voicesForDisplay(null).last;
       await tester.pumpWidget(wrap());
-      expect(find.text(kVoices.last.name), findsNothing);
+      expect(find.text(lastOnScreen.name), findsNothing);
 
-      await tester.scrollUntilVisible(find.text(kVoices.last.name), 200,
+      await tester.scrollUntilVisible(find.text(lastOnScreen.name), 200,
           scrollable: find.byType(Scrollable).first);
-      expect(find.text(kVoices.last.name), findsOneWidget);
+      expect(find.text(lastOnScreen.name), findsOneWidget);
+    });
+
+    testWidgets('rows appear in the display order, not the bank order',
+        (tester) async {
+      tallSurface(tester);
+      await tester.pumpWidget(wrap());
+
+      // Vertical positions must follow the requested order.
+      double yOf(int id) =>
+          tester.getTopLeft(find.byKey(ValueKey('voice-$id'))).dy;
+      expect(yOf(2), lessThan(yOf(4))); // Shizuka above Yuzu
+      expect(yOf(4), lessThan(yOf(9))); // Yuzu above Hiro
+      expect(yOf(9), lessThan(yOf(0))); // Hiro above Nao, then bank order
+      expect(yOf(0), lessThan(yOf(1)));
+      expect(yOf(8), greaterThan(yOf(7))); // Hikaru last
     });
 
     testWidgets('marks the selected voice and only that one', (tester) async {
