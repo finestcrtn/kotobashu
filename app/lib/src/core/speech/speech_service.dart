@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show ValueNotifier, debugPrint;
@@ -14,6 +15,7 @@ import '../stt/language_pair.dart';
 import '../stt/stt_service.dart';
 import '../stt/whisper_engine.dart';
 import '../text/wire_clean.dart';
+import 'reply_tags.dart';
 import 'play_gap.dart';
 import 'voice_bank.dart';
 import 'voice_catalog.dart';
@@ -123,6 +125,61 @@ class SpeechService {
     _speed = clampSpeechSpeed(v);
     DebugLog.log('TTS-SPEED', _speed.toStringAsFixed(2));
     return _speed;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Expression tags
+  // ---------------------------------------------------------------------------
+  // Supertonic 3 can perform `<breath>`, `<laugh>` and `<cough>`, but only as the
+  // same tag TWICE at the END of a sentence — measured by listening, not assumed
+  // (see reply_tags.dart for the full result and the six tags that do nothing).
+  //
+  // The LLM never writes these. They are injected here, on the last hop, into a
+  // copy of the text bound for the worker: the bubble, the transcript, the
+  // session file and the context sent back to the model are all untouched, so
+  // the corrections tool, the translator and suggest-reply never see markup.
+  //
+  // [tagChance] is the odds the FIRST sentence of a reply carries a tag, and
+  // [tagRepeatChance] the odds of each additional one. They are plain properties
+  // precisely so they are easy to turn down — set `tagChance = 0` to disable
+  // entirely, or lower it to make tags rarer. See the PLAN for the rationale.
+  double _tagChance = kDefaultTagChance;
+  double _tagRepeatChance = kDefaultRepeatTagChance;
+
+  /// Odds that a reply's first sentence carries a tag. 0 disables them.
+  double get tagChance => _tagChance;
+  set tagChance(double v) => _tagChance = v.clamp(0.0, 1.0);
+
+  /// Odds that each sentence after the first carries a further tag.
+  double get tagRepeatChance => _tagRepeatChance;
+  set tagRepeatChance(double v) => _tagRepeatChance = v.clamp(0.0, 1.0);
+
+  /// Seeded once per service so a session's tags are reproducible in a log
+  /// replay, and so the rolls are not reseeded identically on every reply.
+  final Random _tagRandom = Random();
+
+  /// The text actually handed to the worker for [text].
+  ///
+  /// Order matters and is easy to get wrong, but not for the reason one would
+  /// guess. `cleanSpeechText` does NOT delete a tag — it strips the angle
+  /// brackets and leaves the word inside, so injecting first would turn
+  /// `<breath> <breath>` into the spoken words "breath breath" rather than into
+  /// two breaths. Verified: `cleanSpeechText('Nice weather. <breath> <breath>')`
+  /// returns `'Nice weather. breath breath'`.
+  ///
+  /// So: clean first, then inject. The LLM's own text is guaranteed bracket-free
+  /// by the time the tags go on, and the tags are the last thing added.
+  String _textForWorker(String text) {
+    final clean = cleanSpeechText(text);
+    if (clean.isEmpty) return clean;
+    final tagged = injectReplyTags(clean,
+        random: _tagRandom, chance: _tagChance, repeatChance: _tagRepeatChance);
+    if (tagged != clean) {
+      DebugLog.log('TTS-TAG',
+          'chance=${_tagChance.toStringAsFixed(2)} '
+          '«${_truncate(tagged)}»');
+    }
+    return tagged;
   }
 
   Future<bool> init() async {
@@ -407,7 +464,7 @@ class SpeechService {
     if (!_initialized || _worker == null) {
       throw StateError('SpeechService not initialized');
     }
-    final safe = cleanSpeechText(text);
+    final safe = _textForWorker(text);
     if (safe.isEmpty) return null;
 
     DebugLog.log('TTS-IN', '«${_truncate(safe)}»');
@@ -600,7 +657,7 @@ class SpeechService {
   /// spoken in order (the worker serializes them); completion waits for all.
   void enqueueText(String text) {
     if (!_replyActive || _worker == null) return;
-    final safe = cleanSpeechText(text);
+    final safe = _textForWorker(text);
     if (safe.isEmpty) return;
     _outstandingTexts++;
     _estChars += safe.length;

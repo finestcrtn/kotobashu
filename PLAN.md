@@ -732,6 +732,30 @@ worker. The bubble, the session and the context window are untouched.
 - `tool/tag_demo.dart` — prints the same proofs as a table with insertion offsets
   shown, so an off-by-one is visible instead of implied. All 23 counts match.
 
-### Not wired in yet
-The call site is one line in `speech_service`, deliberately left until the user
-has heard it. Suite at this point: 604 pass, 36 pre-existing legacy failures.
+### 19c. Wiring (Phase 19b — after the user heard nothing)
+`SpeechService._textForWorker` is the single path to the worker, used by both
+`speakStreamed` and `enqueueText`. It cleans, THEN injects, and logs `TTS-TAG`
+whenever a tag is added.
+
+**Why the order, and why my first comment was wrong**: I documented injection as
+needing to follow cleaning because `cleanSpeechText` deletes tags. Measured, it
+does not: `cleanSpeechText('Nice weather. <breath> <breath>')` returns
+`'Nice weather. breath breath'` — the brackets go, the word stays. Injecting first
+would therefore make the model SAY "breath breath", a different and worse failure
+than the one I had documented. Known latent bug, now pinned by a test: a stray
+`<sigh>` from the LLM becomes spoken "sigh" instead of an error. Worth fixing in
+`cleanSpeechText` separately (strip `<...>` wholesale); not done here because it
+changes a shared function.
+
+**Rates are live settings on the service**, clamped to 0–1:
+- `tagChance` (0.5) — odds the reply's first sentence carries a tag; 0 disables
+- `tagRepeatChance` (0.25) — odds of each further tag
+
+`test/speech/speech_service_tags_test.dart` (10) exists because a green test on
+`reply_tags.dart` **could not** have caught the unwired state — those 41 tests
+were all passing while the app produced nothing. It asserts the defaults the
+service actually uses, the clamp, that a real one-sentence reply lands between
+40% and 60% over 1000 rolls, and that a tag is never preceded by a letter over
+200 seeds.
+
+614 pass, 36 pre-existing legacy failures, release rebuilt.
