@@ -9,6 +9,7 @@
 // So these tests assert on SpeechService's own behaviour: that the text handed
 // to the worker carries tags, that the default rates are in force, and that
 // turning them off really turns them off.
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -70,6 +71,52 @@ void main() {
       expect(_tagCount(tagged), 2);
       expect(tagged, startsWith(reply),
           reason: 'the spoken words are unchanged, the tag is appended');
+    });
+
+    test('a SECOND pass destroys the tags — the bug this guards', () {
+      // This is the bug that shipped in the wiring commit and was reported as
+      // "sometimes the tag works, sometimes it reads the word". The first pass
+      // injected correctly; a second pass ran cleanSpeechText over the result,
+      // stripped the brackets and produced text the model reads aloud.
+      const reply = 'Sometimes you mix it up with something lighter then.';
+      // chance 1.0 so the first pass is guaranteed to tag: the point of the test
+      // is what a second pass does to a tag, not whether a roll succeeds.
+      final once =
+          injectReplyTags(cleanSpeechText(reply), random: Random(1), chance: 1.0);
+      expect(_tagCount(once), 2, reason: 'first pass tags it');
+
+      // Second pass over already-tagged text: the brackets go, the words stay.
+      final twice = cleanSpeechText(once);
+      expect(twice, isNot(contains('<breath> <breath>')));
+      expect(twice, isNot(contains('<laugh> <laugh>')));
+      expect(twice, isNot(contains('<cough> <cough>')));
+      // And what is left is the literal word, which the TTS will SAY. The
+      // lookbehind is load-bearing: a bare \b(laugh)\b also matches INSIDE
+      // `<laugh>`, because `<` and `>` are non-word characters, so the obvious
+      // regex passes on text that still has its tags intact and proves nothing.
+      expect(RegExp(r'(?<![<\w])(breath|laugh|cough)(?![\w>])')
+          .hasMatch(twice), isTrue,
+          reason: 'this is the audible nonsense the user reported: $twice');
+      // Sanity check the guard itself: it must NOT fire on properly tagged text.
+      expect(RegExp(r'(?<![<\w])(breath|laugh|cough)(?![\w>])')
+          .hasMatch(once), isFalse,
+          reason: 'the regex would be useless if it matched real tags too');
+    });
+
+    test('the service transforms at exactly ONE call site', () {
+      // A source-level guard, deliberately. The transformation is not idempotent,
+      // so a second call site reintroduces the bug silently — the tests above
+      // cannot see it, because they call the helpers directly and never go
+      // through the service. This is the check that would have failed when the
+      // wiring commit put the transformation in both speakStreamed and
+      // enqueueText, and it failed to.
+      final src = File('lib/src/core/speech/speech_service.dart').readAsStringSync();
+      // One declaration plus exactly one use.
+      expect(RegExp(r'_textForWorker\s*\(').allMatches(src).length, 2,
+          reason: '_textForWorker must be declared once and called once. '
+              'speakStreamed and enqueueText both calling it means the text is '
+              'cleaned twice, which strips the brackets off the injected tags '
+              'and makes the model read "breath breath" aloud.');
     });
   });
 

@@ -160,15 +160,17 @@ class SpeechService {
 
   /// The text actually handed to the worker for [text].
   ///
-  /// Order matters and is easy to get wrong, but not for the reason one would
-  /// guess. `cleanSpeechText` does NOT delete a tag — it strips the angle
-  /// brackets and leaves the word inside, so injecting first would turn
-  /// `<breath> <breath>` into the spoken words "breath breath" rather than into
-  /// two breaths. Verified: `cleanSpeechText('Nice weather. <breath> <breath>')`
-  /// returns `'Nice weather. breath breath'`.
+  /// **Must be called exactly once per reply.** It is not idempotent, and that
+  /// is the whole trap. `cleanSpeechText` does NOT delete a tag — it strips the
+  /// angle brackets and leaves the word inside, so running this twice turns a
+  /// correctly injected `<breath> <breath>` into the spoken words
+  /// "breath breath". Verified:
+  /// `cleanSpeechText('Nice weather. <breath> <breath>')` returns
+  /// `'Nice weather. breath breath'`.
   ///
-  /// So: clean first, then inject. The LLM's own text is guaranteed bracket-free
-  /// by the time the tags go on, and the tags are the last thing added.
+  /// `enqueueText` is therefore the only caller. Nothing upstream may transform
+  /// the text and pass it along; it hands over cleaned text and lets the one
+  /// call here do the work. A test counts the call sites to keep it that way.
   String _textForWorker(String text) {
     final clean = cleanSpeechText(text);
     if (clean.isEmpty) return clean;
@@ -464,15 +466,25 @@ class SpeechService {
     if (!_initialized || _worker == null) {
       throw StateError('SpeechService not initialized');
     }
-    final safe = _textForWorker(text);
-    if (safe.isEmpty) return null;
+    // Check the cleaned text here, but do NOT transform it. enqueueText is the
+    // single point that cleans and injects, and speakStreamed feeds it.
+    //
+    // Running the transformation in both places was a real bug, and a subtle
+    // one: the first pass added `<breath> <breath>`, then the second pass ran
+    // cleanSpeechText over that text, stripped the brackets, and handed the
+    // model "breath breath" — which it read aloud as two words. It looked
+    // intermittent because it only happened when the FIRST roll succeeded; if
+    // the first roll failed, the second pass had no tags to destroy and the
+    // audio was fine. See current_state.md.
+    final clean = cleanSpeechText(text);
+    if (clean.isEmpty) return null;
 
-    DebugLog.log('TTS-IN', '«${_truncate(safe)}»');
+    DebugLog.log('TTS-IN', '«${_truncate(clean)}»');
     DebugLog.log('TTS-REPLAY', 'one-shot speakStreamed (chat-history replay)');
     _activeSpeakerId = speakerId ?? _voiceId;
     _activeSpeed = _speed;
     await beginReply(onFirstAudio: onFirstAudio);
-    enqueueText(safe);
+    enqueueText(clean);
     return finishReply();
   }
 
