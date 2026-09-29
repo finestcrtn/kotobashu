@@ -28,6 +28,8 @@ class VoiceSettingsPage extends StatefulWidget {
     required this.speed,
     required this.onVoiceChanged,
     required this.onSpeedChanged,
+    this.tagsEnabled = kDefaultExpressionTags,
+    this.onTagsEnabledChanged,
     this.voiceCount,
     this.playerFactory,
     this.onBeforePreview,
@@ -41,6 +43,13 @@ class VoiceSettingsPage extends StatefulWidget {
 
   final ValueChanged<int> onVoiceChanged;
   final ValueChanged<double> onSpeedChanged;
+
+  /// Whether replies start with breath/laugh/cough sounds.
+  final bool tagsEnabled;
+
+  /// Fired when the sounds are switched on or off. Null renders the row as
+  /// read-only, so a host that does not offer the setting is unaffected.
+  final ValueChanged<bool>? onTagsEnabledChanged;
 
   /// How many voices the loaded bank actually has. When it is smaller than the
   /// catalog the extra rows are hidden rather than offered, because selecting one
@@ -62,6 +71,7 @@ class VoiceSettingsPage extends StatefulWidget {
 class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
   late int _voiceId;
   late double _speed;
+  late bool _tagsEnabled;
 
   /// Null when the host passes no [VoiceSettingsPage.playerFactory] — the
   /// tests use that to keep audio plugins out of a unit test.
@@ -72,6 +82,7 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
     super.initState();
     _voiceId = widget.voiceId;
     _speed = clampSpeechSpeed(widget.speed);
+    _tagsEnabled = widget.tagsEnabled;
     final factory = widget.playerFactory;
     if (factory != null) _previews = factory();
   }
@@ -95,6 +106,12 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
     widget.onSpeedChanged(clamped);
   }
 
+  void _setTagsEnabled(bool v) {
+    if (v == _tagsEnabled) return;
+    setState(() => _tagsEnabled = v);
+    widget.onTagsEnabledChanged?.call(v);
+  }
+
   List<VoiceInfo> get _available => voicesForDisplay(widget.voiceCount);
 
   @override
@@ -116,6 +133,17 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
           // voice list below is long, so putting it at the top saves a scroll.
           const _SectionLabel('Speed'),
           _SpeedControl(speed: _speed, onChanged: _setSpeed),
+          const Divider(height: 32),
+          // The breath/laugh/cough switch, directly under the speed slider
+          // because it is the other per-reply control. A learner following the
+          // grammar of a sentence should be able to switch the embellishment
+          // off without leaving the screen or editing config.json.
+          _TagToggle(
+            enabled: _tagsEnabled,
+            onChanged: widget.onTagsEnabledChanged == null
+                ? null
+                : _setTagsEnabled,
+          ),
           const Divider(height: 32),
           const _SectionLabel('Speaking voice'),
           for (final v in voices)
@@ -153,6 +181,45 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// The breath / laugh / cough switch.
+///
+/// Rendered as a disabled row rather than hidden when [onChanged] is null, so a
+/// host that does not wire the setting still shows that the capability exists.
+class _TagToggle extends StatelessWidget {
+  const _TagToggle({required this.enabled, required this.onChanged});
+
+  final bool enabled;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final on = onChanged != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionLabel('Extra sounds'),
+        SwitchListTile(
+          key: const ValueKey('expression-tags-switch'),
+          value: enabled,
+          onChanged: on ? onChanged : null,
+          // Disabled at the default of 0.0 opacity would be all but invisible,
+          // and a row nobody can see is a row that does not exist.
+          activeThumbColor: on ? cs.primary : cs.outline,
+          title: const Text('Breath, laugh and cough'),
+          subtitle: Text(
+            enabled
+                ? 'Replies occasionally end with a small sound.'
+                : 'Off. Replies are spoken with no added sounds.',
+            style: TextStyle(fontSize: 12.5, color: cs.outline),
+          ),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+        ),
+      ],
     );
   }
 }

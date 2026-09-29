@@ -165,6 +165,21 @@ class SpeechService {
   int get tagMaxPerReply => _tagMaxPerReply;
   set tagMaxPerReply(int v) => _tagMaxPerReply = v < 0 ? 0 : v;
 
+  /// Master switch for the breath/laugh/cough sounds, driven by the voice menu.
+  ///
+  /// This is a hard short-circuit, not a chance of zero: [ _textForWorker]
+  /// returns the cleaned text untouched, so no tag can be injected no matter
+  /// what [tagChance] says. A setting the user flipped to off and still heard a
+  /// sigh on the next reply would be worse than having no setting at all.
+  bool _tagsEnabled = kDefaultExpressionTags;
+
+  bool get tagsEnabled => _tagsEnabled;
+  set tagsEnabled(bool v) {
+    if (_tagsEnabled == v) return;
+    _tagsEnabled = v;
+    DebugLog.log('TTS-TAGS', v ? 'enabled' : 'DISABLED — no tags will be added');
+  }
+
   /// Seeded once per service so a session's tags are reproducible in a log
   /// replay, and so the rolls are not reseeded identically on every reply.
   final Random _tagRandom = Random();
@@ -185,6 +200,9 @@ class SpeechService {
   String _textForWorker(String text) {
     final clean = cleanSpeechText(text);
     if (clean.isEmpty) return clean;
+    // The voice menu's off switch. Checked BEFORE any rolling, so "off" means
+    // no tag under any seed rather than merely an unlikely one.
+    if (!_tagsEnabled) return clean;
     final tagged = injectReplyTags(clean,
         random: _tagRandom,
         chance: _tagChance,

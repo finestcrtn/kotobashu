@@ -483,6 +483,13 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       _speechSpeed = cfg?['ttsSpeed'] is num
           ? clampSpeechSpeed((cfg!['ttsSpeed'] as num).toDouble())
           : kDefaultSpeechSpeed;
+      // Absent means a fresh install, which has them on. Only an explicit false
+      // turns them off, so an old config.json that predates the setting keeps
+      // the default rather than silently disabling a feature.
+      _tagsEnabled = cfg?['expressionTags'] is bool
+          ? cfg!['expressionTags'] as bool
+          : kDefaultExpressionTags;
+      _speech.tagsEnabled = _tagsEnabled;
       DebugLog.log(
         'BOOT',
         'root=${_storage.path} provider=$_provider '
@@ -507,12 +514,14 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     String? promptHash,
     int? voiceId,
     double? ttsSpeed,
+    bool? expressionTags,
   }) async {
     final cfg = (await _storage.readJson(_storage.configFile())) ?? {};
     if (provider != null) cfg['provider'] = provider;
     if (promptHash != null) cfg['promptHash'] = promptHash;
     if (voiceId != null) cfg['voiceId'] = voiceId;
     if (ttsSpeed != null) cfg['ttsSpeed'] = ttsSpeed;
+    if (expressionTags != null) cfg['expressionTags'] = expressionTags;
     await _storage.writeJson(_storage.configFile(), cfg);
   }
 
@@ -522,6 +531,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
 
   /// Speaking rate, applied as soon as the service exists.
   double _speechSpeed = kDefaultSpeechSpeed;
+
+  /// Whether replies carry breath/laugh/cough sounds. Mirrors
+  /// [SpeechService.tagsEnabled] and is persisted as `expressionTags`.
+  bool _tagsEnabled = kDefaultExpressionTags;
 
   /// Name shown in the ⋯ menu. Falls back to the id so the row never reads
   /// "Voice: " with nothing after it when the bank is unreadable.
@@ -550,6 +563,17 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
             _speechSpeed = _speech.setSpeed(v);
             unawaited(_writeConfig(ttsSpeed: _speechSpeed));
             setState(() {});
+          },
+          tagsEnabled: _tagsEnabled,
+          onTagsEnabledChanged: (v) {
+            _tagsEnabled = v;
+            _speech.tagsEnabled = v;
+            unawaited(_writeConfig(expressionTags: v));
+            setState(() {});
+            showAppToast(
+              context,
+              v ? 'Extra sounds on' : 'Extra sounds off',
+            );
           },
         ),
       ),

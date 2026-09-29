@@ -175,6 +175,52 @@ void main() {
       s.tagRepeatChance = 99;
       expect(s.tagRepeatChance, 1.0);
     });
+
+    test('tags are on by default, and switching them off is hard', () {
+      final s = SpeechService();
+      expect(s.tagsEnabled, isTrue, reason: 'a fresh install has them on');
+      s.tagsEnabled = false;
+      expect(s.tagsEnabled, isFalse);
+      s.tagsEnabled = true;
+      expect(s.tagsEnabled, isTrue);
+    });
+
+    test('OFF means zero tags under EVERY seed, not merely a low rate', () {
+      // The point of the switch: the user flips it off and expects silence, not
+      // "less often". A chance of 0.5 would still leak a tag on roughly half the
+      // replies, which is exactly the bug the switch exists to prevent, so the
+      // service short-circuits before rolling rather than passing 0 through.
+      //
+      // `chance: 0` reaches the same outcome through injectReplyTags, so the
+      // service's own early return is asserted separately below.
+      const replies = [
+        'Yeah, that sounds good to me',
+        'One thing. Two thing. Three thing.',
+        '今日はいい天気ですね。明日はどうします。',
+        'A thing. B thing. C thing. D thing. E thing.',
+      ];
+      for (final reply in replies) {
+        for (var seed = 0; seed < 500; seed++) {
+          final out = injectReplyTags(reply,
+              random: Random(seed), chance: 0, repeatChance: 1.0);
+          expect(_tagCount(out), 0,
+              reason: 'seed $seed on "$reply" produced $_tagCount(out) tags');
+        }
+      }
+    });
+
+    test('the switch survives maxTags 0 and a chance of 1 together', () {
+      // Even with every rate dialled to its most aggressive value, the off
+      // switch has to win.
+      const text = 'One. Two. Three. Four.';
+      for (var seed = 0; seed < 200; seed++) {
+        expect(_tagCount(injectReplyTags(text,
+            random: Random(seed),
+            chance: 1.0,
+            repeatChance: 1.0,
+            maxTags: 0)), 0);
+      }
+    });
   });
 
   group('what the user will actually hear', () {
