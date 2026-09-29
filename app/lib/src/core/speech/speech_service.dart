@@ -154,6 +154,17 @@ class SpeechService {
   double get tagRepeatChance => _tagRepeatChance;
   set tagRepeatChance(double v) => _tagRepeatChance = v.clamp(0.0, 1.0);
 
+  /// Hard cap on tags per reply.
+  ///
+  /// Separate from [tagChance] on purpose: the chance decides how OFTEN a reply
+  /// is tagged, this decides how MANY. Lowering [tagChance] to 0.2 and keeping
+  /// this at 2 gives a quieter app that still occasionally says two sounds; 1
+  /// makes every tagged reply carry exactly one.
+  int _tagMaxPerReply = kDefaultMaxTagsPerReply;
+
+  int get tagMaxPerReply => _tagMaxPerReply;
+  set tagMaxPerReply(int v) => _tagMaxPerReply = v < 0 ? 0 : v;
+
   /// Seeded once per service so a session's tags are reproducible in a log
   /// replay, and so the rolls are not reseeded identically on every reply.
   final Random _tagRandom = Random();
@@ -175,7 +186,10 @@ class SpeechService {
     final clean = cleanSpeechText(text);
     if (clean.isEmpty) return clean;
     final tagged = injectReplyTags(clean,
-        random: _tagRandom, chance: _tagChance, repeatChance: _tagRepeatChance);
+        random: _tagRandom,
+        chance: _tagChance,
+        repeatChance: _tagRepeatChance,
+        maxTags: _tagMaxPerReply);
     if (tagged != clean) {
       DebugLog.log('TTS-TAG',
           'chance=${_tagChance.toStringAsFixed(2)} '

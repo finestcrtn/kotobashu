@@ -185,10 +185,30 @@ void main() {
       final tags = RegExp(r'<(breath|laugh|cough)>').allMatches(out).toList();
       expect(tags, hasLength(2));
       expect(tags[0].group(0), tags[1].group(0));
-      expect(out.substring(0, tags.first.start),
-          contains('That is what I meant.'));
-      expect(out.substring(tags.last.end), ' Do you agree',
-          reason: 'one space after the tag, then the next sentence: $out');
+      // Placement is now randomised per reply, so the tag can be at EITHER
+      // sentence's end. Assert the invariant — it sits at some sentence end, and
+      // both sentences survive — rather than pinning one position.
+      //
+      // trimRight matters: the insertion adds a space before the tag, so the raw
+      // prefix ends with '. ' and endsWith('.') would never match.
+      final prefix = out.substring(0, tags.first.start).trimRight();
+      expect(prefix, anyOf(endsWith('That is what I meant.'),
+          endsWith('Do you agree')),
+          reason: 'tag is at the end of one of the two sentences: $out');
+      // Both sentences are still present, in order.
+      expect(out, contains('That is what I meant.'));
+      expect(out, contains('Do you agree'));
+      expect(out.indexOf('That is what I meant.'),
+          lessThan(out.indexOf('Do you agree')));
+      // One space on each side of the tag — except when the tag is the very last
+      // thing in the reply, where the insertion adds no trailing space because
+      // there is no following character to separate it from.
+      expect(out[tags.first.start - 1], ' ');
+      if (tags.last.end < out.length) {
+        expect(out[tags.last.end], ' ');
+      } else {
+        expect(out, endsWith('>'));
+      }
     });
 
     test('the tag is the doubled form the model needs', () {
@@ -214,19 +234,156 @@ void main() {
       expect(text, before);
     });
 
-    test('multiple sentences can each get a tag', () {
+    test('a long reply is capped, and its tags are all different', () {
       const text = 'First one. Second one. Third one. Fourth one.';
       final out = injectReplyTags(text,
           random: Random(5), chance: 1.0, repeatChance: 1.0);
+      // maxTags defaults to 2, so four sentences do not produce four tags.
       expect(countTag(out, '<breath>') + countTag(out, '<laugh>') +
-          countTag(out, '<cough>'), 8,
-          reason: 'four sentences, one doubled tag each');
-      // Every tag must sit at a sentence end, so each "One." still reads as a
-      // sentence and the inserted text never lands mid-word.
-      expect(out, contains('First one. <'));
-      expect(out, contains('Second one. <'));
-      expect(out, contains('Third one. <'));
-      expect(out, contains('Fourth one. <'));
+          countTag(out, '<cough>'), 4,
+          reason: 'two tags, each doubled');
+      for (final t in ['First one.', 'Second one.', 'Third one.',
+        'Fourth one.']) {
+        expect(out, contains(t));
+      }
+    });
+
+    test('maxTags raises the cap when a busier reply is wanted', () {
+      // The per-tag decay (1.0, then 0.5, then 0.25) means a fixed seed will
+      // not reliably reach four tags, so this asserts the cap is a CEILING, and
+      // that raising it produces more than the default does.
+      const text = 'One. Two. Three. Four. Five. Six.';
+      int tagsWith(int max) {
+        var n = 0;
+        for (var seed = 0; seed < 200; seed++) {
+          final out = injectReplyTags(text,
+              random: Random(seed),
+              chance: 1.0,
+              repeatChance: 1.0,
+              maxTags: max);
+          n += RegExp(r'<(breath|laugh|cough)>')
+              .allMatches(out)
+              .map((m) => m.group(1))
+              .toSet()
+              .length;
+        }
+        return n;
+      }
+
+      expect(tagsWith(2), lessThanOrEqualTo(200 * 2));
+      expect(tagsWith(4), greaterThan(tagsWith(2)),
+          reason: 'a higher cap should let more tags through');
+      expect(tagsWith(4), lessThanOrEqualTo(200 * 3),
+          reason: 'but never more than the pool holds, so no repeats');
+    });
+
+    test('two tags in one reply are never the same tag', () {
+      // The regression that prompted this: independent per-sentence draws gave
+      // `<cough> <cough> ... <cough> <cough>` in one reply, which reads as a
+      // stutter rather than as two different reactions.
+      const text = 'One thing. Two thing. Three thing. Four thing.';
+      for (var seed = 0; seed < 200; seed++) {
+        final out = injectReplyTags(text,
+            random: Random(seed), chance: 1.0, repeatChance: 1.0);
+        final found = RegExp(r'<(breath|laugh|cough)>')
+            .allMatches(out)
+            .map((m) => m.group(1))
+            .toSet()
+            .toList();
+        // A set, so the doubled form of one tag collapses to one entry.
+        expect(found.length, greaterThanOrEqualTo(1));
+        if (found.length > 1) {
+          expect(found.toSet().length, found.length,
+              reason: 'seed $seed produced duplicate tags: $found in $out');
+        }
+      }
+    });
+
+    test('the two tags land on different sentences', () {
+      // A doubled tag is two regex matches of the SAME tag, so counting matches
+      // would say "two tags" for one placement. Count distinct tag names
+      // instead, and check each sits after a different sentence end.
+      const text = 'One thing. Two thing. Three thing. Four thing.';
+      for (var seed = 0; seed < 200; seed++) {
+        final out = injectReplyTags(text,
+            random: Random(seed), chance: 1.0, repeatChance: 1.0);
+        final tags = RegExp(r'<(breath|laugh|cough)>')
+            .allMatches(out)
+            .map((m) => m.group(1))
+            .toSet();
+        if (tags.length < 2) continue;
+        // Every sentence end followed by a tag, in order, must be different.
+        final after = RegExp(r'[.!?。！？]\s*<(breath|laugh|cough)>')
+            .allMatches(out)
+            .map((m) => m.group(0))
+            .toList();
+        expect(after.length, tags.length,
+            reason: 'seed $seed: $after in $out');
+        // No two placements share the same sentence, and no tag is used twice.
+        // Checked by counting each tag name's occurrences, NOT with a
+        // backreference: Dart's RegExp has no backreference support, so
+        // `<(\w+)> \1>` silently matches nothing and the assertion would pass
+        // for the wrong reason or fail for a reason that has nothing to do with
+        // the code under test.
+        for (final name in tags) {
+          final n = RegExp('<$name>').allMatches(out).length;
+          expect(n, 2,
+              reason: 'seed $seed: <$name> appears $n times, so the reply '
+                  'carries it in more than one place: $out');
+        }
+      }
+    });
+
+    test('placement varies: start, end and inner sentences all get used', () {
+      // The other half of the request: not always the same spot.
+      //
+      // Checked per SENTENCE, not by looking at the first tag in the string.
+      // Placements are drawn independently and can land in any order, so the
+      // leftmost tag is often the SECOND one drawn — inspecting it made the
+      // final sentence look untagged when it was tagged every other reply.
+      const text = 'One thing. Two thing. Three thing. Four thing.';
+      const ends = ['One thing.', 'Two thing.', 'Three thing.', 'Four thing.'];
+      final hits = List<int>.filled(ends.length, 0);
+      for (var seed = 0; seed < 400; seed++) {
+        final out = injectReplyTags(text,
+            random: Random(seed), chance: 1.0, repeatChance: 1.0);
+        for (var i = 0; i < ends.length; i++) {
+          if (out.contains('${ends[i]} <')) hits[i]++;
+        }
+      }
+      for (var i = 0; i < ends.length; i++) {
+        expect(hits[i], greaterThan(0),
+            reason: 'sentence $i (${ends[i]}) was never tagged in 400 replies');
+      }
+      // The ends carry 0.8 of the weight between them against 0.2 for each
+      // inner sentence, so the outer two must together dominate either inner
+      // one.
+      expect(hits[0] + hits[3], greaterThan(hits[1] + hits[2]));
+    });
+
+    test('a two-sentence reply uses one end or the other, never a middle', () {
+      const text = 'First thing. Second thing.';
+      for (var seed = 0; seed < 200; seed++) {
+        final out = injectReplyTags(text,
+            random: Random(seed), chance: 1.0, repeatChance: 1.0);
+        expect(out, anyOf(contains('First thing. <'), contains('Second thing. <')),
+            reason: 'seed $seed: $out');
+        expect(out.contains('First thing. <') && out.contains('Second thing. <'),
+            isTrue,
+            reason: 'with two sentences and a cap of two, both may be tagged: '
+                'seed $seed $out');
+      }
+    });
+
+    test('a one-sentence reply holds at most one tag', () {
+      const text = 'Just this one sentence.';
+      for (var seed = 0; seed < 100; seed++) {
+        final out = injectReplyTags(text,
+            random: Random(seed), chance: 1.0, repeatChance: 1.0);
+        expect(countTag(out, '<breath>') + countTag(out, '<laugh>') +
+            countTag(out, '<cough>'), 2,
+            reason: 'start and end are the same sentence here: seed $seed');
+      }
     });
 
     test('only the working tags are ever used', () {
@@ -271,18 +428,42 @@ void main() {
       }
     });
 
-    test('the first tag is more likely than each later one', () {
-      // The user asked for a 50% first tag and 25% per additional tag. Over
-      // many seeds the first sentence must be tagged markedly more often than
-      // the last. This is a statistical check, so it uses a wide margin and a
-      // fixed seed to stay deterministic.
+    test('each additional tag is less likely than the one before it', () {
+      // "twice less likely" for each further tag: 0.5, then 0.25, then 0.125.
+      // Checked by counting how often a reply ends up with exactly one tag
+      // against exactly two, which is the observable consequence of the decay.
+      const text = 'One. Two. Three. Four.';
+      var one = 0, two = 0;
+      for (var seed = 0; seed < 4000; seed++) {
+        final out = injectReplyTags(text,
+            random: Random(seed), chance: 1.0, repeatChance: 0.25);
+        final n = RegExp(r'<(breath|laugh|cough)>')
+            .allMatches(out)
+            .map((m) => m.group(1))
+            .toSet()
+            .length;
+        if (n == 1) one++;
+        if (n == 2) two++;
+      }
+      // With the first roll forced, the second fires at 0.25.
+      expect(two / 4000, closeTo(0.25, 0.04),
+          reason: 'second tag should fire about a quarter of the time');
+      expect(one, greaterThan(two * 2),
+          reason: 'one=$one two=$two — the decay is not falling');
+    });
+
+    test('maxTags 1 means a reply never carries a second tag', () {
       const text = 'One. Two. Three. Four. Five.';
-      final firstTagged = _timesTagged(text, 0, 2000, chance: 0.5,
-          repeatChance: 0.25);
-      final lastTagged = _timesTagged(text, 4, 2000, chance: 0.5,
-          repeatChance: 0.25);
-      expect(firstTagged, greaterThan(lastTagged * 3),
-          reason: 'first=$firstTagged last=$lastTagged of 2000');
+      for (var seed = 0; seed < 200; seed++) {
+        final out = injectReplyTags(text,
+            random: Random(seed),
+            chance: 1.0,
+            repeatChance: 1.0,
+            maxTags: 1);
+        expect(countTag(out, '<breath>') + countTag(out, '<laugh>') +
+            countTag(out, '<cough>'), 2,
+            reason: 'seed $seed');
+      }
     });
 
     test('the observed rate is near the configured chance', () {
@@ -315,12 +496,12 @@ void main() {
       }
     });
 
-    test('repeatChance 1 tags every sentence, and no more', () {
+    test('repeatChance 1 with a raised cap tags every sentence', () {
       const text = 'One. Two. Three.';
       final out = injectReplyTags(text,
-          random: Random(11), chance: 1.0, repeatChance: 1.0);
+          random: Random(11), chance: 1.0, repeatChance: 1.0, maxTags: 3);
       expect(countTag(out, '<breath>') + countTag(out, '<laugh>') +
-          countTag(out, '<cough>'), 6);
+          countTag(out, '<cough>'), 6, reason: 'three distinct tags');
     });
 
     test('a longer reply can carry more tags than a short one', () {

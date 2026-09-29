@@ -72,6 +72,21 @@ const double kDefaultTagChance = 0.5;
 /// The default odds of each ADDITIONAL tag in a multi-sentence reply.
 const double kDefaultRepeatTagChance = 0.25;
 
+/// Hard cap on how many tags one reply may carry.
+///
+/// This is the direct frequency lever, separate from [kDefaultTagChance]: turning
+/// the chance down makes tags rarer, turning this down bounds a single reply.
+/// Default 2, matching "one tag at 50%, a second at 25%".
+const int kDefaultMaxTagsPerReply = 2;
+
+/// Placement weights. The first and last sentence of a reply are where a tag is
+/// most likely to be heard as intended, so they carry most of the weight, and
+/// internal sentences are the uncommon case. A two-sentence reply has no
+/// internal sentence and its two ends split the weight automatically.
+const double kTagStartWeight = 0.4;
+const double kTagEndWeight = 0.4;
+const double kTagMiddleWeight = 0.2;
+
 /// One sentence: where its spoken text ends, and what it says.
 class SentenceSpan {
   /// Offset just past this sentence's terminator and any closing quote or
@@ -254,6 +269,24 @@ List<SentenceSpan> splitSentences(String text) {
 /// when [chance] is 0. Never returns null and never throws, so a caller can use
 /// it unconditionally on the speech path.
 ///
+/// **Frequency.** One roll at [chance] (default 0.5) for the first tag, then one
+/// roll per additional tag at [repeatChance] (0.25) **halved each time**, so a
+/// third tag is 0.125 and a fourth 0.0625. Halving is the literal reading of
+/// "twice less likely" for each further tag, and it makes a long reply
+/// self-limiting without a hard stop. [maxTags] caps the count outright
+/// (default [kDefaultMaxTagsPerReply]), which is the direct lever when tags feel
+/// too frequent.
+///
+/// **Distinctness.** Tags are drawn from a shuffled pool, so no reply can contain
+/// the same tag twice. Independent per-sentence draws did exactly that, and it
+/// looked mechanical: a reply came out `<cough> <cough> ... <cough> <cough>`,
+/// which reads as a stutter rather than as two different reactions.
+///
+/// **Placement.** Each tag takes a weighted position — the start of the reply,
+/// the end, or an internal sentence — and no two tags share a position. Two tags
+/// landing on different positions is the "combination" case, and it only happens
+/// when the second roll succeeds, so it stays rare.
+///
 /// The insertion is done back-to-front, from the last sentence to the first, so
 /// that each sentence's [SentenceSpan.end] offset stays valid as earlier ones are
 /// shifted by later insertions. Doing it front-to-back — the obvious
@@ -265,26 +298,42 @@ String injectReplyTags(
   double chance = kDefaultTagChance,
   double repeatChance = kDefaultRepeatTagChance,
   List<String> tags = kWorkingTags,
+  int maxTags = kDefaultMaxTagsPerReply,
 }) {
   if (text.trim().isEmpty || tags.isEmpty) return text;
-  if (chance <= 0) return text;
+  if (chance <= 0 || maxTags <= 0) return text;
 
   final spans = splitSentences(text);
   if (spans.isEmpty) return text;
 
-  // One roll for the first sentence; one more for each sentence after it, at
-  // the lower rate. The first sentence is the one most likely to be heard, so
-  // it gets the higher rate.
+  // Without replacement, so two tags in one reply are always different.
+  final pool = List<String>.of(tags)..shuffle(random);
+
   final placements = <int, String>{}; // sentence index -> tag
-  for (var s = 0; s < spans.length; s++) {
-    final rate = s == 0 ? chance : repeatChance;
-    if (rate <= 0) break; // no point rolling the rest
-    if (random.nextDouble() < rate) {
-      // The SAME tag twice. Measured, not assumed: one tag is silent or read
-      // aloud, two performs the sound, three performs one and speaks the rest.
-      // This is the single most important detail in the file.
-      placements[s] = tags[random.nextInt(tags.length)];
-    }
+  final used = <int>{};
+
+  /// Places the next tag. Returns false when there is nowhere left to put one.
+  bool place() {
+    if (pool.isEmpty) return false;
+    final s = _pickSentence(spans.length, random, used);
+    if (s == null) return false;
+    used.add(s);
+    // The SAME tag twice. Measured, not assumed: one tag is silent or read
+    // aloud, two performs the sound, three performs one and speaks the rest.
+    // This is the single most important detail in the file.
+    placements[s] = pool.removeAt(0);
+    return true;
+  }
+
+  if (random.nextDouble() >= chance) return text;
+  if (!place()) return text;
+
+  // Each further tag is half as likely as the one before it.
+  var rate = repeatChance;
+  while (placements.length < maxTags && rate > 0) {
+    if (random.nextDouble() >= rate) break;
+    if (!place()) break;
+    rate /= 2;
   }
   if (placements.isEmpty) return text;
 
@@ -307,6 +356,45 @@ String injectReplyTags(
     out = out.replaceRange(at, at, needsTrail ? ' $tag $tag ' : ' $tag $tag');
   }
   return out;
+}
+
+/// Picks a sentence index for the next tag, weighted towards the ends.
+///
+/// Returns null when every sentence already carries a tag. [used] holds the
+/// indices already taken and is not modified here.
+int? _pickSentence(int count, Random random, Set<int> used) {
+  if (count <= 0) return null;
+  // A one-sentence reply has one position that is simultaneously the start and
+  // the end, so it can only ever hold one tag.
+  if (count == 1) return used.contains(0) ? null : 0;
+
+  final candidates = <int>[];
+  for (var i = 0; i < count; i++) {
+    if (!used.contains(i)) candidates.add(i);
+  }
+  if (candidates.isEmpty) return null;
+
+  // The first and last sentence get most of the weight; the ones in between get
+  // less. A two-sentence reply has no internal sentence, so its two ends split
+  // the weight evenly without any special-casing.
+  final weighted = <int, double>{};
+  var total = 0.0;
+  for (final i in candidates) {
+    final w = i == 0
+        ? kTagStartWeight
+        : i == count - 1
+            ? kTagEndWeight
+            : kTagMiddleWeight;
+    weighted[i] = w;
+    total += w;
+  }
+
+  var roll = random.nextDouble() * total;
+  for (final i in candidates) {
+    roll -= weighted[i]!;
+    if (roll < 0) return i;
+  }
+  return candidates.last;
 }
 
 /// Terminators that can end a sentence.
