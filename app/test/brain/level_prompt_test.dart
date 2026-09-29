@@ -168,10 +168,13 @@ void main() {
   });
 
   group('injected rules are written as imperatives', () {
-    test('the DRAFT injections use MUST / NEVER / ALWAYS', () {
-      // Structural gate on the draft, so the imperative style cannot be lost in
-      // a later edit of the level wording.
-      final raw = File('tool/levels_draft.json').readAsStringSync();
+    test('the SHIPPED injections use MUST / NEVER / ALWAYS', () {
+      // Structural gate on the live asset, not on a draft, so the imperative
+      // style cannot be lost in a later edit of the level wording. This is the
+      // reason the injections are written as commands at all: a small model
+      // follows a house style of imperatives, and the rest of the master prompt
+      // is one long list of them.
+      final raw = File('assets/levels.json').readAsStringSync();
       final parsed = parseLevels(raw);
       expect(parsed, hasLength(5));
       for (final l in parsed) {
@@ -187,7 +190,7 @@ void main() {
 
     test('the ladder is ordered and the extremes hold their rules', () {
       final parsed = parseLevels(
-          File('tool/levels_draft.json').readAsStringSync());
+          File('assets/levels.json').readAsStringSync());
       for (var i = 0; i < parsed.length; i++) {
         expect(parsed[i].level, i + 1);
       }
