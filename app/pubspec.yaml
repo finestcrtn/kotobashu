@@ -30,6 +30,10 @@ flutter:
   uses-material-design: true
   assets:
     - assets/models/supertonic/
+    # The five level descriptions injected into {level} in the master prompt.
+    # Read at boot, so editing it takes effect on the next launch without a
+    # rebuild.
+    - assets/levels.json
     # One short clip per voice, for the settings preview button. Ogg Vorbis:
     # this machine's GStreamer has no WAV plug-in, and Ogg is the format the
     # TTS path already plays successfully.

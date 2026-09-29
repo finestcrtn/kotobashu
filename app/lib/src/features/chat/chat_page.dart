@@ -16,11 +16,13 @@ import '../srs/deck_page.dart';
 import '../srs/srs_store.dart';
 
 import '../../core/brain/brain.dart';
+import '../../core/brain/context/brain_context.dart';
 import '../../core/brain/context_budget.dart';
 import '../../core/brain/llm_client.dart';
 import '../../core/brain/memory/user_profile_file.dart';
 import '../../core/brain/mode.dart';
 import '../../core/brain/output/json_reply.dart';
+import '../../core/brain/prompts/level_prompt.dart';
 import '../../core/brain/prompts/prompts.dart';
 import '../../core/brain/roleplay/roleplay_mode.dart';
 import '../../core/brain/topic/topic.dart';
@@ -44,6 +46,7 @@ import '../../core/speech/voice_catalog.dart';
 import '../../core/storage/app_storage.dart';
 import '../../core/text/wire_clean.dart';
 import 'app_toast.dart';
+import 'level_picker_page.dart';
 import 'chat_history.dart';
 import 'context_meter.dart';
 import 'count_badge.dart';
@@ -490,6 +493,12 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
           ? cfg!['expressionTags'] as bool
           : kDefaultExpressionTags;
       _speech.tagsEnabled = _tagsEnabled;
+      // Levels first: the system prompt is built below and must already know
+      // which one to inject, or the first turn would go out with no level.
+      await _loadLevels();
+      _level = cfg?['level'] is int
+          ? clampLevel(cfg!['level'] as int)
+          : kDefaultLevel;
       DebugLog.log(
         'BOOT',
         'root=${_storage.path} provider=$_provider '
@@ -515,6 +524,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     int? voiceId,
     double? ttsSpeed,
     bool? expressionTags,
+    int? level,
   }) async {
     final cfg = (await _storage.readJson(_storage.configFile())) ?? {};
     if (provider != null) cfg['provider'] = provider;
@@ -522,6 +532,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     if (voiceId != null) cfg['voiceId'] = voiceId;
     if (ttsSpeed != null) cfg['ttsSpeed'] = ttsSpeed;
     if (expressionTags != null) cfg['expressionTags'] = expressionTags;
+    if (level != null) cfg['level'] = level;
     await _storage.writeJson(_storage.configFile(), cfg);
   }
 
@@ -535,6 +546,69 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// Whether replies carry breath/laugh/cough sounds. Mirrors
   /// [SpeechService.tagsEnabled] and is persisted as `expressionTags`.
   bool _tagsEnabled = kDefaultExpressionTags;
+
+  /// The player's level, 1–5, persisted as `level`. Injected into the `{level}`
+  /// placeholder of the master prompt on every system-prompt build.
+  int _level = kDefaultLevel;
+
+  /// The five level descriptions from `assets/levels.json`. Empty means the
+  /// asset failed to load, in which case nothing is injected and the log says
+  /// so — a silently missing level would be indistinguishable from a level that
+  /// simply does not matter.
+  List<LevelInfo> _levels = const [];
+
+  /// Name of the current level for the menu, e.g. " — Total beginner". Empty
+  /// when the asset did not load, so the menu never shows a dangling name.
+  String _levelNameSuffix() {
+    for (final l in _levels) {
+      if (l.level == _level) return ' — ${l.name}';
+    }
+    return '';
+  }
+
+  /// Reads `assets/levels.json` into [_levels]. Never throws: a broken asset
+  /// must not stop the app from booting, it should just mean no level is
+  /// injected, loudly.
+  Future<void> _loadLevels() async {
+    try {
+      final raw = await rootBundle.loadString('assets/levels.json');
+      _levels = parseLevels(raw);
+      DebugLog.log('LEVEL', 'loaded ${_levels.length}: ${_levels.join(", ")}');
+    } catch (e) {
+      _levels = const [];
+      DebugLog.log('LEVEL', 'FAILED to load assets/levels.json: $e — '
+          'the {level} slot will be left unfilled');
+    }
+  }
+
+  /// Opens the level picker. Applies to the next reply, not retroactively.
+  Future<void> _openLevelPicker() async {
+    if (!mounted) return;
+    final chosen = await Navigator.of(context).push<int>(
+      MaterialPageRoute(
+        builder: (_) => LevelPickerPage(
+          level: _level,
+          levels: _levels,
+          onLevelChanged: _applyLevel,
+        ),
+      ),
+    );
+    if (chosen == null) return;
+    // The page already called back, but setting it again from the route result
+    // means the value is correct even if a host pushes the page without wiring
+    // the callback.
+    if (chosen != _level) _applyLevel(chosen);
+  }
+
+  /// Persists [v] and rebuilds the system prompt so the change takes effect on
+  /// the next reply rather than the next launch.
+  void _applyLevel(int v) {
+    final c = clampLevel(v);
+    _level = c;
+    _brain.setSystemPrompt(_buildSystemPrompt());
+    unawaited(_writeConfig(level: c));
+    if (mounted) setState(() {});
+  }
 
   /// Name shown in the ⋯ menu. Falls back to the id so the row never reads
   /// "Voice: " with nothing after it when the bank is unreadable.
@@ -658,10 +732,37 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     }
   }
 
-  /// The system prompt is exactly the editable master prompt.
+  /// The system prompt: the editable master prompt with `{level}` resolved.
+  ///
+  /// The result is logged on every build, including the failure cases, so the
+  /// level can be verified from the log rather than inferred from the model's
+  /// behaviour. A build that resolved nothing is the case that matters: it means
+  /// the user's `master.md` has no `{level}` in it, which is invisible from the
+  /// outside.
   String _buildSystemPrompt() {
     final p = _masterPrompt.trim();
-    return p.isEmpty ? masterPrompt : _masterPrompt;
+    final result = BrainContext.levelInjection(
+      levels: _levels,
+      level: _level,
+      masterPromptOverride: p.isEmpty ? null : _masterPrompt,
+    );
+    if (!result.applied) {
+      DebugLog.log('LEVEL', 'NOT INJECTED: level=${_level} '
+          'levelsLoaded=${_levels.length} '
+          'placeholderPresent=${p.contains(kLevelPlaceholder)}');
+    } else {
+      // The line the model actually receives, so the log shows the substituted
+      // sentence rather than just the fact that something happened.
+      final line = result.prompt
+          .split('\n')
+          .firstWhere((l) => l.contains(_levels.isEmpty
+              ? kLevelPlaceholder
+              : (levelTextFor(_levels, _level) ?? kLevelPlaceholder)),
+          orElse: () => '');
+      DebugLog.log('LEVEL', 'level=${_level} replaced=${result.replaced} '
+          '«${line.length > 160 ? "${line.substring(0, 160)}…" : line}»');
+    }
+    return result.prompt;
   }
 
   /// Revision of the four shipped prompt consts; ANY prompt edit changes it,
@@ -1586,6 +1687,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         }
       case 'voice':
         await _openVoiceSettings();
+      case 'level':
+        await _openLevelPicker();
       case 'reset':
         await _flushUser();
       case 'about':
@@ -2283,6 +2386,18 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                   leading: const Icon(Icons.record_voice_over_outlined,
                       size: 20),
                   title: Text('Voice: ${_currentVoiceName}'),
+                ),
+              ),
+              // Level sits next to Voice: both are per-reply settings, and both
+              // are read fresh when a reply is built rather than baked into the
+              // session.
+              PopupMenuItem(
+                value: 'level',
+                child: ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.trending_up_rounded, size: 20),
+                  title: Text('Level: $_level'
+                      '${_levelNameSuffix()}'),
                 ),
               ),
               const PopupMenuItem(

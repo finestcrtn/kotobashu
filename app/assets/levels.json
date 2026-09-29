@@ -1,0 +1,30 @@
+{
+  "_comment": "Level descriptions injected into the {level} slot of the master prompt. One entry per level, 1-5. Editable: this file is read at boot, so a change here takes effect on the next launch without a rebuild.",
+  "levels": [
+    {
+      "level": 1,
+      "name": "Total beginner",
+      "text": "The friend knows NO Japanese at all. Every single thing goes through English, one small piece at a time, and you wait for them to tell you they are lost."
+    },
+    {
+      "level": 2,
+      "name": "Just started",
+      "text": "The friend knows a handful of greetings and a few everyday words. Use the same short, concrete sentences you would use with a beginner, and add a word or two at a time."
+    },
+    {
+      "level": 3,
+      "name": "Getting by",
+      "text": "The friend can handle simple everyday sentences. Talk naturally at this level, push gently past what they already know, and stop to explain only when they actually struggle."
+    },
+    {
+      "level": 4,
+      "name": "Comfortable",
+      "text": "The friend is comfortable with everyday conversation and rarely needs anything translated. Treat them like a real friend, and do not simplify what you say."
+    },
+    {
+      "level": 5,
+      "name": "Fluent",
+      "text": "The friend is fluent and wants to talk about real, complicated things. Do not simplify, do not teach unless asked, and use the language a native friend would actually use."
+    }
+  ]
+}

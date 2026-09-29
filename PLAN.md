@@ -759,3 +759,62 @@ service actually uses, the clamp, that a real one-sentence reply lands between
 200 seeds.
 
 614 pass, 36 pre-existing legacy failures, release rebuilt.
+
+## Phase 20 — `{level}` injection into the master prompt
+
+**Goal**: the player's level lives in one place (a JSON file) and one settings
+row, instead of being hand-written into a paragraph of the master prompt.
+
+### The mechanism
+- `assets/levels.json` — five entries, `{level, name, text}`. Read from the
+  bundle at boot, so editing it takes effect on the next launch, no rebuild.
+- `prompts/level_prompt.dart` — `parseLevels`, `clampLevel`, `levelTextFor`,
+  `injectLevel`, and `LevelInjection` which reports `applied`/`replaced`.
+- The master prompt carries a literal `{level}` on its own line after
+  "You are NOT an AI, NOT an assistant.". **Nothing was removed from the prompt
+  to make room for it** — `Level is N4, elementary to intermediate.` is still on
+  line 1, and a test pins its presence so the eventual removal is deliberate.
+- `BrainContext.build` / `BrainContext.levelInjection` are the single place the
+  token is resolved, so two callers can never resolve it differently.
+
+### The old level logic does not leak
+`BrainContext.build` was a dead stub ignoring its `userInfoMarkdown`; the master
+prompt has no `<user-info>` slot; `curriculumSeed` and `cefrBlockFor` are uncalled
+stubs. So `references/user.md`'s `- Level: 1` has never reached the model. No
+removal or rewiring was needed. Those stubs are still there and still dead —
+`cefr_test`/`curriculum` tests fail against them and are part of the 36 legacy
+failures.
+
+### The setting
+`LevelPickerPage`, opened from a new **Level** row in the ⋯ menu beside Voice.
+Each row shows the level's name **and the sentence that will be injected**,
+because the setting is otherwise unreadable. Persisted to config.json as
+`level`; an absent key means level 1.
+
+### Rules this phase established
+- **Clamp before the lookup.** Clamping only the reported value meant `level: 99`
+  looked up a level 99, found nothing, and injected nothing — the exact silent
+  failure the clamp exists to prevent. Caught by a test.
+- **A missing placeholder is reported, not thrown.** A hand-edited `master.md`
+  that lost `{level}` degrades to "no level injected", and the log says
+  `LEVEL NOT INJECTED … placeholderPresent=false`.
+- **Every `{level}` is replaced, not just the first**, so a duplicated slot in a
+  user edit cannot leave a literal token behind.
+- A malformed `levels.json` throws at parse time with a message naming the
+  offending level, rather than yielding an empty list that silently injects
+  nothing.
+- `RadioListTile.groupValue` is deprecated on Flutter 3.47; the picker uses the
+  `RadioGroup` ancestor.
+
+### Gates — 29 tests
+`test/brain/level_prompt_test.dart` (22) and `test/chat/level_picker_test.dart`
+(7). The const is tested for exactly one `{level}`, alone on the line after the
+"NOT an AI" sentence, and for the old level sentence still being present. All
+five levels must produce five *different* prompts with the rest intact.
+`assets/levels.json` is read from disk so a typo fails in the test, not at boot.
+`tool/level_demo.dart` prints the prompt as the model would receive it.
+
+**Verify by log, as asked**: after switching level and sending a message,
+`/tmp/kotoba-debug/console.log` carries
+`LEVEL level=N replaced=1 «…the substituted line…»` on success, or
+`LEVEL NOT INJECTED …` on failure.
