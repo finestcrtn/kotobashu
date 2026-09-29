@@ -41,11 +41,22 @@ void main() {
           reason: 'the placeholder must be alone on its line');
     });
 
-    test('the old hardcoded level sentence is still present', () {
-      // Deliberately NOT removed yet. This test exists to make that explicit, so
-      // whoever eventually deletes it has to decide on purpose, rather than
-      // discovering later that both were removed at once.
-      expect(masterPrompt, contains('Level is N4'));
+    test('the hardcoded level sentence is gone', () {
+      // Removed deliberately: with {level} in place, a fixed "Level is N4,
+      // elementary to intermediate. Friend is not fluent." in the same prompt
+      // would either contradict the setting or be ignored, and the model would
+      // have to reconcile two statements about the same thing.
+      expect(masterPrompt, isNot(contains('Level is N4')));
+      expect(masterPrompt, isNot(contains('Friend is not fluent')));
+    });
+
+    test('the surrounding sentence it was embedded in is intact', () {
+      // The removed text sat in the middle of a line, not on its own. Assert
+      // both halves survived so a future edit cannot quietly take the goal
+      // statement with it.
+      expect(masterPrompt, startsWith('You are Kotoba, a real bilingual person '
+          'chatting with a friend who is learning Japanese.'));
+      expect(masterPrompt, contains('Your goal is to make them fluent'));
     });
   });
 

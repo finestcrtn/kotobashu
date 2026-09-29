@@ -6,10 +6,10 @@ import 'package:kotoba/src/core/brain/prompts/level_prompt.dart';
 import 'package:kotoba/src/features/chat/level_picker_page.dart';
 
 const _levels = [
-  LevelInfo(1, 'Total beginner', 'knows no Japanese'),
-  LevelInfo(2, 'Just started', 'a few greetings'),
-  LevelInfo(3, 'Getting by', 'simple sentences'),
-  LevelInfo(4, 'Comfortable', 'everyday conversation'),
+  LevelInfo(1, 'For starters', 'knows no Japanese'),
+  LevelInfo(2, 'Beginner', 'a few greetings'),
+  LevelInfo(3, 'Intermediate', 'simple sentences'),
+  LevelInfo(4, 'Advanced', 'everyday conversation'),
   LevelInfo(5, 'Fluent', 'complicated things'),
 ];
 
@@ -54,6 +54,19 @@ void main() {
     await tester.pumpWidget(wrap());
     for (final l in _levels) {
       expect(find.text(l.text), findsOneWidget);
+    }
+  });
+
+  testWidgets('labels are short enough for a settings list', (tester) async {
+    // A whole sentence as the label makes the level unreadable at a glance; the
+    // detail belongs in the body text shown underneath, not in the name.
+    tallSurface(tester);
+    await tester.pumpWidget(wrap());
+    for (final l in _levels) {
+      expect(l.name.length, lessThanOrEqualTo(16),
+          reason: '"${l.name}" is too long to scan in a list');
+      expect(l.name, isNot(contains('.')),
+          reason: 'a label is a name, not a sentence: "${l.name}"');
     }
   });
 
