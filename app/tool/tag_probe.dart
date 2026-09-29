@@ -63,12 +63,31 @@
 // "nothing happened", for free, before anyone listens.
 //
 // Usage:
-//   dart run tool/tag_probe.dart                       # protocol, all 3 voices
+//   dart run tool/tag_probe.dart                       # protocol, the 3 known
+//   dart run tool/tag_probe.dart --mode probe          # the 7 unproven, x2 only
 //   dart run tool/tag_probe.dart --mode sweep          # the original 11-tag test
-//   dart run tool/tag_probe.dart --tags sigh,laugh     # protocol, just those
+//   dart run tool/tag_probe.dart --tags sigh,laugh     # just those
 //   dart run tool/tag_probe.dart --sweep-tags yawn,groan
 //   dart run tool/tag_probe.dart --sid 0 --out /tmp/x
 //   dart run tool/tag_probe.dart --text "hi <laugh> there" --sweep-tags laugh
+//
+// ---------------------------------------------------------------------------
+// `probe` mode: what the ear actually settled on
+// ---------------------------------------------------------------------------
+// Listening to the protocol renders, the user found the pattern that the
+// duration table could only hint at: exactly TWO tags performs the expression.
+// One tag is either silent or read aloud as a word; three starts performing one
+// and speaking the rest ("N-1", the same pattern the community report found).
+//
+//   <breath> <breath> I finally made it to the top of the mountain.  -> strong
+//   <breath> <breath> <breath> ...                                    -> bad
+//   I finally made it to the top of the mountain. <breath>            -> read aloud
+//   I finally made it to the top of the mountain. <breath> <breath>   -> very strong
+//
+// So --mode probe tests only x2 at the start and x2 at the end, against a
+// control. That is three renders per tag instead of seven, which is what makes
+// testing seven unproven tags bearable, and it gives each one the best chance
+// instead of the configuration most likely to produce a false negative.
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -142,6 +161,31 @@ const _protocolTags = <String, String>{
   'breath': 'I finally made it to the top of the mountain.',
   'sigh': 'Another meeting added to my calendar.',
 };
+
+/// The seven more tags to try under the winning protocol.
+///
+/// The user found, by ear, that `<tag> <tag>` is the only form that reliably
+/// PERFORMS a tag: one is either silent or read aloud, three starts reading the
+/// extras. The community report independently found the same N-1 pattern. So the
+/// only fair test of an unproven tag is x2 at the start and x2 at the end, plus a
+/// control to measure against — not the x1/x2/x3 sweep, which mostly produces
+/// the spoken-word failure mode and tells you nothing.
+///
+/// Sentences are the community report's own where it used one, so results stay
+/// comparable. Verdict tags (`sad`, `angry`, `surprise`) get sentences that give
+/// the emotion something to attach to.
+const _probeTags = <String, String>{
+  'cough': 'This room is so dusty.',
+  'sneeze': 'Oh, I think I am coming down with something.',
+  'yawn': 'I have been awake since four in the morning.',
+  'groan': 'I told you this would take all day.',
+  'throatclear': 'Before we begin, I have something to say.',
+  'sad': 'I never thought it would end like this.',
+  'surprise': 'You bought this for me? No way!',
+};
+
+/// Everything the harness knows how to test, for `--tags` in probe mode.
+const _knownTags = {..._protocolTags, ..._probeTags};
 
 /// The shipped generation knobs, so what is heard is what the app would produce.
 const _extra = {
@@ -220,7 +264,10 @@ Future<int> main(List<String> argv) async {
 
   // A lang the vendor says the tagged data actually covers. en is in the list;
   // this just makes the choice explicit and lets it be varied deliberately.
-  final wanted = arg('tags', _protocolTags.keys.join(',')).split(',')
+  // `probe` defaults to the seven unproven tags; the other modes to the three
+  // the vendor confirmed. --tags always wins.
+  final defaultTags = mode == 'probe' ? _probeTags.keys : _protocolTags.keys;
+  final wanted = arg('tags', defaultTags.join(',')).split(',')
       .map((s) => s.trim())
       .where((s) => s.isNotEmpty)
       .toList();
@@ -271,22 +318,26 @@ Future<int> main(List<String> argv) async {
 
   for (final sid in sids) {
     stdout.writeln('=== voice sid=$sid ===');
-    if (mode == 'protocol') {
+    if (mode == 'protocol' || mode == 'probe') {
+      // x1/x2/x3 is the full sweep, used to establish the winning form.
+      // x2 only, because the user has already established that x2 is the only
+      // form that performs a tag, and repeating that work for seven new tags
+      // would render 21 files per tag instead of 3 and bury the answer.
+      final counts = mode == 'probe' ? [2] : [1, 2, 3];
       for (final tag in wanted) {
-        final sentence = _protocolTags[tag];
+        final sentence = _knownTags[tag];
         if (sentence == null) {
-          stderr.writeln('! unknown tag "$tag" — the only three with training '
-              'data are ${_protocolTags.keys.join(", ")}');
+          stderr.writeln('! unknown tag "$tag" — known tags: '
+              '${_knownTags.keys.join(", ")}');
           continue;
         }
         stdout.writeln('--- <$tag> ---');
         final ctl = '${sid}_${tag}_control';
         await render(ctl, sentence, maxLen: 1000);
-        // Start and end, one/two/three times, exactly the matrix the community
-        // report swept. Middle-of-sentence is omitted: it is the position
+        // Start and end. Middle-of-sentence is omitted: it is the position
         // everyone reports as worst, and the first sweep already measured it.
         for (final where in ['start', 'end']) {
-          for (final n in [1, 2, 3]) {
+          for (final n in counts) {
             final t = List.filled(n, '<$tag>').join(' ');
             final body =
                 where == 'start' ? '$t $sentence' : '$sentence $t';
@@ -331,15 +382,15 @@ Future<int> main(List<String> argv) async {
   }
 
   // ---- the duration table, which is the part that needs no ear -------------
-  if (mode == 'protocol') {
+  if (mode == 'protocol' || mode == 'probe') {
     stdout.writeln('=== duration vs repeat count (delta from control) ===');
-    manifest.writeln('DURATION vs REPEAT COUNT — delta from that tag\'s control');
+    manifest.writeln("DURATION vs REPEAT COUNT — delta from that tag's control");
     manifest.writeln('A rising line means the tag reaches the model.');
     manifest.writeln('A flat line means it is ignored entirely.');
     manifest.writeln('');
     for (final sid in sids) {
       for (final tag in wanted) {
-        if (!_protocolTags.containsKey(tag)) continue;
+        if (!_knownTags.containsKey(tag)) continue;
         final base = durations['${sid}_${tag}_control'];
         if (base == null) continue;
         stdout.writeln('  sid$sid <$tag>  control ${base.toStringAsFixed(2)}s');
@@ -394,18 +445,23 @@ Future<int> main(List<String> argv) async {
       }
     }
 
-    if (mode == 'protocol') {
+    if (mode == 'protocol' || mode == 'probe') {
+      final counts = mode == 'probe' ? [2] : [1, 2, 3];
       for (final tag in wanted) {
-        if (!_protocolTags.containsKey(tag)) continue;
+        if (!_knownTags.containsKey(tag)) continue;
         final parts = <String>['_gap', '${sids.first}_${tag}_control'];
         for (final where in ['start', 'end']) {
-          for (final n in [1, 2, 3]) {
+          for (final n in counts) {
             parts..add('_gap')..add('${sids.first}_${tag}_${where}x$n');
           }
         }
         await join('PLAY_$tag.wav', parts);
-        stdout.writeln("  listen/PLAY_$tag.wav  "
-            '(control, then start x1 x2 x3, then end x1 x2 x3)');
+        final order = [
+          'control',
+          for (final w in ['start', 'end'])
+            for (final n in counts) '$w x$n',
+        ].join(', then ');
+        stdout.writeln("  listen/PLAY_$tag.wav  ($order)");
       }
     } else {
       await join('PLAY_full.wav', ['_gap', '${sids.first}_A_full', '_gap',
