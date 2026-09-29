@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/speech/voice_catalog.dart';
+import 'voice_preview.dart';
 
 /// Voice settings: pick the speaking voice and the speaking rate.
 ///
@@ -27,6 +28,8 @@ class VoiceSettingsPage extends StatefulWidget {
     required this.onVoiceChanged,
     required this.onSpeedChanged,
     this.voiceCount,
+    this.playerFactory,
+    this.onBeforePreview,
   });
 
   /// Starting voice (an index into the bank).
@@ -43,6 +46,14 @@ class VoiceSettingsPage extends StatefulWidget {
   /// would be silently clamped back to the last valid voice.
   final int? voiceCount;
 
+  /// Creates the audition player. Null disables the play buttons entirely —
+  /// used by tests, where the audio plugin is unavailable.
+  final VoicePreviewPlayer Function()? playerFactory;
+
+  /// Called before a clip starts, so the host can stop a reply that is still
+  /// speaking. Without it the two would talk over each other.
+  final Future<void> Function()? onBeforePreview;
+
   @override
   State<VoiceSettingsPage> createState() => _VoiceSettingsPageState();
 }
@@ -51,11 +62,24 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
   late int _voiceId;
   late double _speed;
 
+  /// Null when the host passes no [VoiceSettingsPage.playerFactory] — the
+  /// tests use that to keep audio plugins out of a unit test.
+  VoicePreviewPlayer? _previews;
+
   @override
   void initState() {
     super.initState();
     _voiceId = widget.voiceId;
     _speed = clampSpeechSpeed(widget.speed);
+    final factory = widget.playerFactory;
+    if (factory != null) _previews = factory();
+  }
+
+  @override
+  void dispose() {
+    // Leaving the page must not leave a voice talking behind it.
+    _previews?.dispose();
+    super.dispose();
   }
 
   void _selectVoice(int id) {
@@ -81,6 +105,7 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
     final cs = Theme.of(context).colorScheme;
     final voices = _available;
     final current = voiceById(_voiceId);
+    final playing = _previews?.playing;
 
     return Scaffold(
       appBar: AppBar(
@@ -90,12 +115,27 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
       body: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
+          // Speed first: it is the control most likely to be nudged, and the
+          // voice list below is long, so putting it at the top saves a scroll.
+          const _SectionLabel('Speed'),
+          _SpeedControl(speed: _speed, onChanged: _setSpeed),
+          const Divider(height: 32),
           const _SectionLabel('Speaking voice'),
           for (final v in voices)
             _VoiceTile(
               voice: v,
               selected: v.id == _voiceId,
+              playing: playing == v.id,
               onTap: () => _selectVoice(v.id),
+              onPreview: _previews == null
+                  ? null
+                  : () async {
+                      // Never talk over a reply: the page cannot stop the TTS
+                      // itself, so the host does it when it hands us a hook.
+                      await widget.onBeforePreview?.call();
+                      await _previews!.toggle(v.id);
+                      if (mounted) setState(() {});
+                    },
             ),
           if (current != null)
             Padding(
@@ -105,9 +145,6 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
                 style: TextStyle(fontSize: 12.5, color: cs.outline),
               ),
             ),
-          const Divider(height: 32),
-          const _SectionLabel('Speed'),
-          _SpeedControl(speed: _speed, onChanged: _setSpeed),
         ],
       ),
     );
@@ -138,11 +175,19 @@ class _VoiceTile extends StatelessWidget {
     required this.voice,
     required this.selected,
     required this.onTap,
+    required this.playing,
+    required this.onPreview,
   });
 
   final VoiceInfo voice;
   final bool selected;
   final VoidCallback onTap;
+
+  /// This voice's clip is currently sounding.
+  final bool playing;
+
+  /// Null hides the play button (no player available).
+  final Future<void> Function()? onPreview;
 
   @override
   Widget build(BuildContext context) {
@@ -199,6 +244,24 @@ class _VoiceTile extends StatelessWidget {
               ],
             ),
           ),
+          if (onPreview != null) ...[
+            const SizedBox(width: 6),
+            // Audition the voice WITHOUT selecting it: picking a voice by ear
+            // means hearing the ones you did not pick.
+            IconButton(
+              key: ValueKey('preview-${voice.id}'),
+              icon: Icon(
+                  playing
+                      ? Icons.stop_circle_outlined
+                      : Icons.play_circle_outline_rounded,
+                  size: 26,
+                  color: playing ? cs.primary : cs.outline),
+              tooltip: playing
+                  ? 'Stop preview'
+                  : 'Hear ${voice.name}',
+              onPressed: () => onPreview!(),
+            ),
+          ],
         ],
       ),
     );
@@ -244,7 +307,7 @@ class _SpeedControl extends StatelessWidget {
                 onPressed:
                     atDefault ? null : () => onChanged(kDefaultSpeechSpeed),
                 icon: const Icon(Icons.restart_alt_rounded, size: 17),
-                label: const Text('Reset to 1.00'),
+                label: Text('Reset to ${kDefaultSpeechSpeed.toStringAsFixed(2)}'),
               ),
             ],
           ),
@@ -254,9 +317,9 @@ class _SpeedControl extends StatelessWidget {
           value: clampSpeechSpeed(speed),
           min: kMinSpeechSpeed,
           max: kMaxSpeechSpeed,
-          // Enough stops that 1.00 is reachable by dragging near the middle,
-          // and slow enough that a tap lands on a usable value.
-          divisions: 28,
+          // A tenth per stop over 0.5..1.0: every value a user would want is
+          // reachable by dragging, and a tap lands on a usable one.
+          divisions: 10,
           label: speed.toStringAsFixed(2),
           onChanged: onChanged,
         ),

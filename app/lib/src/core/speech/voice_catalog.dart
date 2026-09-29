@@ -118,13 +118,18 @@ const List<VoiceInfo> kVoices = [
 ];
 
 /// Slowest the speech slider goes. Below this the model starts dropping words.
-const double kMinSpeechSpeed = 0.6;
+const double kMinSpeechSpeed = 0.5;
 
 /// Fastest the speech slider goes.
-const double kMaxSpeechSpeed = 2.0;
+///
+/// 1.0 is already the model's own natural rate and the top of its comfortable
+/// range — measured by ear as "super fast" — so the slider stops there rather
+/// than pushing into territory where the model starts swallowing syllables.
+const double kMaxSpeechSpeed = 1.0;
 
-/// The natural rate, and the one the "reset" affordance returns to.
-const double kDefaultSpeechSpeed = 1.0;
+/// The rate a fresh install speaks at: a touch under natural, which is where
+/// Japanese is easiest to follow for a learner. Also what the reset returns to.
+const double kDefaultSpeechSpeed = 0.9;
 
 /// Keeps a stored or dragged speed inside the slider's range.
 ///

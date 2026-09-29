@@ -13,6 +13,7 @@
 // Usage:
 //   dart run tool/voice_probe.dart --out /tmp/kotoba-voices
 //   dart run tool/voice_probe.dart --out /tmp/kotoba-voices --text "..."
+//   dart run tool/voice_probe.dart --out assets/voice_previews --speed 0.9
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -62,12 +63,12 @@ int _bankCount(String path) {
   return ByteData.sublistView(bytes).getInt32(0, Endian.little);
 }
 
-Float32List _say(OfflineTts tts, String text, int sid) {
+Float32List _say(OfflineTts tts, String text, int sid, double speed) {
   final audio = tts.generateWithConfig(
     text: text,
     config: OfflineTtsGenerationConfig(
       sid: sid,
-      speed: 1.0,
+      speed: speed,
       numSteps: 8,
       extra: _extra,
     ),
@@ -85,6 +86,7 @@ Future<int> main(List<String> argv) async {
 
   final outDir = arg('out', '/tmp/kotoba-voices');
   final text = arg('text', _defaultText);
+  final speed = double.parse(arg('speed', '1.0'));
   final bank = arg('bank', p.join(_modelDir, 'voice.bin'));
   final pristine = p.join(_modelDir, 'voice.bin');
 
@@ -95,6 +97,7 @@ Future<int> main(List<String> argv) async {
   }
   stdout.writeln('bank : $bank ($count voices)');
   stdout.writeln('text : «$text»');
+  stdout.writeln('speed: $speed');
   stdout.writeln('');
 
   final out = Directory(outDir);
@@ -115,7 +118,7 @@ Future<int> main(List<String> argv) async {
   final energies = <double>[];
   for (var sid = 0; sid < count; sid++) {
     final t = Stopwatch()..start();
-    final samples = _say(tts, text, sid);
+    final samples = _say(tts, text, sid, speed);
     final ms = t.elapsedMilliseconds;
     final secs = samples.length / tts.sampleRate;
     // A silent/garbage voice still returns samples, so measure actual energy:
@@ -144,8 +147,8 @@ Future<int> main(List<String> argv) async {
   var verified = false;
   if (File(pristine).existsSync()) {
     final ref = _build(pristine);
-    final a = _say(ref, text, 0);
-    final b = _say(tts, text, 0);
+    final a = _say(ref, text, 0, speed);
+    final b = _say(tts, text, 0, speed);
     ref.free();
     if (a.length != b.length) {
       stdout.writeln('HEADER CHECK: FAIL (length ${a.length} vs ${b.length})');

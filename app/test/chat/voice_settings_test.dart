@@ -13,7 +13,28 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/speech/voice_bank.dart';
 import 'package:kotoba/src/core/speech/voice_catalog.dart';
+import 'package:kotoba/src/features/chat/voice_preview.dart';
 import 'package:kotoba/src/features/chat/voice_settings_page.dart';
+
+/// Stands in for the real player so tests never touch the audio plugin.
+class FakePreviewPlayer extends VoicePreviewPlayer {
+  final toggled = <int>[];
+
+  @override
+  int? playing;
+
+  @override
+  Future<void> toggle(int voiceId) async {
+    toggled.add(voiceId);
+    playing = toggled.length.isOdd ? voiceId : null;
+  }
+
+  @override
+  Future<void> stop() async => playing = null;
+
+  @override
+  Future<void> dispose() async {}
+}
 
 void main() {
   group('the catalog', () {
@@ -61,7 +82,15 @@ void main() {
       expect(clampSpeechSpeed(kMinSpeechSpeed), kMinSpeechSpeed);
       expect(clampSpeechSpeed(kDefaultSpeechSpeed), kDefaultSpeechSpeed);
       expect(clampSpeechSpeed(kMaxSpeechSpeed), kMaxSpeechSpeed);
-      expect(clampSpeechSpeed(1.4), 1.4);
+      expect(clampSpeechSpeed(0.75), 0.75);
+    });
+
+    test('a speed from the OLD wide range is pulled down to the cap', () {
+      // The range was 0.6-2.0; config.json can still hold one of those, and 2.0
+      // is exactly the "super fast" the range was narrowed to avoid.
+      expect(clampSpeechSpeed(1.4), kMaxSpeechSpeed);
+      expect(clampSpeechSpeed(2.0), kMaxSpeechSpeed);
+      expect(clampSpeechSpeed(0.1), kMinSpeechSpeed);
     });
 
     test('clamps below and above the range', () {
@@ -80,6 +109,14 @@ void main() {
       expect(kMinSpeechSpeed, lessThan(kDefaultSpeechSpeed));
       expect(kDefaultSpeechSpeed, lessThan(kMaxSpeechSpeed));
     });
+
+    test('1.0 is the ceiling: the model is already too fast there', () {
+      // Measured by ear, so it is pinned: 1.0 is the top of the slider and the
+      // default sits just under it.
+      expect(kMaxSpeechSpeed, 1.0);
+      expect(kDefaultSpeechSpeed, 0.9);
+      expect(kMinSpeechSpeed, 0.5);
+    });
   });
 
   group('VoiceSettingsPage', () {
@@ -89,6 +126,7 @@ void main() {
       int? voiceCount,
       void Function(int)? onVoice,
       void Function(double)? onSpeed,
+      VoicePreviewPlayer Function()? playerFactory,
     }) =>
         MaterialApp(
           home: VoiceSettingsPage(
@@ -97,6 +135,7 @@ void main() {
             voiceCount: voiceCount,
             onVoiceChanged: onVoice ?? (_) {},
             onSpeedChanged: onSpeed ?? (_) {},
+            playerFactory: playerFactory,
           ),
         );
 
@@ -177,39 +216,135 @@ void main() {
           findsNWidgets(2));
     });
 
-    testWidgets('shows the speed and a reset to 1.00', (tester) async {
+    testWidgets('shows the speed and a reset to the default', (tester) async {
       tallSurface(tester);
-      await tester.pumpWidget(wrap(speed: 1.0));
+      await tester.pumpWidget(wrap(speed: kDefaultSpeechSpeed));
 
-      expect(find.text('1.00'), findsOneWidget);
+      expect(find.text(kDefaultSpeechSpeed.toStringAsFixed(2)),
+          findsOneWidget);
       // At the default the reset is disabled — nothing to undo.
       final btn = tester.widget<TextButton>(
           find.byKey(const ValueKey('speed-reset')));
       expect(btn.onPressed, isNull);
     });
 
+    testWidgets('the slider sits ABOVE the voice list', (tester) async {
+      tallSurface(tester);
+      await tester.pumpWidget(wrap());
+
+      // Position, not just presence: speed is the control to reach first.
+      final slider =
+          tester.getTopLeft(find.byKey(const ValueKey('speed-slider')));
+      final firstVoice =
+          tester.getTopLeft(find.byKey(const ValueKey('voice-0')));
+      expect(slider.dy, lessThan(firstVoice.dy));
+      expect(find.text('SPEED'), findsOneWidget);
+    });
+
+    testWidgets('the slider spans 0.5 to 1.0 only', (tester) async {
+      tallSurface(tester);
+      await tester.pumpWidget(wrap());
+
+      final slider =
+          tester.widget<Slider>(find.byKey(const ValueKey('speed-slider')));
+      expect(slider.min, 0.5);
+      expect(slider.max, 1.0);
+      // A tenth per stop: 0.5, 0.6 ... 1.0.
+      expect(slider.divisions, 10);
+    });
+
     testWidgets('dragging the slider reports a new speed', (tester) async {
       tallSurface(tester);
       final speeds = <double>[];
       await tester.pumpWidget(wrap(onSpeed: speeds.add));
+      final before =
+          tester.widget<Slider>(find.byKey(const ValueKey('speed-slider'))).value;
 
       await tester.drag(find.byKey(const ValueKey('speed-slider')),
-          const Offset(200, 0));
+          const Offset(60, 0));
       await tester.pump();
 
-      expect(speeds, isNotEmpty);
-      expect(speeds.last, greaterThan(kDefaultSpeechSpeed));
+      expect(speeds, isNotEmpty, reason: 'the drag reported nothing');
+      // Whatever the gesture resolved to, it must be a legal value and the
+      // slider must HOLD it rather than reverting.
+      final after =
+          tester.widget<Slider>(find.byKey(const ValueKey('speed-slider'))).value;
+      expect(after, isNot(before));
+      expect(after, inInclusiveRange(kMinSpeechSpeed, kMaxSpeechSpeed));
+      expect(after, speeds.last);
     });
 
-    testWidgets('the reset button returns to exactly 1.00', (tester) async {
+    testWidgets('the reset button returns to the default', (tester) async {
       tallSurface(tester);
       final speeds = <double>[];
+      // A value from the OLD range: must clamp, not crash or reset silently.
       await tester.pumpWidget(wrap(speed: 1.75, onSpeed: speeds.add));
 
       await tester.tap(find.byKey(const ValueKey('speed-reset')));
       await tester.pump();
 
       expect(speeds, [kDefaultSpeechSpeed]);
+    });
+
+    testWidgets('play buttons are hidden without a player', (tester) async {
+      tallSurface(tester);
+      await tester.pumpWidget(wrap());
+      // No playerFactory -> no audio plugin needed, and no dead controls.
+      expect(find.byIcon(Icons.play_circle_outline_rounded), findsNothing);
+    });
+
+    testWidgets('every voice gets a play button when a player is supplied',
+        (tester) async {
+      tallSurface(tester);
+      await tester.pumpWidget(wrap(playerFactory: FakePreviewPlayer.new));
+      for (final v in kVoices) {
+        expect(find.byKey(ValueKey('preview-${v.id}')), findsOneWidget,
+            reason: '${v.name} has no preview button');
+      }
+      expect(find.byIcon(Icons.play_circle_outline_rounded),
+          findsNWidgets(kVoices.length));
+    });
+
+    testWidgets('tapping a play button auditions that voice, not another',
+        (tester) async {
+      tallSurface(tester);
+      final player = FakePreviewPlayer();
+      await tester.pumpWidget(wrap(playerFactory: () => player));
+
+      await tester.tap(find.byKey(const ValueKey('preview-5')));
+      await tester.pump();
+      expect(player.toggled, [5]);
+
+      // The row it played is now a stop button, the others still play.
+      expect(find.byIcon(Icons.stop_circle_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.play_circle_outline_rounded),
+          findsNWidgets(kVoices.length - 1));
+    });
+
+    testWidgets('auditioning does NOT change the selected voice',
+        (tester) async {
+      tallSurface(tester);
+      await tester.pumpWidget(
+          wrap(voiceId: 0, playerFactory: FakePreviewPlayer.new));
+
+      await tester.tap(find.byKey(const ValueKey('preview-7')));
+      await tester.pump();
+
+      // Picking a voice by ear means hearing the ones you did not pick.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('voice-0')),
+          matching: find.byIcon(Icons.radio_button_checked_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('voice-7')),
+          matching: find.byIcon(Icons.radio_button_unchecked_rounded),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('an out-of-range speed does not crash the page', (tester) async {

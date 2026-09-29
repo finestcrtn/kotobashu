@@ -30,7 +30,7 @@ class _Host extends StatefulWidget {
 
 class _HostState extends State<_Host> {
   int voiceId = 0;
-  double speed = 1.0;
+  double speed = kDefaultSpeechSpeed;
   final appliedVoices = <int>[];
   final appliedSpeeds = <double>[];
 
@@ -142,7 +142,7 @@ void main() {
     await openPage(tester);
 
     await tester.drag(
-        find.byKey(const ValueKey('speed-slider')), const Offset(120, 0));
+        find.byKey(const ValueKey('speed-slider')), const Offset(-120, 0));
     await tester.pump();
     expect(
       tester.widget<Slider>(find.byKey(const ValueKey('speed-slider'))).value,
@@ -157,7 +157,7 @@ void main() {
       kDefaultSpeechSpeed,
     );
     // …and the readout follows it.
-    expect(find.text('1.00'), findsOneWidget);
+    expect(find.text(kDefaultSpeechSpeed.toStringAsFixed(2)), findsOneWidget);
   });
 
   testWidgets('the change is reported to the host so it can persist it',
@@ -167,6 +167,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('voice-3')));
     await tester.pump();
     // The host's own label reflects the change, proving the callback fired.
-    expect(find.text('host voice=3 speed=1.0'), findsOneWidget);
+    expect(find.text('host voice=3 speed=${kDefaultSpeechSpeed}'), findsOneWidget);
   });
 }

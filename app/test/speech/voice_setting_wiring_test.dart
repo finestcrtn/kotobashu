@@ -27,7 +27,7 @@ void main() {
     test('speed survives a JSON round trip as a number', () {
       // config.json stores it; a String there would make `(cfg['ttsSpeed'] as
       // num)` throw on the next launch.
-      for (final v in [0.6, 1.0, 1.37, 2.0]) {
+      for (final v in [0.5, 0.9, 0.93, 1.0]) {
         final json = <String, dynamic>{'ttsSpeed': v};
         final back = json['ttsSpeed'];
         expect(back, isA<num>());
@@ -37,10 +37,12 @@ void main() {
 
     test('a hand-edited absurd value is clamped on load', () {
       // Someone editing config.json must not be able to hand the model a value
-      // it rejects, or freeze the voice at 500x.
+      // it rejects, or freeze the voice at 500x. A value from the OLD 0.6-2.0
+      // range is the realistic case and must land on the new cap.
       expect(clampSpeechSpeed(0), kMinSpeechSpeed);
       expect(clampSpeechSpeed(-1), kMinSpeechSpeed);
       expect(clampSpeechSpeed(1000), kMaxSpeechSpeed);
+      expect(clampSpeechSpeed(2.0), kMaxSpeechSpeed);
       expect(clampSpeechSpeed(double.nan), kDefaultSpeechSpeed);
     });
   });

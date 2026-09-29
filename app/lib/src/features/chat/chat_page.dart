@@ -57,6 +57,7 @@ import 'reply_subtitle.dart';
 import 'sentence_split.dart';
 import 'speak_button.dart';
 import 'suggested_replies.dart';
+import 'voice_preview.dart';
 import 'voice_settings_page.dart';
 import 'user_turn_card.dart';
 
@@ -537,6 +538,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
           voiceId: _voiceId,
           speed: _speechSpeed,
           voiceCount: _speech.voiceCount,
+          playerFactory: VoicePreviewPlayer.new,
+          // Auditioning over a live reply would be two voices at once.
+          onBeforePreview: _speech.stopPlayback,
           onVoiceChanged: (id) {
             _voiceId = _speech.setVoice(id);
             unawaited(_writeConfig(voiceId: _voiceId));
