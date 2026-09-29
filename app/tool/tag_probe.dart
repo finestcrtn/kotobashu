@@ -5,35 +5,70 @@
 // straight from this file into `generateWithConfig`, so whatever the model makes
 // of `<sigh>` is the model's doing, not the app's.
 //
-// The judgement is by ear, so the harness is built to make listening easy
-// rather than to produce a single verdict. For every tag it renders three
-// versions of the SAME sentence:
+// ---------------------------------------------------------------------------
+// WHAT THE DOCS SAY (checked, not guessed)
+// ---------------------------------------------------------------------------
+// There is NO switch to turn tags on. The tags are not a feature flag, not a
+// config key in tts.json (grepped: no mention of laugh/breath/sigh/tag in the
+// shipped tts.json), and not a special-token list. They are ordinary characters
+// fed to a char-level text encoder, and whether the model does anything with
+// them is a property of the weights.
 //
-//   A_<tag>_<name>   the sentence with <sigh> in it
-//   B_word_<name>    the sentence with the literal word "sigh" in it
-//   C_none_<name>    the sentence with nothing in it
+// The Supertone org itself (huggingface.co/Supertone/supertonic-3/discussions/6,
+// juheon2, 11 May) says so directly:
 //
-// A single tagged render cannot distinguish the three interesting outcomes. The
-// word version is what makes them separable:
+//   "We added tags such as <laugh>, <breath>, and <sigh> ... the tagged data is
+//    currently available mostly for Korean, English, and Japanese ... the
+//    consistency of the labels is not yet as strong as we would like. Because of
+//    that, the model may sometimes ignore the tag ... This is a known limitation
+//    of the current Supertonic 3 release."
 //
-//   A sounds like B  -> the tag is being SPOKEN as a word. The failure mode
-//                       that matters, and the one a prompt change cannot fix.
-//   A sounds like C  -> the tag is silently DROPPED. A prompt or a cleaner
-//                       change might be able to help, by getting the model to
-//                       actually emit the token it was given.
-//   A is neither    -> the tag is PERFORMED. Then it is worth keeping, and the
-//                       master prompt and cleanSpeechText both need to stop
-//                       destroying it.
+// Three things they say help:
+//   1. tags work better in ko / en / ja
+//   2. tags work better at the BEGINNING or END of a sentence
+//   3. repeating a tag 2-3 times makes the expression more likely
 //
-// `<clear-throat>` and `<throatclear>` are two spellings of the same idea, on
-// purpose. If one works and the other does not, the model is matching an exact
-// token rather than a general notion of a throat-clearing sound, and the
-// spelling in use has to match the model's training data exactly.
+// Only THREE tags were ever claimed to be trained: <laugh>, <breath>, <sigh>.
+// The README advertises "10 expression tags" but lists only those three, and
+// GitHub issue #155 exists precisely because nobody could find the other seven.
+// They should not be trusted.
+//
+// ---------------------------------------------------------------------------
+// WHY THE FIRST TEST OF OURS FOUND NOTHING (and why that was our fault)
+// ---------------------------------------------------------------------------
+// The first version of this harness used 11 tags, each ONCE, each in the MIDDLE
+// of a sentence. That is the single worst configuration: a tag the model may not
+// know, repeated once, in the position the vendor says is worst. Result: A == C
+// for every tag, i.e. the tags did nothing at all. That result was correct and
+// it said nothing about the tags that actually work.
+//
+// `--mode sweep` keeps that experiment, because "the obvious approach does
+// nothing" is a useful result. `--mode protocol` (the default) runs the
+// configuration the community report found works, on the community's own test
+// sentences so the numbers are directly comparable to the published report.
+//
+// ---------------------------------------------------------------------------
+// DURATION IS A REAL SIGNAL HERE, and I was wrong to dismiss it earlier
+// ---------------------------------------------------------------------------
+// In the first sweep, A and C differed by ~0.15 s, which I called noise and
+// discarded. That was right for THAT test, but the community report shows the
+// effect is ~+0.35 s per tag occurrence, and a LINEAR ramp with repeat count:
+//
+//   <laugh>  control 2.17s | start x1 2.58 | x2 2.90 | x3 3.22
+//   <sigh>   control 2.63s | start x1 3.00 | x2 3.27 | x3 3.58
+//
+// So a flat line across x1/x2/x3 means "ignored", and a rising line means the tag
+// is reaching the model. Duration cannot tell you whether the tag was PERFORMED
+// or SPOKEN ALOUD -- both add time -- but it does separate "did anything" from
+// "nothing happened", for free, before anyone listens.
 //
 // Usage:
-//   dart run tool/tag_probe.dart --out /tmp/tag-test
-//   dart run tool/tag_probe.dart --out /tmp/tag-test --sid 0,6
-//   dart run tool/tag_probe.dart --out /tmp/tag-test --text "hello <laugh> bye"
+//   dart run tool/tag_probe.dart                       # protocol, all 3 voices
+//   dart run tool/tag_probe.dart --mode sweep          # the original 11-tag test
+//   dart run tool/tag_probe.dart --tags sigh,laugh     # protocol, just those
+//   dart run tool/tag_probe.dart --sweep-tags yawn,groan
+//   dart run tool/tag_probe.dart --sid 0 --out /tmp/x
+//   dart run tool/tag_probe.dart --text "hi <laugh> there" --sweep-tags laugh
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -42,21 +77,16 @@ import 'package:sherpa_onnx/sherpa_onnx.dart';
 
 import 'package:kotoba/src/core/speech/wav.dart';
 
-/// The script, verbatim. Kept as one literal, not assembled, so what is sent is
-/// exactly what is written.
+/// The script from the first sweep, kept verbatim. The configuration the docs
+/// describe as worst, so it stays as a control on itself.
 const _script = '''Let's see, where did I put that file? <clear-throat> Wow, this manual is incredibly dry. <yawn> Sorry, I barely got any sleep last night. <sigh> Anyway, back to business. <breath>
 
 If we add these two columns together, the total is... <hmm> No, that can't be right. <sniff> Oh great, I think this cold weather is finally getting to me. <cough> Excuse me. <sneeze> Bless me, I guess!
 
 <groan> Wait, do I seriously have to redo this whole project from scratch? No way, this is just ridiculous! <laugh> Alright <throatclear> let's just get it done.''';
 
-/// Each tag, a sentence that gives it something to act on, and how the tag's
-/// name would be SPOKEN if the model were reading it out as a word.
-///
-/// The middle field is not a guess: `<clear-throat>` said aloud is "clear
-/// throat", and if the model is reading the tag as text that is exactly the
-/// noise to listen for.
-const _perTag = <String, (String sentence, String spoken)>{
+/// The sweep's tag -> (sentence, how the name would be spoken aloud).
+const _sweepTags = <String, (String sentence, String spoken)>{
   'clear-throat': (
     "Let's see, where did I put that file? <clear-throat> Wow, this manual is incredibly dry.",
     'clear throat',
@@ -103,14 +133,15 @@ const _perTag = <String, (String sentence, String spoken)>{
   ),
 };
 
-/// The same words with every tag deleted — the control for [ _script ].
-final _control = _script.replaceAll(RegExp(r'<[^>]*>'), ' ');
-
-/// A tag-free line of comparable length, for reference.
-const _plain = "Let's see, where did I put that file? Wow, this manual is incredibly dry. "
-    "Sorry, I barely got any sleep last night. Anyway, back to business. "
-    "If we add these two columns together, the total is... No, that can't be right. "
-    "Oh great, I think this cold weather is finally getting to me. Excuse me. Bless me, I guess!";
+/// The ONLY three tags Supertone ever confirmed having training data for.
+///
+/// The test sentences are the community report's own, so a result here can be
+/// compared against its published numbers rather than taken on trust.
+const _protocolTags = <String, String>{
+  'laugh': 'That joke was actually funny.',
+  'breath': 'I finally made it to the top of the mountain.',
+  'sigh': 'Another meeting added to my calendar.',
+};
 
 /// The shipped generation knobs, so what is heard is what the app would produce.
 const _extra = {
@@ -161,7 +192,6 @@ Float32List _say(
   return audio.samples;
 }
 
-/// RMS, as a cheap "did it produce audio at all" check.
 double _rms(Float32List s) {
   if (s.isEmpty) return 0;
   var sum = 0.0;
@@ -179,6 +209,7 @@ Future<int> main(List<String> argv) async {
     return fallback;
   }
 
+  final mode = arg('mode', 'protocol');
   final outDir = arg('out', '/tmp/tag-test');
   final sids = arg('sid', '0')
       .split(',')
@@ -187,29 +218,29 @@ Future<int> main(List<String> argv) async {
   final lang = arg('lang', 'en');
   final text = arg('text', '');
 
+  // A lang the vendor says the tagged data actually covers. en is in the list;
+  // this just makes the choice explicit and lets it be varied deliberately.
+  final wanted = arg('tags', _protocolTags.keys.join(',')).split(',')
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+  final sweepWanted = arg('sweep-tags', _sweepTags.keys.join(',')).split(',')
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+
   final out = Directory(outDir);
   if (out.existsSync()) await out.delete(recursive: true);
   await out.create(recursive: true);
+  final listen = Directory(p.join(outDir, 'listen'));
+  await listen.create(recursive: true);
 
-  // --- prove nothing upstream ate the tags --------------------------------
-  final script = text.isEmpty ? _script : text;
-  final tagCount = RegExp(r'<[^>]*>').allMatches(script).length;
-  // RegExp, not String.allMatches: the latter searches for the LITERAL string
-  // '<>' and would report 0, which looks like "the tags were stripped" when in
-  // fact the check itself is wrong.
-  final brackets = RegExp('[<>]').allMatches(script).length;
-  stdout.writeln('text length : ${script.length} chars');
-  stdout.writeln('tags found  : $tagCount');
-  stdout.writeln('< and >     : $brackets  (expect ${tagCount * 2})');
-  if (brackets != tagCount * 2) {
-    stderr.writeln('WARNING: unbalanced or unexpected brackets — check the input');
-  }
+  stdout.writeln('mode        : $mode');
   stdout.writeln('lang        : $lang');
+  stdout.writeln('voice sid(s): ${sids.join(", ")}');
   stdout.writeln('');
-  stdout.writeln('NOTHING strips these tags in this harness: the text goes');
-  stdout.writeln('straight into generateWithConfig, with no master prompt and no');
-  stdout.writeln('cleanSpeechText. If a tag is spoken as a word, that is the');
-  stdout.writeln('model, not the app.');
+  stdout.writeln('NOTHING strips tags in this harness: text goes straight into');
+  stdout.writeln('generateWithConfig. No master prompt, no cleanSpeechText.');
   stdout.writeln('');
 
   initBindings();
@@ -218,79 +249,186 @@ Future<int> main(List<String> argv) async {
   stdout.writeln('sample rate: ${tts.sampleRate}');
   stdout.writeln('');
 
-  // Every file written, so the folder explains itself without this tool.
   final manifest = StringBuffer();
-  manifest.writeln('Supertonic tag test — $outDir');
-  manifest.writeln('voice sid(s): ${sids.join(", ")}   lang: $lang');
-  manifest.writeln('');
-  manifest.writeln('THE TEST: for each tag, listen to A, B and C in order.');
-  manifest.writeln('  A = the sentence with <tag> in it');
-  manifest.writeln('  B = the sentence with the word "x" spoken instead');
-  manifest.writeln('  C = the sentence with nothing in it');
-  manifest.writeln('');
-  manifest.writeln('  A == B  ->  the tag is read out as a word');
-  manifest.writeln('  A == C  ->  the tag is silently dropped');
-  manifest.writeln('  A unlike both  ->  the tag is actually performed');
+  manifest.writeln('Supertonic tag test — $outDir   (mode: $mode)');
+  manifest.writeln('lang: $lang   voice sid(s): ${sids.join(", ")}');
   manifest.writeln('');
 
-  void record(String file, Float32List samples) {
-    final secs = samples.length / tts.sampleRate;
-    final r = _rms(samples);
-    stdout.writeln('  ${file.padRight(24)}'
-        '${secs.toStringAsFixed(2)}s  rms=${r.toStringAsFixed(4)}');
-    manifest.writeln('  ${file.padRight(24)}'
-        '${secs.toStringAsFixed(2)}s');
-  }
+  /// name -> seconds, for the duration table.
+  final durations = <String, double>{};
 
-  Future<void> write(String file, Float32List samples) async {
-    await File(p.join(outDir, '$file.wav'))
+  Future<void> render(String name, String body, {required int maxLen}) async {
+    final samples =
+        _say(tts, body, sids.first, lang: lang, maxLen: maxLen);
+    await File(p.join(outDir, '$name.wav'))
         .writeAsBytes(encodeWav(samples, tts.sampleRate));
-    record(file, samples);
+    final secs = samples.length / tts.sampleRate;
+    durations[name] = secs;
+    final r = _rms(samples);
+    stdout.writeln('  ${name.padRight(30)}'
+        '${secs.toStringAsFixed(2)}s  rms=${r.toStringAsFixed(4)}');
   }
 
   for (final sid in sids) {
     stdout.writeln('=== voice sid=$sid ===');
-    // Raised so the script is ONE utterance. The default is 300 characters for
-    // English, which would chop the script mid-tag and make a tag's failure
-    // ambiguous.
-    const maxLen = 4000;
+    if (mode == 'protocol') {
+      for (final tag in wanted) {
+        final sentence = _protocolTags[tag];
+        if (sentence == null) {
+          stderr.writeln('! unknown tag "$tag" — the only three with training '
+              'data are ${_protocolTags.keys.join(", ")}');
+          continue;
+        }
+        stdout.writeln('--- <$tag> ---');
+        final ctl = '${sid}_${tag}_control';
+        await render(ctl, sentence, maxLen: 1000);
+        // Start and end, one/two/three times, exactly the matrix the community
+        // report swept. Middle-of-sentence is omitted: it is the position
+        // everyone reports as worst, and the first sweep already measured it.
+        for (final where in ['start', 'end']) {
+          for (final n in [1, 2, 3]) {
+            final t = List.filled(n, '<$tag>').join(' ');
+            final body =
+                where == 'start' ? '$t $sentence' : '$sentence $t';
+            await render('${sid}_${tag}_${where}x$n', body, maxLen: 1000);
+          }
+        }
+      }
+    } else {
+      final script = text.isEmpty ? _script : text;
+      final tagCount = RegExp(r'<[^>]*>').allMatches(script).length;
+      // RegExp, not String.allMatches: the latter searches for the LITERAL
+      // string '<>' and would report 0, which reads as "the tags were stripped"
+      // when in fact the check itself is wrong.
+      final brackets = RegExp('[<>]').allMatches(script).length;
+      stdout.writeln('tags in script: $tagCount   brackets: $brackets'
+          ' (expect ${tagCount * 2})');
+      if (brackets != tagCount * 2) {
+        stderr.writeln('WARNING: unbalanced or unexpected brackets');
+      }
+      stdout.writeln('');
 
-    // The whole-script pair: identical words, tags present vs removed.
-    await write('${sid}_A_full', _say(tts, script, sid, lang: lang, maxLen: maxLen));
-    await write('${sid}_B_full_control',
-        _say(tts, _control, sid, lang: lang, maxLen: maxLen));
-    await write('${sid}_C_full_plain',
-        _say(tts, _plain, sid, lang: lang, maxLen: maxLen));
+      await render('${sid}_A_full', script, maxLen: 4000);
+      await render('${sid}_B_full_control',
+          script.replaceAll(RegExp(r'<[^>]*>'), ' '), maxLen: 4000);
 
-    for (final entry in _perTag.entries) {
-      final (sentence, spoken) = entry.value;
-      final tag = '<${entry.key}>';
-      stdout.writeln('  --- ${entry.key} ---');
-      // A: the tag as written.
-      await write('${sid}_A_tag_${entry.key}',
-          _say(tts, sentence, sid, lang: lang, maxLen: 1000));
-      // B: the same slot filled with the words the tag spells.
-      await write('${sid}_B_word_${entry.key}',
-          _say(tts, sentence.replaceAll(tag, spoken), sid,
-              lang: lang, maxLen: 1000));
-      // C: the same slot left empty.
-      await write('${sid}_C_none_${entry.key}',
-          _say(tts, sentence.replaceAll(tag, '.'), sid,
-              lang: lang, maxLen: 1000));
-      manifest.writeln('');
-      manifest.writeln('<${entry.key}>');
-      manifest.writeln('  sentence: $sentence');
-      manifest.writeln('  B says the word(s) "$spoken" instead');
+      for (final tag in sweepWanted) {
+        final e = _sweepTags[tag];
+        if (e == null) {
+          stderr.writeln('! unknown sweep tag "$tag"');
+          continue;
+        }
+        final (sentence, spoken) = e;
+        stdout.writeln('--- <$tag> ---');
+        await render('${sid}_A_tag_$tag', sentence, maxLen: 1000);
+        await render('${sid}_B_word_$tag',
+            sentence.replaceAll('<$tag>', spoken), maxLen: 1000);
+        await render('${sid}_C_none_$tag',
+            sentence.replaceAll('<$tag>', '.'), maxLen: 1000);
+      }
     }
     stdout.writeln('');
   }
 
+  // ---- the duration table, which is the part that needs no ear -------------
+  if (mode == 'protocol') {
+    stdout.writeln('=== duration vs repeat count (delta from control) ===');
+    manifest.writeln('DURATION vs REPEAT COUNT — delta from that tag\'s control');
+    manifest.writeln('A rising line means the tag reaches the model.');
+    manifest.writeln('A flat line means it is ignored entirely.');
+    manifest.writeln('');
+    for (final sid in sids) {
+      for (final tag in wanted) {
+        if (!_protocolTags.containsKey(tag)) continue;
+        final base = durations['${sid}_${tag}_control'];
+        if (base == null) continue;
+        stdout.writeln('  sid$sid <$tag>  control ${base.toStringAsFixed(2)}s');
+        manifest.writeln("sid$sid <$tag>  control ${base.toStringAsFixed(2)}s");
+        for (final where in ['start', 'end']) {
+          final parts = <String>[];
+          for (final n in [1, 2, 3]) {
+            final s = durations['${sid}_${tag}_${where}x$n'];
+            if (s == null) continue;
+            final d = s - base;
+            parts.add('x$n ${d >= 0 ? "+" : ""}${d.toStringAsFixed(2)}');
+            stdout.writeln('      ${'$where x$n'.padRight(12)}'
+                '${s.toStringAsFixed(2)}s  (${d >= 0 ? "+" : ""}'
+                '${d.toStringAsFixed(2)})');
+          }
+          manifest.writeln('    ${(where).padRight(10)}${parts.join("   ")}');
+        }
+      }
+    }
+    stdout.writeln('');
+  }
+
+  // ---- joined listening files, so nobody has to shuffle 19 wavs -----------
+  stdout.writeln('=== building joined listening files ===');
+  final ffmpeg = Process.runSync('which', ['ffmpeg']);
+  if (ffmpeg.exitCode == 0) {
+    await File(p.join(outDir, '_gap.wav')).writeAsBytes(
+        encodeWav(Float32List((tts.sampleRate * 1.2).round()), tts.sampleRate),
+    );
+    /// [names] are wav basenames, or the literal `_gap` for a pause.
+    Future<void> join(String outName, List<String> names) async {
+      // The concat demuxer resolves each `file` line RELATIVE TO THE LIST FILE'S
+      // OWN DIRECTORY, so the list is written into outDir (next to the wavs it
+      // names) and every entry is a bare basename. Getting this wrong produces
+      // `listen/listen/_gap.wav` and then a silently missing output.
+      final list = File(p.join(outDir, '_list.txt'));
+      final sb = StringBuffer();
+      for (final n in names) {
+        sb.writeln("file '${n == '_gap' ? '_gap.wav' : '$n.wav'}'");
+      }
+      await list.writeAsString(sb.toString());
+      final r = await Process.run('ffmpeg', [
+        '-y', '-v', 'error', '-f', 'concat', '-safe', '0',
+        '-i', list.path, '-c', 'copy', p.join(listen.path, outName),
+      ]);
+      if (r.exitCode != 0) {
+        stderr.writeln('! ffmpeg failed for $outName: ${r.stderr}');
+        return;
+      }
+      if (!File(p.join(listen.path, outName)).existsSync()) {
+        stderr.writeln('! ffmpeg reported success but $outName is missing');
+      }
+    }
+
+    if (mode == 'protocol') {
+      for (final tag in wanted) {
+        if (!_protocolTags.containsKey(tag)) continue;
+        final parts = <String>['_gap', '${sids.first}_${tag}_control'];
+        for (final where in ['start', 'end']) {
+          for (final n in [1, 2, 3]) {
+            parts..add('_gap')..add('${sids.first}_${tag}_${where}x$n');
+          }
+        }
+        await join('PLAY_$tag.wav', parts);
+        stdout.writeln("  listen/PLAY_$tag.wav  "
+            '(control, then start x1 x2 x3, then end x1 x2 x3)');
+      }
+    } else {
+      await join('PLAY_full.wav', ['_gap', '${sids.first}_A_full', '_gap',
+        '${sids.first}_B_full_control']);
+      for (final tag in sweepWanted) {
+        if (!_sweepTags.containsKey(tag)) continue;
+        await join('PLAY_tag_$tag.wav', [
+          '_gap', '${sids.first}_A_tag_$tag', '_gap',
+          '${sids.first}_B_word_$tag', '_gap',
+          '${sids.first}_C_none_$tag',
+        ]);
+      }
+    }
+    await File(p.join(outDir, "_list.txt")).delete();
+    await File(p.join(outDir, '_gap.wav')).delete();
+  } else {
+    stdout.writeln('  ffmpeg not found — no joined files, individual wavs only');
+  }
+
   tts.free();
-  await File(p.join(outDir, 'MANIFEST.txt')).writeAsString(manifest.toString());
-  stdout.writeln('wrote ${sids.length * (3 + _perTag.length * 3)} wavs + MANIFEST.txt to $outDir');
+  await File(p.join(listen.path, 'MANIFEST.txt'))
+      .writeAsString(manifest.toString());
   stdout.writeln('');
-  stdout.writeln('Start here: the three *_A_full / _B_full_control / _C_full_plain');
-  stdout.writeln('files for the whole script, then any *_A_tag_* against its');
-  stdout.writeln('own _B_word_* and _C_none_* pair.');
+  stdout.writeln('wav files + listen/ in $outDir');
   return 0;
 }
