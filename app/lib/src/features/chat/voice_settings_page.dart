@@ -8,7 +8,18 @@ import '../../core/speech/voice_catalog.dart';
 /// immediately — a voice is a bank index (`sid`) and a rate is a multiplier the
 /// model applies to its own predicted duration, so neither disturbs a
 /// conversation in progress or anything already saved.
-class VoiceSettingsPage extends StatelessWidget {
+///
+/// **Stateful on purpose.** The obvious version — a StatelessWidget handed
+/// `voiceId`/`speed` and calling back on change — is broken in this exact screen
+/// and was shipped broken once. The page is pushed as a route, so its widget is
+/// built once, at push time, and is NOT rebuilt when the route *underneath* it
+/// calls setState. A stateless page therefore keeps rendering the values it was
+/// constructed with forever: taps animate, the callbacks fire (the voice and
+/// config.json really do change) and then the UI snaps straight back, which
+/// reads as "the buttons don't work". The page owns the selection while it is
+/// open; the parent's job is only to supply the starting value and to persist
+/// what comes back.
+class VoiceSettingsPage extends StatefulWidget {
   const VoiceSettingsPage({
     super.key,
     required this.voiceId,
@@ -18,30 +29,58 @@ class VoiceSettingsPage extends StatelessWidget {
     this.voiceCount,
   });
 
-  /// Currently selected bank index.
+  /// Starting voice (an index into the bank).
   final int voiceId;
 
-  /// Current rate, 0.6–2.0.
+  /// Starting rate, 0.6–2.0.
   final double speed;
 
   final ValueChanged<int> onVoiceChanged;
   final ValueChanged<double> onSpeedChanged;
 
   /// How many voices the loaded bank actually has. When it is smaller than the
-  /// catalog the extra rows are hidden rather than offered, because selecting
-  /// one would be silently clamped back to the last valid voice.
+  /// catalog the extra rows are hidden rather than offered, because selecting one
+  /// would be silently clamped back to the last valid voice.
   final int? voiceCount;
 
+  @override
+  State<VoiceSettingsPage> createState() => _VoiceSettingsPageState();
+}
+
+class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
+  late int _voiceId;
+  late double _speed;
+
+  @override
+  void initState() {
+    super.initState();
+    _voiceId = widget.voiceId;
+    _speed = clampSpeechSpeed(widget.speed);
+  }
+
+  void _selectVoice(int id) {
+    if (id == _voiceId) return;
+    setState(() => _voiceId = id);
+    widget.onVoiceChanged(id);
+  }
+
+  void _setSpeed(double v) {
+    final clamped = clampSpeechSpeed(v);
+    setState(() => _speed = clamped);
+    widget.onSpeedChanged(clamped);
+  }
+
   List<VoiceInfo> get _available {
-    if (voiceCount == null) return kVoices;
-    return kVoices.where((v) => v.id < voiceCount!).toList();
+    final count = widget.voiceCount;
+    if (count == null) return kVoices;
+    return kVoices.where((v) => v.id < count).toList();
   }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final voices = _available;
-    final current = voiceById(voiceId);
+    final current = voiceById(_voiceId);
 
     return Scaffold(
       appBar: AppBar(
@@ -55,8 +94,8 @@ class VoiceSettingsPage extends StatelessWidget {
           for (final v in voices)
             _VoiceTile(
               voice: v,
-              selected: v.id == voiceId,
-              onTap: () => onVoiceChanged(v.id),
+              selected: v.id == _voiceId,
+              onTap: () => _selectVoice(v.id),
             ),
           if (current != null)
             Padding(
@@ -68,10 +107,7 @@ class VoiceSettingsPage extends StatelessWidget {
             ),
           const Divider(height: 32),
           const _SectionLabel('Speed'),
-          _SpeedControl(
-            speed: speed,
-            onChanged: onSpeedChanged,
-          ),
+          _SpeedControl(speed: _speed, onChanged: _setSpeed),
         ],
       ),
     );
@@ -205,9 +241,8 @@ class _SpeedControl extends StatelessWidget {
               // users will want to undo an experiment.
               TextButton.icon(
                 key: const ValueKey('speed-reset'),
-                onPressed: atDefault
-                    ? null
-                    : () => onChanged(kDefaultSpeechSpeed),
+                onPressed:
+                    atDefault ? null : () => onChanged(kDefaultSpeechSpeed),
                 icon: const Icon(Icons.restart_alt_rounded, size: 17),
                 label: const Text('Reset to 1.00'),
               ),
