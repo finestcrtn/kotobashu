@@ -65,6 +65,7 @@
 // Usage:
 //   dart run tool/tag_probe.dart                       # protocol, the 3 known
 //   dart run tool/tag_probe.dart --mode probe          # the 7 unproven, x2 only
+//   dart run tool/tag_probe.dart --mode solo           # one file per variant
 //   dart run tool/tag_probe.dart --mode sweep          # the original 11-tag test
 //   dart run tool/tag_probe.dart --tags sigh,laugh     # just those
 //   dart run tool/tag_probe.dart --sweep-tags yawn,groan
@@ -174,6 +175,20 @@ const _protocolTags = <String, String>{
 /// Sentences are the community report's own where it used one, so results stay
 /// comparable. Verdict tags (`sad`, `angry`, `surprise`) get sentences that give
 /// the emotion something to attach to.
+///
+/// RESULTS FROM LISTENING (sid 0, English, one seed each):
+///
+///   WORKS        `breath`  x2 at start, x2 at end (the end pair was "very strong")
+///                `laugh`   x2 at start, x2 at end
+///                `cough`   x2 at END only; the start pair did nothing
+///                `surprise`  partial — sometimes performed, sometimes read aloud
+///   DEAD         `groan` `sad` `sneeze` `throatclear` `yawn` — x2 changes nothing
+///
+/// `throatclear` is the cautionary one: it produced the LARGEST duration delta
+/// of anything measured (+1.73s, bigger than `breath`) and was still dead. The
+/// model is clearly doing something with the tag; it is just not a throat clear.
+/// That is the argument for treating the ear as the only real judge of whether a
+/// tag is performed, and the reason `solo` mode exists for anything marginal.
 const _probeTags = <String, String>{
   'cough': 'This room is so dusty.',
   'sneeze': 'Oh, I think I am coming down with something.',
@@ -266,7 +281,10 @@ Future<int> main(List<String> argv) async {
   // this just makes the choice explicit and lets it be varied deliberately.
   // `probe` defaults to the seven unproven tags; the other modes to the three
   // the vendor confirmed. --tags always wins.
-  final defaultTags = mode == 'probe' ? _probeTags.keys : _protocolTags.keys;
+  final defaultTags = switch (mode) {
+    'probe' || 'solo' => _probeTags.keys,
+    _ => _protocolTags.keys,
+  };
   final wanted = arg('tags', defaultTags.join(',')).split(',')
       .map((s) => s.trim())
       .where((s) => s.isNotEmpty)
@@ -318,7 +336,7 @@ Future<int> main(List<String> argv) async {
 
   for (final sid in sids) {
     stdout.writeln('=== voice sid=$sid ===');
-    if (mode == 'protocol' || mode == 'probe') {
+    if (mode == 'protocol' || mode == 'probe' || mode == 'solo') {
       // x1/x2/x3 is the full sweep, used to establish the winning form.
       // x2 only, because the user has already established that x2 is the only
       // form that performs a tag, and repeating that work for seven new tags
@@ -382,7 +400,7 @@ Future<int> main(List<String> argv) async {
   }
 
   // ---- the duration table, which is the part that needs no ear -------------
-  if (mode == 'protocol' || mode == 'probe') {
+  if (mode == 'protocol' || mode == 'probe' || mode == 'solo') {
     stdout.writeln('=== duration vs repeat count (delta from control) ===');
     manifest.writeln("DURATION vs REPEAT COUNT — delta from that tag's control");
     manifest.writeln('A rising line means the tag reaches the model.');
@@ -445,10 +463,45 @@ Future<int> main(List<String> argv) async {
       }
     }
 
-    if (mode == 'protocol' || mode == 'probe') {
-      final counts = mode == 'probe' ? [2] : [1, 2, 3];
+    if (mode == 'protocol' || mode == 'probe' || mode == 'solo') {
+      final counts = switch (mode) { 'probe' => [2], 'solo' => [2], _ => [1, 2, 3] };
       for (final tag in wanted) {
         if (!_knownTags.containsKey(tag)) continue;
+        // `solo` writes one file per variant and joins nothing. Judging "did it
+        // perform the tag or read it out" from a joined file is unreliable,
+        // because the boundary between two clips is not identifiable by ear —
+        // a tag spoken at the end of clip N is easy to mistake for something at
+        // the start of clip N+1. One file, one variant, no ambiguity.
+        if (mode == 'solo') {
+          final parts = <String>['${sids.first}_${tag}_control'];
+          for (final where in ['start', 'end']) {
+            for (final n in counts) {
+              parts.add('${sids.first}_${tag}_${where}x$n');
+            }
+          }
+          var copied = 0;
+          for (final part in parts) {
+            final src = File(p.join(outDir, '$part.wav'));
+            if (!src.existsSync()) {
+              // A missing source means the render above never ran for this
+              // variant. Copying blindly throws PathNotFoundException and loses
+              // every file that DID succeed, which is exactly what happened the
+              // first time solo mode was wired up.
+              stderr.writeln('! no render for $part, skipping');
+              continue;
+            }
+            // The part name is already `<sid>_<tag>_<variant>`; the tag
+            // repeats in it, so strip the leading sid and the duplicated tag
+            // rather than emitting SOLO_surprise_surprise_control.wav.
+            final label = part.split('_').skip(2).join('_');
+            await File(p.join(listen.path, '${tag}_$label.wav'))
+                .writeAsBytes(await src.readAsBytes());
+            copied++;
+          }
+          stdout.writeln('  listen/${tag}_*.wav  '
+              '($copied files, one variant each)');
+          continue;
+        }
         final parts = <String>['_gap', '${sids.first}_${tag}_control'];
         for (final where in ['start', 'end']) {
           for (final n in counts) {
@@ -475,8 +528,13 @@ Future<int> main(List<String> argv) async {
         ]);
       }
     }
-    await File(p.join(outDir, "_list.txt")).delete();
-    await File(p.join(outDir, '_gap.wav')).delete();
+    // solo mode never builds a concat list, so these may not exist. Deleting
+    // them unconditionally threw and made the run exit 255 AFTER writing every
+    // file -- a crash that looked like total failure and wasn't.
+    for (final tmp in ['_list.txt', '_gap.wav']) {
+      final f = File(p.join(outDir, tmp));
+      if (f.existsSync()) await f.delete();
+    }
   } else {
     stdout.writeln('  ffmpeg not found — no joined files, individual wavs only');
   }
