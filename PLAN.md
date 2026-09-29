@@ -655,3 +655,83 @@ If the **system prompt + reserved output** alone exceed the window (measured
 cannot help and the server rejects the request — verified: at `--ctx=1024` the
 first turn already failed with `request (1297 tokens) exceeds ... (1024)`. The
 8k default keeps a wide margin over that floor.
+
+## Phase 19 — Supertonic expression tags, injected on the speech path only
+
+**Goal**: the app's replies get real sigh/laugh/breath non-verbals, without the
+LLM ever seeing or writing a tag, and with one knob to turn them down.
+
+### What the docs actually say (checked, not assumed)
+- **No switch exists.** The tags are not a feature flag and not a config key;
+  `tts.json` contains no mention of one. They are ordinary characters into a
+  char-level text encoder, so behaviour is a property of the weights.
+- Supertone's maintainer (HF discussion 6, juheon2): only `<laugh>`, `<breath>`
+  and `<sigh>` were trained; tagged data is mostly ko/en/ja; "the model may
+  sometimes ignore the tag … This is a known limitation".
+- The README advertises 10 tags and names 3. GitHub issue #155 asks for the
+  other seven. The repo was **archived 4 Sep 2026**.
+
+### What listening established (`tool/tag_probe.dart`)
+The only form that works is **the same tag twice, at the END of a sentence**:
+- `<breath> <breath> I finally made it to the top of the mountain.` → works
+- `<breath> <breath> <breath> …` → bad (performs one, speaks the rest)
+- `… the mountain. <breath>` → read aloud as a word
+- `… the mountain. <breath> <breath>` → very strong
+
+| tag | verdict |
+|---|---|
+| `<breath>` | works, both ends |
+| `<laugh>` | works, both ends |
+| `<cough>` | works, **end only** |
+| `<surprise>` | marginal, failed re-test |
+| `<sigh>` `<groan>` `<sad>` `<sneeze>` `<throatclear>` `<yawn>` | dead at x2 |
+
+**Duration is a gate, not a verdict.** The effect is +0.35s per tag occurrence,
+linear in repeat count, so a flat line means ignored and a rising line means the
+tag reaches the model — but `<throatclear>` had the largest delta of anything
+measured (+1.73s) and still produced no throat clear. Only the ear decides.
+
+### Why the LLM must not emit tags
+Tags written by the model would appear in the bubble, the transcript, the
+session file and the context sent back next turn, so the corrections tool, the
+translator and suggest-reply would each need to ignore markup and each would get
+slower. Instead the tags are added on the last hop, to a copy bound for the
+worker. The bubble, the session and the context window are untouched.
+
+### 19a. `lib/src/core/speech/reply_tags.dart`
+- `splitSentences(String) → List<SentenceSpan>` — handles `. ! ? 。 ！ ？ …` and
+  newlines; refuses the false positives that would put a tag mid-word: decimals,
+  version numbers, initials, `Dr.`/`etc.`, file names, and a quotation's closing
+  quote. A sentence with no terminal punctuation still yields one span, which is
+  the common case here.
+- `injectReplyTags(text, {random, chance, repeatChance, tags})` — one roll for
+  the first sentence at `chance` (default **0.5**), one more for each sentence
+  after it at `repeatChance` (default **0.25**), so a 3-sentence reply can carry
+  at most 2 tags. Both rates are constructor arguments, so dialling the tags down
+  is a one-number change at the call site.
+- `kWorkingTags` = the three measured-good tags, and nothing else.
+
+**Bugs found by the gates, all of which would have shipped:**
+1. `c.toUpperCase() != c.toLowerCase()` asks whether a character is **cased**,
+   not **upper** — every lower-case letter passed, so `config.yaml first` split
+   in two with a tag inside a filename.
+2. The span's `end` consumed trailing whitespace, producing
+   `fine.  <tag> <tag>Next` — double space, tag welded to the next sentence. The
+   end offset must stop **before** the space so the original space survives.
+3. A bare `\w` test is **ASCII-only** in Dart, so `今日はいい天気ですね。` was
+   judged to have no speakable characters and every Japanese sentence was dropped.
+4. Insertion runs **back to front**; front-to-back shifts every later offset and
+   the second tag lands mid-word.
+
+### 19b. Gates
+- `test/speech/reply_tags_test.dart` — 41 tests over hand-computed expected
+  values: 23 splitter cases asserting the exact sentence count for every awkward
+  text, and the probability behaviour (observed 0.5 lands within 0.05 of 0.5;
+  lowering `chance` lowers the rate monotonically; `repeatChance: 0` caps a long
+  reply at one tag).
+- `tool/tag_demo.dart` — prints the same proofs as a table with insertion offsets
+  shown, so an off-by-one is visible instead of implied. All 23 counts match.
+
+### Not wired in yet
+The call site is one line in `speech_service`, deliberately left until the user
+has heard it. Suite at this point: 604 pass, 36 pre-existing legacy failures.
