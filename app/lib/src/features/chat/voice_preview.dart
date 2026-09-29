@@ -44,14 +44,23 @@ class VoicePreviewPlayer {
   /// Set when a tap failed, so the caller can say so instead of appearing inert.
   String? lastError;
 
-  /// Asset path for [voiceId], e.g. `assets/voice_previews/nao.wav`.
+  /// Asset path for [voiceId], e.g. `assets/voice_previews/nao.ogg`.
   ///
   /// Named after the voice rather than numbered, so the assets folder is
   /// self-describing and a re-recorded clip is obvious in a diff.
+  ///
+  /// **Ogg Vorbis, not WAV.** The clips were first shipped as WAV and every
+  /// preview failed with `LinuxAudioError: Your GStreamer installation is
+  /// missing a plug-in (gst-core-error-quark, Code: 12)`. Checked directly on
+  /// this machine: `gst-inspect wavparse` is MISSING (it lives in
+  /// gst-plugins-good) while `oggdemux` and `vorbisdec` are both present -- and
+  /// Ogg Vorbis is what the TTS path already plays successfully for every reply.
+  /// So the clips are encoded to Ogg, the one format demonstrably decodable
+  /// here, with no new system dependency.
   static String assetFor(int voiceId) {
     final v = voiceById(voiceId);
     final name = v?.name.toLowerCase() ?? 'voice_$voiceId';
-    return 'assets/voice_previews/$name.wav';
+    return 'assets/voice_previews/$name.ogg';
   }
 
   /// The bytes a [ByteData] from [rootBundle] actually represents.
@@ -90,11 +99,17 @@ class VoicePreviewPlayer {
     if (cached != null && cached.existsSync()) return cached;
     final dir = await getTemporaryDirectory();
     final name = voiceById(voiceId)?.name.toLowerCase() ?? 'voice_$voiceId';
-    final file = File(p.join(dir.path, 'kotoba_preview_$name.wav'));
+    final file = File(p.join(dir.path, 'kotoba_preview_$name.ogg'));
     final data = await rootBundle.load(assetFor(voiceId));
     final bytes = bytesOf(data);
     if (bytes.isEmpty) {
       throw StateError('${assetFor(voiceId)} loaded but was empty');
+    }
+    if (bytes.length < 4 ||
+        String.fromCharCodes(bytes.sublist(0, 4)) != 'OggS') {
+      // Guards the ByteData-view bug: a clip whose header is not at byte 0 is
+      // exactly the file that fails to play.
+      throw StateError('${assetFor(voiceId)} is not an Ogg stream');
     }
     await file.writeAsBytes(bytes, flush: true);
     _files[voiceId] = file;

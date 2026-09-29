@@ -30,5 +30,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/models/supertonic/
-    # One short clip per voice, for the settings preview button.
+    # One short clip per voice, for the settings preview button. Ogg Vorbis:
+    # this machine's GStreamer has no WAV plug-in, and Ogg is the format the
+    # TTS path already plays successfully.
     - assets/voice_previews/

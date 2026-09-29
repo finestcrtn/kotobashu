@@ -87,6 +87,10 @@ Future<int> main(List<String> argv) async {
   final outDir = arg('out', '/tmp/kotoba-voices');
   final text = arg('text', _defaultText);
   final speed = double.parse(arg('speed', '1.0'));
+  // Ogg Vorbis, because that is what this machine's GStreamer can decode and
+  // what the app's own TTS playback already uses. The model output is PCM, so
+  // ffmpeg does the encode exactly as speech_service does at runtime.
+  final ogg = argv.contains('--ogg');
   final bank = arg('bank', p.join(_modelDir, 'voice.bin'));
   final pristine = p.join(_modelDir, 'voice.bin');
 
@@ -129,8 +133,20 @@ Future<int> main(List<String> argv) async {
     }
     final rms = samples.isEmpty ? 0.0 : (sum / samples.length);
     final name = (sid + 1).toString().padLeft(2, '0');
-    final f = File(p.join(outDir, '$name.wav'));
-    f.writeAsBytesSync(encodeWav(samples, tts.sampleRate));
+    final wav = File(p.join(outDir, '$name.wav'));
+    wav.writeAsBytesSync(encodeWav(samples, tts.sampleRate));
+    if (ogg) {
+      final o = File(p.join(outDir, '$name.ogg'));
+      final r = await Process.run('ffmpeg', [
+        '-y', '-v', 'error', '-i', wav.path,
+        '-c:a', 'libvorbis', '-q:a', '4', o.path,
+      ]);
+      if (r.exitCode != 0 || !o.existsSync()) {
+        stdout.writeln('    ! ffmpeg failed for $name: ${r.stderr}');
+      } else {
+        wav.deleteSync();
+      }
+    }
     durations.add((secs * 1000).round());
     energies.add(rms);
     stdout.writeln('$name   $name.wav     '
@@ -173,7 +189,7 @@ Future<int> main(List<String> argv) async {
   }
 
   stdout.writeln('');
-  stdout.writeln('wrote ${count} wavs to $outDir');
+  stdout.writeln('wrote ${count} ${ogg ? 'ogg' : 'wav'}s to $outDir');
   final uniq = durations.toSet().length;
   stdout.writeln('distinct durations: $uniq of $count '
       '($uniq < 3 would suggest sid is being ignored)');

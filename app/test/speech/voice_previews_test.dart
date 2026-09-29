@@ -16,6 +16,7 @@
 //     header is no longer at byte 0 and the file is unplayable. This is
 //     invisible in a dev build and fatal in release, which matches "previews
 //     don't work".
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -47,8 +48,8 @@ void main() {
       expect(taken.first, 0xAB, reason: 'sanity: same byte values');
     });
 
-    test('preserves a real WAV header exactly', () {
-      final f = File('${_dir}/nao.wav');
+    test('preserves a real Ogg header exactly', () {
+      final f = File('${_dir}/nao.ogg');
       if (!f.existsSync()) return;
       final bytes = f.readAsBytesSync();
       // Wrap the real clip in a shared buffer, as the asset bundle would.
@@ -59,9 +60,9 @@ void main() {
       final taken = VoicePreviewPlayer.bytesOf(view);
 
       expect(taken.length, bytes.length);
-      // Byte-for-byte the original clip: a real RIFF/WAVE at offset 0.
-      expect(taken.sublist(0, 44), bytes.sublist(0, 44));
-      expect(String.fromCharCodes(taken.sublist(0, 4)), 'RIFF');
+      // Byte-for-byte the original clip: a real Ogg stream at offset 0.
+      expect(taken.sublist(0, 32), bytes.sublist(0, 32));
+      expect(String.fromCharCodes(taken.sublist(0, 4)), 'OggS');
     });
 
     test('an empty view yields no bytes rather than the whole buffer', () {
@@ -80,7 +81,7 @@ void main() {
     test('each clip is named after its voice', () {
       for (final v in kVoices) {
         expect(VoicePreviewPlayer.assetFor(v.id),
-            'assets/voice_previews/${v.name.toLowerCase()}.wav');
+            'assets/voice_previews/${v.name.toLowerCase()}.ogg');
         expect(File(VoicePreviewPlayer.assetFor(v.id)).existsSync(), isTrue,
             reason: '${v.name} has no clip');
       }
@@ -108,15 +109,33 @@ void main() {
       expect(actual, expected);
     });
 
-    test('each clip is real, non-empty audio of sane length', () {
+    test('each clip is a real Ogg Vorbis stream', () {
+      // The format is not a detail: WAV fails on this machine with
+      // gst-core-error-quark Code 12 because gst-plugins-good is absent.
       for (final v in kVoices) {
         final bytes = File(VoicePreviewPlayer.assetFor(v.id)).readAsBytesSync();
         expect(bytes.length, greaterThan(1000));
-        expect(String.fromCharCodes(bytes.sublist(0, 4)), 'RIFF');
-        expect(String.fromCharCodes(bytes.sublist(8, 12)), 'WAVE');
-        final seconds = (bytes.length - 44) / (44100 * 2);
-        expect(seconds, greaterThan(1.0), reason: '${v.name} is too short');
-        expect(seconds, lessThan(6.0), reason: '${v.name} is too long');
+        expect(String.fromCharCodes(bytes.sublist(0, 4)), 'OggS',
+            reason: '${v.name} is not an Ogg stream');
+        // The Vorbis identification header sits near the front of the stream.
+        final head = latin1.decode(bytes.sublist(0, 128)).toLowerCase();
+        expect(head, contains('vorbis'),
+            reason: '${v.name} is Ogg but not Vorbis');
+      }
+    });
+
+    test('every clip is decodable by the GStreamer on this machine', () async {
+      // The failure that started this was a missing decoder plug-in, which no
+      // amount of Dart-side testing would have caught. Prove the pipeline
+      // exists for the format we actually ship.
+      final gst = Process.runSync('which', ['gst-inspect-1.0']);
+      if (gst.exitCode != 0) return; // not this machine
+      for (final v in kVoices) {
+        final r = await Process.run(
+            'gst-discoverer-1.0',
+            ['file://${File(VoicePreviewPlayer.assetFor(v.id)).absolute.path}']);
+        expect('${r.stdout}', contains('Vorbis'),
+            reason: '${v.name} not decodable: ${r.stdout}${r.stderr}');
       }
     });
   });
