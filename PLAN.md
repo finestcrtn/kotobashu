@@ -1090,7 +1090,7 @@ working Russian conversation.
 
 ### Stage 8 — the second shipped pair: ru → en
 
-**NOT STARTED — deliberately stopped at before stage 8.** This is the stage that
+**DONE — shipped, then found broken on first use and fixed in Stage 8b.** This is the stage that
 **proves** the design, because ru is structurally different from ja: Cyrillic, two
 grammars, a CEFR ladder rather than JLPT, no kana/kanji rules at all, and whisper
 already ships a Russian blocklist. Building it is where the real design bugs will
@@ -1129,6 +1129,49 @@ into `references/ru-en/`, adapted by hand, and every Tier 1 file present.
 - The four un-migrated subdirectories (`curriculum/`, `modes/`, `scenarios/`,
   `skills/`, 13 files of real content, zero code references) are a candidate to
   fold into a pack folder. They are not empty and were not deleted.
+
+### Stage 8b — BUG FIX: the pair switch did nothing (found by using the app)
+
+**DONE.** Reported as *"selected ru-eng in settings, it didn't create any files but
+one meta.json and topics.jsonl, and random topic was eng-jp anyways"* — literally
+accurate. Four defects, all silent, all invisible to 906 green tests **because no
+test had ever switched packs**: only boot was covered, and boot was the path that
+worked.
+
+1. **The switch never passed a bundle seeder.** Boot did; `_applyPack` did not.
+   Fixed by extracting `PackActivation.run()` and having **boot call it too** —
+   the two paths had drifted, and sharing one function is what stops that.
+2. **`_writeConfig` wrote the previous pack's id.** It read `_pack` (i.e.
+   `_packs?.pack`), and the config write *deliberately* precedes
+   `packs.select(newPack)` because STT's script check reads the config pair first.
+   So the pair changed and the id did not, and the next launch reverted. The id is
+   now an argument; a gate requires every call site to pass it.
+3. **Reset had the same bug**, independently — it reset the pair to eng-jp but
+   would have written the pre-reset pack id. Found by the new gate, not by reading.
+4. **`loadTopics`/`loadScenarios` self-seed from a module-level JAPANESE constant.**
+   They wrote it into a Russian folder and the `userOwned` rule then protected it
+   forever, so the only recovery was deleting the file by hand. They now take the
+   calling pack's seed, and a blank seed writes nothing at all.
+
+Plus the recovery path for (4): `PackMeta.decide` recognises a file byte-identical
+to *another* shipped pack's seed as a misfiled seed rather than a user edit,
+checked before either `keptUserEdit` branch so the answer cannot depend on whether
+a baseline exists.
+
+**A fifth defect surfaced from the user's actual config**: `packId: eng-jp` with
+`targetLang: en, nativeLang: ru`. The pack chooses the prompts and the pair chooses
+STT, so that ran Japanese prompts under a Russian recogniser, and no component
+reported anything — each half was individually correct. `resolveConfigPackId` now
+compares them, prefers the **pair** (the user's selection, and STT already has it;
+trusting the stale id would undo the switch — bug 2 with the sign flipped), logs
+loudly, and stays in memory only. A pair with no shipped pack resolves to *no id*
+rather than `LanguagePack.fallback`, because the default would serve Japanese
+prompts to a French learner.
+
+**The lesson, which is the same one as four bugs ago:** only running the app finds
+these. 906 tests covered boot. Not one covered the switch. Anything with two entry
+points into shared state needs a test that drives *both* and asserts they agree —
+`pack_switch_test.dart` now does exactly that, byte for byte.
 
 ### Stage 9 — dictionary and SRS, last
 
