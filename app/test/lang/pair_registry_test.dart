@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/lang/language_pack.dart';
 import 'package:kotoba/src/core/lang/pack_resolver.dart';
+import 'package:kotoba/src/core/lang/pack_store.dart';
 import 'package:kotoba/src/core/lang/pair_registry.dart';
 import 'package:kotoba/src/features/chat/pair_picker_page.dart';
 
@@ -32,6 +33,20 @@ void main() {
     final f = File('${tmp.path}/$pair/$file');
     await f.parent.create(recursive: true);
     await f.writeAsString(body);
+  }
+
+  /// Writes real content for every required file, so a test can then blank ONE
+  /// and see that it alone blocks selection.
+  ///
+  /// Under the old gate only the four prompts counted, so a test written this way
+  /// would have passed while the pack was wrongly considered complete — which is
+  /// the bug the user reported.
+  Future<void> writeAllRequired(String pair,
+      {List<String> skip = const []}) async {
+    for (final n in LanguagePack.requiredFiles) {
+      if (skip.contains(n)) continue;
+      await writePrompt(pair, n, 'written: $n');
+    }
   }
 
   group('a fresh install offers the shipped pair', () {
@@ -67,42 +82,43 @@ void main() {
   });
 
   group('an incomplete pack is offered but NOT selectable', () {
-    test('an empty folder is missing all four prompts', () async {
+    test('an empty folder is missing EVERY required file', () async {
       await Directory('${tmp.path}/ru-en').create();
       final found = await reg().discover();
       final ru = found.firstWhere((a) => a.id == 'ru-en');
       expect(ru.isComplete, isFalse);
-      expect(ru.missing,
-          ['master.md', 'suggest.md', 'translate.md', 'correct.md']);
+      expect(ru.missing, LanguagePack.requiredFiles);
+      // Not just the four prompts: the roleplay and tool files count too, and
+      // that is the half that was wrong.
+      expect(ru.missing, contains('roleplay.json'));
+      expect(ru.missing, contains('tool-prompts.json'));
+      expect(ru.missing, contains('checks.json'));
       expect(ru.blockedReason, contains('master.md'));
     });
 
     test('a partly-filled folder is still incomplete, and says what is left',
         () async {
-      await writePrompt('ru-en', 'master.md', 'Ты — мой друг.');
-      await writePrompt('ru-en', 'suggest.md');
+      await writeAllRequired('ru-en',
+          skip: ['roleplay.json', 'tool-prompts.json', 'user-voice.json']);
       final ru = (await reg().discover()).firstWhere((a) => a.id == 'ru-en');
       expect(ru.isComplete, isFalse);
-      expect(ru.missing, ['translate.md', 'correct.md']);
+      expect(ru.missing,
+          ['roleplay.json', 'tool-prompts.json', 'user-voice.json']);
       expect(ru.blockedReason, isNot(contains('master.md')),
-          reason: 'a fixed file must stop being listed as missing');
+          reason: 'a written file must stop being listed as missing');
     });
 
     test('an EMPTY file counts as missing', () async {
-      // Whitespace-only is the shape an editor saves an untouched new file in,
-      // so a size check alone would let it through.
-      await writePrompt('ru-en', 'master.md', '   \n\t ');
-      await writePrompt('ru-en', 'suggest.md');
-      await writePrompt('ru-en', 'translate.md');
-      await writePrompt('ru-en', 'correct.md', '');
+      // Whitespace-only is the shape an editor saves an untouched new file in, so
+      // a size check alone would let it through.
+      await writeAllRequired('ru-en', skip: ['checks.json']);
+      await writePrompt('ru-en', 'checks.json', '   \n\t ');
       final ru = (await reg().discover()).firstWhere((a) => a.id == 'ru-en');
-      expect(ru.missing, ['master.md', 'correct.md']);
+      expect(ru.missing, ['checks.json']);
     });
 
-    test('all four prompts present makes it selectable', () async {
-      for (final f in ['master.md', 'suggest.md', 'translate.md', 'correct.md']) {
-        await writePrompt('ru-en', f, 'Russian content for $f');
-      }
+    test('every required file present makes it selectable', () async {
+      await writeAllRequired('ru-en');
       final ru = (await reg().discover()).firstWhere((a) => a.id == 'ru-en');
       expect(ru.isComplete, isTrue);
       expect(ru.missing, isEmpty);
@@ -110,11 +126,10 @@ void main() {
     });
 
     test('levels.json is NOT required', () async {
-      // A missing level costs one sentence of context. A missing master prompt
-      // costs the entire character. The threshold is deliberately there.
-      for (final f in ['master.md', 'suggest.md', 'translate.md', 'correct.md']) {
-        await writePrompt('ru-en', f);
-      }
+      // A missing level costs one sentence of context. A missing master prompt,
+      // roleplay text or approval-word list costs the wrong language, which is
+      // why the threshold is exactly here.
+      await writeAllRequired('ru-en');
       final ru = (await reg().discover()).firstWhere((a) => a.id == 'ru-en');
       expect(ru.isComplete, isTrue);
       expect(File('${tmp.path}/ru-en/levels.json').existsSync(), isFalse);
@@ -168,10 +183,10 @@ void main() {
   });
 
   group('creating a custom pack', () {
-    test('creates a skeleton with every file present and marked TODO', () async {
-      // Stage 7. The plan's design, and the better one: the user can see what to
-      // write instead of staring at a blank folder, and the list of what is
-      // unfinished is derivable from the files rather than from absence.
+    test('creates a placeholder for EVERY file the pack owns', () async {
+      // The user found this working but incomplete: the seeding list had grown to
+      // eleven files and the placeholder list had stayed at seven. Both now come
+      // from one list, so they cannot drift again.
       final pack = await reg().createCustom(target: 'ru', native: 'en');
       expect(pack, isNotNull);
       expect(pack!.id, 'ru-en');
@@ -181,15 +196,12 @@ void main() {
           .listSync()
           .whereType<File>()
           .map((f) => f.uri.pathSegments.last)
-          .toList()
-        ..sort();
-      expect(files, hasLength(8));
-      expect(files, containsAll(['master.md', 'suggest.md', 'translate.md',
-        'correct.md', 'levels.json', 'topics.jsonl', 'scenarios.jsonl',
-        'meta.json']));
-      for (final f in files.where((f) => f != 'meta.json')) {
-        expect(PairRegistry.isSkeleton(File('${dir.path}/$f').readAsStringSync()),
-            isTrue, reason: '$f should be a TODO stub');
+          .toSet();
+      expect(files, containsAll(LanguagePack.files.map((f) => f.name)));
+      expect(files, contains(PackMeta.metaFileName));
+      for (final f in LanguagePack.files) {
+        expect(PairRegistry.isSkeleton(File('${dir.path}/${f.name}').readAsStringSync()),
+            isTrue, reason: '${f.name} should be a TODO placeholder');
       }
       expect(File('${dir.path}/meta.json').readAsStringSync(),
           contains('"ready": false'));
@@ -212,7 +224,8 @@ void main() {
       final ru = (await reg().discover()).firstWhere((a) => a.id == 'ru-en');
       expect(ru.isComplete, isFalse,
           reason: 'a folder of placeholders must not look finished');
-      expect(ru.missing, hasLength(4));
+      expect(ru.missing, LanguagePack.requiredFiles,
+          reason: 'all ten required files, not the four prompts');
     });
 
     test('refuses a pair it cannot run', () async {

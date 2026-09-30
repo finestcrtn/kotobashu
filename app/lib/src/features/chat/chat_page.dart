@@ -779,7 +779,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     // switch would swap the prompts and leave the roleplay speaking the previous
     // language — the exact bug the file layout exists to prevent, reintroduced
     // one level down.
-    final content = PackContent(PackStore(_referencesDir), pack);
+    final content = PackContent(
+      PackStore(_referencesDir),
+      pack,
+      isSkeleton: pack.shipped ? null : PairRegistry.isSkeleton,
+    );
     await content.load();
     _content = content;
     _checksCache = null; // derived from _content, so it must not survive a switch
@@ -1033,6 +1037,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       final content = PackContent(
         PackStore(_referencesDir),
         pack,
+        isSkeleton: pack.shipped ? null : PairRegistry.isSkeleton,
       );
       await content.load();
       _content = content;

@@ -22,10 +22,30 @@ import 'pack_store.dart';
 /// The log is what makes the trade safe — without it, a partly-written pack
 /// quietly behaves like another language and nothing anywhere reports it.
 class PackContent {
-  PackContent(this._store, this._pack);
+  PackContent(this._store, this._pack, {bool Function(String)? isSkeleton})
+      : _isSkeleton = isSkeleton ?? _neverSkeleton;
 
   final PackStore _store;
   final LanguagePack _pack;
+
+  /// Tells a TODO placeholder from real content.
+  ///
+  /// A placeholder is non-empty, so a presence check alone would happily use it —
+  /// and the model would be handed "TODO: this file has not been written yet" as
+  /// its system prompt, which it would comply with. The four prompts were safe
+  /// because the resolver's `readOrSeed` takes this predicate; the five files
+  /// added later are read by [_read] and were NOT being checked, so a custom pair
+  /// created in the app sent its placeholders straight to the model.
+  bool Function(String) _isSkeleton;
+
+  /// Default: nothing is a placeholder, so a present file is used. Correct for a
+  /// shipped pack, whose files are never stubs.
+  static bool _neverSkeleton(String _) => false;
+
+  /// Installs the predicate, for a discovered pack.
+  void useSkeletonPredicate(bool Function(String content) predicate) {
+    _isSkeleton = predicate;
+  }
 
   /// Cached per load, because the resolver is asked for the same roleplay
   /// texts on every turn and re-reading a file per turn is a measurable cost on
@@ -61,9 +81,18 @@ class PackContent {
       own.trim().isNotEmpty ? own : shipped(_pack.shipped ? _pack : LanguagePack.fallback);
 
   /// Reads one file, logging when the shipped text is used instead.
+  ///
+  /// Three ways a file can be unusable, and each says which, because "it fell
+  /// back" with no reason is the failure this whole class exists to prevent:
+  /// missing, empty, or still a TODO placeholder.
   Future<String> _read(String file, String seed, {required String label}) async {
     final f = await _store.tryRead(_pack.id, file);
-    if (f != null && f.trim().isNotEmpty) return f;
+    if (f != null && f.trim().isNotEmpty) {
+      if (!_isSkeleton(f)) return f;
+      DebugLog.log('LANGPACK', '${_pack.id}/$label is still a TODO placeholder '
+          '— FELL BACK to shipped. Nothing was sent to the model.');
+      return seed;
+    }
     DebugLog.log('LANGPACK',
         '${_pack.id}/$label ${f == null ? "missing" : "empty"} — FELL BACK to '
         '${_pack.id == LanguagePack.engJp.id ? "shipped" : "eng-jp"} text. '

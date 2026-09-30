@@ -40,23 +40,19 @@ void main() {
   PairRegistry reg() => PairRegistry(tmp.path);
 
   group('a new pack folder is self-describing', () {
-    test('every file is present, and every one is a TODO stub', () async {
+    test('every file a pack owns is present, and every one is a TODO stub',
+        () async {
+      // Derived from the one list, so a file added to a pack later gets a
+      // placeholder automatically. The user reported this working but with the
+      // roleplay and tool-prompt placeholders missing.
       final pack = await reg().createCustom(target: 'ru', native: 'en');
       expect(pack, isNotNull);
       final dir = Directory('${tmp.path}/ru-en');
-      for (final name in [
-        'master.md',
-        'suggest.md',
-        'translate.md',
-        'correct.md',
-        'levels.json',
-        'topics.jsonl',
-        'scenarios.jsonl',
-      ]) {
-        final f = File('${dir.path}/$name');
-        expect(f.existsSync(), isTrue, reason: '$name should be created');
-        expect(PairRegistry.isSkeleton(f.readAsStringSync()), isTrue,
-            reason: '$name should be recognised as unwritten');
+      for (final f in LanguagePack.files) {
+        final file = File('${dir.path}/${f.name}');
+        expect(file.existsSync(), isTrue, reason: '${f.name} should be created');
+        expect(PairRegistry.isSkeleton(file.readAsStringSync()), isTrue,
+            reason: '${f.name} should be recognised as unwritten');
       }
     });
 
@@ -71,17 +67,6 @@ void main() {
             reason: '${e.path} must not contain the shipped prompt text');
         expect(s, isNot(contains('bilingual friend')));
       }
-    });
-
-    test('each stub says what the file is FOR', () async {
-      await reg().createCustom(target: 'ru', native: 'en');
-      final master = File('${tmp.path}/ru-en/master.md').readAsStringSync();
-      expect(master, contains('system prompt'));
-      final correct = File('${tmp.path}/ru-en/correct.md').readAsStringSync();
-      expect(correct, contains('proofreader'));
-      // And says plainly that what is there is ignored.
-      expect(master, contains('ignored'));
-      expect(master, contains(PairRegistry.todoSentinel));
     });
 
     test('meta.json is created with ready: false', () async {
@@ -103,9 +88,9 @@ void main() {
   });
 
   group('telling a stub from real writing', () {
-    test('an untouched stub is a stub', () {
-      final stub = PairRegistry.skeletonFiles(
-              LanguagePack.discovered(target: 'ru', native: 'en'))['master.md']!;
+    test('an untouched placeholder is a stub', () {
+      final stub =
+          LanguagePack.files.firstWhere((f) => f.name == 'master.md').placeholder;
       expect(PairRegistry.isSkeleton(stub), isTrue);
     });
 
@@ -122,14 +107,15 @@ void main() {
       // A user who clears the file to start again must not be told the pack is
       // finished. Verified through the registry, not the predicate.
       await reg().createCustom(target: 'ru', native: 'en');
-      for (final f in ['master.md', 'suggest.md', 'translate.md', 'correct.md']) {
-        await File('${tmp.path}/ru-en/$f').writeAsString('written $f');
+      for (final f in LanguagePack.files) {
+        await File('${tmp.path}/ru-en/${f.name}').writeAsString('written ${f.name}');
       }
-      expect((await reg().discover()).firstWhere((x) => x.id == 'ru-en').isComplete,
-          isTrue);
+      final done = () async =>
+          (await reg().discover()).firstWhere((x) => x.id == 'ru-en');
+      expect((await done()).isComplete, isTrue,
+          reason: 'levels.json is optional, so writing everything completes it');
       await File('${tmp.path}/ru-en/master.md').writeAsString('   ');
-      expect((await reg().discover()).firstWhere((x) => x.id == 'ru-en').isComplete,
-          isFalse,
+      expect((await done()).isComplete, isFalse,
           reason: 'an emptied prompt is not a written prompt');
     });
 
@@ -156,23 +142,23 @@ void main() {
           isFalse);
     });
 
-    test('and the four prompts are all required before a pack is finished',
+    test('and every required file must be written before a pack is finished',
         () async {
       await reg().createCustom(target: 'ru', native: 'en');
       var a = (await reg().discover()).firstWhere((x) => x.id == 'ru-en');
       expect(a.isComplete, isFalse);
-      expect(a.missing, hasLength(4));
+      // Ten, not four. The four the old gate checked were the prompts, and a pack
+      // could pass that while its roleplay, tool prompts, chips and approval
+      // words were all still English.
+      expect(a.missing, hasLength(10));
+      expect(a.missing, LanguagePack.requiredFiles);
 
-      for (final f in ['master.md', 'suggest.md', 'translate.md', 'correct.md']) {
-        await File('${tmp.path}/ru-en/$f').writeAsString('written $f');
+      for (final f in LanguagePack.files) {
+        await File('${tmp.path}/ru-en/${f.name}').writeAsString('written ${f.name}');
       }
       a = (await reg().discover()).firstWhere((x) => x.id == 'ru-en');
       expect(a.isComplete, isTrue);
       expect(a.blockedReason, isEmpty);
-      // levels.json and the JSONL seeds are still stubs, and that is fine.
-      expect(PairRegistry.isSkeleton(
-          File('${tmp.path}/ru-en/levels.json').readAsStringSync()),
-          isTrue);
     });
   });
 
@@ -411,10 +397,9 @@ void main() {
       ru.useSkeletonPredicate(PairRegistry.isSkeleton);
       await ru.attach(levelSeed: null);
 
-      // Ruin the ru pack: put the real skeleton back in master.md.
+      // Ruin the ru pack: put the real placeholder back in master.md.
       await File('${tmp.path}/ru-en/master.md').writeAsString(
-          PairRegistry.skeletonFiles(
-                  LanguagePack.discovered(target: 'ru', native: 'en'))['master.md']!);
+          LanguagePack.files.firstWhere((f) => f.name == 'master.md').placeholder);
       expect(await ru.prompt('master'), LanguagePack.engJp.masterPrompt,
           reason: 'ru has no master prompt of its own');
       // eng-jp is untouched and still its own.

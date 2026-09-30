@@ -14,6 +14,48 @@ import '../brain/topic/topic.dart' as topic;
 import '../stt/language_pair.dart';
 import 'pack_checks.dart' show PackChecks;
 
+
+
+/// One file a language pack owns: its name, whether it must be written before the
+/// pack is usable, and the TODO text a new pack starts from.
+///
+/// The stub is a per-file description of what goes there rather than one shared
+/// placeholder, because the whole point of creating a pack in the app is that the
+/// user should not have to guess what `roleplay.json` wants. See
+/// [LanguagePack.files] for why these three things live in one list.
+class PackFile {
+  const PackFile(this.name, {required this.required, required this.stub});
+
+  final String name;
+
+  /// Whether a discovered pack must have written this before it is selectable.
+  ///
+  /// True for everything whose absence would make the app use another language's
+  /// text. The reasoning is per-file and lives in [LanguagePack.files].
+  final bool required;
+
+  /// What this file is FOR, in words, so a user creating a pack does not have to
+  /// guess. Rendered into [placeholder] behind the TODO sentinel.
+  final String stub;
+
+  /// The full placeholder text written into a newly created pack.
+  String get placeholder => '$todoSentinel\n'
+      '\n'
+      'The app falls back to the built-in English -> Japanese text for this\n'
+      'file until this marker is gone, so anything written above it is\n'
+      'ignored. Replace the whole file.\n'
+      '\n'
+      '$stub\n';
+
+  /// The sentinel that marks a file as unwritten.
+  ///
+  /// A whole line, and deliberately verbose. A bare "TODO" cannot be told apart
+  /// from the user's own note, and this marker's job is to stop "not written
+  /// yet" reaching the model as a system prompt.
+  static const String todoSentinel = 'TODO: this file has not been written yet.';
+}
+
+
 /// Everything that is written in ONE language pair, gathered so that adding a
 /// pair is a data change and never a code change.
 ///
@@ -118,29 +160,153 @@ class LanguagePack {
   /// until it becomes a file the user can edit.
   final String levelsAsset;
 
+  /// Every file a pack owns, and what each one is FOR.
+  ///
+  /// **This is the single list.** It drives all three of the things that used to
+  /// be separate hand-maintained lists, which drifted apart and let a real bug
+  /// through: the files seeded into a new pack, the TODO placeholders written for
+  /// it, and the set of files that make the pack "complete" and therefore
+  /// selectable. When `roleplay.json` and friends were added, the seeding list
+  /// grew and the other two did not, so a newly created custom pair had no
+  /// placeholders for them AND was reported complete without them — meaning the
+  /// app silently ran its roleplay, its tool prompts, its chips and its approval
+  /// words in English, on a pack the user had just created for their language.
+  ///
+  /// That is the exact failure this phase exists to prevent, and it arrived
+  /// through the maintenance of the lists rather than through the design.
+  ///
+  /// ## Why each file is required
+  ///
+  /// `required` is not "it would be nice". For every one of these, a missing file
+  /// means the app SILENTLY uses another language's text:
+  ///
+  ///  * the four prompts — no system prompt at all is not a state worth allowing
+  ///  * `roleplay.json` — the intro the user reads and the initiator the model
+  ///    gets, i.e. the language the roleplay starts in
+  ///  * `tool-prompts.json` — the two hidden calls that decide whether the user
+  ///    approved a scenario
+  ///  * `user-voice.json` — the fallback chips, written as target-language lines
+  ///  * `checks.json` — the approval words, which ARE the target language. A pack
+  ///    without them classifies "да" as a bare topic pick, so EVERY approval
+  ///    takes the suggest path and no roleplay ever starts
+  ///  * `topics.jsonl` / `scenarios.jsonl` — these SELF-SEED from the shipped
+  ///    Japanese consts when absent, so a missing one quietly fills a Russian
+  ///    pack with 45 Japanese topics
+  ///
+  /// `levels.json` is the only optional one: without it no level text is
+  /// injected, which costs one sentence of context rather than the wrong language.
+  static const List<PackFile> files = [
+    PackFile(
+      'master.md',
+      required: true,
+      stub: 'The system prompt: who the character is, the reply format, and '
+          'every rule about the language. This file matters more than all the '
+          'others put together -- without it the model is nobody in '
+          'particular, and no reply will have a shape.',
+    ),
+    PackFile(
+      'suggest.md',
+      required: true,
+      stub: 'Used only for the suggested-replies chips. Never sent in a normal '
+          'reply, so it matters much less than master.md.',
+    ),
+    PackFile(
+      'translate.md',
+      required: true,
+      stub: 'Used only for the translate button on a bubble. May contain '
+          '{msg}, which is replaced by the message being translated.',
+    ),
+    PackFile(
+      'correct.md',
+      required: true,
+      stub: 'The proofreader behind the correction tick. Explains EVERY '
+          'mistake, adds no transliteration, and never "corrects" punctuation. '
+          'May contain {msg}.',
+    ),
+    PackFile(
+      'roleplay.json',
+      required: true,
+      stub: 'JSON with two keys.\n'
+          '  "intro"     — the line the USER READS when roleplay starts. '
+          'Placeholders {setting}, {llm_role}, {user_role}.\n'
+          '  "initiator" — the message the MODEL receives as the first real '
+          'turn. Placeholders {setting}, {llm_role}, {user_role}, '
+          '{setting_description}. This is what decides which language the '
+          'roleplay starts in.',
+    ),
+    PackFile(
+      'tool-prompts.json',
+      required: true,
+      stub: 'JSON with two keys, both hidden tool calls the user never sees.\n'
+          '  "approval"       — decides whether the user approved the proposed '
+          'scenario or proposed their own. Reply with one word.\n'
+          '  "create_setting" — extracts the scenario from what the user said, '
+          'as a JSON object with setting, llm_role, user_role and '
+          'setting_description.\n'
+          'Either key may use {setting}, {llm_role}, {user_role} and {message}.',
+    ),
+    PackFile(
+      'user-voice.json',
+      required: true,
+      stub: 'JSON with two keys, both arrays of short lines the USER would '
+          'say.\n'
+          '  "roleplay" — chips offered during a roleplay.\n'
+          '  "free"     — chips offered in ordinary conversation.\n'
+          'Write them in the language you are learning.',
+    ),
+    PackFile(
+      'checks.json',
+      required: true,
+      stub: 'JSON with four keys.\n'
+          '  "approval_words"      — single words that mean "yes" when asked to '
+          'approve a scenario. MUST include the ones your learners say, or '
+          'every approval is read as a new topic and no roleplay ever starts.\n'
+          '  "suggestion_phrases"  — phrases meaning "I have a different idea", '
+          'written punctuation-free ("let s do a" matches "let us do a").\n'
+          '  "romaji"              — transcripts that are your language spoken '
+          'in Latin letters.\n'
+          '  "hallucinations"      — phrases your speech recogniser emits from '
+          'silence.',
+    ),
+    PackFile(
+      'topics.jsonl',
+      required: true,
+      stub: 'One JSON topic per line, for the random-topic button. The line is '
+          'shown to the user as if the character said it, so it must be in your '
+          'language. Each line needs "topic", "question" and the target-language '
+          'text.\n\n'
+          'If this file is missing the app fills it with the built-in Japanese '
+          'topics instead, silently.',
+    ),
+    PackFile(
+      'scenarios.jsonl',
+      required: true,
+      stub: 'One JSON scenario per line, for roleplay setups. Each needs '
+          '"setting", "llm_role", "user_role" and "setting_description", in your '
+          'language.\n\n'
+          'If this file is missing the app fills it with the built-in Japanese '
+          'scenarios instead, silently.',
+    ),
+    PackFile(
+      'levels.json',
+      required: false,
+      stub: 'JSON: {"levels":[{"level":1,"name":"...","text":"..."}, ...]}. '
+          'The text is injected wherever {level} appears in master.md.\n'
+          'This is the ONE optional file: leaving it out costs one sentence of '
+          'context, not the wrong language.',
+    ),
+  ];
+
   /// The files this pack seeds, in the order they are written.
   ///
-  /// Grows as stages add consumers. A file is only listed once something READS
-  /// it — seeding a file nothing reads just leaves a confusing artefact in the
-  /// folder that looks like a setting and is not.
-  static const List<String> fileOrder = [
-    'master.md',
-    'suggest.md',
-    'translate.md',
-    'correct.md',
-    'levels.json',
-    'topics.jsonl',
-    'scenarios.jsonl',
-    // The five added after stages 1-7. Stages 1-7 routed the prompts and left
-    // the roleplay machinery as Dart constants, which is the bug this phase
-    // exists to prevent appearing in the one place it hides best: a pack whose
-    // master prompt says "reply in Russian" while its approval classifier still
-    // asks whether the user wants the Japanese cafe barista.
-    'roleplay.json',
-    'tool-prompts.json',
-    'user-voice.json',
-    'checks.json',
-  ];
+  /// Derived from [files] rather than listed separately, for the reason in that
+  /// list's own documentation.
+  static List<String> get fileOrder =>
+      [for (final f in files) f.name];
+
+  /// The files a pack must have written before it may be selected.
+  static List<String> get requiredFiles =>
+      [for (final f in files) if (f.required) f.name];
 
   /// The per-file bookkeeping file, never itself seeded with content.
   static const String metaFile = 'meta.json';
