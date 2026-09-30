@@ -67,7 +67,6 @@ void main() {
         'tool-prompts.json',
         'user-voice.json',
         'checks.json',
-        'scene-review.md',
       ]) {
         expect(File('${tmp.path}/references/eng-jp/$f').existsSync(), isTrue,
             reason: '$f was not seeded');
@@ -105,26 +104,28 @@ void main() {
       );
     });
 
-    test('all 14 initiators survive the JSON round trip', () {
-      final map = (roleplayJson()['initiators'] as Map).cast<String, String>();
-      expect(map, hasLength(14));
-      // Byte-identical, every one. The QC harness compares these against each
-      // other, so a changed character changes which one wins.
-      rpInitiatorVariants2.forEach((k, v) {
-        expect(map[k], v, reason: 'initiator $k differs from its const');
-      });
+    test('the file holds EXACTLY the two strings the app sends', () {
+      // The 13 other initiator candidates are QC measurement history. They live
+      // in roleplay_initiators.dart for the harness that picked the winner, and
+      // deliberately NOT in a file the user edits: four prompts where one is sent
+      // is a trap, and a user who edits the wrong one gets no change and no
+      // warning.
+      expect(roleplayJson().keys.toSet(), {'intro', 'initiator'});
     });
 
-    test('the active key is DERIVED, so the file cannot disagree with the const',
-        () {
-      // A hand-written "active": "B" beside a const that says M would make the
-      // app send a different initiator than the one that was measured. Deriving
-      // it removes the possibility rather than documenting it.
-      final map = (roleplayJson()['initiators'] as Map).cast<String, String>();
-      final active = roleplayJson()['active'] as String;
-      expect(map[active], activeInitiatorTemplate);
-      expect(map[active], rpInitiatorVariantM,
-          reason: 'the shipped active initiator is M');
+    test('the initiator is byte-identical to the measured one', () {
+      expect(roleplayJson()['initiator'], activeInitiatorTemplate);
+      expect(roleplayJson()['initiator'], rpInitiatorVariantM,
+          reason: 'the shipped active initiator is M, measured by roleplay_qc');
+    });
+
+    test('the QC candidates still exist in Dart, for the harness', () {
+      // They are measurement history, not app data — so they must stay runnable
+      // without being shipped in the pack. If this ever fails, a future re-measure
+      // cannot be done and the reason is gone.
+      expect(rpInitiatorVariants2, hasLength(14));
+      expect(approvalPromptVariants, hasLength(5));
+      expect(createSettingPromptVariants, hasLength(4));
     });
 
     test('the initiator renders identically through the pack', () {
@@ -140,19 +141,32 @@ void main() {
       expect(viaPack, isNotEmpty);
     });
 
-    test('an unknown active key falls back and LOGS rather than sending nothing',
-        () async {
-      // Half a roleplay is worse than an English one: the model would get an
-      // initiator with every placeholder still in it.
+    test('a MISSING initiator falls back rather than sending nothing', () async {
+      // Half a roleplay is worse than an English one: the model would get an empty
+      // initiator with every placeholder unfilled, and the session opens in no
+      // language at all.
       final dir = Directory('${tmp.path}/references/eng-jp');
-      final good = File('${dir.path}/roleplay.json').readAsStringSync();
       await File('${dir.path}/roleplay.json')
-          .writeAsString(good.replaceFirst('"active": "M"', '"active": "ZZ"'));
+          .writeAsString('{"intro": "ONLY THE INTRO"}');
+      final c = PackContent(PackStore('${tmp.path}/references'),
+          LanguagePack.engJp);
+      await c.load();
+      expect(c.introTemplate(), 'ONLY THE INTRO',
+          reason: 'the half that IS written must still be used');
+      expect(c.initiatorTemplate(), activeInitiatorTemplate);
+      expect(c.hasOwnInitiator, isFalse);
+    });
+
+    test('an EMPTY initiator falls back too', () async {
+      // A file saved with a trailing newline on an untouched key is the shape an
+      // editor produces, and "" is falsy enough to pass a null check.
+      await File('${tmp.path}/references/eng-jp/roleplay.json')
+          .writeAsString('{"initiator": "   "}');
       final c = PackContent(PackStore('${tmp.path}/references'),
           LanguagePack.engJp);
       await c.load();
       expect(c.initiatorTemplate(), activeInitiatorTemplate);
-      expect(c.initiatorCount, 14, reason: 'the candidates are still there');
+      expect(c.hasOwnInitiator, isFalse);
     });
   });
 
@@ -167,33 +181,19 @@ void main() {
       expect(toolPromptsJson()['create_setting'], createSettingPromptVariantB);
     });
 
-    test('the loader does NOT hardcode "B"', () async {
-      // 'B' is a QC-era letter. If the app hardcoded it, swapping the file to use
-      // 'C' would silently keep sending B, and the one mechanism a pack author has
-      // for choosing would do nothing.
-      final dir = Directory('${tmp.path}/references/eng-jp');
-      final raw = File('${dir.path}/tool-prompts.json').readAsStringSync();
-      await File('${dir.path}/tool-prompts.json').writeAsString(
-        raw.replaceAll('"approval":', '"approval_unused_marker":'),
-      );
-      final c = PackContent(PackStore('${tmp.path}/references'),
-          LanguagePack.engJp);
-      await c.load();
-      // The role key is gone, so the lettered fallback applies.
-      expect(c.approvalPrompt(_FakeScenario(), 'yes'),
-          approvalToolPrompt.replaceAll('{message}', 'yes'));
-    });
-
-    test('a file with only the lettered variants still works', () async {
-      final dir = Directory('${tmp.path}/references/eng-jp');
-      await File('${dir.path}/tool-prompts.json').writeAsString(
-          const JsonEncoder.withIndent('  ')
-              .convert({'approval_B': approvalPromptVariantB}));
+    test('a missing key falls back to the shipped prompt', () async {
+      // The file holds two keys and the loader reads two keys. There is no
+      // lettered fallback any more, which is the point: the QC candidates stayed
+      // in Dart, so a pack author editing this file edits exactly what is sent.
+      await File('${tmp.path}/references/eng-jp/tool-prompts.json')
+          .writeAsString('{"approval": "ONLY THE APPROVAL"}');
       final c = PackContent(PackStore('${tmp.path}/references'),
           LanguagePack.engJp);
       await c.load();
       expect(c.approvalPrompt(_FakeScenario(), 'yes'),
-          approvalPromptVariantB.replaceAll('{message}', 'yes'));
+          'ONLY THE APPROVAL');
+      expect(c.createSettingPrompt('bakery'), createSettingToolPrompt,
+          reason: 'the key that was not written falls back');
     });
 
     test('the ACTIVE tool prompts contain NO placeholders at all', () {
@@ -443,8 +443,7 @@ void main() {
       await File('$refs/ru-en/roleplay.json').writeAsString(const JsonEncoder()
           .convert({
         'intro': 'Давай разыграем в {setting}. Я — {llm_role}, ты — {user_role}.',
-        'active': 'X',
-        'initiators': {'X': 'Сыграй в {setting}: ты {llm_role}, я {user_role}.'},
+        'initiator': 'Сыграй в {setting}: ты {llm_role}, я {user_role}.',
       }));
       await File('$refs/ru-en/tool-prompts.json')
           .writeAsString(const JsonEncoder().convert({
@@ -468,6 +467,7 @@ void main() {
       // And NOT the English.
       expect(c.introTemplate(), isNot(contains("Let's role-play")));
       expect(c.initiatorTemplate(), isNot(contains(activeInitiatorTemplate)));
+      expect(c.hasOwnInitiator, isTrue);
     });
 
     test('a pack that wrote NOTHING falls back to the shipped English',
@@ -483,7 +483,6 @@ void main() {
       expect(c.userVoicePool(), userVoicePool);
       expect(c.approvalPrompt(_FakeScenario(), 'yes'),
           approvalToolPrompt.replaceAll('{message}', 'yes'));
-      expect(c.sceneReview(), isNotEmpty);
     });
   });
 }

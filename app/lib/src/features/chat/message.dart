@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 
-import '../../core/brain/compaction/scene_reviewer.dart';
 import '../../core/brain/correct_reply.dart';
 import '../../core/brain/output/json_reply.dart';
 import '../../core/brain/output/reply_parser.dart';
@@ -16,7 +15,6 @@ class ChatMessage {
     this.audioDuration,
     DateTime? timestamp,
     this.structured,
-    this.sceneReport,
     this.sentences,
     this.mode,
     this.correction,
@@ -45,7 +43,6 @@ class ChatMessage {
   final UserCorrection? correction;
 
   /// End-of-scene review attached to the assistant turn that closed a scene.
-  final SceneReport? sceneReport;
 
   /// Pre-split subtitle sentences for the reply; caller may pass a cached
   /// list, otherwise derived lazily from [text]. Immutable per message.

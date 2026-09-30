@@ -21,6 +21,8 @@ class PackChecks {
     required this.native,
     this.romajiPatterns = const [],
     this.hallucinationBlocklist = const [],
+    this.approvalWords = const {},
+    this.suggestionPhrases = const [],
   });
 
   /// The shipped checks for a pair, falling back to the eng-jp rules for any pair
@@ -38,6 +40,8 @@ class PackChecks {
       // [hasAnyTarget] gates on the target script before it is consulted.
       romajiPatterns: engJp.romajiPatterns,
       hallucinationBlocklist: engJp.hallucinationBlocklist,
+      approvalWords: engJp.approvalWords,
+      suggestionPhrases: engJp.suggestionPhrases,
     );
   }
 
@@ -46,6 +50,8 @@ class PackChecks {
     native: 'en',
     romajiPatterns: defaultRomajiPatterns,
     hallucinationBlocklist: defaultHallucinationBlocklist,
+    approvalWords: defaultApprovalWords,
+    suggestionPhrases: defaultSuggestionPhrases,
   );
 
   final String target;
@@ -61,6 +67,18 @@ class PackChecks {
   /// pack is where a user would go to add their own, and because a future model
   /// trained differently will hallucinate different phrases.
   final List<String> hallucinationBlocklist;
+
+  /// Words that mean "yes" when the user is asked to approve a scenario.
+  ///
+  /// The shipped set is English plus three Japanese ones, and that is exactly why
+  /// it has to be per pack: these ARE the target language. Left as a constant, a
+  /// Russian pack classifies "да" as a bare topic pick, and every approval takes
+  /// the suggest path — a roleplay that never starts the scenario it proposed.
+  final Set<String> approvalWords;
+
+  /// Phrases that mean the user is SUGGESTING a scene rather than approving one.
+  /// Folded, punctuation-stripped, apostrophe-free ("let s do a").
+  final List<String> suggestionPhrases;
 
   /// Does [text] contain the TARGET language, by script?
   ///
@@ -99,6 +117,29 @@ class PackChecks {
     'tadaima', 'okaeri', 'ittekimasu', 'itterasshai',
     'oyasumi', 'ohayou', 'konnichiwa',
     'cafe', 'menu', 'coffee',
+  ];
+
+  /// The shipped approval words, moved here verbatim from the hoisted consts in
+  /// `roleplay_tools.dart`.
+  static const Set<String> defaultApprovalWords = {
+    'yes', 'ok', 'okay', 'go', 'good', 'sure', 'perfect', 'start',
+    'approve', 'begin', 'great', 'fine', 'nice', 'agreed', 'deal', 'done',
+    'はい', 'いいよ', 'うん',
+  };
+
+  /// The shipped suggestion phrases, moved here verbatim.
+  ///
+  /// Folded form: punctuation (incl. apostrophes) became spaces, so entries are
+  /// written apostrophe-free ("let s do a" matches "let's do a"). The list has
+  /// always had duplicates, because the order was measured rather than
+  /// deduplicated; they are kept so the file matches what shipped.
+  static const List<String> defaultSuggestionPhrases = [
+    'let s do a', 'let s do an', 'lets do a', 'lets do an',
+    'how about', 'what about', 'instead', 'we could',
+    'let s pretend', 'lets pretend', 'i want', 'i d like', 'i would like',
+    'let s roleplay', 'lets roleplay', 'let s go to', 'lets go to',
+    'go to a', 'go to the', 'would be fun', 'scene',
+    'another scenario', 'my own',
   ];
 
   /// The shipped whisper blocklist, moved here verbatim. Note it already spans

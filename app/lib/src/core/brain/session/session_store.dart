@@ -1,5 +1,4 @@
 import '../../storage/app_storage.dart';
-import '../compaction/scene_reviewer.dart';
 import '../output/reply_parser.dart';
 import '../token_estimate.dart';
 import '../../debug/debug_log.dart';
@@ -14,7 +13,6 @@ class StoredTurn {
     this.raw,
     this.contextText,
     this.sceneName,
-    this.sceneReport,
     this.mode,
     DateTime? timestamp,
   }) : timestamp = timestamp ?? DateTime.now();
@@ -42,7 +40,6 @@ class StoredTurn {
   /// roleplay at all.
   final String? contextText;
   final String? sceneName;
-  final SceneReport? sceneReport;
 
   /// The mode in effect for this turn ("free"|"roleplay"|"learn") — used to
   /// restore the session's mode on reload.
@@ -50,7 +47,6 @@ class StoredTurn {
   final DateTime timestamp;
 
   bool get isAssistant => role == 'assistant';
-  bool get hasSceneReport => sceneReport != null;
 
   Map<String, dynamic> toJson() => {
         'role': role,
@@ -60,7 +56,6 @@ class StoredTurn {
         if (raw != null) 'raw': raw,
         if (contextText != null) 'context_text': contextText,
         if (sceneName != null) 'scene_name': sceneName,
-        if (sceneReport != null) 'scene_report': sceneReport!.toJson(),
         if (mode != null) 'mode': mode,
         'ts': timestamp.millisecondsSinceEpoch,
       };
@@ -75,10 +70,6 @@ class StoredTurn {
         raw: json['raw'] as String?,
         contextText: json['context_text'] as String?,
         sceneName: json['scene_name'] as String?,
-        sceneReport: json['scene_report'] is Map
-            ? SceneReport.fromJson(
-                json['scene_report'] as Map<String, dynamic>)
-            : null,
         mode: json['mode'] as String?,
         timestamp: json['ts'] is int
             ? DateTime.fromMillisecondsSinceEpoch(json['ts'] as int)

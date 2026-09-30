@@ -3,7 +3,6 @@
 // resolves to the instance field rather than the imported const.
 import 'dart:convert';
 
-import '../brain/compaction/scene_reviewer.dart' as scene;
 import '../brain/correct_reply.dart' as correct;
 import '../brain/prompts/prompts.dart' as prompts;
 import '../brain/roleplay/roleplay_initiators.dart' as rp;
@@ -45,16 +44,12 @@ class LanguagePack {
     required this.correctPromptFallback,
     required this.topicSeedJsonl,
     required this.scenarioSeedJsonl,
-    required this.roleplayInitiators,
     required this.activeInitiator,
     required this.roleplayIntroTemplate,
-    required this.approvalPrompts,
-    required this.createSettingPrompts,
     required this.approvalWords,
     required this.roleplayPhrases,
     required this.userVoicePool,
     required this.genericFallbackPool,
-    required this.sceneReviewTemplate,
     required this.warmupProbe,
     required this.levelsAsset,
     this.approvalToolPromptActive = '',
@@ -87,9 +82,6 @@ class LanguagePack {
   /// JSONL seed for `scenarios.jsonl`.
   final String scenarioSeedJsonl;
 
-  /// The roleplay initiator templates, keyed `A`..`M`.
-  final Map<String, String> roleplayInitiators;
-
   /// Which initiator the app actually sends.
   final String activeInitiator;
 
@@ -106,12 +98,6 @@ class LanguagePack {
   /// `{llm_role}` and `{user_role}` are substituted.
   final String roleplayIntroTemplate;
 
-  /// The "did the user approve this scenario?" prompt variants.
-  final Map<String, String> approvalPrompts;
-
-  /// The "the user proposed a scenario, extract it" prompt variants.
-  final Map<String, String> createSettingPrompts;
-
   /// Words that mean "yes" when the user is asked to approve a scenario.
   final Set<String> approvalWords;
 
@@ -123,9 +109,6 @@ class LanguagePack {
 
   /// Free-mode user-voice fallbacks.
   final List<String> genericFallbackPool;
-
-  /// The end-of-scene reviewer prompt.
-  final String sceneReviewTemplate;
 
   /// A short line synthesised once at boot to warm the TTS up.
   final String warmupProbe;
@@ -157,7 +140,6 @@ class LanguagePack {
     'tool-prompts.json',
     'user-voice.json',
     'checks.json',
-    'scene-review.md',
   ];
 
   /// The per-file bookkeeping file, never itself seeded with content.
@@ -215,57 +197,39 @@ class LanguagePack {
 
   /// Seed for `roleplay.json`.
   ///
-  /// Three texts in one file because they are one feature: [roleplayIntro] is
-  /// what the user READS, [activeInitiator] is what the MODEL receives, and the
-  /// initiator map is the 14 QC candidates with one marked active. The 13
-  /// inactive ones are kept so a user can compare them, which is what the QC
-  /// harness did and why they existed at all.
-  String get roleplayJson {
-    final initiators = <String, String>{};
-    roleplayInitiators.forEach((k, v) => initiators[k] = v);
-    return const JsonEncoder.withIndent('  ').convert({
-      'intro': roleplayIntroTemplate,
-      'active': _activeKey,
-      'initiators': initiators,
-    });
-  }
-
-  /// Which initiator key [activeInitiator] is. Derived rather than declared, so
-  /// the file can never disagree with the const about which one ships active.
-  String get _activeKey {
-    for (final e in roleplayInitiators.entries) {
-      if (identical(e.value, activeInitiator)) return e.key;
-    }
-    return roleplayInitiators.keys.isEmpty ? '' : roleplayInitiators.keys.first;
-  }
+  /// TWO strings, because two are used: [roleplayIntroTemplate] is what the user
+  /// READS when roleplay starts, and [activeInitiator] is what the MODEL receives
+  /// as the first real turn. They were the same decision once, and split because
+  /// they are edited by different people: one is a line of UI text, the other is
+  /// a prompt that decides which language the session starts in.
+  ///
+  /// The 13 other initiator candidates and the 4 other approval / 3 other
+  /// extractor candidates are NOT here. They are QC measurement history, they
+  /// live in `roleplay_initiators.dart` and `tool_prompts.dart` for the harnesses
+  /// that chose the winners, and putting them in a file the user edits invites
+  /// editing the one that is never sent.
+  String get roleplayJson => const JsonEncoder.withIndent('  ').convert({
+        'intro': roleplayIntroTemplate,
+        'initiator': activeInitiator,
+      });
 
   /// Seed for `tool-prompts.json`.
   ///
-  /// `approval` and `create_setting` are the ACTIVE variants, stored under
-  /// their role name so the loader does not hardcode "B" — that letter is a
-  /// QC-era artefact and nothing else. The lettered variants follow so a user can
-  /// A/B them without a rebuild, which is how the originals were chosen.
+  /// The two HIDDEN calls, under their role names: `approval` decides whether the
+  /// user approved the proposed scenario or proposed their own, and
+  /// `create_setting` extracts the scenario from what they said. Both are the
+  /// measured winners, and the unused QC candidates stay in `tool_prompts.dart`
+  /// rather than in a file the user edits.
+  ///
+  /// Omitting a key is meaningful: the loader then falls back to the shipped
+  /// prompt, so a pack with only one of the two is usable rather than broken.
   String get toolPromptsJson {
     final map = <String, String>{};
-    approvalPrompts.forEach((k, v) => map['approval_$k'] = v);
-    createSettingPrompts.forEach((k, v) => map['setting_$k'] = v);
-    // A DISCOVERED pack has empty maps, and `.values.first` on an empty iterable
-    // throws. That is not hypothetical: it crashed boot for every custom pair
-    // before this guard, because a new pack's folder is seeded before it has any
-    // content. The role keys are simply omitted, and the loader's own fallback
-    // handles their absence.
-    if (approvalPrompts.isNotEmpty) {
-      map['approval'] = approvalPrompts.values.firstWhere(
-        (v) => identical(v, approvalToolPromptActive),
-        orElse: () => approvalPrompts['B'] ?? approvalPrompts.values.first,
-      );
+    if (approvalToolPromptActive.isNotEmpty) {
+      map['approval'] = approvalToolPromptActive;
     }
-    if (createSettingPrompts.isNotEmpty) {
-      map['create_setting'] = createSettingPrompts.values.firstWhere(
-        (v) => identical(v, createSettingToolPromptActive),
-        orElse: () =>
-            createSettingPrompts['B'] ?? createSettingPrompts.values.first,
-      );
+    if (createSettingToolPromptActive.isNotEmpty) {
+      map['create_setting'] = createSettingToolPromptActive;
     }
     return const JsonEncoder.withIndent('  ').convert(map);
   }
@@ -283,9 +247,6 @@ class LanguagePack {
         'approval_words': approvalWords.toList()..sort(),
         'suggestion_phrases': roleplayPhrases,
       });
-
-  /// Seed for `scene-review.md`.
-  String get sceneReviewMarkdown => sceneReviewTemplate;
 
   /// The seed content for [fileName], or null when this pack has none.
   ///
@@ -318,8 +279,6 @@ class LanguagePack {
         return userVoiceJson;
       case 'checks.json':
         return checksJson;
-      case 'scene-review.md':
-        return sceneReviewMarkdown;
     }
     return null;
   }
@@ -355,21 +314,17 @@ class LanguagePack {
     correctPromptFallback: correct.correctPromptFallback,
     topicSeedJsonl: topic.topicSeedJsonl,
     scenarioSeedJsonl: scen.scenarioSeedJsonl,
-    roleplayInitiators: rp.rpInitiatorVariants2,
     activeInitiator: rp.activeInitiatorTemplate,
     roleplayIntroTemplate:
         "Let's role-play in a {setting}. I'm the {llm_role}, you're the "
         '{user_role}. Does that work, or would you rather choose a different '
         'setting?',
-    approvalPrompts: toolp.approvalPromptVariants,
-    createSettingPrompts: toolp.createSettingPromptVariants,
     approvalToolPromptActive: toolp.approvalToolPrompt,
     createSettingToolPromptActive: toolp.createSettingToolPrompt,
     approvalWords: rptools.roleplayApprovalWords,
     roleplayPhrases: rptools.roleplayPhrases,
     userVoicePool: voice.userVoicePool,
     genericFallbackPool: voice.genericFallbackPool,
-    sceneReviewTemplate: scene.sceneReviewTemplate,
     warmupProbe: '今日は。',
     levelsAsset: 'assets/levels.json',
   );
@@ -403,16 +358,12 @@ class LanguagePack {
         correctPromptFallback: '',
         topicSeedJsonl: '',
         scenarioSeedJsonl: '',
-        roleplayInitiators: const {},
-        activeInitiator: '',
+          activeInitiator: '',
         roleplayIntroTemplate: '',
-        approvalPrompts: const {},
-        createSettingPrompts: const {},
-        approvalWords: const {},
+            approvalWords: const {},
         roleplayPhrases: const [],
         userVoicePool: const [],
         genericFallbackPool: const [],
-        sceneReviewTemplate: '',
         warmupProbe: '',
         levelsAsset: '',
       );

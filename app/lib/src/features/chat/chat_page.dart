@@ -1110,7 +1110,12 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// the conversation session; the reply is discarded.
   Future<bool> _warmupBrain() async {
     DebugLog.log('WARMUP', '«$_provider» start');
-    return warmupBrain(_brain.client, _buildSystemPrompt());
+    // The probe is the pack's, so the first synthesis exercises the TARGET
+    // script. It was a hardcoded Japanese '今日は。' in `warmup.dart` while the
+    // pack held a `warmupProbe` nothing read — so a Russian session warmed up by
+    // speaking Japanese, and the field was decoration.
+    return warmupBrain(_brain.client, _buildSystemPrompt(),
+        probe: _content?.warmupProbe() ?? '今日は。');
   }
 
   /// Finishes provider boot: points the client at the fresh provider, warms it

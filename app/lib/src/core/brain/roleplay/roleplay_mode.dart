@@ -18,6 +18,7 @@
 import 'dart:math';
 
 import '../../debug/debug_log.dart';
+import '../../lang/pack_checks.dart';
 import '../../lang/pack_content.dart';
 import 'roleplay_tools.dart';
 import 'scenario.dart';
@@ -55,6 +56,9 @@ class RoleplayModeController {
   /// intro the user reads and the initiator the model receives. Null falls back
   /// to the shipped consts, which is what every caller did before Phase 21.
   final PackContent? content;
+
+  /// The pack's `checks.json`, for the approval words and suggestion phrases.
+  PackChecks? get _checks => content?.checks();
 
   /// The intro template, from `roleplay.json`.
   String? get _introTemplate => content?.introTemplate();
@@ -120,8 +124,15 @@ class RoleplayModeController {
     // Approve ONLY when the model said yes AND the reply carries no explicit
     // suggestion signal (the model's systematic blind spot: "let's do an
     // airport", "how about a cafe", bare "hotel" — all get "yes").
-    final suggestionSignal =
-        RoleplayTools.classifySuggestionSignal(userText);
+    // The approval words and suggestion phrases are the TARGET language's, so
+    // they come from the pack's `checks.json`. Without this, a Russian pack
+    // classifies "да" as a bare topic pick and every approval takes the suggest
+    // path -- a roleplay that never starts the scenario you proposed.
+    final suggestionSignal = RoleplayTools.classifySuggestionSignal(
+      userText,
+      phrases: _checks?.suggestionPhrases,
+      approvalWords: _checks?.approvalWords,
+    );
     if (verdict == true && !suggestionSignal) {
       DebugLog.log('RP-DECISION',
           'approve → start with picked «${pending.setting}» (no suggestion signal)');

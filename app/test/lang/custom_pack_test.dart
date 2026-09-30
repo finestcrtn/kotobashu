@@ -12,11 +12,16 @@
 // and a silent half-Japanese conversation (quiet, wrong). The plan takes the
 // useful-and-quiet option, so the quiet part has to be paid for elsewhere: every
 // fallback logs, the row names the unfinished files, and switching asks first.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kotoba/src/core/brain/roleplay/roleplay_tools.dart';
 import 'package:kotoba/src/core/lang/language_pack.dart';
+import 'package:kotoba/src/core/lang/pack_checks.dart';
+import 'package:kotoba/src/core/lang/pack_content.dart';
+import 'package:kotoba/src/core/lang/pack_store.dart';
 import 'package:kotoba/src/core/lang/pack_resolver.dart';
 import 'package:kotoba/src/core/lang/pair_registry.dart';
 import 'package:kotoba/src/features/chat/pair_picker_page.dart';
@@ -313,6 +318,81 @@ void main() {
       await tester.pumpAndSettle();
       expect(selected, 1);
       expect(find.textContaining('not finished'), findsNothing);
+    });
+  });
+
+  group('the approval words are the TARGET language, and now they can be',
+      () {
+    // checks.json seeded `approval_words` and `suggestion_phrases` and NOTHING
+    // READ THEM -- the classifier used the English+Japanese consts for every
+    // pair. So a Russian pack classified "да" as a bare topic pick, and every
+    // single approval took the suggest path: a roleplay that never starts the
+    // scenario it proposed, with nothing in the log.
+    test('the shipped words are the measured ones', () {
+      final c = PackChecks.forTarget('ja', 'en');
+      expect(c.approvalWords, containsAll(['yes', 'ok', 'go', 'はい', 'うん']));
+      expect(c.suggestionPhrases, contains('let s do a'));
+    });
+
+    test('a Russian pack classifies "да" as an APPROVAL', () {
+      // With the English list, "да" is a single word that is not an approval
+      // word, so classifySuggestionSignal returns true and the flow suggests.
+      expect(
+        RoleplayTools.classifySuggestionSignal('да'),
+        isTrue,
+        reason: 'the shipped list has no Russian words -- this is the bug',
+      );
+      final ru = PackChecks(
+        target: 'ru',
+        native: 'en',
+        approvalWords: {'да', 'давай', 'ок', 'хорошо'},
+        suggestionPhrases: ['давай в', 'а может', 'вместо'],
+      );
+      expect(
+        RoleplayTools.classifySuggestionSignal('да',
+            approvalWords: ru.approvalWords,
+            phrases: ru.suggestionPhrases),
+        isFalse,
+        reason: 'with the pack list it is an approval',
+      );
+      expect(
+        RoleplayTools.classifySuggestionSignal('давай в кафе',
+            approvalWords: ru.approvalWords,
+            phrases: ru.suggestionPhrases),
+        isTrue,
+        reason: 'and a Russian suggestion phrase is still detected',
+      );
+    });
+
+    test('the loader reads them back out of checks.json', () async {
+      // `tmp` IS the references dir in this file (PairRegistry is built on it),
+      // and this group does not create a pack, so seed one first.
+      await PackStore(tmp.path)
+          .ensure(LanguagePack.engJp, levelSeed: '{"levels": []}');
+      final dir = Directory('${tmp.path}/eng-jp');
+      await File('${dir.path}/checks.json').writeAsString(const JsonEncoder()
+          .convert({
+        'approval_words': ['да', 'ок'],
+        'suggestion_phrases': ['давай в'],
+      }));
+      final c = PackContent(PackStore(tmp.path), LanguagePack.engJp);
+      await c.load();
+      final checks = c.checks();
+      expect(checks.approvalWords, {'да', 'ок'},
+          reason: 'checks.json must be able to change the classifier, or a '
+              'non-English pair can never classify an approval');
+      expect(checks.suggestionPhrases, ['давай в']);
+      // The lists that were omitted keep the shipped ones.
+      expect(checks.romajiPatterns, PackChecks.defaultRomajiPatterns);
+    });
+
+    test('an empty list falls back rather than making everything a suggestion',
+        () async {
+      // A Russian pack with an EMPTY approval list would classify every reply as
+      // a bare topic pick, so every roleplay takes the suggest path.
+      final c = PackChecks.forTarget('ru', 'en');
+      expect(c.approvalWords, isNotEmpty,
+          reason: 'the floor is the shipped list, never empty');
     });
   });
 

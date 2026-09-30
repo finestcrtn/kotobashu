@@ -34,7 +34,6 @@ class PackContent {
   Map<String, String>? _toolPrompts;
   List<List<String>>? _voiceCache;
   Map<String, dynamic>? _checksCache;
-  String? _sceneReviewCache;
 
   String get packId => _pack.id;
 
@@ -90,6 +89,7 @@ class PackContent {
     _roleplay = _decode(await _read('roleplay.json', _pack.roleplayJson,
         label: 'roleplay.json'));
 
+
     final tp = _stringMap(_decode(await _read('tool-prompts.json',
         _pack.toolPromptsJson, label: 'tool-prompts.json')));
     _toolPrompts = {
@@ -125,8 +125,6 @@ class PackContent {
 
     _checksCache = _decode(await _read('checks.json', _pack.checksJson,
         label: 'checks.json'));
-    _sceneReviewCache = await _read('scene-review.md', _pack.sceneReviewMarkdown,
-        label: 'scene-review.md');
   }
 
   // ------------------------------------------------------------------ roleplay
@@ -152,21 +150,15 @@ class PackContent {
   /// prompt, because it is what tells the model which language to speak. Leaving
   /// it as a Dart const meant a new pack's roleplay still started in Japanese.
   String initiatorTemplate() {
-    final map = _stringMap(_roleplay?['initiators']);
-    if (map.isEmpty) {
-      return _floor(_pack.activeInitiator, (p) => p.activeInitiator);
-    }
-    final active = _roleplay?['active'] as String? ?? '';
-    final t = map[active];
-    if (t != null && t.trim().isNotEmpty) return t;
-    DebugLog.log('LANGPACK',
-        '${_pack.id}/roleplay.json has no initiator "$active" of '
-        '${map.length} — FELL BACK to eng-jp');
+    final t = _roleplay?['initiator'];
+    if (t is String && t.trim().isNotEmpty) return t;
     return _floor(_pack.activeInitiator, (p) => p.activeInitiator);
   }
 
-  /// How many initiator candidates the pack offers, for the log and the tests.
-  int get initiatorCount => _stringMap(_roleplay?['initiators']).length;
+  /// Whether this pack supplies its own initiator, rather than borrowing one.
+  bool get hasOwnInitiator =>
+      (_roleplay?['initiator'] is String) &&
+      ((_roleplay?['initiator'] as String).trim().isNotEmpty);
 
   // ------------------------------------------------------------- tool prompts
 
@@ -221,6 +213,16 @@ class PackContent {
   /// The roleplay intro, filled. Convenience for the boot-time path.
   String introFor(RpScenarioLike s) => _fill(introTemplate(), s);
 
+  // ------------------------------------------------------------------ warmup
+
+  /// The TTS warmup line, in the TARGET language.
+  ///
+  /// No file: it is one short line, never shown to the user, and a file for it
+  /// would be a file nobody opens. It is still per-pack, which is what matters --
+  /// a Russian session warming up by speaking Japanese exercises the wrong
+  /// script, and `warmup.dart` hardcoded '今日は。' until this was wired.
+  String warmupProbe() => _floor(_pack.warmupProbe, (p) => p.warmupProbe);
+
   // ----------------------------------------------------------------- checks
 
   /// `checks.json`: the behavioural rules that follow the pair.
@@ -242,34 +244,30 @@ class PackContent {
       hallucinationBlocklist: _stringList(d['hallucinations']).isNotEmpty
           ? _stringList(d['hallucinations'])
           : seed.hallucinationBlocklist,
+      // The approval words and suggestion phrases are the target language's, so
+      // a pack MUST be able to change them. They were seeded into checks.json and
+      // never read back, which left the classifier on the English+Japanese consts
+      // for every pair.
+      approvalWords: _stringList(d['approval_words']).isNotEmpty
+          ? _stringList(d['approval_words']).toSet()
+          : seed.approvalWords,
+      suggestionPhrases: _stringList(d['suggestion_phrases']).isNotEmpty
+          ? _stringList(d['suggestion_phrases'])
+          : seed.suggestionPhrases,
     );
   }
 
-  // ------------------------------------------------------------ scene review
-
-  /// `scene-review.md`: the end-of-scene reviewer prompt.
-  String sceneReview() => _sceneReviewCache != null &&
-          _sceneReviewCache!.trim().isNotEmpty
-      ? _sceneReviewCache!
-      : _floor(_pack.sceneReviewTemplate, (p) => p.sceneReviewTemplate);
-
-  // ----------------------------------------------------------------- warmup
-
-  /// The TTS/STT warmup line. Short, and in the TARGET language so the first
-  /// synthesis exercises the script the session will actually use.
+  /// Parses JSON, treating anything unreadable as `{}`.
   ///
-  /// No file: it is one short line, it is never shown to the user, and a file for
-  /// it would be a file nobody opens. It is still per-pack, which is what matters.
-  String warmupProbe() => _pack.warmupProbe;
-
-  // -------------------------------------------------------------- utilities
-
+  /// Never throws: a hand-edited file with a stray comma must degrade to "this
+  /// pack has no value here" and fall back, not stop the app booting. The empty
+  /// result is then reported by the caller's fallback log line.
   Map<String, dynamic> _decode(String raw) {
     try {
       final d = jsonDecode(raw);
       return d is Map ? d.cast<String, dynamic>() : <String, dynamic>{};
     } catch (e) {
-      DebugLog.log('LANGPACK', '${_pack.id}: JSON unreadable ($e) — using {}');
+      DebugLog.log('LANGPACK', '${_pack.id}: JSON unreadable ($e) — using {{}}');
       return <String, dynamic>{};
     }
   }

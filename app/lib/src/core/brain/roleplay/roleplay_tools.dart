@@ -111,14 +111,28 @@ class RoleplayTools {
   /// Ground truth on the eval set: every approval is signal-free, every
   /// suggestion carries at least one signal → 34/34 when combined with the
   /// LLM "yes" verdict.
-  static bool classifySuggestionSignal(String userText) {
+  ///
+  /// [phrases] and [approvalWords] come from the pack's `checks.json`, so a
+  /// Russian pack can say "да" and "давай в кафе" and be classified correctly.
+  /// Null falls back to the shipped lists, which is what every caller did before
+  /// Phase 21 and what the QC harness still does.
+  ///
+  /// They had to become parameters because the words in this list ARE the target
+  /// language: the shipped one is English plus three Japanese ones, and a Russian
+  /// pack would otherwise classify "да" as a bare topic pick and take the suggest
+  /// path on every single approval.
+  static bool classifySuggestionSignal(
+    String userText, {
+    List<String>? phrases,
+    Set<String>? approvalWords,
+  }) {
     final t = userText.trim().toLowerCase();
     if (t.isEmpty) return false;
     final folded = t.replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ');
 
     // Folded form: punctuation (incl. apostrophes) became spaces, so phrases
     // are written apostrophe-free ("let s do a" = "let's do a").
-    for (final p in roleplayPhrases) {
+    for (final p in phrases ?? roleplayPhrases) {
       if (folded.contains(p)) return true;
     }
     // A single-word reply that is not an approval word is a bare topic pick
@@ -128,7 +142,9 @@ class RoleplayTools {
         .where((w) => w.isNotEmpty)
         .toList();
     if (words.length == 1) {
-      if (!roleplayApprovalWords.contains(words.single)) return true;
+      if (!(approvalWords ?? roleplayApprovalWords).contains(words.single)) {
+        return true;
+      }
     }
     return false;
   }

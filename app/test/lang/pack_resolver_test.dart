@@ -123,7 +123,6 @@ void main() {
           "(p) => p.activeInitiator)",
           "(p) => p.approvalToolPromptActive)",
           "(p) => p.createSettingToolPromptActive)",
-          "(p) => p.sceneReviewTemplate)",
         ],
         // The definitions themselves.
         'lib/src/core/brain/prompts/prompts.dart': [

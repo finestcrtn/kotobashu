@@ -9,9 +9,12 @@
 // catch a rewrite even if a length happened to be preserved. A full copy of
 // every prompt in the test file would drift and rot within a week; lengths plus
 // anchors stay true without duplicating anything.
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/brain/prompts/prompts.dart';
 import 'package:kotoba/src/core/brain/roleplay/roleplay_initiators.dart';
+import 'package:kotoba/src/core/brain/roleplay/tool_prompts.dart';
 import 'package:kotoba/src/core/brain/roleplay/roleplay_tools.dart';
 import 'package:kotoba/src/core/brain/roleplay/scenario.dart';
 import 'package:kotoba/src/core/brain/suggest_reply.dart';
@@ -128,22 +131,32 @@ void main() {
       expect(LanguagePack.engJp.scenarioSeedJsonl.split('\n').where((l) => l.trim().isNotEmpty).length, 50);
     });
 
-    test('roleplay keeps all 14 initiators and the active one', () {
-      expect(LanguagePack.engJp.roleplayInitiators, hasLength(14));
+    test('roleplay holds exactly the TWO strings the app sends', () {
+      // The 13 other initiator candidates are QC history and live in
+      // roleplay_initiators.dart for the harness that picked the winner. They are
+      // deliberately NOT in the pack, because roleplay.json is a file the user
+      // edits and four prompts where one is sent is a trap.
       expect(LanguagePack.engJp.activeInitiator, activeInitiatorTemplate);
-      // The active template is one of the pack's own templates, not a stranger.
-      expect(
-        LanguagePack.engJp.roleplayInitiators.values,
-        contains(LanguagePack.engJp.activeInitiator),
-      );
+      final d = jsonDecode(LanguagePack.engJp.roleplayJson) as Map;
+      expect(d.keys.toSet(), {'intro', 'initiator'});
+      expect(d['intro'], LanguagePack.engJp.roleplayIntroTemplate);
+      expect(d['initiator'], activeInitiatorTemplate);
     });
 
-    test('tool prompts and word lists are the same objects', () {
-      expect(LanguagePack.engJp.approvalPrompts, hasLength(5));
-      expect(LanguagePack.engJp.createSettingPrompts, hasLength(4));
+    test('tool-prompts.json holds exactly the TWO prompts the app sends', () {
+      // Same reasoning: 4 unused approval candidates and 3 unused extractor
+      // candidates stay in tool_prompts.dart, not in a file the user edits.
+      final d = jsonDecode(LanguagePack.engJp.toolPromptsJson).cast<String, String>();
+      expect(d.keys.toSet(), {'approval', 'create_setting'});
+      expect(d['approval'], approvalToolPrompt);
+      expect(d['create_setting'], createSettingToolPrompt);
+    });
+
+    test('word lists are the same objects', () {
       expect(LanguagePack.engJp.approvalWords, same(roleplayApprovalWords));
       expect(LanguagePack.engJp.roleplayPhrases, same(roleplayPhrases));
-      // The three Japanese approval words are what make this list pair-specific.
+      // The three Japanese approval words are what make this list pair-specific,
+      // and they are the reason checks.json has to exist at all.
       expect(LanguagePack.engJp.approvalWords, contains('はい'));
       expect(LanguagePack.engJp.approvalWords, contains('うん'));
     });
