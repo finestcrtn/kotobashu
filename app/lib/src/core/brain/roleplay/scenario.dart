@@ -15,6 +15,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'roleplay_initiators.dart';
+import '../../lang/language_pack.dart';
 
 /// One storable/restorable roleplay scenario.
 class RpScenario implements RpScenarioLike {
@@ -166,9 +167,19 @@ RpScenario pickRandom(List<RpScenario> pool, [Random? rng]) {
 /// assistant turn — which is why it reads as a sentence rather than as a
 /// fragment.
 String buildIntro(RpScenario s) =>
-    'Let\'s role-play in a ${s.setting}. '
-    'I\'m the ${s.llmRole}, you\'re the ${s.userRole}. '
-    'Does that work, or would you rather choose a different setting?';
+    renderRoleplayIntro(LanguagePack.engJp.roleplayIntroTemplate, s);
+
+/// Fills a pack's roleplay-intro [template] for [s].
+///
+/// The template is per language pair, so the sentence is assembled from placeholders
+/// rather than written out here. The shipped template renders byte-identically to
+/// the string this used to be, which `test/lang/language_pack_test.dart` asserts
+/// against the literal — a template refactor is exactly the kind of change that
+/// looks safe and silently changes what TTS says.
+String renderRoleplayIntro(String template, RpScenario s) => template
+    .replaceAll('{setting}', s.setting)
+    .replaceAll('{llm_role}', s.llmRole)
+    .replaceAll('{user_role}', s.userRole);
 
 /// The roleplay initiator "user message": the app writes it as a user turn so
 /// the real (master-prompt) session sees one clear instruction — mirroring the

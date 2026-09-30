@@ -111,6 +111,8 @@ Future<CorrectionResult?> correctUserMessage({
 /// Minimal fallback prompt (used only when references/correct.md is missing
 /// AND the baked const is empty — normally unreachable). The real prompt is
 /// the QC winner baked into `correctPrompt` in prompts.dart.
+/// Shorter corrections prompt, used when the pack's `correct.md` is
+/// unreadable. Exposed for `LanguagePack`; the text is unchanged.
 const correctPromptFallback = '''
 Check the user's Japanese message for mistakes. Reply with exactly one JSON object and nothing else:
 {"has_mistakes": false, "corrected_message": "<the original message unchanged>", "explanations": []}

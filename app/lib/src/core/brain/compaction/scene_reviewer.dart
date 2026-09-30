@@ -82,7 +82,9 @@ class SceneError {
   bool get isValid => said.trim().isNotEmpty && shouldSay.trim().isNotEmpty;
 }
 
-const _reviewTemplate = '''
+/// The end-of-scene reviewer prompt. Exposed for `LanguagePack`, which seeds it
+/// per language pair; the text itself is unchanged.
+const sceneReviewTemplate = '''
 You are reviewing a short roleplay or topic conversation that just ended, to help a language learner.
 
 Return ONLY a valid JSON object, no fences:
@@ -133,7 +135,7 @@ class SceneReviewer {
 
     final conversation = recent.map(_serialize).join('\n');
     final scenes = availableScenes.isEmpty ? '(none named)' : availableScenes.join(', ');
-    final prompt = '${_reviewTemplate.replaceAll('<SCENES>', scenes)}'
+    final prompt = '${sceneReviewTemplate.replaceAll('<SCENES>', scenes)}'
     '\n\n<conversation>\n$conversation\n</conversation>';
     DebugLog.log('SCENE-REVIEW', '«$sceneName» turns=${recent.length}');
 

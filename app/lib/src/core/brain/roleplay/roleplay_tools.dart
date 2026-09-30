@@ -103,18 +103,9 @@ class RoleplayTools {
 
     // Folded form: punctuation (incl. apostrophes) became spaces, so phrases
     // are written apostrophe-free ("let s do a" = "let's do a").
-    const phrases = [
-      'let s do a', 'let s do an', 'lets do a', 'lets do an',
-      'how about', 'what about', 'instead', 'we could',
-      'let s pretend', 'lets pretend', 'i want', 'i d like', 'i would like',
-      'let s roleplay', 'lets roleplay', 'let s go to', 'lets go to',
-      'go to a', 'go to the', 'would be fun', 'scene',
-      'another scenario', 'my own',
-    ];
-    for (final p in phrases) {
+    for (final p in roleplayPhrases) {
       if (folded.contains(p)) return true;
     }
-
     // A single-word reply that is not an approval word is a bare topic pick
     // ("cafe", "airport", "hotel") — a suggestion.
     final words = folded
@@ -122,12 +113,7 @@ class RoleplayTools {
         .where((w) => w.isNotEmpty)
         .toList();
     if (words.length == 1) {
-      const approvalWords = {
-        'yes', 'ok', 'okay', 'go', 'good', 'sure', 'perfect', 'start',
-        'approve', 'begin', 'great', 'fine', 'nice', 'agreed', 'deal', 'done',
-        'はい', 'いいよ', 'うん',
-      };
-      if (!approvalWords.contains(words.single)) return true;
+      if (!roleplayApprovalWords.contains(words.single)) return true;
     }
     return false;
   }
@@ -181,3 +167,29 @@ class RoleplayTools {
     );
   }
 }
+
+/// Phrases that mean the user is SUGGESTING a scene rather than approving the
+/// proposed one.
+///
+/// Folded form: punctuation (incl. apostrophes) becomes spaces, so entries are
+/// written apostrophe-free ("let s do a" matches "let's do a").
+///
+/// Hoisted to file scope and exposed for `LanguagePack`, which seeds this list
+/// per language pair. The entries are unchanged by that move; the three Japanese
+/// ones (`はい`, `いいよ`, `うん`) are what make the list eng-jp-specific, and a
+/// ru pack supplies its own.
+const List<String> roleplayPhrases = [
+  'let s do a', 'let s do an', 'lets do a', 'lets do an',
+  'how about', 'what about', 'instead', 'we could',
+  'let s pretend', 'lets pretend', 'i want', 'i d like', 'i would like',
+  'let s roleplay', 'lets roleplay', 'let s go to', 'lets go to',
+  'go to a', 'go to the', 'would be fun', 'scene',
+  'another scenario', 'my own',
+];
+
+/// Words that mean "yes" when the user is asked to approve a scenario.
+const Set<String> roleplayApprovalWords = {
+  'yes', 'ok', 'okay', 'go', 'good', 'sure', 'perfect', 'start',
+  'approve', 'begin', 'great', 'fine', 'nice', 'agreed', 'deal', 'done',
+  'はい', 'いいよ', 'うん',
+};
