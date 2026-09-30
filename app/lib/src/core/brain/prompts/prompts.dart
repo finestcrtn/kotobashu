@@ -258,41 +258,17 @@ RIGHT: It is nice weather today. Thank you very much.
 
 Message: {msg}''';
 
-/// Revision hash of the four shipped prompt consts, used by the app to decide
-/// whether references/*.md must be rewritten from these consts (see
-/// `_initReferences`: stored as `promptHash` in config.json; a mismatch means
-/// a prompt changed in a new build, so all four md files are restored to the
-/// perfect shipped versions and hand edits are — by design — lost).
+/// Phase 21: the four prompts used to be revisioned TOGETHER by
+/// `shippedPromptsHash`, and any edit to any of them rewrote all four
+/// `references/*.md` from these consts — silently discarding every hand edit.
 ///
-/// FNV-1a over the UTF-16 units, joined with NUL separators. Deliberately NOT
-/// Dart's String.hashCode, which is not stable across runs and must never be
-/// used for persisted revision tracking.
-String shippedPromptsHash() => hashPrompts(
-      masterPrompt,
-      suggestPrompt,
-      translatePrompt,
-      correctPrompt,
-    );
-
-/// FNV-1a core behind [shippedPromptsHash], parameterized so tests can prove
-/// that any single-prompt edit changes the revision.
+/// That is replaced by a PER-FILE hash in `core/lang/pack_store.dart`
+/// (`PackMeta.hashOf`), where a file whose text differs from the shipped text
+/// belongs to the user and is never overwritten again. The global hash was
+/// removed rather than left alongside: two mechanisms answering "is this prompt
+/// still the shipped one" is a trap, because they can disagree and only one of
+/// them is the one the app obeys.
 ///
-/// BigInt on purpose: FNV overflow routinely sets bit 63, and platform ints
-/// are signed 64-bit, so an int core goes negative and toRadixString emits
-/// '-…' (this exact bug was caught by the format test below). BigInt stays
-/// non-negative, and the one-time startup cost over ~15 KB of prompts is nil.
-String hashPrompts(
-  String master,
-  String suggest,
-  String translate,
-  String correct,
-) {
-  final data = '$master\x00$suggest\x00$translate\x00$correct';
-  var h = BigInt.parse('cbf29ce484222325', radix: 16);
-  final prime = BigInt.parse('100000001b3', radix: 16);
-  final mask = BigInt.parse('ffffffffffffffff', radix: 16);
-  for (final c in data.codeUnits) {
-    h = ((h ^ BigInt.from(c)) * prime) & mask;
-  }
-  return h.toRadixString(16).padLeft(16, '0');
-}
+/// The FNV-1a implementation moved with it, including the reason it uses BigInt:
+/// FNV overflow sets bit 63, platform ints are signed 64-bit, so an int core
+/// goes negative and toRadixString emits '-…'.

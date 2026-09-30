@@ -121,6 +121,10 @@ class LanguagePack {
   final String levelsAsset;
 
   /// The files this pack seeds, in the order they are written.
+  ///
+  /// Grows as stages add consumers. A file is only listed once something READS
+  /// it — seeding a file nothing reads just leaves a confusing artefact in the
+  /// folder that looks like a setting and is not.
   static const List<String> fileOrder = [
     'master.md',
     'suggest.md',
@@ -129,12 +133,33 @@ class LanguagePack {
     'levels.json',
     'topics.jsonl',
     'scenarios.jsonl',
-    'roleplay.json',
-    'tool-prompts.json',
-    'user-voice.json',
-    'checks.json',
-    'meta.json',
   ];
+
+  /// The per-file bookkeeping file, never itself seeded with content.
+  static const String metaFile = 'meta.json';
+
+  /// The seed content for [fileName], or null when this pack has none.
+  ///
+  /// `levels.json` is null here because it is still a bundled asset; Stage 3
+  /// moved the READ to this folder, and the seed follows once the asset can be
+  /// dropped.
+  String? seedFor(String fileName) {
+    switch (fileName) {
+      case 'master.md':
+        return masterPrompt;
+      case 'suggest.md':
+        return suggestPrompt;
+      case 'translate.md':
+        return translatePrompt;
+      case 'correct.md':
+        return correctPrompt;
+      case 'topics.jsonl':
+        return topicSeedJsonl;
+      case 'scenarios.jsonl':
+        return scenarioSeedJsonl;
+    }
+    return null;
+  }
 
   /// The four prompt texts, keyed by the file they seed. These are the only
   /// files that participate in the prompt hash.

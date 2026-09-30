@@ -187,7 +187,10 @@ void main() {
       expect(f, contains('levels.json'));
       expect(f, contains('topics.jsonl'));
       expect(f, contains('scenarios.jsonl'));
-      expect(f, contains('meta.json'));
+      // meta.json is the bookkeeping file, written by PackMeta rather than
+      // seeded from the pack, so it is deliberately NOT in fileOrder.
+      expect(f, isNot(contains(LanguagePack.metaFile)));
+      expect(LanguagePack.fileOrder, isNot(contains('meta.json')));
     });
 
     test('every prompt file is mapped to the name the code uses', () {

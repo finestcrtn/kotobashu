@@ -18,6 +18,8 @@ import '../srs/srs_store.dart';
 import '../../core/brain/brain.dart';
 import '../../core/brain/context/brain_context.dart';
 import '../../core/brain/context_budget.dart';
+import '../../core/lang/language_pack.dart';
+import '../../core/lang/pack_store.dart';
 import '../../core/brain/llm_client.dart';
 import '../../core/brain/memory/user_profile_file.dart';
 import '../../core/brain/mode.dart';
@@ -324,7 +326,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     // through the closure, by which time _referencesDir is set.
     _roleplay = RoleplayModeController(
       tools: RoleplayTools(_brain.client),
-      scenarios: () => loadScenarios(_referencesDir),
+      scenarios: () => loadScenarios(_packDir ?? _referencesDir),
     );
     _historyAnimCtrl = AnimationController(
       vsync: this,
@@ -520,7 +522,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// overrides, and writes it back atomically.
   Future<void> _writeConfig({
     String? provider,
-    String? promptHash,
     int? voiceId,
     double? ttsSpeed,
     bool? expressionTags,
@@ -528,7 +529,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   }) async {
     final cfg = (await _storage.readJson(_storage.configFile())) ?? {};
     if (provider != null) cfg['provider'] = provider;
-    if (promptHash != null) cfg['promptHash'] = promptHash;
     if (voiceId != null) cfg['voiceId'] = voiceId;
     if (ttsSpeed != null) cfg['ttsSpeed'] = ttsSpeed;
     if (expressionTags != null) cfg['expressionTags'] = expressionTags;
@@ -551,10 +551,29 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// placeholder of the master prompt on every system-prompt build.
   int _level = kDefaultLevel;
 
-  /// The five level descriptions from `assets/levels.json`. Empty means the
-  /// asset failed to load, in which case nothing is injected and the log says
-  /// so — a silently missing level would be indistinguishable from a level that
-  /// simply does not matter.
+  /// The selected language pack. Phase 21 Stage 4 makes this user-selectable;
+  /// until then it is always the shipped pair.
+  LanguagePack _pack = LanguagePack.engJp;
+
+  /// The pack's folder on disk, once [_initReferences] has run. Null before
+  /// that, and on any boot failure, which is why every read falls back.
+  String? _packDir;
+
+  /// Reads one file from the pack folder, falling back to [seed] when the file
+  /// is missing or empty. A half-written custom pack therefore runs, and says so
+  /// in the log, instead of throwing during boot.
+  Future<String> _readPackFile(String name, String seed) async {
+    final dir = _packDir;
+    if (dir == null) return seed;
+    return PackStore(_referencesDir)
+        .readOrSeed(_pack.id, name, () => seed);
+  }
+
+  /// The five level descriptions. From Phase 21 they live in the pack folder as
+  /// `levels.json`, so each language pair can have its own and the user can edit
+  /// them. Empty means the file could not be read or parsed, in which case
+  /// nothing is injected and the log says so — a silently missing level would be
+  /// indistinguishable from a level that simply does not matter.
   List<LevelInfo> _levels = const [];
 
   /// Name of the current level for the menu, e.g. " — Total beginner". Empty
@@ -566,18 +585,53 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     return '';
   }
 
-  /// Reads `assets/levels.json` into [_levels]. Never throws: a broken asset
-  /// must not stop the app from booting, it should just mean no level is
-  /// injected, loudly.
+  /// Loads the level rules into [_levels].
+  ///
+  /// The pack folder first, so a pair can ship its own and the user can edit
+  /// them; the bundled asset is the seed for a fresh install and the fallback
+  /// when the file is missing or unparseable. Never throws: a broken file must
+  /// not stop the app from booting, it should just mean no level is injected,
+  /// loudly.
   Future<void> _loadLevels() async {
+    var raw = '';
+    final seed = await _tryBundleLevels();
+    if (seed != null) raw = seed;
+    final fromPack = await _readPackFileOrNull('levels.json');
+    if (fromPack != null) raw = fromPack;
     try {
-      final raw = await rootBundle.loadString('assets/levels.json');
+      if (raw.isEmpty) throw const FormatException('no level text found');
       _levels = parseLevels(raw);
-      DebugLog.log('LEVEL', 'loaded ${_levels.length}: ${_levels.join(", ")}');
+      DebugLog.log('LEVEL', 'loaded ${_levels.length} from '
+          '${fromPack != null ? 'pack' : 'asset'}: ${_levels.join(", ")}');
     } catch (e) {
       _levels = const [];
-      DebugLog.log('LEVEL', 'FAILED to load assets/levels.json: $e — '
+      DebugLog.log('LEVEL', 'FAILED to load levels: $e — '
           'the {level} slot will be left unfilled');
+    }
+  }
+
+  /// The bundled `assets/levels.json`, or null when it cannot be read.
+  Future<String?> _tryBundleLevels() async {
+    try {
+      return await rootBundle.loadString(_pack.levelsAsset);
+    } catch (e) {
+      DebugLog.log('LEVEL', 'bundled levels seed unreadable: $e');
+      return null;
+    }
+  }
+
+  /// One file from the pack folder, or null when it is absent or empty.
+  Future<String?> _readPackFileOrNull(String name) async {
+    final dir = _packDir;
+    if (dir == null) return null;
+    try {
+      final f = File('$dir/$name');
+      if (!await f.exists()) return null;
+      final s = await f.readAsString();
+      return s.trim().isEmpty ? null : s;
+    } catch (e) {
+      DebugLog.log('LANGPACK', '$name unreadable: $e');
+      return null;
     }
   }
 
@@ -675,47 +729,76 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// is injected into the system prompt anymore, and it is NEVER rewritten
   /// here.
   ///
-  /// Sync rule (hash-tracked, not seed-once): the four md files are rewritten
-  /// from the dart consts whenever the consts changed (new build) — detected
-  /// via a stable hash stored as `promptHash` in config.json. Between builds
-  /// the hash matches, so user live-edits to the md files are kept and used.
-  /// A rebuild with edited prompts therefore always restores the perfect
-  /// shipped versions; hand edits survive until the next such build.
+  /// Sync rule, Phase 21: the four prompts and the rest of the pack content live
+  /// in `references/<pair>/`, one file each, and each is hash-tracked
+  /// INDEPENDENTLY in that folder's `meta.json`.
+  ///
+  /// This replaced a single `promptHash` in config.json covering all four
+  /// prompts at once, where any edit to any of them rewrote all four from the
+  /// Dart consts and silently discarded every hand edit. That was the intended
+  /// behaviour then and is actively harmful now, because a language pack is a
+  /// folder the user is meant to adapt.
+  ///
+  /// The rule now: a file matching the shipped text follows the build; a file
+  /// that differs belongs to the user and is never touched again; a missing file
+  /// is restored. `PackMeta.decide` is the whole rule and has its own tests.
   Future<void> _initReferences() async {
     try {
       final support = await getApplicationSupportDirectory();
       _referencesDir = '${support.path}/references';
       final dir = Directory(_referencesDir);
       if (!await dir.exists()) await dir.create(recursive: true);
-
-      final wantedHash = _shippedPromptsHash();
-      final cfg = await _storage.readJson(_storage.configFile());
-      final haveHash =
-          cfg?['promptHash'] is String ? cfg!['promptHash'] as String : null;
-      if (haveHash != wantedHash) {
-        await File('$_referencesDir/master.md').writeAsString(masterPrompt);
-        await File('$_referencesDir/suggest.md').writeAsString(suggestPrompt);
-        await File('$_referencesDir/translate.md')
-            .writeAsString(translatePrompt);
-        await File('$_referencesDir/correct.md').writeAsString(correctPrompt);
-        await _writeConfig(promptHash: wantedHash);
-        DebugLog.log('BOOT', 'prompts re-seeded from dart (hash $wantedHash)');
+      // Four empty subdirectories from an abandoned earlier attempt at a
+      // per-language-pack layout. Verified: zero code references to any of them,
+      // so they are pure confusion -- and `scenarios/` sitting next to
+      // `scenarios.jsonl` looks like a pack folder that is somehow broken.
+      for (final stale in ['curriculum', 'modes', 'scenarios', 'skills']) {
+        final d = Directory('$_referencesDir/$stale');
+        try {
+          if (await d.exists() && await d.list().isEmpty) await d.delete();
+        } catch (_) {
+          // Non-empty or locked: leave it alone rather than deleting user data.
+        }
       }
-      // Master prompt: the editable live Markdown (or the freshly re-seeded
-      // perfect version after a prompt-changing build).
-      _masterPrompt = await File('$_referencesDir/master.md').readAsString();
 
-      // Suggestion prompt (LLM-B chip): same hash-tracked / edit-live pattern.
-      _suggestPrompt = await File('$_referencesDir/suggest.md').readAsString();
+      // Phase 21: the references live in a per-language-pair FOLDER, so a second
+      // pair is a folder rather than a branch in the code. Migration runs FIRST
+      // — seed first and the fresh seed would overwrite the file the migration
+      // was about to move in, and the user's hand edits would be lost either way.
+      final pack = LanguagePack.engJp;
+      await migrateLegacyFiles(
+        refsDir: _referencesDir,
+        packId: pack.id,
+        files: LanguagePack.fileOrder,
+      );
 
-      // Translate tool prompt (LLM-C hidden flip): same hash-tracked /
-      // edit-live pattern. This prompt is byte-identical to the QC winner.
+      // The level rules stop being a bundled asset here: they become a file in
+      // the pack folder, which means they are editable per pair. The asset is
+      // still the seed for a fresh install.
+      String? levelSeed;
+      try {
+        levelSeed = await rootBundle.loadString(pack.levelsAsset);
+      } catch (e) {
+        DebugLog.log('BOOT', 'levels seed unreadable ($e) — not seeded');
+      }
+
+      final store = PackStore(_referencesDir);
+      final sync = await store.ensure(pack, levelSeed: levelSeed);
+      for (final r in sync) {
+        if (r.outcome != SyncOutcome.unchanged) {
+          DebugLog.log('LANGPACK', '${pack.id}/${r.file} ${r.outcome.name}'
+              '${r.detail.isEmpty ? '' : ' (${r.detail})'}');
+        }
+      }
+      _packDir = store.dirFor(pack.id);
+
+      // Every prompt now comes from the pack folder, with the shipped const as
+      // the per-file fallback so a half-written pack still runs.
+      _masterPrompt = await _readPackFile('master.md', pack.masterPrompt);
+      _suggestPrompt = await _readPackFile('suggest.md', pack.suggestPrompt);
       _translatePrompt =
-          await File('$_referencesDir/translate.md').readAsString();
-
-      // Corrections tool prompt (LLM-D hidden check): same hash-tracked /
-      // edit-live pattern. Byte-identical to the QC winner.
-      _correctPrompt = await File('$_referencesDir/correct.md').readAsString();
+          await _readPackFile('translate.md', pack.translatePrompt);
+      _correctPrompt = await _readPackFile('correct.md', pack.correctPrompt);
 
       // User profile — language pair only (STT cascade).
       final userFile = File('$_referencesDir/user.md');
@@ -764,11 +847,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     }
     return result.prompt;
   }
-
-  /// Revision of the four shipped prompt consts; ANY prompt edit changes it,
-  /// which makes [_initReferences] rewrite the references/*.md files from the
-  /// dart consts on the next launch after a rebuild.
-  String _shippedPromptsHash() => shippedPromptsHash();
 
   /// Boots the selected provider. The stored provider (default online) decides
   /// whether to use the cloud or start the local llama-server.
@@ -2670,7 +2748,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     // Read the pool every time, exactly like the roleplay scenario pool: the
     // file is user-editable, so an edit must take effect on the next topic chat
     // without restarting the app.
-    final pool = await loadTopics(_referencesDir);
+    final pool = await loadTopics(_packDir ?? _referencesDir);
     if (!mounted) return;
     if (pool.isEmpty) {
       DebugLog.log('TOPIC', 'no topics available');
