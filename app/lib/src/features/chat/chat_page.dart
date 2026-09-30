@@ -367,7 +367,14 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       final pair = configuredPair(cfg);
       _configuredPair = pair;
       _speech.setConfiguredLanguagePair(pair);
-      DebugLog.log('LANG', 'configured pair ${pair.target}-${pair.native_}');
+      // The PACK id is separate from the pair, and absent in every config
+      // written before Phase 21. `PairRegistry.resolve` handles the absent case
+      // and the conflated-pair-id case, so this is only the fast path.
+      _configuredPackId = cfg?[kConfigPackId] is String
+          ? cfg![kConfigPackId] as String
+          : null;
+      DebugLog.log('LANG', 'configured pair ${pair.target}-${pair.native_} '
+          'pack=${_configuredPackId ?? "(not set)"}');
     } catch (e) {
       // A missing or unreadable config is the fresh-install case, which is
       // exactly the default pair.
@@ -515,7 +522,13 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         }
       };
       await _initReferences();
-      _brain.setSystemPrompt(_buildSystemPrompt());
+      // Deliberately NOT building the system prompt yet. It used to be built
+      // here, before _loadLevels and before _level were read, so the log showed
+      // "NOT INJECTED: level=1 levelsLoaded=0" on every single launch and then a
+      // second, correct line a few milliseconds later. Nothing was broken -- the
+      // prompt was replaced before the first turn -- but a boot log that always
+      // says "NOT INJECTED" is a log nobody reads, and the next real NOT
+      // INJECTED would be invisible in it. One build, after the inputs exist.
       // Stashed now, applied after speech init: the bank is not extracted yet,
       // so the voice count (needed to clamp) is unknown at this point.
       _voiceId = cfg?['voiceId'] is int ? cfg!['voiceId'] as int : kDefaultVoiceId;
@@ -535,6 +548,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       _level = cfg?['level'] is int
           ? clampLevel(cfg!['level'] as int)
           : kDefaultLevel;
+      // Now the prompt can be built for real: references, levels and level are
+      // all in place, so the {level} slot is filled on the first attempt.
+      _brain.setSystemPrompt(_buildSystemPrompt());
       DebugLog.log(
         'BOOT',
         'root=${_storage.path} provider=$_provider '
@@ -571,6 +587,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     if (languagePair != null) {
       cfg[kConfigTargetLang] = languagePair.target;
       cfg[kConfigNativeLang] = languagePair.native_;
+      // The PACK id alongside the pair. They are different strings for the same
+      // thing -- `eng-jp` vs `ja-en` -- and conflating them once already made the
+      // app load a different pack than the user was on. See kConfigPackId.
+      cfg[kConfigPackId] = _pack.id;
     }
     await _storage.writeJson(_storage.configFile(), cfg);
   }
@@ -601,6 +621,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// this when a pack is selected; until then it only ever holds the shipped
   /// pair, so the STT path is provably unchanged.
   LanguagePair _configuredPair = const LanguagePair(target: 'ja', native_: 'en');
+
+  /// The pack id from config, or null on any config written before this key
+  /// existed — which is every existing install. The pack is then derived from
+  /// the pair, and `PairRegistry.resolve` reconciles the two spellings.
+  String? _configuredPackId;
 
   /// The active pack, or the shipped one before the resolver exists.
   LanguagePack get _pack => _packs?.pack ?? LanguagePack.engJp;
@@ -698,6 +723,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     final pair = LanguagePair(target: pack.target, native_: pack.native);
     DebugLog.log('LANGPACK', 'switching to ${pack.id}');
 
+    _configuredPackId = pack.id;
     await _writeConfig(languagePair: pair);
     setState(() => _configuredPair = pair);
     _speech.applyConfiguredLanguagePair(pair);
@@ -891,7 +917,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       // line that makes the pair real: before Stage 6b the config pair was read
       // and used only for STT's script check, so a user could be configured for
       // Russian and still be given the Japanese prompts from the Japanese folder.
-      final pack = PairRegistry.resolve(_configuredPair.id);
+      final pack = PairRegistry.resolve(_configuredPackId ?? _configuredPair.id);
       if (pack.id != _configuredPair.id) {
         DebugLog.log('BOOT', 'config pair ${_configuredPair.id} has no pack; '
             'using ${pack.id}');
@@ -1876,6 +1902,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       _configuredPair = const LanguagePair(
           target: LanguagePair.engJpFallbackTarget,
           native_: LanguagePair.engJpFallbackNative);
+      _configuredPackId = LanguagePack.fallback.id;
       _speech.setConfiguredLanguagePair(_configuredPair);
       _brain.reset();
       _roleplay.cancel();

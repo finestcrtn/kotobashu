@@ -33,3 +33,15 @@ String? _knownCode(Object? raw) {
 /// The two config keys, named once so the writer and the reader cannot drift.
 const String kConfigTargetLang = 'targetLang';
 const String kConfigNativeLang = 'nativeLang';
+
+/// The config key holding the SELECTED PACK's id, as distinct from the pair.
+///
+/// Added after booting the real app showed the two being conflated: the pair is
+/// written as `ja-en` (`target-native`, which is what `LanguagePair.id` builds)
+/// while the pack is `eng-jp` ("English -> Japanese", the way a person says it).
+/// Feeding the pair id to the pack resolver produced an empty
+/// `references/ja-en/` and a silent fallback for every prompt.
+///
+/// The pair keys stay: STT's script check needs the two codes and has no
+/// business knowing what a pack is. This key is what the PACK resolver reads.
+const String kConfigPackId = 'packId';

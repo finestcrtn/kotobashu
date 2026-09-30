@@ -291,9 +291,19 @@ class PairRegistry {
 
   /// Validates a pack id for storage in config.json.
   ///
-  /// An unknown or malformed id resolves to the shipped pair rather than being
-  /// stored, because config is read before anything else and a pack id that
-  /// names nothing would leave the app with no prompts at all.
+  /// Order matters here, and getting it wrong is what booting the real app
+  /// caught. A config written before the pair setting existed has no pair in it
+  /// at all, so the default is derived as `ja-en` — which is a valid PAIR id but
+  /// NOT a valid PACK id, because the shipped pack is `eng-jp`. Resolving it
+  /// straight to a discovered pack made the app create an empty
+  /// `references/ja-en/`, seed nothing into it, and fall back for all four
+  /// prompts. It ran, it sounded right, and it was loading a different pack from
+  /// the one the user was on.
+  ///
+  /// So: a shipped pack always wins for its own pair, whatever spelling of the
+  /// id arrives, and only a pair with no shipped pack becomes a discovered one.
+  /// An unknown or malformed id falls back entirely, because config is read
+  /// before anything else and a pack id naming nothing leaves no prompts at all.
   static LanguagePack resolve(String? id) {
     if (id == null || id.isEmpty) return LanguagePack.fallback;
     final byId = LanguagePack.byId(id);
@@ -302,6 +312,12 @@ class PairRegistry {
     if (codes == null) {
       DebugLog.log('LANGPACK', 'unknown pack id "$id" — using the shipped one');
       return LanguagePack.fallback;
+    }
+    final shipped = LanguagePack.shippedFor(codes.$1, codes.$2);
+    if (shipped != null) {
+      DebugLog.log('LANGPACK', '"$id" is a pair id, not a pack id — using the '
+          'shipped pack ${shipped.id}');
+      return shipped;
     }
     return LanguagePack.discovered(target: codes.$1, native: codes.$2);
   }

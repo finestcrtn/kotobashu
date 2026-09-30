@@ -286,4 +286,24 @@ class LanguagePack {
     }
     return null;
   }
+
+  /// The shipped pack for a target/native pair, or null when none ships it.
+  ///
+  /// This exists because a pack id and a `LanguagePair.id` are written
+  /// differently on purpose — `eng-jp` is "English → Japanese", abbreviated the
+  /// way a person says it, while `LanguagePair.id` is `target-native` and is
+  /// what lands in `config.json`. Both describe the same pair, and the app read
+  /// one where the other was written.
+  ///
+  /// The symptom was found by booting the real app, not by a test: `config.json`
+  /// has never had a pair in it, so the default `ja-en` was resolved as a
+  /// DISCOVERED pack, the app dutifully created an empty `references/ja-en/`,
+  /// and fell back for all four prompts. It worked, and it was wrong: the pack
+  /// the user is on is not the pack the app is loading.
+  static LanguagePack? shippedFor(String target, String native) {
+    for (final p in all) {
+      if (p.target == target && p.native == native) return p;
+    }
+    return null;
+  }
 }
