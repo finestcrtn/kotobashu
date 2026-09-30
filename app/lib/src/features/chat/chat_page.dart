@@ -21,6 +21,7 @@ import '../../core/brain/context_budget.dart';
 import '../../core/lang/language_pack.dart';
 import '../../core/lang/pair_config.dart';
 import '../../core/stt/language_pair.dart';
+import '../../core/lang/pack_resolver.dart';
 import '../../core/lang/pack_store.dart';
 import '../../core/brain/llm_client.dart';
 import '../../core/brain/memory/user_profile_file.dart';
@@ -328,7 +329,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     // through the closure, by which time _referencesDir is set.
     _roleplay = RoleplayModeController(
       tools: RoleplayTools(_brain.client),
-      scenarios: () => loadScenarios(_packDir ?? _referencesDir),
+      scenarios: () => loadScenarios(_packDir),
     );
     _historyAnimCtrl = AnimationController(
       vsync: this,
@@ -587,28 +588,25 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// placeholder of the master prompt on every system-prompt build.
   int _level = kDefaultLevel;
 
-  /// The selected language pack. Phase 21 Stage 6b makes this user-selectable;
-  /// until then it is always the shipped pair.
-  LanguagePack _pack = LanguagePack.engJp;
+  /// The single choke point for language-specific reads. Every prompt, the level
+  /// rules and the content seeds come through here, so a second call site cannot
+  /// quietly make the routing incomplete — the same mistake the Phase 19b
+  /// double-clean made, where two call sites each transformed and the second
+  /// undid the first.
+  PackResolver? _packs;
 
   /// The language pair from config, read before speech init. Stage 6b changes
   /// this when a pack is selected; until then it only ever holds the shipped
   /// pair, so the STT path is provably unchanged.
   LanguagePair _configuredPair = const LanguagePair(target: 'ja', native_: 'en');
 
-  /// The pack's folder on disk, once [_initReferences] has run. Null before
-  /// that, and on any boot failure, which is why every read falls back.
-  String? _packDir;
+  /// The active pack, or the shipped one before the resolver exists.
+  LanguagePack get _pack => _packs?.pack ?? LanguagePack.engJp;
 
-  /// Reads one file from the pack folder, falling back to [seed] when the file
-  /// is missing or empty. A half-written custom pack therefore runs, and says so
-  /// in the log, instead of throwing during boot.
-  Future<String> _readPackFile(String name, String seed) async {
-    final dir = _packDir;
-    if (dir == null) return seed;
-    return PackStore(_referencesDir)
-        .readOrSeed(_pack.id, name, () => seed);
-  }
+  /// The pack folder, or null before boot. Topics and scenarios are loaded from
+  /// here; a pack with no folder falls back to the references root so a
+  /// half-installed pack still finds a pre-Phase-21 seed.
+  String get _packDir => _packs?.contentDir ?? _referencesDir;
 
   /// The five level descriptions. From Phase 21 they live in the pack folder as
   /// `levels.json`, so each language pair can have its own and the user can edit
@@ -634,16 +632,19 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// not stop the app from booting, it should just mean no level is injected,
   /// loudly.
   Future<void> _loadLevels() async {
-    var raw = '';
+    final fromPack = await _packs?.levels() ?? const <LevelInfo>[];
+    if (fromPack.isNotEmpty) {
+      _levels = fromPack;
+      return;
+    }
+    // The pack had nothing usable, so fall back to the bundled seed. Only a
+    // fresh install is in this position, and a broken file logs loudly.
     final seed = await _tryBundleLevels();
-    if (seed != null) raw = seed;
-    final fromPack = await _readPackFileOrNull('levels.json');
-    if (fromPack != null) raw = fromPack;
     try {
-      if (raw.isEmpty) throw const FormatException('no level text found');
-      _levels = parseLevels(raw);
-      DebugLog.log('LEVEL', 'loaded ${_levels.length} from '
-          '${fromPack != null ? 'pack' : 'asset'}: ${_levels.join(", ")}');
+      if (seed == null) throw const FormatException('no level text found');
+      _levels = parseLevels(seed);
+      DebugLog.log('LEVEL', 'loaded ${_levels.length} from asset: '
+          '${_levels.join(", ")}');
     } catch (e) {
       _levels = const [];
       DebugLog.log('LEVEL', 'FAILED to load levels: $e — '
@@ -657,21 +658,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       return await rootBundle.loadString(_pack.levelsAsset);
     } catch (e) {
       DebugLog.log('LEVEL', 'bundled levels seed unreadable: $e');
-      return null;
-    }
-  }
-
-  /// One file from the pack folder, or null when it is absent or empty.
-  Future<String?> _readPackFileOrNull(String name) async {
-    final dir = _packDir;
-    if (dir == null) return null;
-    try {
-      final f = File('$dir/$name');
-      if (!await f.exists()) return null;
-      final s = await f.readAsString();
-      return s.trim().isEmpty ? null : s;
-    } catch (e) {
-      DebugLog.log('LANGPACK', '$name unreadable: $e');
       return null;
     }
   }
@@ -823,23 +809,20 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         DebugLog.log('BOOT', 'levels seed unreadable ($e) — not seeded');
       }
 
-      final store = PackStore(_referencesDir);
-      final sync = await store.ensure(pack, levelSeed: levelSeed);
-      for (final r in sync) {
-        if (r.outcome != SyncOutcome.unchanged) {
-          DebugLog.log('LANGPACK', '${pack.id}/${r.file} ${r.outcome.name}'
-              '${r.detail.isEmpty ? '' : ' (${r.detail})'}');
-        }
-      }
-      _packDir = store.dirFor(pack.id);
+      // The resolver is the ONE place language-specific files are read. It also
+      // does the seeding and the migration bookkeeping, so this boot step stays
+      // a sequence of named steps rather than a pile of file writes.
+      final packs = PackResolver(_referencesDir, pack: pack);
+      await packs.attach(levelSeed: levelSeed);
+      _packs = packs;
 
-      // Every prompt now comes from the pack folder, with the shipped const as
-      // the per-file fallback so a half-written pack still runs.
-      _masterPrompt = await _readPackFile('master.md', pack.masterPrompt);
-      _suggestPrompt = await _readPackFile('suggest.md', pack.suggestPrompt);
-      _translatePrompt =
-          await _readPackFile('translate.md', pack.translatePrompt);
-      _correctPrompt = await _readPackFile('correct.md', pack.correctPrompt);
+      // Every prompt now comes through the resolver, by ROLE rather than by
+      // filename, with the shipped const as the per-file fallback so a
+      // half-written pack still runs.
+      _masterPrompt = await packs.prompt('master');
+      _suggestPrompt = await packs.prompt('suggest');
+      _translatePrompt = await packs.prompt('translate');
+      _correctPrompt = await packs.prompt('correct');
 
       // User profile — language pair only (STT cascade).
       final userFile = File('$_referencesDir/user.md');
@@ -2805,7 +2788,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     // Read the pool every time, exactly like the roleplay scenario pool: the
     // file is user-editable, so an edit must take effect on the next topic chat
     // without restarting the app.
-    final pool = await loadTopics(_packDir ?? _referencesDir);
+    final pool = await loadTopics(_packDir);
     if (!mounted) return;
     if (pool.isEmpty) {
       DebugLog.log('TOPIC', 'no topics available');
