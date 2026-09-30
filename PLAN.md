@@ -821,6 +821,28 @@ five levels must produce five *different* prompts with the rest intact.
 
 ## Phase 21 — Other language pairs (per-pair prompt packs)
 
+> **STATUS: stages 1–7 DONE, stopped before stage 8 as asked.** 815 pass, same 36
+> pre-existing legacy failures. The shipped eng→jp experience is unchanged and
+> verified against a copy of the real install with the release binary. See
+> `current_state.md` §14 for the per-stage changelog, and the two sections below
+> for what changed in the plan itself.
+>
+> **One bug was found only by booting the app**, after all tests were green: a
+> pack id (`eng-jp`, the way a person says the pair) and a `LanguagePair.id`
+> (`ja-en`, `target-native`, which is what `config.json` stores) are different
+> strings, and the app fed one where the other was read. It created an empty
+> `references/ja-en/` and silently fell back for all four prompts. No test found
+> it because no test starts from a real config meeting a real references folder.
+> `config.json` now has a `packId` key distinct from the pair, and `resolve`
+> prefers a shipped pack for any spelling of its pair. **Any future stage that
+> stores an identifier must decide which convention it is using and say so.**
+>
+> **One plan statement was wrong**: the four subdirectories (`curriculum/`,
+> `modes/`, `scenarios/`, `skills/`) were described as empty and vestigial. They
+> hold 13 files of real content from an earlier attempt. The deletion is guarded
+> on `isEmpty` and left them alone; moving them into a pack folder is stage 8+
+> work.
+
 **Goal**: the app currently works for exactly one pair — English native learning
 Japanese. It should work for any pair we (or the user) prepare a pack for, selected
 in settings, with **no prompt/parser rewrites per pair**: each pair ships its own
@@ -1050,12 +1072,39 @@ working Russian conversation.
 
 ### Stage 8 — the second shipped pair: ru → en
 
-This is the stage that **proves** the design, because ru is structurally different
-from ja: Cyrillic, two grammars, a CEFR ladder rather than JLPT, no kana/kanji
-rules at all, and whisper already ships a Russian blocklist. Building it is where
-the real design bugs will surface — if the plan above is wrong, Stage 8 is where it
-shows. Seeded from Dart into `references/ru-en/`, adapted by hand, and every
-Tier 1 file present.
+**NOT STARTED — deliberately stopped at before stage 8.** This is the stage that
+**proves** the design, because ru is structurally different from ja: Cyrillic, two
+grammars, a CEFR ladder rather than JLPT, no kana/kanji rules at all, and whisper
+already ships a Russian blocklist. Building it is where the real design bugs will
+surface — if the plan above is wrong, Stage 8 is where it shows. Seeded from Dart
+into `references/ru-en/`, adapted by hand, and every Tier 1 file present.
+
+**Carried forward from stages 2–7, all of it load-bearing:**
+
+- `LanguagePack.all` is the only list to add a second entry to. Everything else —
+  the picker, discovery, seeding, the per-file hash, the folder — is already
+  driven by it, which is the point of the folder design.
+- **Rewire the four brain-side prompt fallbacks.** `chat_session.dart`'s default
+  parameter, `brain.dart`'s `??`, `suggest_reply.dart` and `translate_reply.dart`
+  both ternaries, and `brain_context.dart`'s ternary all name the eng-jp consts
+  directly. The Stage 5 gate pins every one of them by exact line, so this stage
+  will *fail the build* until they point at the active pack instead. That is the
+  gate doing its job: a second language would otherwise silently answer in
+  Japanese whenever a caller supplied no prompt.
+- `PackChecks.forTarget('ru', 'en')` already has a Russian gate and is tested; the
+  romaji list is inert for a non-ja target by construction, because the target
+  script is checked first.
+- `_isDirty` on a translate result is already target-driven, so a Russian
+  translation is no longer rejected as "dirty".
+- The chip label is derived from the pair's native language, so it will read
+  "Translate to English" for a ru→en pack without a code change.
+- **Decide the pack id convention explicitly.** `ru-en` happens to be both the
+  pair id and a plausible pack id, which will hide the bug stage 1–7 hit with
+  `eng-jp`. Prefer the `LanguagePair.id` spelling for new packs and make
+  `eng-jp` the odd one out, or add an explicit note that the two differ.
+- The four un-migrated subdirectories (`curriculum/`, `modes/`, `scenarios/`,
+  `skills/`, 13 files of real content, zero code references) are a candidate to
+  fold into a pack folder. They are not empty and were not deleted.
 
 ### Stage 9 — dictionary and SRS, last
 
