@@ -712,6 +712,35 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     }
   }
 
+  /// Reads a pack's seed file from the bundle, or null when it cannot.
+  ///
+  /// Non-null only for an ASSET-backed pack (`ru-en`), whose content ships as
+  /// bundled files rather than Dart consts — see `LanguagePack.assetsDir` for why
+  /// there is exactly one copy of the text. This is what writes the pack folder
+  /// on first launch; after that the folder is the source and this is irrelevant.
+  ///
+  /// Returns null on ANY read failure rather than throwing, because the caller is
+  /// boot: a missing asset must leave the pack on its per-file fallbacks with a
+  /// log line, not stop the app starting. An EMPTY file is rejected too, since
+  /// seeding an empty prompt over a real one is worse than not seeding at all.
+  Future<String?> Function(String)? _bundleSeederFor(LanguagePack pack) {
+    final dir = pack.assetsDir;
+    if (dir == null) return null;
+    return (file) async {
+      try {
+        final raw = await rootBundle.loadString('$dir/$file');
+        if (raw.trim().isEmpty) {
+          DebugLog.log('LANGPACK', 'bundled seed $dir/$file is EMPTY — skipped');
+          return null;
+        }
+        return raw;
+      } catch (e) {
+        DebugLog.log('LANGPACK', 'bundled seed $dir/$file unreadable ($e)');
+        return null;
+      }
+    };
+  }
+
   /// The bundled `assets/levels.json`, or null when it cannot be read.
   ///
   /// Null for a DISCOVERED pack, which has no asset of its own: falling back to
@@ -1025,7 +1054,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         // So a skeleton stub is never sent to the model as a system prompt.
         packs.useSkeletonPredicate(PairRegistry.isSkeleton);
       }
-      await packs.attach(levelSeed: levelSeed);
+      await packs.attach(
+        levelSeed: levelSeed,
+        seedFromBundle: _bundleSeederFor(pack),
+      );
       _packs = packs;
 
       // Every prompt now comes through the resolver, by ROLE rather than by

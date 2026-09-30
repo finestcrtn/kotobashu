@@ -1,0 +1,4 @@
+{
+  "intro": "Давай разыграем: {setting}. Я — {llm_role}, ты — {user_role}. Так нормально, или хочешь другую тему?",
+  "initiator": "let's roleplay in english. setting: {setting}. you are the {llm_role}, I am the {user_role}. {setting_description}\nReply ONLY as the {llm_role} — never write any line for me, never quote me, no speaker names, no colons. Keep it 1-2 short natural spoken ENGLISH sentences. End with a short question or prompt so the conversation keeps flowing. You never speak for me.\nyou start now.\n"
+}

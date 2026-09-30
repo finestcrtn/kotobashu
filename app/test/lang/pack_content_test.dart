@@ -55,9 +55,9 @@ void main() {
   });
 
   Map<String, dynamic> roleplayJson() =>
-      jsonDecode(LanguagePack.engJp.roleplayJson) as Map<String, dynamic>;
+      jsonDecode(LanguagePack.engJp.roleplayJson!) as Map<String, dynamic>;
   Map<String, String> toolPromptsJson() =>
-      (jsonDecode(LanguagePack.engJp.toolPromptsJson) as Map)
+      (jsonDecode(LanguagePack.engJp.toolPromptsJson!) as Map)
           .cast<String, String>();
 
   group('the five files exist', () {
@@ -268,7 +268,7 @@ void main() {
 
   group('user-voice.json — the fallback chips', () {
     test('both pools are byte-identical to the consts', () {
-      final d = jsonDecode(LanguagePack.engJp.userVoiceJson) as Map;
+      final d = jsonDecode(LanguagePack.engJp.userVoiceJson!) as Map;
       expect((d['roleplay'] as List).cast<String>(), userVoicePool);
       expect((d['free'] as List).cast<String>(), genericFallbackPool);
       expect(userVoicePool, hasLength(6));
@@ -296,7 +296,7 @@ void main() {
 
   group('checks.json — the behavioural rules', () {
     test('the lists are byte-identical to the shipped ones', () {
-      final d = jsonDecode(LanguagePack.engJp.checksJson) as Map;
+      final d = jsonDecode(LanguagePack.engJp.checksJson!) as Map;
       expect((d['romaji'] as List).cast<String>(),
           PackChecks.defaultRomajiPatterns);
       expect((d['hallucinations'] as List).cast<String>(),
@@ -306,7 +306,7 @@ void main() {
     });
 
     test('the approval words and suggestion phrases come through', () {
-      final d = jsonDecode(LanguagePack.engJp.checksJson) as Map;
+      final d = jsonDecode(LanguagePack.engJp.checksJson!) as Map;
       final words = (d['approval_words'] as List).cast<String>();
       expect(words, containsAll(['yes', 'ok', 'はい', 'いいよ', 'うん']));
       // Sorted, so a diff of the file is readable rather than hash-ordered.

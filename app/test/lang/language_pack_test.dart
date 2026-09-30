@@ -28,10 +28,13 @@ void main() {
       expect(LanguagePack.engJp.id, 'eng-jp');
       expect(LanguagePack.engJp.target, 'ja');
       expect(LanguagePack.engJp.native, 'en');
-      expect(LanguagePack.all, hasLength(1),
-          reason: 'Stage 8 adds a second pack; until then there is one');
+      // Stage 8: two shipped pairs. The exact list is pinned because the picker
+      // renders it in order and a silent insertion would move a user's selection
+      // down a row for no visible reason.
+      expect(LanguagePack.all.map((p) => p.id), ['eng-jp', 'ru-en']);
       expect(LanguagePack.byId('eng-jp'), same(LanguagePack.engJp));
-      expect(LanguagePack.byId('ru-en'), isNull);
+      expect(LanguagePack.byId('ru-en'), same(LanguagePack.ruEn));
+      expect(LanguagePack.byId('fr-ru'), isNull);
     });
 
     test('its codes are ones the language layer already knows', () {
@@ -137,7 +140,7 @@ void main() {
       // deliberately NOT in the pack, because roleplay.json is a file the user
       // edits and four prompts where one is sent is a trap.
       expect(LanguagePack.engJp.activeInitiator, activeInitiatorTemplate);
-      final d = jsonDecode(LanguagePack.engJp.roleplayJson) as Map;
+      final d = jsonDecode(LanguagePack.engJp.roleplayJson!) as Map;
       expect(d.keys.toSet(), {'intro', 'initiator'});
       expect(d['intro'], LanguagePack.engJp.roleplayIntroTemplate);
       expect(d['initiator'], activeInitiatorTemplate);
@@ -146,7 +149,7 @@ void main() {
     test('tool-prompts.json holds exactly the TWO prompts the app sends', () {
       // Same reasoning: 4 unused approval candidates and 3 unused extractor
       // candidates stay in tool_prompts.dart, not in a file the user edits.
-      final d = jsonDecode(LanguagePack.engJp.toolPromptsJson).cast<String, String>();
+      final d = jsonDecode(LanguagePack.engJp.toolPromptsJson!).cast<String, String>();
       expect(d.keys.toSet(), {'approval', 'create_setting'});
       expect(d['approval'], approvalToolPrompt);
       expect(d['create_setting'], createSettingToolPrompt);

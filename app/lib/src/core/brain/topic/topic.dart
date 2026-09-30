@@ -18,42 +18,64 @@ class RpTopic {
   const RpTopic({
     required this.topic,
     required this.question,
-    required this.japanese,
+    this.target = '',
+    this.japanese,
   });
 
   /// Short label, for debugging and for telling two openers apart.
   final String topic;
 
-  /// The question in English…
+  /// The question in the language the learner ALREADY speaks — English for
+  /// eng-jp, Russian for ru-en. It is the part the user can read before they
+  /// know how to say it themselves.
   final String question;
 
-  /// …and the Japanese, shown after it in the same bubble.
-  final String japanese;
+  /// The same question in the language being LEARNED, shown after it in the same
+  /// bubble.
+  ///
+  /// Named for its role, not its language, because the first version of this
+  /// field was called `japanese` and a second language could not fill it. The
+  /// JSON key is `target` for the same reason; `japanese` is still accepted when
+  /// reading, so an existing `topics.jsonl` keeps working untouched.
+  final String target;
+
+  /// The old field, kept only so the JSON key and any existing test keep
+  /// resolving. Writing goes through [target] and [toJson].
+  final String? japanese;
 
   /// What is actually shown and spoken. One line, no punctuation gymnastics:
-  /// the user reads it as a normal message from the app. A line with no
-  /// Japanese still reads cleanly (no trailing space).
-  String get message => japanese.isEmpty ? question : '$question $japanese';
+  /// the user reads it as a normal message from the app. A line with no target
+  /// text still reads cleanly (no trailing space).
+  String get message {
+    final t = target.isNotEmpty ? target : (japanese ?? '');
+    return t.isEmpty ? question : '$question $t';
+  }
 
   Map<String, dynamic> toJson() => {
         'topic': topic,
         'question': question,
-        'japanese': japanese,
+        'target': target.isNotEmpty ? target : (japanese ?? ''),
       };
 
-  /// Null when any key is missing/empty — a malformed line is skipped.
+  /// Null when the question is missing/empty — a malformed line is skipped.
+  ///
+  /// Accepts `target` and the legacy `japanese`, in that order, so a pack can be
+  /// written either way and an existing Japanese file needs no migration.
   static RpTopic? tryParse(Object? v) {
     if (v is! Map) return null;
     final topic = v['topic'];
     final question = v['question'];
-    final japanese = v['japanese'];
+    final target = v['target'];
+    final legacy = v['japanese'];
     if (question is String && question.trim().isNotEmpty) {
       return RpTopic(
         topic: topic is String && topic.trim().isNotEmpty
             ? topic.trim()
             : question.trim(),
         question: question.trim(),
-        japanese: japanese is String ? japanese.trim() : '',
+        target: target is String
+            ? target.trim()
+            : (legacy is String ? legacy.trim() : ''),
       );
     }
     return null;

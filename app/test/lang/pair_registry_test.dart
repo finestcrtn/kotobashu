@@ -65,11 +65,17 @@ void main() {
       expect(PairRegistry.resolve(null).id, 'eng-jp');
       expect(PairRegistry.resolve('').id, 'eng-jp');
       expect(PairRegistry.resolve('eng-jp').id, 'eng-jp');
-      // A discovered id resolves to a discovered pack with the right codes.
+      // ru-en is SHIPPED as of Stage 8, so it resolves to the shipped pack -- not
+      // to a discovered one. Getting this wrong would give the user a pack with
+      // no content in it, silently falling back to English for everything.
       final ru = PairRegistry.resolve('ru-en');
       expect(ru.id, 'ru-en');
-      expect(ru.target, 'ru');
-      expect(ru.shipped, isFalse);
+      expect(ru.target, 'en', reason: 'a Russian speaker LEARNS English');
+      expect(ru.native, 'ru');
+      expect(ru.shipped, isTrue);
+      // A pair that is genuinely not shipped still becomes a discovered one.
+      final fr = PairRegistry.resolve('fr-ru');
+      expect(fr.shipped, isFalse);
     });
 
     test('a nonsense stored id falls back rather than leaving no prompts',
@@ -83,9 +89,11 @@ void main() {
 
   group('an incomplete pack is offered but NOT selectable', () {
     test('an empty folder is missing EVERY required file', () async {
-      await Directory('${tmp.path}/ru-en').create();
+      // 'fr-ru' rather than 'ru-en': ru-en is now SHIPPED, and a shipped pack is
+      // never "incomplete" because its content is in the bundle.
+      await Directory('${tmp.path}/fr-ru').create();
       final found = await reg().discover();
-      final ru = found.firstWhere((a) => a.id == 'ru-en');
+      final ru = found.firstWhere((a) => a.id == 'fr-ru');
       expect(ru.isComplete, isFalse);
       expect(ru.missing, LanguagePack.requiredFiles);
       // Not just the four prompts: the roleplay and tool files count too, and
@@ -98,9 +106,9 @@ void main() {
 
     test('a partly-filled folder is still incomplete, and says what is left',
         () async {
-      await writeAllRequired('ru-en',
+      await writeAllRequired('fr-ru',
           skip: ['roleplay.json', 'tool-prompts.json', 'user-voice.json']);
-      final ru = (await reg().discover()).firstWhere((a) => a.id == 'ru-en');
+      final ru = (await reg().discover()).firstWhere((a) => a.id == 'fr-ru');
       expect(ru.isComplete, isFalse);
       expect(ru.missing,
           ['roleplay.json', 'tool-prompts.json', 'user-voice.json']);
@@ -111,15 +119,15 @@ void main() {
     test('an EMPTY file counts as missing', () async {
       // Whitespace-only is the shape an editor saves an untouched new file in, so
       // a size check alone would let it through.
-      await writeAllRequired('ru-en', skip: ['checks.json']);
-      await writePrompt('ru-en', 'checks.json', '   \n\t ');
-      final ru = (await reg().discover()).firstWhere((a) => a.id == 'ru-en');
+      await writeAllRequired('fr-ru', skip: ['checks.json']);
+      await writePrompt('fr-ru', 'checks.json', '   \n\t ');
+      final ru = (await reg().discover()).firstWhere((a) => a.id == 'fr-ru');
       expect(ru.missing, ['checks.json']);
     });
 
     test('every required file present makes it selectable', () async {
-      await writeAllRequired('ru-en');
-      final ru = (await reg().discover()).firstWhere((a) => a.id == 'ru-en');
+      await writeAllRequired('fr-ru');
+      final ru = (await reg().discover()).firstWhere((a) => a.id == 'fr-ru');
       expect(ru.isComplete, isTrue);
       expect(ru.missing, isEmpty);
       expect(ru.blockedReason, isEmpty);
@@ -129,10 +137,10 @@ void main() {
       // A missing level costs one sentence of context. A missing master prompt,
       // roleplay text or approval-word list costs the wrong language, which is
       // why the threshold is exactly here.
-      await writeAllRequired('ru-en');
-      final ru = (await reg().discover()).firstWhere((a) => a.id == 'ru-en');
+      await writeAllRequired('fr-ru');
+      final ru = (await reg().discover()).firstWhere((a) => a.id == 'fr-ru');
       expect(ru.isComplete, isTrue);
-      expect(File('${tmp.path}/ru-en/levels.json').existsSync(), isFalse);
+      expect(File('${tmp.path}/fr-ru/levels.json').existsSync(), isFalse);
     });
   });
 
@@ -146,25 +154,29 @@ void main() {
       expect(ids, isNot(contains('backup')));
       expect(ids, isNot(contains('ru')));
       expect(ids, isNot(contains('ru-en-extra')));
-      // Only the shipped one remains.
-      expect(ids, ['eng-jp']);
+      // Only the SHIPPED pairs remain -- and 'ru' above is not one of them, while
+      // 'ru-en' is, which is the distinction the folder-name format relies on.
+      expect(ids, LanguagePack.all.map((p) => p.id));
     });
 
     test('an unknown language code is not a pack', () async {
       // A code the script check does not know would make every utterance fail
       // validation, so the folder is not offered at all.
       await Directory('${tmp.path}/klingon-en').create();
-      expect((await reg().discover()).map((a) => a.id), ['eng-jp']);
+      expect((await reg().discover()).map((a) => a.id),
+          LanguagePack.all.map((p) => p.id));
     });
 
     test('a same-language folder is not a pack', () async {
       await Directory('${tmp.path}/ru-ru').create();
-      expect((await reg().discover()).map((a) => a.id), ['eng-jp']);
+      expect((await reg().discover()).map((a) => a.id),
+          LanguagePack.all.map((p) => p.id));
     });
 
     test('a loose FILE is not a pack', () async {
-      await File('${tmp.path}/ru-en').writeAsString('not a directory');
-      expect((await reg().discover()).map((a) => a.id), ['eng-jp']);
+      await File('${tmp.path}/fr-ru').writeAsString('not a directory');
+      expect((await reg().discover()).map((a) => a.id),
+          LanguagePack.all.map((p) => p.id));
     });
 
     test('the shipped pair is not listed twice when its folder exists', () async {
@@ -172,13 +184,19 @@ void main() {
       await Directory('${tmp.path}/eng-jp').create();
       final ids = (await reg().discover()).map((a) => a.id).toList();
       expect(ids.where((i) => i == 'eng-jp'), hasLength(1));
+      // And the same for the other shipped pack, which is the case that actually
+      // happens once a user selects ru-en and its folder exists.
+      await Directory('${tmp.path}/ru-en').create();
+      final again = (await reg().discover()).map((a) => a.id).toList();
+      expect(again.where((i) => i == 'ru-en'), hasLength(1));
     });
 
     test('the codes are lowercased so RU-EN and ru-en are the same pack',
         () async {
-      await Directory('${tmp.path}/RU-EN').create();
-      final ru = (await reg().discover()).firstWhere((a) => a.target == 'ru');
-      expect(ru.id, 'ru-en', reason: 'the id is derived, not read from disk');
+      await Directory('${tmp.path}/FR-RU').create();
+      final fr = (await reg().discover()).firstWhere((a) => a.target == 'fr');
+      expect(fr.id, 'fr-ru',
+          reason: 'the id is derived from the folder name, lowercased');
     });
   });
 
@@ -220,8 +238,10 @@ void main() {
     });
 
     test('the new pack is immediately offered, as unfinished', () async {
-      await reg().createCustom(target: 'ru', native: 'en');
-      final ru = (await reg().discover()).firstWhere((a) => a.id == 'ru-en');
+      // fr-ru, not ru-en: ru-en is shipped as of Stage 8, and a shipped pack is
+      // never incomplete because its content lives in the bundle.
+      await reg().createCustom(target: 'fr', native: 'ru');
+      final ru = (await reg().discover()).firstWhere((a) => a.id == 'fr-ru');
       expect(ru.isComplete, isFalse,
           reason: 'a folder of placeholders must not look finished');
       expect(ru.missing, LanguagePack.requiredFiles,

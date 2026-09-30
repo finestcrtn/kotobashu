@@ -61,19 +61,21 @@ void main() {
 
     test('and the reverse pair is a real, different pair', () {
       // Pinned so nobody "fixes" the reversal later by swapping the fields.
+      // en-ja is the mirror of the shipped eng-jp, and is NOT it: someone
+      // learning English from Japanese is a different user with a different pack.
       final p = PairRegistry.resolve('en-ja');
       expect(p.target, 'en');
       expect(p.native, 'ja');
       expect(p.shipped, isFalse);
-      expect(p.id, 'en-ja',
-          reason: 'no shipped pack for it, so it is the user own folder');
+      expect(p.id, 'en-ja');
     });
 
     test('a pair with no shipped pack still becomes a discovered one', () {
-      final p = PairRegistry.resolve('ru-en');
-      expect(p.id, 'ru-en');
+      // ru-en SHIPPED in Stage 8, so it is no longer this case. fr-ru is.
+      final p = PairRegistry.resolve('fr-ru');
+      expect(p.id, 'fr-ru');
       expect(p.shipped, isFalse,
-          reason: 'ru-en is the user own folder, not ours');
+          reason: "fr-ru is the user's own folder, not ours");
     });
 
     test('shippedFor finds a pack by its pair, not by its id', () {

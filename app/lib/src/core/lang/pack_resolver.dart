@@ -68,9 +68,16 @@ class PackResolver {
 
   /// Creates the folder if needed, syncs every seeded file, and records the
   /// directory every later read goes through.
-  Future<void> attach({required String? levelSeed}) async {
+  Future<void> attach({
+    required String? levelSeed,
+    Future<String?> Function(String file)? seedFromBundle,
+  }) async {
     final store = PackStore(refsDir);
-    final results = await store.ensure(_pack, levelSeed: levelSeed);
+    final results = await store.ensure(
+      _pack,
+      levelSeed: levelSeed,
+      seedFromBundle: seedFromBundle,
+    );
     for (final r in results) {
       if (r.outcome != SyncOutcome.unchanged) {
         DebugLog.log('LANGPACK',

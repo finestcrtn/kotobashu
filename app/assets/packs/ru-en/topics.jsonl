@@ -1,0 +1,45 @@
+{"topic": "movies", "question": "Какие фильмы ты любишь?", "target": "What movies do you like?"}
+{"topic": "food", "question": "Какая твоя любимая еда?", "target": "What's your favorite food?"}
+{"topic": "music", "question": "Какую музыку ты слушаешь?", "target": "What kind of music do you listen to?"}
+{"topic": "weekend", "question": "Что ты делал на прошлых выходных?", "target": "What did you do last weekend?"}
+{"topic": "weather", "question": "Какая сейчас погода у тебя?", "target": "What's the weather like where you are?"}
+{"topic": "hobbies", "question": "Что ты любишь делать в свободное время?", "target": "What do you like to do in your free time?"}
+{"topic": "travel", "question": "Куда бы ты хотел поехать?", "target": "Where would you like to travel?"}
+{"topic": "cooking", "question": "Ты готовишь? Что ты делал в последний раз?", "target": "Do you cook? What did you make last time?"}
+{"topic": "pets", "question": "У тебя есть домашние животные?", "target": "Do you have any pets?"}
+{"topic": "books", "question": "Что ты сейчас читаешь?", "target": "What are you reading these days?"}
+{"topic": "seasons", "question": "Какое время года ты любишь больше всего?", "target": "Which season do you like best?"}
+{"topic": "morning", "question": "Что ты делаешь утром?", "target": "What do you do in the morning?"}
+{"topic": "work", "question": "Чем ты занимаешься по работе?", "target": "What do you do for work?"}
+{"topic": "city", "question": "Тебе нравится жить в большом городе?", "target": "Do you like living in a big city?"}
+{"topic": "sports", "question": "Ты занимаешься спортом?", "target": "Do you play any sports?"}
+{"topic": "coffee", "question": "Как ты пьёшь кофе?", "target": "How do you take your coffee?"}
+{"topic": "childhood", "question": "Что ты любил делать в детстве?", "target": "What did you like to do as a child?"}
+{"topic": "phone", "question": "Какими приложениями ты пользуешься каждый день?", "target": "What apps do you use every day?"}
+{"topic": "shopping", "question": "Ты покупаешь онлайн или в магазине?", "target": "Do you shop online or in stores?"}
+{"topic": "sleep", "question": "Во сколько ты обычно ложишься спать?", "target": "What time do you usually go to bed?"}
+{"topic": "friends", "question": "Что вы делаете с друзьями?", "target": "What do you do with your friends?"}
+{"topic": "learning", "question": "Зачем ты учишь английский?", "target": "Why are you learning English?"}
+{"topic": "photos", "question": "Ты много фотографируешь?", "target": "Do you take a lot of photos?"}
+{"topic": "walking", "question": "Что тебе больше нравится — гулять или ездить на метро?", "target": "Do you prefer walking or taking the metro?"}
+{"topic": "tea", "question": "Ты пьёшь чай или кофе?", "target": "Do you drink tea or coffee?"}
+{"topic": "festivals", "question": "Тебе нравятся праздники?", "target": "Do you like festivals?"}
+{"topic": "drawing", "question": "Ты рисуешь?", "target": "Do you draw?"}
+{"topic": "news", "question": "Что ты читаешь утром?", "target": "What do you read in the morning?"}
+{"topic": "beach", "question": "Ты бывал на море?", "target": "Have you ever been to the beach?"}
+{"topic": "supermarket", "question": "Что ты обычно покупаешь в супермаркете?", "target": "What do you usually buy at the supermarket?"}
+{"topic": "night", "question": "Что ты делаешь поздно вечером?", "target": "What do you do late at night?"}
+{"topic": "flowers", "question": "Тебе нравятся цветы?", "target": "Do you like flowers?"}
+{"topic": "games", "question": "Ты играешь в видеоигры?", "target": "Do you play video games?"}
+{"topic": "clothes", "question": "Что ты любишь надевать?", "target": "What do you like to wear?"}
+{"topic": "commute", "question": "Как ты добираешься до работы?", "target": "How do you get to work?"}
+{"topic": "art", "question": "Тебе нравится искусство?", "target": "Do you like art?"}
+{"topic": "plans", "question": "Что ты планируешь на следующий месяц?", "target": "What are your plans for next month?"}
+{"topic": "home cooking", "question": "Тебе нравится готовить дома?", "target": "Do you like cooking at home?"}
+{"topic": "snow", "question": "Ты видел снег?", "target": "Have you ever seen snow?"}
+{"topic": "smiles", "question": "Что тебя сегодня обрадовало?", "target": "What made you smile today?"}
+{"topic": "morning walk", "question": "Ты гуляешь утром?", "target": "Do you walk in the morning?"}
+{"topic": "songs", "question": "Ты хотя бы немного поёшь?", "target": "Do you sing, even a little?"}
+{"topic": "holidays", "question": "Какой праздник ты любишь больше всего?", "target": "What is your favorite holiday?"}
+{"topic": "night city", "question": "Тебе нравится гулять по ночам?", "target": "Do you like walking around at night?"}
+{"topic": "tea ceremony", "question": "Ты пробовал чайную церемонию?", "target": "Would you like to try a tea ceremony?"}

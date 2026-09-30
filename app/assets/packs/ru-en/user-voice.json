@@ -1,0 +1,16 @@
+{
+  "roleplay": [
+    "Can I get a coffee, please?",
+    "How much is that?",
+    "Could you tell me more about it?",
+    "Okay, thanks. That works.",
+    "I'll take that one, please.",
+    "What do you recommend?"
+  ],
+  "free": [
+    "Расскажи ещё, пожалуйста.",
+    "Правда? А почему?",
+    "Как ты думаешь?",
+    "Звучит интересно — что дальше?"
+  ]
+}

@@ -80,7 +80,7 @@ void main() {
       expect(pool.length, greaterThan(20));
       for (final t in pool) {
         expect(t.question.trim(), isNotEmpty, reason: '${t.topic} has no question');
-        expect(t.japanese.trim(), isNotEmpty,
+        expect((t.target).trim(), isNotEmpty,
             reason: '${t.topic} has no Japanese — the bubble shows both');
       }
     });

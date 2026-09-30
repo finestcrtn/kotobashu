@@ -1,0 +1,70 @@
+{"setting": "cafe", "llm_role": "barista", "user_role": "customer", "setting_description": "a customer just walked in and is looking at the menu"}
+{"setting": "restaurant", "llm_role": "waiter", "user_role": "guest", "setting_description": "a guest sits down at a table"}
+{"setting": "airport check-in", "llm_role": "airline agent", "user_role": "passenger", "setting_description": "a passenger arrives at the check-in counter"}
+{"setting": "train station", "llm_role": "station staff", "user_role": "traveler", "setting_description": "a traveler asks for help at the ticket office"}
+{"setting": "hotel front desk", "llm_role": "receptionist", "user_role": "guest", "setting_description": "a guest comes to the front desk to check in"}
+{"setting": "pharmacy", "llm_role": "pharmacist", "user_role": "customer", "setting_description": "a customer asks about medicine"}
+{"setting": "supermarket", "llm_role": "cashier", "user_role": "shopper", "setting_description": "a shopper brings groceries to the register"}
+{"setting": "bank", "llm_role": "bank teller", "user_role": "customer", "setting_description": "a customer goes to the counter"}
+{"setting": "doctor's office", "llm_role": "doctor", "user_role": "patient", "setting_description": "a patient comes in for an appointment"}
+{"setting": "job interview", "llm_role": "interviewer", "user_role": "candidate", "setting_description": "a candidate walks into the interview room"}
+{"setting": "taxi", "llm_role": "taxi driver", "user_role": "passenger", "setting_description": "a passenger gets into the taxi"}
+{"setting": "bookstore", "llm_role": "bookseller", "user_role": "customer", "setting_description": "a customer browses the shelves"}
+{"setting": "library", "llm_role": "librarian", "user_role": "visitor", "setting_description": "a visitor asks for help finding a book"}
+{"setting": "post office", "llm_role": "postal clerk", "user_role": "customer", "setting_description": "a customer needs to send a package"}
+{"setting": "gym", "llm_role": "personal trainer", "user_role": "new member", "setting_description": "a new member arrives for their first session"}
+{"setting": "barbershop", "llm_role": "barber", "user_role": "client", "setting_description": "a client comes in for a haircut"}
+{"setting": "clothing store", "llm_role": "sales assistant", "user_role": "shopper", "setting_description": "a shopper asks about sizes"}
+{"setting": "electronics store", "llm_role": "salesperson", "user_role": "customer", "setting_description": "a customer wants to buy a phone"}
+{"setting": "art museum", "llm_role": "museum guide", "user_role": "visitor", "setting_description": "a visitor stops in front of a painting"}
+{"setting": "city park", "llm_role": "jogger", "user_role": "stranger", "setting_description": "two strangers end up walking the same path"}
+{"setting": "city bus", "llm_role": "bus driver", "user_role": "passenger", "setting_description": "a passenger asks whether the bus goes downtown"}
+{"setting": "apartment viewing", "llm_role": "landlord", "user_role": "prospective tenant", "setting_description": "a prospective tenant visits the apartment"}
+{"setting": "city street", "llm_role": "local passerby", "user_role": "lost tourist", "setting_description": "a lost tourist stops you on the street"}
+{"setting": "apartment door", "llm_role": "delivery courier", "user_role": "resident", "setting_description": "a courier knocks on the door with a package"}
+{"setting": "office", "llm_role": "coworker", "user_role": "new colleague", "setting_description": "a new colleague introduces themselves"}
+{"setting": "classroom", "llm_role": "teacher", "user_role": "student", "setting_description": "a student comes to class early"}
+{"setting": "open-air market", "llm_role": "market vendor", "user_role": "customer", "setting_description": "a customer stops at the fruit stall"}
+{"setting": "bakery", "llm_role": "baker", "user_role": "customer", "setting_description": "a customer wants bread for a party"}
+{"setting": "flower shop", "llm_role": "florist", "user_role": "customer", "setting_description": "a customer wants to order a bouquet"}
+{"setting": "pet shop", "llm_role": "shopkeeper", "user_role": "customer", "setting_description": "a customer asks about adopting a puppy"}
+{"setting": "shoe store", "llm_role": "sales assistant", "user_role": "customer", "setting_description": "a customer asks for running shoes"}
+{"setting": "furniture store", "llm_role": "furniture consultant", "user_role": "customer", "setting_description": "a customer is choosing a sofa"}
+{"setting": "car repair shop", "llm_role": "mechanic", "user_role": "car owner", "setting_description": "a car owner picks up their car"}
+{"setting": "dry cleaner", "llm_role": "attendant", "user_role": "customer", "setting_description": "a customer brings in a suit"}
+{"setting": "phone store", "llm_role": "salesperson", "user_role": "customer", "setting_description": "a customer wants to switch phone plans"}
+{"setting": "travel agency", "llm_role": "travel agent", "user_role": "customer", "setting_description": "a customer plans a summer trip"}
+{"setting": "movie theater", "llm_role": "ticket seller", "user_role": "moviegoer", "setting_description": "a moviegoer asks about showtimes"}
+{"setting": "concert hall", "llm_role": "usher", "user_role": "attendee", "setting_description": "an attendee looks for their seat"}
+{"setting": "yoga class", "llm_role": "instructor", "user_role": "beginner", "setting_description": "a beginner shows up to their first class"}
+{"setting": "language school", "llm_role": "receptionist", "user_role": "new student", "setting_description": "a new student registers for a course"}
+{"setting": "police station", "llm_role": "police officer", "user_role": "visitor", "setting_description": "a visitor reports a lost wallet"}
+{"setting": "hospital reception", "llm_role": "nurse", "user_role": "patient", "setting_description": "a patient checks in at reception"}
+{"setting": "dentist clinic", "llm_role": "dentist", "user_role": "patient", "setting_description": "a patient sits down in the chair"}
+{"setting": "optician", "llm_role": "optician", "user_role": "customer", "setting_description": "a customer asks for new glasses"}
+{"setting": "ice cream stand", "llm_role": "vendor", "user_role": "customer", "setting_description": "a customer wants to taste the flavors"}
+{"setting": "stadium gate", "llm_role": "ticket seller", "user_role": "fan", "setting_description": "a fan arrives right before kickoff"}
+{"setting": "hotel lobby", "llm_role": "concierge", "user_role": "guest", "setting_description": "a guest asks for sightseeing tips"}
+{"setting": "shopping mall", "llm_role": "security guard", "user_role": "visitor", "setting_description": "a visitor asks where the restrooms are"}
+{"setting": "subway platform", "llm_role": "station attendant", "user_role": "commuter", "setting_description": "a commuter checks which line to take"}
+{"setting": "home", "llm_role": "plumber", "user_role": "homeowner", "setting_description": "a homeowner shows the plumber a leaking pipe"}
+{"setting": "visa appointment", "llm_role": "consular officer", "user_role": "applicant", "setting_description": "the applicant is at the counter with documents spread out and a nervous question about the form"}
+{"setting": "polytechnic admission", "llm_role": "admissions officer", "user_role": "student", "setting_description": "a student is asking whether their school certificate is accepted"}
+{"setting": "pharmacy, buying painkillers", "llm_role": "pharmacist", "user_role": "customer", "setting_description": "the customer needs something for a headache and is trying to explain where it hurts"}
+{"setting": "calling the bank", "llm_role": "customer service agent", "user_role": "customer", "setting_description": "the agent is putting the caller on hold and the caller has to explain the problem twice"}
+{"setting": "renting a flat", "llm_role": "landlord", "user_role": "tenant", "setting_description": "the tenant is asking about the deposit and the bills"}
+{"setting": "tax office", "llm_role": "clerk", "user_role": "taxpayer", "setting_description": "the taxpayer has a question about a form and the clerk wants a specific number"}
+{"setting": "ordering at a cafe with no English confidence", "llm_role": "barista", "user_role": "customer", "setting_description": "the customer has ordered twice and both times got something wrong"}
+{"setting": "job interview, first one in English", "llm_role": "interviewer", "user_role": "candidate", "setting_description": "the interviewer asks a question the candidate did not expect"}
+{"setting": "passport control", "llm_role": "border officer", "user_role": "traveller", "setting_description": "the officer asks a short question and is waiting"}
+{"setting": "clinic, describing symptoms", "llm_role": "doctor", "user_role": "patient", "setting_description": "the patient needs to say where it hurts and for how long"}
+{"setting": "lost in the city", "llm_role": "locals", "user_role": "traveller", "setting_description": "the traveller needs directions and does not want to admit they are lost"}
+{"setting": "gym, first visit", "llm_role": "trainer", "user_role": "newcomer", "setting_description": "the trainer is asking about experience and goals"}
+{"setting": "post office, sending a parcel abroad", "llm_role": "clerk", "user_role": "sender", "setting_description": "the parcel needs a customs form and the clerk is waiting for the contents"}
+{"setting": "library, asking for a book in English", "llm_role": "librarian", "user_role": "reader", "setting_description": "the reader knows the book in Russian but not its English title"}
+{"setting": "apartment viewing", "llm_role": "agent", "user_role": "viewer", "setting_description": "the agent is showing a flat and the viewer has questions about the bills"}
+{"setting": "hospital reception, an appointment", "llm_role": "receptionist", "user_role": "patient", "setting_description": "the receptionist needs the patient's name and the time of the appointment"}
+{"setting": "police, reporting a stolen thing", "llm_role": "officer", "user_role": "person", "setting_description": "the officer wants a description and the person does not have the right words"}
+{"setting": "university lecture", "llm_role": "lecturer", "user_role": "student", "setting_description": "a student asks a question in the middle of a lecture"}
+{"setting": "electricity company", "llm_role": "operator", "user_role": "customer", "setting_description": "the customer wants to understand a bill and the operator explains it in English"}
+{"setting": "car rental desk", "llm_role": "clerk", "user_role": "renter", "setting_description": "the clerk is explaining the insurance and the renter is signing"}

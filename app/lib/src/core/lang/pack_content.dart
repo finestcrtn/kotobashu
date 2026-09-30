@@ -70,6 +70,20 @@ class PackContent {
     return _read(file, seed, label: '$role.md');
   }
 
+  /// The SHIPPED pack's seed for a file, as the per-file fallback text.
+  ///
+  /// An asset-backed pack's seeds are null in Dart by design (its text is in
+  /// bundled files, read asynchronously), so the fallback for a missing file has
+  /// to come from the shipped pack rather than from an empty string. Without this
+  /// a pack with a missing `roleplay.json` would show an EMPTY intro.
+  String _fallbackSeed(String getter) => switch (getter) {
+        'roleplayJson' => LanguagePack.fallback.roleplayJson ?? '',
+        'toolPromptsJson' => LanguagePack.fallback.toolPromptsJson ?? '',
+        'userVoiceJson' => LanguagePack.fallback.userVoiceJson ?? '',
+        'checksJson' => LanguagePack.fallback.checksJson ?? '',
+        _ => '',
+      };
+
   /// The text to use when this pack has none of its own.
   ///
   /// **Not** `_pack.roleplayIntroTemplate`. A DISCOVERED pack's fields are all
@@ -115,12 +129,15 @@ class PackContent {
 
   /// Reads every file this class serves.
   Future<void> load() async {
-    _roleplay = _decode(await _read('roleplay.json', _pack.roleplayJson,
+    _roleplay = _decode(await _read(
+        'roleplay.json', _pack.roleplayJson ?? _fallbackSeed('roleplayJson'),
         label: 'roleplay.json'));
 
 
-    final tp = _stringMap(_decode(await _read('tool-prompts.json',
-        _pack.toolPromptsJson, label: 'tool-prompts.json')));
+    final tp = _stringMap(_decode(await _read(
+        'tool-prompts.json',
+        _pack.toolPromptsJson ?? _fallbackSeed('toolPromptsJson'),
+        label: 'tool-prompts.json')));
     _toolPrompts = {
       ...tp,
       // The active variant is stored under its ROLE name. Which letter that is
@@ -141,7 +158,9 @@ class PackContent {
               (p) => p.createSettingToolPromptActive),
     };
 
-    final voice = _decode(await _read('user-voice.json', _pack.userVoiceJson,
+    final voice = _decode(await _read(
+        'user-voice.json',
+        _pack.userVoiceJson ?? _fallbackSeed('userVoiceJson'),
         label: 'user-voice.json'));
     final roleplayPool = _stringList(voice['roleplay']);
     final freePool = _stringList(voice['free']);
@@ -152,7 +171,8 @@ class PackContent {
       freePool.isEmpty ? genericFallbackPool() : freePool,
     ];
 
-    _checksCache = _decode(await _read('checks.json', _pack.checksJson,
+    _checksCache = _decode(await _read(
+        'checks.json', _pack.checksJson ?? _fallbackSeed('checksJson'),
         label: 'checks.json'));
   }
 

@@ -241,6 +241,7 @@ class PackStore {
   Future<List<SyncResult>> ensure(
     LanguagePack pack, {
     required String? levelSeed,
+    Future<String?> Function(String file)? seedFromBundle,
   }) async {
     final dir = Directory(dirFor(pack.id));
     if (!await dir.exists()) {
@@ -253,7 +254,15 @@ class PackStore {
 
     final results = <SyncResult>[];
     for (final name in LanguagePack.fileOrder) {
-      final seed = name == 'levels.json' ? levelSeed : pack.seedFor(name);
+      var seed = name == 'levels.json' ? levelSeed : pack.seedFor(name);
+      // A pack whose content ships as BUNDLED FILES rather than Dart consts
+      // (see `LanguagePack.assetsDir`) is seeded from the bundle. One copy of
+      // the text, not two: duplicating 16 KB of prompts into a Dart const as
+      // well would guarantee they drift, and the folder copy is what the user
+      // edits, so the Dart copy would only ever be a stale fallback.
+      if (seed == null && seedFromBundle != null) {
+        seed = await seedFromBundle(name);
+      }
       if (seed == null) {
         DebugLog.log('LANGPACK', 'no seed for $name in ${pack.id} — skipped');
         continue;

@@ -96,6 +96,7 @@ class LanguagePack {
     required this.levelsAsset,
     this.approvalToolPromptActive = '',
     this.createSettingToolPromptActive = '',
+    this.assetsDir,
   });
 
   /// Folder name, e.g. `eng-jp`. Doubles as the id in config.json and in logs.
@@ -374,10 +375,14 @@ class LanguagePack {
   /// live in `roleplay_initiators.dart` and `tool_prompts.dart` for the harnesses
   /// that chose the winners, and putting them in a file the user edits invites
   /// editing the one that is never sent.
-  String get roleplayJson => const JsonEncoder.withIndent('  ').convert({
-        'intro': roleplayIntroTemplate,
-        'initiator': activeInitiator,
-      });
+  String? get roleplayJson {
+    if (isDiscovered) return null;
+    final json = const JsonEncoder.withIndent('  ').convert({
+      'intro': roleplayIntroTemplate,
+      'initiator': activeInitiator,
+    });
+    return json.isEmpty ? null : json;
+  }
 
   /// Seed for `tool-prompts.json`.
   ///
@@ -389,7 +394,7 @@ class LanguagePack {
   ///
   /// Omitting a key is meaningful: the loader then falls back to the shipped
   /// prompt, so a pack with only one of the two is usable rather than broken.
-  String get toolPromptsJson {
+  String? get toolPromptsJson {
     final map = <String, String>{};
     if (approvalToolPromptActive.isNotEmpty) {
       map['approval'] = approvalToolPromptActive;
@@ -397,56 +402,64 @@ class LanguagePack {
     if (createSettingToolPromptActive.isNotEmpty) {
       map['create_setting'] = createSettingToolPromptActive;
     }
-    return const JsonEncoder.withIndent('  ').convert(map);
+    if (isDiscovered) return null;
+    return map.isEmpty ? null : const JsonEncoder.withIndent('  ').convert(map);
   }
 
   /// Seed for `user-voice.json`.
-  String get userVoiceJson => const JsonEncoder.withIndent('  ').convert({
-        'roleplay': userVoicePool,
-        'free': genericFallbackPool,
-      });
+  String? get userVoiceJson {
+    if (isDiscovered) return null;
+    return const JsonEncoder.withIndent('  ').convert({
+      'roleplay': userVoicePool,
+      'free': genericFallbackPool,
+    });
+  }
 
   /// Seed for `checks.json`.
-  String get checksJson => const JsonEncoder.withIndent('  ').convert({
+  String? get checksJson {
+    if (isDiscovered) return null;
+    return const JsonEncoder.withIndent('  ').convert({
         'romaji': PackChecks.defaultRomajiPatterns,
         'hallucinations': PackChecks.defaultHallucinationBlocklist,
         'approval_words': approvalWords.toList()..sort(),
         'suggestion_phrases': roleplayPhrases,
       });
+  }
 
-  /// The seed content for [fileName], or null when this pack has none.
+  /// The seed content for [fileName], or null when this pack has none in Dart.
   ///
-  /// `levels.json` is null here because it is still a bundled asset; Stage 3
-  /// moved the READ to this folder, and the asset is the seed for a fresh
-  /// install.
+  /// Null for an ASSET-backed pack too: its text lives in bundled files, which
+  /// are read asynchronously and so cannot be const. The caller passes a
+  /// `seedFromBundle` for those. Returning the (empty) field instead would make
+  /// `ensure` write empty files over a pack's real content.
   String? seedFor(String fileName) {
-    // A discovered pack has no shipped text. Returning an empty string here
-    // would make PackStore.ensure WRITE empty files over a user's prompts,
-    // which is the one outcome worse than not supporting custom packs.
+    // An ASSET-backed pack has no seed here AT ALL, and saying so per-file is
+    // wrong in a way that bit immediately: `checks.json` and `roleplay.json` are
+    // built from several Dart fields, so an asset pack produced a non-empty JSON
+    // of empty values — 933 bytes of `{"approval_words": [], ...}` — and
+    // `ensure` wrote THAT over the real content, because it only consults the
+    // bundle when this returns null.
+    //
+    // The symptom was a folder holding the right four Markdown files and four
+    // JSON files full of nothing, which then fell back to the English pack for
+    // every one. A short-circuit here is the whole fix, and it is why the check
+    // is on the pack rather than on each field.
+    if (assetsDir != null) return null;
     if (isDiscovered) return null;
-    switch (fileName) {
-      case 'master.md':
-        return masterPrompt;
-      case 'suggest.md':
-        return suggestPrompt;
-      case 'translate.md':
-        return translatePrompt;
-      case 'correct.md':
-        return correctPrompt;
-      case 'topics.jsonl':
-        return topicSeedJsonl;
-      case 'scenarios.jsonl':
-        return scenarioSeedJsonl;
-      case 'roleplay.json':
-        return roleplayJson;
-      case 'tool-prompts.json':
-        return toolPromptsJson;
-      case 'user-voice.json':
-        return userVoiceJson;
-      case 'checks.json':
-        return checksJson;
-    }
-    return null;
+    final seed = switch (fileName) {
+      'master.md' => masterPrompt,
+      'suggest.md' => suggestPrompt,
+      'translate.md' => translatePrompt,
+      'correct.md' => correctPrompt,
+      'topics.jsonl' => topicSeedJsonl,
+      'scenarios.jsonl' => scenarioSeedJsonl,
+      'roleplay.json' => roleplayJson,
+      'tool-prompts.json' => toolPromptsJson,
+      'user-voice.json' => userVoiceJson,
+      'checks.json' => checksJson,
+      _ => null,
+    };
+    return (seed == null || seed.isEmpty) ? null : seed;
   }
 
   /// The four prompt texts, keyed by the file they seed. These are the only
@@ -495,6 +508,45 @@ class LanguagePack {
     levelsAsset: 'assets/levels.json',
   );
 
+  /// Russian native, learning English.
+  ///
+  /// The second shipped pair, and the one that proves the design. It is
+  /// structurally unlike `eng-jp` in every way that mattered: the native language
+  /// is Cyrillic and the TARGET is Latin, so the "never write the target language
+  /// in the native script" rule inverts; the level ladder is CEFR (A1–C1) rather
+  /// than JLPT; the app-side gates that meant "Japanese characters present" now
+  /// have to mean "Latin characters present"; and the approval words are
+  /// RUSSIAN, because a Russian learner approves a scenario by saying "да".
+  ///
+  /// Its content ships as bundled files under `assets/packs/ru-en/` rather than
+  /// Dart consts — see [assetsDir] for why there is exactly one copy.
+  static const LanguagePack ruEn = LanguagePack(
+    id: 'ru-en',
+    title: 'Русский → English',
+    target: 'en',
+    native: 'ru',
+    masterPrompt: '',
+    suggestPrompt: '',
+    translatePrompt: '',
+    correctPrompt: '',
+    correctPromptFallback: '',
+    topicSeedJsonl: '',
+    scenarioSeedJsonl: '',
+    activeInitiator: '',
+    roleplayIntroTemplate: '',
+    approvalToolPromptActive: '',
+    createSettingToolPromptActive: '',
+    approvalWords: const {},
+    roleplayPhrases: const [],
+    userVoicePool: const [],
+    genericFallbackPool: const [],
+    // A short English line, so the first synthesis exercises the TARGET script
+    // rather than warming the voice up in Russian.
+    warmupProbe: 'Hello.',
+    levelsAsset: 'assets/packs/ru-en/levels.json',
+    assetsDir: 'assets/packs/ru-en',
+  );
+
   /// A pack discovered on disk, with no Dart-side content of its own.
   ///
   /// A folder the user (or a community pack) created has no shipped consts, so
@@ -536,17 +588,39 @@ class LanguagePack {
 
   /// Every pack the app knows how to seed. A second shipped pair is added here
   /// and nowhere else.
-  static const List<LanguagePack> all = [engJp];
+  ///
+  /// The order is the order the picker shows: the original first, then each
+  /// additional pair in the order it was added. The picker labels rows by their
+  /// two language names, so this list is never the thing a user reads.
+  static const List<LanguagePack> all = [engJp, ruEn];
 
   /// The pack used when the selected one is unknown or has no folder.
   static const LanguagePack fallback = engJp;
 
   /// True for a pack that came from a folder rather than from a Dart const.
   ///
-  /// A shipped pack always has content; a discovered one never does. The flag is
-  /// derived from the prompts rather than stored, so a pack cannot claim to be
-  /// shipped while carrying no text.
-  bool get isDiscovered => masterPrompt.isEmpty && suggestPrompt.isEmpty;
+  /// A shipped pack always has content -- in Dart consts OR in bundled files.
+  /// Deriving this from the prompts alone would call an asset-backed shipped pack
+  /// "discovered", and the consequences are severe: its prompts would fall back
+  /// to the English pack, and `PackStore.ensure` would seed nothing into its
+  /// folder. Hence the [assetsDir] check.
+  bool get isDiscovered =>
+      assetsDir == null && masterPrompt.isEmpty && suggestPrompt.isEmpty;
+
+  /// Where this pack's content ships as bundled FILES, or null when it is Dart
+  /// consts.
+  ///
+  /// **One copy of the text, not two.** `eng-jp` keeps its content in Dart consts
+  /// because that is where it has always lived and dozens of tests pin exact
+  /// character counts against it. `ru-en` is newly written prose, and putting it
+  /// in a Dart const as well as in `assets/packs/ru-en/` would guarantee the two
+  /// drift — and the folder copy is the one the user edits, so the Dart copy
+  /// would only ever be a stale fallback.
+  ///
+  /// A pack is seeded from the bundle, written into the user's pack folder, and
+  /// read from there from then on. After the first launch the asset is irrelevant,
+  /// exactly as it already is for `eng-jp`.
+  final String? assetsDir;
 
   /// True when this pack is one the app ships.
   ///

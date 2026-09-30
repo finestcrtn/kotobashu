@@ -34,6 +34,13 @@ flutter:
     # Read at boot, so editing it takes effect on the next launch without a
     # rebuild.
     - assets/levels.json
+    # Shipped language packs whose content is bundled FILES rather than Dart
+    # consts. `ru-en` is the first: 16 KB of newly written prompts, kept in one
+    # place instead of duplicated into Dart where it would drift from the folder
+    # copy the user edits. Seeded into references/<pack>/ on first launch and
+    # read from there from then on. `eng-jp` stays in Dart consts — see
+    # LanguagePack.assetsDir.
+    - assets/packs/ru-en/
     # One short clip per voice, for the settings preview button. Ogg Vorbis:
     # this machine's GStreamer has no WAV plug-in, and Ogg is the format the
     # TTS path already plays successfully.
