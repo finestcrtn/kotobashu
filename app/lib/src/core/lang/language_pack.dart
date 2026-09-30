@@ -163,6 +163,31 @@ class LanguagePack {
   /// The per-file bookkeeping file, never itself seeded with content.
   static const String metaFile = 'meta.json';
 
+  /// Subdirectories of `references/` left behind by an abandoned earlier attempt
+  /// at a per-language-pack layout, deleted at boot when EMPTY.
+  ///
+  /// Named here, next to the pack's own file list, because the reason they are
+  /// safe is the same reason they exist: they were the previous idea for what a
+  /// pack folder is. Everything a pack owns now lives in one directory, and these
+  /// four sit beside it looking like packs that are somehow broken —
+  /// `scenarios/` next to `scenarios.jsonl` is the worst offender.
+  ///
+  /// They have zero code references. `prompts/curriculum.dart` and
+  /// `prompts/modes.dart` are stubs (`const String _level0 = ''`) whose functions
+  /// nothing calls, and `scenarios/` is superseded by `scenarios.jsonl`, which is
+  /// read. Their files are from that earlier attempt and are not live data.
+  ///
+  /// **Deleted only when empty, and that guard is not paranoia.** They were
+  /// recorded as empty during planning and turned out to hold 13 files of real
+  /// content, ~9 KB. A deletion that trusted the plan would have destroyed it.
+  /// A user who wants them gone can empty them and relaunch, or delete them.
+  static const List<String> kVestigialReferenceDirs = [
+    'curriculum',
+    'modes',
+    'scenarios',
+    'skills',
+  ];
+
   /// The shipped text for a prompt [role], for a per-file fallback.
   ///
   /// Lives here rather than in `pack_resolver.dart` because [PackContent] needs

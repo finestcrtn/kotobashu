@@ -932,16 +932,33 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       _referencesDir = '${support.path}/references';
       final dir = Directory(_referencesDir);
       if (!await dir.exists()) await dir.create(recursive: true);
-      // Four empty subdirectories from an abandoned earlier attempt at a
-      // per-language-pack layout. Verified: zero code references to any of them,
-      // so they are pure confusion -- and `scenarios/` sitting next to
-      // `scenarios.jsonl` looks like a pack folder that is somehow broken.
-      for (final stale in ['curriculum', 'modes', 'scenarios', 'skills']) {
+      // The four vestigial subdirectories (curriculum/, modes/, scenarios/,
+      // skills/) are DELETED here, guarded on being empty.
+      //
+      // They are from an abandoned earlier attempt at a per-language-pack layout
+      // and have zero code references -- `curriculum.dart` and `modes.dart` are
+      // stubs whose functions are called by nothing, and `scenarios/` is
+      // superseded by `scenarios.jsonl`, which IS read. `scenarios/` sitting next
+      // to `scenarios.jsonl` looked like a pack folder that was somehow broken.
+      //
+      // The emptiness guard is the point, and it is not paranoia. These folders
+      // were recorded as EMPTY during planning and turned out to hold 13 files
+      // of real content (~9 KB) from that earlier attempt. A deletion that
+      // assumed they were empty would have thrown them away.
+      for (final stale in LanguagePack.kVestigialReferenceDirs) {
         final d = Directory('$_referencesDir/$stale');
         try {
-          if (await d.exists() && await d.list().isEmpty) await d.delete();
-        } catch (_) {
-          // Non-empty or locked: leave it alone rather than deleting user data.
+          if (!await d.exists()) continue;
+          if (await d.list().isEmpty) {
+            await d.delete();
+            DebugLog.log('BOOT', 'removed empty vestigial dir $stale/');
+          } else {
+            DebugLog.log('BOOT', 'kept $stale/ — it has content, not vestigial');
+          }
+        } catch (e) {
+          // Locked or unreadable: leave it. Failing to tidy up is never worth
+          // risking data over.
+          DebugLog.log('BOOT', 'could not remove $stale/: $e');
         }
       }
 
