@@ -1173,6 +1173,34 @@ these. 906 tests covered boot. Not one covered the switch. Anything with two ent
 points into shared state needs a test that drives *both* and asserts they agree —
 `pack_switch_test.dart` now does exactly that, byte for byte.
 
+### Stage 8c — BUG FIX: ru-en spoke the wrong language nearly everywhere
+
+**DONE.** Six reported bugs; three causes; **one line** behind half of them.
+
+| Reported | Cause |
+|---|---|
+| roleplay fake LLM-A message in English | `content: _content` passed to a `final` field in `initState`, so permanently null |
+| initiator says "roleplay in **japanese**" | same |
+| model: "I can only talk in English and Russian" | same — the initiator contradicted the master prompt, so the refusal was correct |
+| "Yes, let's start!" chip in English | `const ["Yes, let's start!"]` in the page; plus `checks.json` never loaded (same null) |
+| translate button does nothing | `translate.md` translated Russian→English, so the model echoed, `_clean` saw `t == original`, returned null |
+| broken Russian in the topics | transliterated, not written — `надевать` instead of `носить` |
+
+**The rule, now stated once:** text addressed **to** the user — the roleplay intro,
+the approve chips, the topic question, the explanations — is **native**. Text the
+user is **learning or practising** — the initiator's target language, the roleplay
+chips, `topics.target` — is **target**. Scenarios live in the native language
+because the intro quotes them verbatim, which is why eng-jp's are English.
+
+Two things that are easy to get backwards a second time:
+- **`_isDirty` for a Latin target cannot be "any Latin letter"** — Latin is also
+  every brand name, so `«Я работаю в Google»` is a *complete* translation that
+  the old rule threw away, which looked exactly like a dead button.
+- **The language instruction must precede the foreign nouns** in the initiator.
+  The model reads left to right; introducing `«сотрудник консульства»` before
+  saying what to do about Russian shows a 1.2B model a Russian pattern and then
+  asks it not to copy it.
+
 ### Stage 9 — dictionary and SRS, last
 
 Gate both on `target == 'ja'` and hide the entry points otherwise. Only after
