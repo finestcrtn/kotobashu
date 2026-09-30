@@ -6,5 +6,5 @@
     "Отлично, погнали",
     "Хорошо, давай"
   ],
-  "initiator": "Let's role-play in ENGLISH. The scene: {setting}. You are the {llm_role}, I am the {user_role}. {setting_description}.\n\nThe names above are written in Russian because I speak Russian — but your every line must be in natural spoken ENGLISH, never Russian.\n\nRules for every reply:\n- ONLY your own line as the {llm_role}. Never write a line for me, never quote me, no speaker names, no colons, no stage directions.\n- 1-2 short spoken English sentences. Natural and casual, like real speech.\n- End with a short question or prompt so the conversation keeps going.\n- Stay in character as the {llm_role} for the whole conversation.\n\nYou start now."
+  "initiator": "Let's role-play in ENGLISH. Every line you write must be natural spoken ENGLISH. Any Russian words below are only names — never reply in Russian.\n\nThe scene: {setting}. You are the {llm_role}, I am the {user_role}. {setting_description}.\n\nRules for every reply:\n- ONLY your own line as the {llm_role}. Never write a line for me, never quote me, no speaker names, no colons, no stage directions.\n- 1-2 short spoken English sentences. Natural and casual, like real speech.\n- End with a short question or prompt so the conversation keeps going.\n- Stay in character as the {llm_role} for the whole conversation.\n\nYou start now."
 }

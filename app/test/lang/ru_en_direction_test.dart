@@ -268,14 +268,14 @@ void main() {
       expect(i, contains('ENGLISH'));
       expect(i, isNot(contains('japanese')),
           reason: 'this exact string made the model refuse the roleplay');
-      expect(i.contains('never Russian') || !_ru.hasMatch(i), isTrue,
+      expect(i.contains('never reply in Russian') || !_ru.hasMatch(i), isTrue,
           reason: 'Russian role names are allowed only with an explicit '
               'instruction to speak English anyway');
     });
 
     test('the model is told to speak English despite Russian role names', () {
       final i = content.initiatorTemplate();
-      expect(i, contains('never Russian'));
+      expect(i, contains('never reply in Russian'));
     });
 
     test('and it fills in from a Russian scenario', () {

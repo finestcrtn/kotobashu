@@ -349,7 +349,7 @@ void main() {
               'Russian right now"');
       // The role names are Russian and appear in the initiator, so the model has
       // to be told explicitly that they do not change the language it speaks in.
-      expect(i, contains('spoken ENGLISH, never Russian'));
+      expect(i, contains('never reply in Russian'));
     });
 
     test('the roleplay chips are English: the USER is learning English',
