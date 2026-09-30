@@ -314,9 +314,17 @@ void main() {
       expect(p, isNot(contains('Japanese')));
     });
 
-    test('the extractor writes its output in English', () {
+    test('the extractor writes its output in RUSSIAN', () {
+      // It said ENGLISH, and that is why every scenario shipped with English
+      // values while the intro the user reads is Russian — so a Russian learner
+      // was shown "Давай разыграем: visa appointment. Я — consular officer,
+      // ты — applicant." The scenario values are USER-FACING (the intro quotes
+      // them), so they are written in the user's language, exactly as they are
+      // for eng-jp in English.
       final p = content.createSettingPrompt('давай в кафе, ты бариста');
-      expect(p, contains('ENGLISH'));
+      expect(p, contains('RUSSIAN'));
+      expect(p, isNot(contains('in ENGLISH')),
+          reason: 'the four values end up in the intro the user reads');
       expect(p, contains('Russian'),
           reason: 'it must read Russian to extract from it');
       expect(p, contains('"setting"'));
@@ -334,10 +342,14 @@ void main() {
 
     test('the initiator the MODEL gets is English', () {
       final i = content.initiatorTemplate();
-      expect(i, contains('roleplay in english'));
-      expect(i, isNot(contains(RegExp(r'[А-Яа-я]'))),
-          reason: 'the initiator is the first real turn of the session, so it '
-              'has to be the language being learned');
+      expect(i, contains('role-play in ENGLISH'));
+      expect(i, isNot(contains('japanese')),
+          reason: 'the Japanese initiator reached a Russian session and the '
+              'model refused it outright: "I can only talk in English and '
+              'Russian right now"');
+      // The role names are Russian and appear in the initiator, so the model has
+      // to be told explicitly that they do not change the language it speaks in.
+      expect(i, contains('spoken ENGLISH, never Russian'));
     });
 
     test('the roleplay chips are English: the USER is learning English',
@@ -366,17 +378,19 @@ void main() {
 
     test('a scenario renders both languages correctly', () {
       const s = RpScenario(
-        setting: 'visa appointment',
-        llmRole: 'consular officer',
-        userRole: 'applicant',
-        settingDescription: 'the applicant is at the counter',
+        setting: 'виза',
+        llmRole: 'сотрудник консульства',
+        userRole: 'заявитель',
+        settingDescription: 'заявитель у стойки с документами',
       );
       final intro = buildIntro(s, template: content.introTemplate());
-      expect(intro, contains('visa appointment'));
-      expect(intro, contains('consular officer'));
-      expect(intro, contains(RegExp(r'[А-Яа-я]')));
+      expect(intro, contains('виза'));
+      expect(intro, contains('сотрудник консульства'));
+      // The whole line the user READS is Russian — no English noun left in it.
+      expect(intro, isNot(contains(RegExp(r'[A-Za-z]{3,}'))),
+          reason: 'an English role name inside a Russian intro is the bug');
       final initiator = buildInitiator(s, template: content.initiatorTemplate());
-      expect(initiator, contains('visa appointment'));
+      expect(initiator, contains('виза'));
       expect(initiator, isNot(contains('{setting}')), reason: 'filled in');
     });
   });
@@ -417,12 +431,33 @@ void main() {
       }
     });
 
+    test('and EVERY value in EVERY scenario is Russian', () async {
+      // The values are quoted verbatim in the intro the user reads, so an
+      // English one puts "Я — consular officer, ты — applicant" in front of a
+      // Russian speaker. All 70 shipped with English values; the file was a
+      // copy of the English one and only the intro template had been translated.
+      final s = await loadScenarios('${tmp.path}/ru-en');
+      final cyrillic = RegExp(r'[А-Яа-яЁё]');
+      final offenders = <String>[];
+      for (final sc in s) {
+        for (final e in {'setting': sc.setting, 'llm_role': sc.llmRole,
+                          'user_role': sc.userRole,
+                          'setting_description': sc.settingDescription}.entries) {
+          if (!cyrillic.hasMatch(e.value)) {
+            offenders.add('${e.key}="${e.value}"');
+          }
+        }
+      }
+      expect(offenders, isEmpty,
+          reason: '${offenders.length} scenario values are not Russian');
+    });
+
     test('including ones that only make sense for a Russian learner', () async {
       final s = await loadScenarios('${tmp.path}/ru-en');
       final settings = s.map((x) => x.setting).toSet();
       // Situations a Russian speaker actually runs into, not generic small talk.
-      expect(settings, contains('visa appointment'));
-      expect(settings, contains('tax office'));
+      expect(settings, contains('виза'));
+      expect(settings, contains('налоговая'));
     });
   });
 
@@ -486,9 +521,9 @@ bool _isSuggestion(String text, Set<String> words, List<String> phrases) {
 }
 
 const _scenario = RpScenario(
-  setting: 'visa appointment',
-  llmRole: 'consular officer',
-  userRole: 'applicant',
-  settingDescription: 'the applicant is at the counter',
+  setting: 'виза',
+  llmRole: 'сотрудник консульства',
+  userRole: 'заявитель',
+  settingDescription: 'заявитель у стойки с документами',
 );
 

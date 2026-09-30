@@ -209,6 +209,21 @@ class PackContent {
       (_roleplay?['initiator'] is String) &&
       ((_roleplay?['initiator'] as String).trim().isNotEmpty);
 
+  /// The one-tap replies offered under a roleplay intro, in the language the
+  /// USER speaks.
+  ///
+  /// These are lines the user would SAY, so they belong in the native language —
+  /// exactly like [introTemplate], which sits beside them on screen. They were a
+  /// hardcoded `const ["Yes, let's start!"]` in the page, which handed an English
+  /// speaker's phrasing to a Russian learner at the moment they are deciding
+  /// whether to start, and made the approval word list do the work of choosing a
+  /// phrase it was never designed to choose.
+  List<String> approveReplies() {
+    final own = _stringList(_roleplay?['approve_replies']);
+    if (own.isNotEmpty) return own;
+    return const ['Yes, let\'s start!'];
+  }
+
   // ------------------------------------------------------------- tool prompts
 
   /// The approval-classifier prompt, filled for [proposed] and [userText].
@@ -243,6 +258,14 @@ class PackContent {
   /// Pair-specific in roleplay (the chips are written as target-language lines)
   /// and language-neutral in free mode, but both live in one file because they
   /// are one feature and a user editing one wants to see the other.
+  /// The two user-chip pools, in order: roleplay first, then free-mode.
+  ///
+  /// Exposed because the ORDER is the contract — the roleplay controller takes
+  /// index 0 and the fallback suggestion takes index 1 — and a test that had to
+  /// guess which was which could not pin either.
+  List<List<String>> get voicePools =>
+      _voiceCache ?? [userVoicePool(), genericFallbackPool()];
+
   List<String> userVoicePool() {
     final c = _voiceCache?[0];
     if (c != null && c.isNotEmpty) return c;

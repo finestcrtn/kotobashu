@@ -14,6 +14,8 @@
 import 'llm_client.dart';
 import '../debug/debug_log.dart';
 import '../lang/pack_checks.dart';
+import '../stt/language_pair.dart';
+import '../stt/script_check.dart';
 import 'prompts/prompts.dart';
 
 /// App-side skip gate: does [text] contain characters of the TARGET language?
@@ -52,6 +54,7 @@ Future<String?> translateToEnglish({
   required String message,
   required String systemPrompt,
   required String targetLang,
+  required String nativeLang,
   double temperature = 0.1,
   CancelToken? cancelToken,
 }) async {
@@ -80,7 +83,8 @@ Future<String?> translateToEnglish({
       cancelToken: cancelToken,
     );
     DebugLog.log('TRANSLATE-RAW', 'chars=${raw.length}\n$raw');
-    final out = _clean(raw, original: message, targetLang: targetLang);
+    final out = _clean(raw,
+        original: message, targetLang: targetLang, nativeLang: nativeLang);
     DebugLog.log('TRANSLATE-OUT', out == null ? 'null (keep original)' : '«$out»');
     return out;
   } on LlmCancelledException {
@@ -92,45 +96,80 @@ Future<String?> translateToEnglish({
   }
 }
 
-/// Output-validation guard: a "clean" translation must contain NO Japanese
-/// characters and NO romaji/annotation artifacts. Rejects (returns null) any
-/// LLM output that still leaks kana/kanji or "(arigatou gozaimasu)"-style
+/// Output-validation guard: a "clean" translation must be in the user's own
+/// language and free of annotation artifacts. Rejects (returns null) any LLM
+/// output that still leaks the source language or "(arigatou gozaimasu)"-style
 /// transliterations, so garbage never reaches the visible bubble — the app
-/// simply keeps the original mixed text instead.
-bool _isDirty(String t, String targetLang) {
+/// simply keeps the original text instead.
+bool _isDirty(String t, String targetLang, String nativeLang) {
   // Leftover target-script text → the source language was not translated.
   //
   // This is the mirror of the skip gate: the call is made because the message
-  // HAS target text, so a result that still has some was not translated. For a
-  // non-Japanese target it is the target's script that is checked, which is why
-  // a hardcoded kana/kanji test would reject every correct Russian translation
-  // as "dirty" and leave the original mixed text on screen.
-  if (hasAnyTarget(t, targetLang)) return true;
-  // A Japanese translate prompt additionally requires that NOTHING in the target
-  // script survives, including kana. `hasAnyTarget` already covers that for ja.
+  // HAS target text, so a result that still has mostly some was not translated.
+  final targetFamily = LanguagePair.scriptFamily[targetLang];
+  if (targetFamily != 'latin') {
+    // A CJK / Cyrillic / Hangul target shares its script with almost nothing
+    // that survives translation intact, so ANY target-script letter means the
+    // model echoed or half-translated. Strict is right, and it is what the
+    // Japanese pack has always relied on.
+    if (hasAnyTarget(t, targetLang)) return true;
+  } else {
+    // A LATIN-script target cannot use the same rule. Latin letters are also
+    // every brand name, product name and loanword, so "contains one Latin
+    // letter" does not mean "untranslated": «Я работаю в Google» is a complete,
+    // correct translation that the strict rule threw away — and because the
+    // caller keeps the original on a null result, that looked exactly like the
+    // button doing nothing.
+    //
+    // The real question is whether the output is still MOSTLY the source, so
+    // that is what is measured.
+    final p = ScriptCheck.profileOf(t);
+    final source = p.latin;
+    final native = _lettersIn(p, LanguagePair.scriptFamily[nativeLang]);
+    if (source == 0) return false; // nothing left in the source script
+    if (native == 0) return true; // nothing at all in the user's language
+    if (source > native) return true; // still mostly the source language
+  }
   // Latin text wrapped in parentheses/brackets → "word (reading)" annotations.
   final re = RegExp(r'[\(（\[［][A-Za-z]{2,}[\)）\]］]');
   if (re.hasMatch(t)) return true;
   // Known romaji transliterations as standalone words (arigatou, gozaimasu…).
-  const tokens = <String>[
-    'arigatou', 'gozaimasu', 'konnichiwa', 'konbanwa', 'onegaishimasu',
-    'sayounara', 'sayonara', 'majide', 'mazide', 'yabai', 'sugoi', 'kawaii',
-    'daijoubu', 'genki', 'sumimasen', 'gomen', 'oishii', 'tanoshii',
-    'omoshiroi', 'yoroshiku', 'doumo', 'hontouni', 'daijobu', 'tabemashou',
-  ];
-  final lower = t.toLowerCase();
-  for (final tk in tokens) {
-    final re2 = RegExp('(^|[^a-z])$tk([^a-z]|\$)');
-    if (re2.hasMatch(lower)) return true;
+  // Japanese artifacts, so only checked for a Japanese target: for a Russian
+  // learner these words are not what a mistranslation looks like, and checking
+  // them anyway would only ever produce false rejections.
+  if (targetLang == 'ja') {
+    const tokens = <String>[
+      'arigatou', 'gozaimasu', 'konnichiwa', 'konbanwa', 'onegaishimasu',
+      'sayounara', 'sayonara', 'majide', 'mazide', 'yabai', 'sugoi', 'kawaii',
+      'daijoubu', 'genki', 'sumimasen', 'gomen', 'oishii', 'tanoshii',
+      'omoshiroi', 'yoroshiku', 'doumo', 'hontouni', 'daijobu', 'tabemashou',
+    ];
+    final lower = t.toLowerCase();
+    for (final tk in tokens) {
+      final re2 = RegExp('(^|[^a-z])$tk([^a-z]|\$)');
+      if (re2.hasMatch(lower)) return true;
+    }
   }
   return false;
 }
+
+/// How many letters of [text] belong to [family] per [ScriptCheck.profileOf].
+int _lettersIn(ScriptProfile p, String? family) => switch (family) {
+      'cjk' => p.kana + p.kanji,
+      'cyrillic' => p.cyrillic,
+      'hangul' => p.hangul,
+      'latin' => p.latin,
+      _ => p.other,
+    };
 
 /// Light cleanup of a raw translate output: strip whitespace and any stray
 /// enclosing quote pair, then validate. Returns null when the output is
 /// unusable (empty, echoes the original, or is dirty — leftover Japanese or
 /// romaji artifacts).
-String? _clean(String raw, {required String original, required String targetLang}) {
+String? _clean(String raw,
+    {required String original,
+    required String targetLang,
+    required String nativeLang}) {
   var t = raw.trim();
   if (t.isEmpty) return null;
   if (t.length >= 2 &&
@@ -139,7 +178,7 @@ String? _clean(String raw, {required String original, required String targetLang
     t = t.substring(1, t.length - 1).trim();
   }
   if (t.isEmpty || t == original) return null;
-  if (_isDirty(t, targetLang)) {
+  if (_isDirty(t, targetLang, nativeLang)) {
     DebugLog.log('TRANSLATE-CLEAN',
         'rejected dirty output (leftover JP/romaji): «$t»');
     return null;

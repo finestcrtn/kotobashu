@@ -853,6 +853,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     );
     final content = await activation.run(pack);
     _content = content;
+    // The roleplay controller is built long before any pack is loaded, so it
+    // held a permanently null content and used the eng-jp consts for the intro,
+    // the initiator and the approval words. Re-point it on every switch.
+    _roleplay.setContent(content);
     _checksCache = null; // derived from _content, so it must not survive a switch
     _speech.setConfiguredChecks(_checks);
 
@@ -1093,6 +1097,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         seedFromBundle: _bundleSeederFor(pack),
       );
       _content = await activation.run(pack);
+      // Same reason as the switch path: the controller was constructed in
+      // initState with `_content` still null, so a Russian learner's roleplay
+      // intro and initiator came from the Japanese pack.
+      _roleplay.setContent(_content);
       _checksCache = null;
       _speech.setConfiguredChecks(_checks);
 
@@ -1864,6 +1872,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         message: message.text,
         systemPrompt: _translatePrompt,
         targetLang: _configuredPair.target,
+        nativeLang: _configuredPair.native_,
         cancelToken: token,
       );
     } finally {
@@ -3196,7 +3205,13 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     setState(() {
       _messages.add(introMsg);
       _subtitleSentences = SentenceSplitter.split(intro);
-      _cannedReplies = const ["Yes, let's start!"];
+      // The chips the user can tap to accept the scenario are lines THEY would
+      // say, so they are in the user's own language — from the pack, next to the
+      // intro they sit under. This was `const ["Yes, let's start!"]`, so a
+      // Russian learner was offered an English line to agree to an English
+      // lesson while the rest of the prompt insisted they only speak Russian.
+      _cannedReplies = (_content?.approveReplies() ??
+          const ["Yes, let's start!"]);
       _speakMode = SpeakMode.playing;
       _statusText = 'Playing...';
     });

@@ -65,7 +65,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: "I love this. It's beautiful and amazing.",
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
       );
       expect(out, isNull);
       expect(client.calls, isEmpty, reason: 'no Japanese → no LLM call at all');
@@ -77,7 +77,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: 'I want to eat. 食べたいです。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
       );
       expect(out, "I want to eat. I want to eat.");
       expect(client.calls, hasLength(1));
@@ -95,7 +95,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: '今日はいい天気ですね。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
       );
       expect(out, 'Nice weather.');
       expect(client.calls.single.first['content'], contains('Message:'));
@@ -106,7 +106,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: '今日はいい天気ですね。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
       );
       expect(out, 'Nice weather today.');
     });
@@ -116,7 +116,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: '今日はいい天気ですね。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
       );
       expect(out, isNull);
     });
@@ -128,7 +128,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: 'ありがとうございます。助かりました。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
       );
       expect(out, isNull, reason: 'leftover Japanese must never reach the UI');
     });
@@ -139,7 +139,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: 'ありがとうございます。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
       );
       expect(out, isNull);
     });
@@ -149,7 +149,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: 'ありがとう！',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
       );
       expect(out, isNull);
     });
@@ -160,7 +160,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: 'ありがとうございます、助かりました！',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
       );
       expect(out, 'Thank you very much, I really appreciate it!');
     });
@@ -171,7 +171,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: '食べたいです。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
       );
       expect(out, isNull);
       expect(client.temperature, before);

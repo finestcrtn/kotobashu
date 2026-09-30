@@ -46,8 +46,9 @@ class RoleplayModeController {
     required this.tools,
     required this.scenarios,
     Random? rng,
-    this.content,
-  }) : _rng = rng ?? Random();
+    PackContent? content,
+  }) : _rng = rng ?? Random(),
+       _content = content;
 
   /// The active pack's content, or null when there is none (headless tests, the
   /// QC harness).
@@ -55,7 +56,21 @@ class RoleplayModeController {
   /// Supplies the two texts that decide the language of the whole roleplay: the
   /// intro the user reads and the initiator the model receives. Null falls back
   /// to the shipped consts, which is what every caller did before Phase 21.
-  final PackContent? content;
+  ///
+  /// NOT final, and set through [setContent] rather than only the constructor,
+  /// because the controller is built in `initState` — before boot has loaded any
+  /// pack. Passing it once meant it was permanently null in the app, so every
+  /// roleplay used the eng-jp consts: a Russian learner was shown an English
+  /// "Let's role-play in a cafe" and the model was told "let's roleplay in
+  /// **japanese**", which it correctly refused ("I can only talk in English and
+  /// Russian right now") because the initiator contradicted the master prompt.
+  PackContent? _content;
+
+  PackContent? get content => _content;
+
+  /// Points the controller at the active pack. Called after boot and after every
+  /// pair switch, so a mid-session switch cannot leave a roleplay half-switched.
+  void setContent(PackContent? content) => _content = content;
 
   /// The pack's `checks.json`, for the approval words and suggestion phrases.
   PackChecks? get _checks => content?.checks();
