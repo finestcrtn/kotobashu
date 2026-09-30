@@ -821,11 +821,29 @@ five levels must produce five *different* prompts with the rest intact.
 
 ## Phase 21 — Other language pairs (per-pair prompt packs)
 
-> **STATUS: stages 1–7 DONE, stopped before stage 8 as asked.** 815 pass, same 36
-> pre-existing legacy failures. The shipped eng→jp experience is unchanged and
+> **STATUS: stages 1–7 DONE, stopped before stage 8 as asked.** 852 pass, same 36
+> pre-existing legacy failures, failure set verified identical to baseline by
+> running both trees and diffing. The shipped eng→jp experience is unchanged and
 > verified against a copy of the real install with the release binary. See
 > `current_state.md` §14 for the per-stage changelog, and the two sections below
 > for what changed in the plan itself.
+>
+> **FIVE FILES THE ORIGINAL PLAN LISTED AND STAGES 1–7 DID NOT BUILD.**
+> `roleplay.json`, `tool-prompts.json`, `user-voice.json`, `checks.json` and
+> `scene-review.md` are named in the plan's file list and were absent from
+> `fileOrder`. They were added afterwards, with the content seeded from the same
+> constants, so nothing changed for the shipped pair. **The plan's own file list
+> was correct and the implementation silently narrowed it** — a file was only
+> listed "once something READS it", and nothing read these because they had never
+> been wired. When a plan lists a thing, build it; do not re-decide that it is
+> unnecessary at implementation time without saying so.
+>
+> **The Stage 5 routing gate was wrong in a way that hid a live bug.** It searched
+> for a filename *in quotes* (`'master.md'`), so it never matched
+> `'$_referencesDir/master.md'` — an interpolated path. A per-turn read that had
+> been failing silently for a whole phase passed the gate. Static gates that
+> search for a literal must be tested against the shapes they are meant to catch,
+> not only against the shapes they happen to catch.
 >
 > **One bug was found only by booting the app**, after all tests were green: a
 > pack id (`eng-jp`, the way a person says the pair) and a `LanguagePair.id`
@@ -1080,6 +1098,12 @@ surface — if the plan above is wrong, Stage 8 is where it shows. Seeded from D
 into `references/ru-en/`, adapted by hand, and every Tier 1 file present.
 
 **Carried forward from stages 2–7, all of it load-bearing:**
+
+- `PackContent` (in `core/lang/`) already reads all five content files, so stage 8
+  is a matter of writing `ru-en`'s copies of them, not of new plumbing. The
+  **fallback floor is the shipped pack**, so a missing `roleplay.json` gives a
+  working English roleplay rather than an empty prompt — which would make the
+  approval classifier meaningless and send every reply down the suggest path.
 
 - `LanguagePack.all` is the only list to add a second entry to. Everything else —
   the picker, discovery, seeding, the per-file hash, the folder — is already
