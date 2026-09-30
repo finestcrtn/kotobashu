@@ -19,6 +19,8 @@ import '../../core/brain/brain.dart';
 import '../../core/brain/context/brain_context.dart';
 import '../../core/brain/context_budget.dart';
 import '../../core/lang/language_pack.dart';
+import '../../core/lang/pair_config.dart';
+import '../../core/stt/language_pair.dart';
 import '../../core/lang/pack_store.dart';
 import '../../core/brain/llm_client.dart';
 import '../../core/brain/memory/user_profile_file.dart';
@@ -336,10 +338,39 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       begin: const Offset(0, 1),
       end: Offset.zero,
     ).animate(CurvedAnimation(parent: _historyAnimCtrl, curve: Curves.easeOutCubic));
+    // Phase 21 Stage 4: the language pair is read from config BEFORE speech is
+    // initialised. These two used to race — `_initSpeech` was unawaited and
+    // installed a hardcoded ja/en, so a configured pair was lost for the first
+    // turn and only recovered because `_sendText` re-applies it on every turn.
+    // Reading config first and letting speech init APPLY the pair removes the
+    // window instead of relying on the self-heal.
+    _boot();
+  }
+
+  /// Boot order that matters: config, then speech, then the rest.
+  Future<void> _boot() async {
+    await _readPairFromConfig();
     _initSpeech();
     _initPersistence();
     _ensureDictionary();
     _ensureSrsStore();
+  }
+
+  /// Reads the language pair from config and hands it to the speech service, so
+  /// STT is correct from the very first utterance.
+  Future<void> _readPairFromConfig() async {
+    try {
+      final cfg = await _storage.readJson(_storage.configFile());
+      final pair = configuredPair(cfg);
+      _configuredPair = pair;
+      _speech.setConfiguredLanguagePair(pair);
+      DebugLog.log('LANG', 'configured pair ${pair.target}-${pair.native_}');
+    } catch (e) {
+      // A missing or unreadable config is the fresh-install case, which is
+      // exactly the default pair.
+      _configuredPair = const LanguagePair(target: 'ja', native_: 'en');
+      _speech.setConfiguredLanguagePair(_configuredPair);
+    }
   }
 
   /// Opens (first run: imports) the Yomitan-format dictionary into SQLite.
@@ -526,6 +557,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     double? ttsSpeed,
     bool? expressionTags,
     int? level,
+    LanguagePair? languagePair,
   }) async {
     final cfg = (await _storage.readJson(_storage.configFile())) ?? {};
     if (provider != null) cfg['provider'] = provider;
@@ -533,6 +565,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     if (ttsSpeed != null) cfg['ttsSpeed'] = ttsSpeed;
     if (expressionTags != null) cfg['expressionTags'] = expressionTags;
     if (level != null) cfg['level'] = level;
+    if (languagePair != null) {
+      cfg[kConfigTargetLang] = languagePair.target;
+      cfg[kConfigNativeLang] = languagePair.native_;
+    }
     await _storage.writeJson(_storage.configFile(), cfg);
   }
 
@@ -551,9 +587,14 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// placeholder of the master prompt on every system-prompt build.
   int _level = kDefaultLevel;
 
-  /// The selected language pack. Phase 21 Stage 4 makes this user-selectable;
+  /// The selected language pack. Phase 21 Stage 6b makes this user-selectable;
   /// until then it is always the shipped pair.
   LanguagePack _pack = LanguagePack.engJp;
+
+  /// The language pair from config, read before speech init. Stage 6b changes
+  /// this when a pack is selected; until then it only ever holds the shipped
+  /// pair, so the STT path is provably unchanged.
+  LanguagePair _configuredPair = const LanguagePair(target: 'ja', native_: 'en');
 
   /// The pack's folder on disk, once [_initReferences] has run. Null before
   /// that, and on any boot failure, which is why every read falls back.
@@ -1658,7 +1699,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     _sessionId =
         's${DateTime.now().millisecondsSinceEpoch}';
     DebugLog.log('SESSION-NEW', '«$_sessionId»');
-    _sessionStore = SessionStore(_storage, _sessionId);
+    _sessionStore = SessionStore(_storage, _sessionId)
+      // Which pack produced this transcript. Recorded, never used to filter the
+      // session list: hiding chats would read as data loss.
+      ..languagePairId = _configuredPair.id;
     unawaited(_speech.clearReplayAudio());
     setState(() {
       _mode = ChatMode.free;
@@ -1708,6 +1752,19 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       await _storage.flushUser();
       // Reset user.md to the fresh template. The master prompt is untouched.
       await _profile.reset();
+      // Phase 21 Stage 4: the pair now lives in config.json as well, and
+      // _flushUser never touched config. Without this, Reset leaves user.md
+      // saying "Target language: Japanese" while the app behaves as whatever
+      // pair was configured — the two disagreeing with no indication why.
+      await _writeConfig(
+        languagePair: const LanguagePair(
+            target: LanguagePair.engJpFallbackTarget,
+            native_: LanguagePair.engJpFallbackNative),
+      );
+      _configuredPair = const LanguagePair(
+          target: LanguagePair.engJpFallbackTarget,
+          native_: LanguagePair.engJpFallbackNative);
+      _speech.setConfiguredLanguagePair(_configuredPair);
       _brain.reset();
       _roleplay.cancel();
       _brain.setSystemPrompt(_buildSystemPrompt());

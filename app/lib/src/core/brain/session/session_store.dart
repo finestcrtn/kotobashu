@@ -195,6 +195,18 @@ class SessionStore {
   /// not re-date the session (that would change which chat a launch reopens).
   int updatedAt = 0;
 
+  /// The language pair in effect when this session was created, as `target-native`.
+  ///
+  /// Phase 21 Stage 4. Recorded but deliberately NOT used to filter anything:
+  /// sessions are `s<millis>.json` with no other metadata, and a session list
+  /// that silently hid a user's chats would look exactly like data loss. The
+  /// point of writing it down is that after a pair switch it becomes possible to
+  /// tell which pack produced a transcript, which is otherwise unknowable.
+  ///
+  /// Null on every session written before this field existed — which is all
+  /// existing sessions — and read back as null rather than guessed.
+  String? languagePairId;
+
   bool _loaded = false;
 
   Future<void> load() async {
@@ -204,6 +216,10 @@ class SessionStore {
     updatedAt = json['updatedAt'] is int ? json['updatedAt'] as int : 0;
     final n = json['name'];
     name = n is String && n.trim().isNotEmpty ? n.trim() : null;
+    // Absent on every session written before Phase 21, which is all of them,
+    // so this legitimately stays null rather than defaulting to a guess.
+    final lp = json['language_pair'];
+    languagePairId = lp is String && lp.trim().isNotEmpty ? lp.trim() : null;
     final list = json['turns'];
     if (list is List) {
       turns.clear();

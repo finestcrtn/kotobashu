@@ -105,6 +105,25 @@ class SpeechService {
 
   int get voiceCount => _voiceCount;
 
+  /// The language pair STT should use.
+  ///
+  /// Phase 21 Stage 4. Speech init used to install a hardcoded `ja`/`en` here,
+  /// from an `_initSpeech` that is fired **unawaited** in `initState`, racing
+  /// `_initReferences` — so the pair a user configured could be silently reset
+  /// to Japanese for the first turn. Now the configured pair is set before init
+  /// (see [setConfiguredLanguagePair]) and init APPLIES it instead of
+  /// replacing it, which closes the window rather than shortening it.
+  ///
+  /// Default is still ja/en: it is the shipped pair, and a pair the app has no
+  /// config for is exactly the fresh-install case.
+  LanguagePair _pendingPair = const LanguagePair(target: 'ja', native_: 'en');
+
+  /// Sets the pair before speech init, so the very first utterance already uses
+  /// it. Called from the boot sequence once config has been read.
+  void setConfiguredLanguagePair(LanguagePair pair) {
+    _pendingPair = pair;
+  }
+
   /// Selects a voice, clamped to the bank. Returns the id actually in effect —
   /// an out-of-range request clamps rather than failing, because sherpa-onnx
   /// would otherwise silently fall back to voice 0 and look like a dead switch.
@@ -238,8 +257,7 @@ class SpeechService {
         vadBinary: WhisperEngine.defaultVadBinary,
         sileroModel: WhisperEngine.defaultSileroModel,
       );
-      _stt = SttService(engine: whisperEngine,
-          languagePair: const LanguagePair(target: 'ja', native_: 'en'));
+      _stt = SttService(engine: whisperEngine, languagePair: _pendingPair);
 
       _player = AudioPlayer();
       _playerB = AudioPlayer();
@@ -331,11 +349,24 @@ class SpeechService {
 
   /// Update the language pair for script-check cascade.
   void updateLanguagePair(LanguagePair pair) {
+    _pendingPair = pair;
     final stt = _stt;
     if (stt != null) {
       _stt = SttService(engine: stt.engine, languagePair: pair);
     }
   }
+
+  /// The language pair STT is using right now, for verification in the log and
+  /// in tests. Read BEFORE profile load there was a real race: `_initSpeech` is
+  /// fired unawaited in `initState` and used to install a hardcoded `ja`/`en`,
+  /// overwriting whatever `_initReferences` had applied, so the pair was wrong
+  /// until the first message. Speech init now applies the configured pair, but
+  /// a way to READ it is what makes that testable at all.
+  LanguagePair? get sttLanguagePair => _stt?.languagePair;
+
+  /// Applies a pair chosen in settings immediately, without waiting for a turn.
+  void applyConfiguredLanguagePair(LanguagePair pair) =>
+      updateLanguagePair(pair);
 
   /// Loads the STT engine (call on button press-down for load-on-press).
   Future<void> prewarmStt() => _stt?.prewarm() ?? Future.value();

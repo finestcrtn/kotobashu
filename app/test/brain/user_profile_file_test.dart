@@ -35,8 +35,10 @@ void main() {
 
       expect(p.content, contains('## Learning history (auto)'));
       expect(p.content, contains('- topics: verbs'));
-      // The user-owned top is untouched.
-      expect(p.content, contains('- Level: 1'));
+      // The user-owned top is untouched. Politeness stands in for it: the
+      // `- Level:` line was REMOVED in Phase 21 Stage 4 because it was a second
+      // level source, clamped 0..3 against the setting's 1..5.
+      expect(p.content, contains('- Politeness: formal'));
     });
 
     test('scalar profile facts replace older lines of the same key', () async {
@@ -63,7 +65,7 @@ void main() {
     test('enforceCap trims oldest auto bullets, keeps user parts', () async {
       final dir = await _tmp('kup_cap');
       final p = await _profile(dir);
-      final big = '# User profile\n\n- Level: 1\n\n'
+      final big = '# User profile\n\n- Politeness: formal\n\n'
           '## Learning history (auto)\n'
           '${List.generate(400, (i) => '- topics: t$i').join('\n')}';
       await p.persist(big);
@@ -71,7 +73,7 @@ void main() {
       final stillOver = await p.enforceCap();
 
       expect(p.content.length, lessThanOrEqualTo(UserProfileFile.capChars));
-      expect(p.content, contains('- Level: 1')); // user-owned kept
+      expect(p.content, contains('- Politeness: formal')); // user-owned kept
       expect(p.content, contains('## Learning history (auto)'));
       expect(stillOver, isFalse);
     });
@@ -103,9 +105,30 @@ void main() {
       expect(p.content, UserProfileFile.defaultTemplate);
     });
 
-    test('level() reads the profile and setLevel rewrites it atomically',
+    test('there is no level line in the template, and no accessor for it',
         () async {
+      // Phase 21 Stage 4 removed `- Level: N` from the default template, and
+      // `level()`/`setLevel` with it. The line was a SECOND, independent level
+      // source clamped 0..3 while the Level setting clamps 1..5, so a user who
+      // edited the profile saw no effect and no warning. The setting is now the
+      // only level.
+      expect(UserProfileFile.defaultTemplate, isNot(contains('- Level:')));
+
       final dir = await _tmp('kup_level');
+      final refs = Directory('${dir.path}/references');
+      await refs.create(recursive: true);
+      final f = File('${refs.path}/user.md');
+      final p = UserProfileFile(f.path);
+      await p.load();
+      expect(p.content, isNot(contains('- Level:')),
+          reason: 'load() must not re-add it');
+    });
+
+    test('a pre-existing profile keeps its level line, untouched', () async {
+      // Removing the line from the TEMPLATE must not strip it from a profile
+      // someone already had: the file is the user's, and `_ensureProfileDefaults`
+      // only ever adds the two language lines.
+      final dir = await _tmp('kup_level_kept');
       final refs = Directory('${dir.path}/references');
       await refs.create(recursive: true);
       final f = File('${refs.path}/user.md');
@@ -114,16 +137,10 @@ void main() {
       );
       final p = UserProfileFile(f.path);
       await p.load();
-
-      expect(p.level(), 1);
-
-      await p.setLevel(3);
-      expect(p.level(), 3);
-      expect(f.readAsStringSync(), contains('- Level: 3'));
-
-      // Out of range clamps to 0..3.
-      await p.setLevel(99);
-      expect(p.level(), 3);
+      expect(p.content, contains('- Level: 1'),
+          reason: 'an existing profile is not rewritten behind the user');
+      expect(p.content, contains('- Target language:'),
+          reason: 'the language lines are still added when missing');
     });
 
     test('migrateLegacy folds old JSON memory into user.md once', () async {

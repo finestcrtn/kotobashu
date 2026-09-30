@@ -24,9 +24,19 @@ class UserProfileFile {
   /// Whole-file cap (chars). Auto bullets are trimmed oldest-first when over.
   static const int capChars = 3500;
 
+  /// The `- Level:` line was REMOVED in Phase 21 Stage 4.
+  ///
+  /// It was a second, independent source for the player's level, clamped 0..3,
+  /// while the Level setting in the voice menu clamps 1..5. A user who edited
+  /// this line saw no effect and no warning. The setting is now the only level.
+  /// `level()` and `setLevel` — the two readers and writer of that line — are
+  /// deleted with it.
+  ///
+  /// The two language lines REMAIN and are still authoritative: `languagePair`
+  /// reads them, and Phase 21 Stage 5 makes config.json agree with them rather
+  /// than replacing them, so a hand-edited profile still works.
   static const defaultTemplate = '''# User profile
 
-- Level: 1
 - Politeness: formal
 - Target language: Japanese
 - Native language: English
@@ -92,13 +102,6 @@ class UserProfileFile {
   /// prompt, skills and data files are untouched.
   Future<void> reset() => persist(defaultTemplate);
 
-  /// Reads the user's `- Level: N` from the profile (clamped to 0..3).
-  int level() {
-    final m = RegExp(r'^\s*-\s*Level:\s*(\d)', multiLine: true)
-        .firstMatch(content);
-    return m == null ? 1 : int.tryParse(m.group(1)!) ?? 1;
-  }
-
   /// Returns the user's language pair (target + native) parsed from the profile.
   LanguagePair get languagePair {
     final targetMatch = RegExp(r'Target language:\s*(\w+)', caseSensitive: false)
@@ -141,17 +144,6 @@ class UserProfileFile {
       if (entry.value.toLowerCase() == lower) return entry.key;
     }
     return lower.substring(0, 2);
-  }
-
-  /// Updates the `- Level:` line (0..3) atomically.
-  Future<void> setLevel(int value) async {
-    await load();
-    final clamped = value.clamp(0, 3);
-    final updated = content.replaceFirst(
-      RegExp(r'^\s*-\s*Level:\s*\S+', multiLine: true),
-      '- Level: $clamped',
-    );
-    if (updated != content) await persist(updated);
   }
 
   /// Applies a structured [MemoryUpdate] by appending bullets under the auto

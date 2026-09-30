@@ -7,6 +7,32 @@ class LanguagePair {
 
   Set<String> get allowlist => {target, native_};
 
+  /// The shipped pair, used when nothing is configured.
+  ///
+  /// Phase 21 Stage 4: this used to be the literal `'ja'`/`'en'` written into
+  /// three separate places — here, `UserProfileFile.defaultTemplate`, and
+  /// `SpeechService.init`. An existing `config.json` predates the pair setting
+  /// entirely, so "absent" is the NORMAL state and must read as the shipped pair
+  /// rather than as an error.
+  static const engJpFallbackTarget = 'ja';
+  static const engJpFallbackNative = 'en';
+
+  /// Human-readable name for a code, or the code itself when unknown.
+  static String nameOf(String code) => languageNames[code] ?? code;
+
+  /// The pair, as `id`, for the config and the log.
+  String get id => '$target-$native_';
+
+  @override
+  String toString() => 'LanguagePair($target, $native_)';
+
+  @override
+  bool operator ==(Object other) =>
+      other is LanguagePair && other.target == target && other.native_ == native_;
+
+  @override
+  int get hashCode => Object.hash(target, native_);
+
   /// Language code → human-readable name.
   static const languageNames = {
     'ja': 'Japanese',
@@ -57,7 +83,4 @@ class LanguagePair {
 
   /// Front-matter for user.md.
   String toFrontMatter() => '---\ntarget_lang: $target\nnative_lang: $native_\n---\n';
-
-  @override
-  String toString() => 'LanguagePair(target=$target, native=$native_)';
 }
