@@ -16,6 +16,7 @@ class ChatHistoryView extends StatefulWidget {
     this.showingTranslatedId,
     this.translateLoadingId,
     this.onTranslateToggle,
+    required this.targetLang,
   });
 
   final List<ChatMessage> messages;
@@ -35,6 +36,12 @@ class ChatHistoryView extends StatefulWidget {
 
   /// Tap handler for the bubble's translate button (visual-only flip).
   final Future<void> Function(ChatMessage message)? onTranslateToggle;
+
+  /// The language being learned, which decides whether a bubble is worth
+  /// offering a translation of. Required rather than defaulted: the wrong value
+  /// here puts a translate chip on every bubble of the wrong language, and a
+  /// default would make that a silent choice instead of a compile error.
+  final String targetLang;
 
   @override
   State<ChatHistoryView> createState() => _ChatHistoryViewState();
@@ -124,6 +131,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView> {
                     translateLoading:
                         widget.translateLoadingId == widget.messages[i].id,
                     onTranslateToggle: widget.onTranslateToggle,
+                    targetLang: widget.targetLang,
                   ),
             ),
           ),
@@ -180,6 +188,7 @@ class _MessageBubble extends StatelessWidget {
     this.showingTranslated = false,
     this.translateLoading = false,
     this.onTranslateToggle,
+    required this.targetLang,
   });
 
   final ChatMessage message;
@@ -198,6 +207,8 @@ class _MessageBubble extends StatelessWidget {
 
   /// Tap handler (visual-only flip, never touches TTS / context).
   final Future<void> Function(ChatMessage message)? onTranslateToggle;
+
+  final String targetLang;
 
   @override
   Widget build(BuildContext context) {
@@ -273,6 +284,7 @@ class _MessageBubble extends StatelessWidget {
             showingTranslated: showingTranslated,
             translateLoading: translateLoading,
             onTranslateToggle: onTranslateToggle,
+            targetLang: targetLang,
             cs: cs,
           ),
         ],
@@ -409,6 +421,7 @@ class _MessageMetaRow extends StatelessWidget {
     this.showingTranslated = false,
     this.translateLoading = false,
     this.onTranslateToggle,
+    required this.targetLang,
     required this.cs,
   });
 
@@ -420,6 +433,7 @@ class _MessageMetaRow extends StatelessWidget {
   final bool showingTranslated;
   final bool translateLoading;
   final Future<void> Function(ChatMessage message)? onTranslateToggle;
+  final String targetLang;
   final ColorScheme cs;
 
   @override
@@ -443,7 +457,7 @@ class _MessageMetaRow extends StatelessWidget {
             const SizedBox(width: 8),
             if ((onTranslateToggle != null) &&
                 (translatedText != null ||
-                    hasAnyJapanese(message.text))) ...[
+                    hasAnyTarget(message.text, targetLang))) ...[
               _TranslateButton(
                 onTap: () => onTranslateToggle!(message),
                 isActive: showingTranslated,

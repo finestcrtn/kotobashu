@@ -26,7 +26,7 @@ void main() {
       (tester) async {
     final store = await seededStore();
     await tester.pumpWidget(
-        MaterialApp(home: MistakesPage(store: store)));
+        MaterialApp(home: MistakesPage(pair: null, store: store)));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('寿司', findRichText: true), findsWidgets);
@@ -38,7 +38,7 @@ void main() {
   testWidgets('delete removes the entry after confirm', (tester) async {
     final store = await seededStore();
     await tester.pumpWidget(
-        MaterialApp(home: MistakesPage(store: store)));
+        MaterialApp(home: MistakesPage(pair: null, store: store)));
     await tester.pumpAndSettle();
     expect(store.entries, hasLength(2));
 
@@ -55,7 +55,7 @@ void main() {
     final store = MistakeStore('', inMemory: true);
     await store.load();
     await tester.pumpWidget(
-        MaterialApp(home: MistakesPage(store: store)));
+        MaterialApp(home: MistakesPage(pair: null, store: store)));
     await tester.pumpAndSettle();
     expect(find.textContaining('No mistakes yet'), findsOneWidget);
   });
@@ -70,7 +70,7 @@ void main() {
       timestamp: 3,
     );
     await tester.pumpWidget(
-        MaterialApp(home: MistakesPage(store: store)));
+        MaterialApp(home: MistakesPage(pair: null, store: store)));
     await tester.pumpAndSettle();
 
     expect(find.text('cinema should be 映画館.'), findsOneWidget);
@@ -91,7 +91,7 @@ void main() {
       );
     }
     await tester.pumpWidget(
-        MaterialApp(home: MistakesPage(store: store)));
+        MaterialApp(home: MistakesPage(pair: null, store: store)));
     await tester.pumpAndSettle();
 
     expect(store.entries, hasLength(1));
@@ -102,7 +102,7 @@ void main() {
   testWidgets('clear-all empties the log after confirm', (tester) async {
     final store = await seededStore();
     await tester.pumpWidget(
-        MaterialApp(home: MistakesPage(store: store)));
+        MaterialApp(home: MistakesPage(pair: null, store: store)));
     await tester.pumpAndSettle();
     expect(store.entries, hasLength(2));
 

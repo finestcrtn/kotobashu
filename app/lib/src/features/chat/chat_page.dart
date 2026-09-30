@@ -603,6 +603,13 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// The active pack, or the shipped one before the resolver exists.
   LanguagePack get _pack => _packs?.pack ?? LanguagePack.engJp;
 
+  /// The name of the language the user already speaks, for the translate chip's
+  /// label. Derived from the pair so a Russian learner is not offered
+  /// "Translate to English" by a hardcoded string — clicking that would send
+  /// Japanese through an English-only prompt and produce nothing.
+  String get _nativeLanguageName =>
+      LanguagePair.nameOf(_configuredPair.native_);
+
   /// The pack folder, or null before boot. Topics and scenarios are loaded from
   /// here; a pack with no folder falls back to the references root so a
   /// half-installed pack still finds a pre-Phase-21 seed.
@@ -1562,7 +1569,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       return;
     }
     // App-side skip: no Japanese characters → nothing to translate, no call.
-    if (!hasAnyJapanese(message.text)) return;
+    if (!hasAnyTarget(message.text, _configuredPair.target)) return;
     final gen = _tools.generation;
     setState(() => _translateLoadingId = id);
     final token = _tools.start();
@@ -1572,6 +1579,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         client: _brain.client,
         message: message.text,
         systemPrompt: _translatePrompt,
+        targetLang: _configuredPair.target,
         cancelToken: token,
       );
     } finally {
@@ -1925,7 +1933,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     // The user is looking at them now, so the "unseen" badge is satisfied.
     setState(() => _mistakesBadge = 0);
     await Navigator.push(
-        context, MaterialPageRoute(builder: (_) => MistakesPage(store: store)));
+        context,
+        MaterialPageRoute(
+            builder: (_) =>
+                MistakesPage(store: store, pair: _configuredPair.id)));
     // They may have deleted some while in there.
     if (mounted) _refreshBadges();
   }
@@ -2041,6 +2052,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                             showingTranslatedId: _showingTranslatedId,
                             translateLoadingId: _translateLoadingId,
                             onTranslateToggle: _toggleTranslate,
+                            targetLang: _configuredPair.target,
                           ),
                         ),
                       ),
@@ -2590,7 +2602,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     }
     final showMainTranslate = lastAssistant != null &&
         !_awaitingUserTurn &&
-        (hasAnyJapanese(lastAssistant.text) ||
+        (hasAnyTarget(lastAssistant.text, _configuredPair.target) ||
             _translatedById.containsKey(lastAssistant.id));
     // Card text is DERIVED from translate state at build time — when this
     // reply is showing its translation, the card displays the all-English
@@ -2695,6 +2707,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                 isActive: _showingTranslatedId == lastAssistant.id,
                 isLoading: _translateLoadingId == lastAssistant.id,
                 onTap: () => _toggleMainTranslate(lastAssistant!),
+                nativeLanguageName: _nativeLanguageName,
               ),
             ),
           ],
@@ -3043,6 +3056,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         client: _brain.client,
         message: userText,
         systemPrompt: _correctPrompt,
+        targetLang: _configuredPair.target,
         cancelToken: token,
       );
     } finally {
@@ -3080,6 +3094,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
           original: msg.text,
           corrected: result.correctedMessage,
           explanations: result.explanations.join('\n'),
+          pair: _configuredPair.id,
         );
         // A brand-new mistake is unseen again; a repeat of one the user has
         // already cleared must NOT re-raise the badge, so only a new entry
@@ -3463,11 +3478,18 @@ class _MainTranslateChip extends StatelessWidget {
     required this.isActive,
     required this.isLoading,
     required this.onTap,
+    required this.nativeLanguageName,
   });
 
   final bool isActive;
   final bool isLoading;
   final VoidCallback onTap;
+
+  /// The language the chip translates INTO, by name. A parameter rather than a
+  /// hardcoded 'English' because this chip once promised English to every
+  /// learner: a Russian user was offered "Translate to English" on a Japanese
+  /// bubble, and tapping it sent Japanese through an English-only prompt.
+  final String nativeLanguageName;
 
   @override
   Widget build(BuildContext context) {
@@ -3501,7 +3523,12 @@ class _MainTranslateChip extends StatelessWidget {
               ),
             const SizedBox(width: 6),
             Text(
-              isActive ? 'Show original' : 'Translate to English',
+              // Phase 21: the chip translates INTO the language the user
+              // already speaks, so the label names that language rather than
+              // claiming English. A Russian learner was being offered
+              // "Translate to English" on every bubble, and clicking it sent
+              // Japanese through an English-only prompt.
+              isActive ? 'Show original' : 'Translate to $nativeLanguageName',
               style: TextStyle(
                 color: color,
                 fontSize: 12,

@@ -20,7 +20,7 @@ import 'dart:convert';
 
 import '../debug/debug_log.dart';
 import 'llm_client.dart';
-import 'translate_reply.dart' show hasAnyJapanese;
+import 'translate_reply.dart' show hasAnyTarget;
 
 /// Parsed correction verdict. `correctedMessage` is the mistake-free version
 /// of the user's line (== original when [hasMistakes] is false).
@@ -67,11 +67,14 @@ Future<CorrectionResult?> correctUserMessage({
   required LlmClient client,
   required String message,
   required String systemPrompt,
+  required String targetLang,
   double temperature = 0.2,
   CancelToken? cancelToken,
 }) async {
-  // App-side skip: empty or no Japanese → no LLM call at all.
-  if (message.trim().isEmpty || !hasAnyJapanese(message)) return null;
+  // App-side skip: empty, or nothing in the TARGET language → no LLM call at
+  // all. Without this gate a Russian pack runs a proofreader over every English
+  // message the user types, pays for it, and concludes there is nothing to fix.
+  if (message.trim().isEmpty || !hasAnyTarget(message, targetLang)) return null;
 
   final sys = systemPrompt.trim().isEmpty
       ? correctPromptFallback

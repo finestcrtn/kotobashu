@@ -8,23 +8,25 @@
 // translate chip → the mixed EN/JP text is replaced with the all-English
 // version; tap again → back to the original. Pure visual state.
 //
-// App-side skip gate (hasAnyJapanese): when the message contains no Japanese
+// App-side skip gate (hasAnyTarget): when the message contains no TARGET-language
 // characters we do NOT make an LLM call at all — there is nothing to
 // translate. The chip is only shown on bubbles that pass this gate.
 import 'llm_client.dart';
 import '../debug/debug_log.dart';
+import '../lang/pack_checks.dart';
 import 'prompts/prompts.dart';
-import '../stt/script_check.dart';
 
-/// App-side skip gate: does [text] contain Japanese characters (kana or
-/// kanji)? Determined by the app, NOT by the LLM. The translate tool is fully
-/// skipped — no LLM call at all — when this returns false ("nothing to
-/// translate"). Also used by the UI to show the translate chip only on
-/// bubbles that actually contain Japanese.
-bool hasAnyJapanese(String text) {
-  final p = ScriptCheck.profileOf(text);
-  return p.kana > 0 || p.kanji > 0;
-}
+/// App-side skip gate: does [text] contain characters of the TARGET language?
+/// Determined by the app, NOT by the LLM. The translate tool is fully skipped —
+/// no LLM call at all — when this returns false ("nothing to translate"). Also
+/// used by the UI to show the translate chip only on bubbles worth translating.
+///
+/// This was `hasAnyJapanese`, a hardcoded kana/kanji test, in eight places. That
+/// is the check that decides whether a second language can work at all: with it
+/// unchanged, a Russian pack offers a translate chip on every bubble and then
+/// makes a call that can never succeed. It is now [target]-driven.
+bool hasAnyTarget(String text, String target) =>
+    PackChecks.forTarget(target, 'en').hasAnyTarget(text);
 
 /// Hidden translate call (LLM-C). Receives [message] (the assistant's raw
 /// bubble text), renders the COMPLETE original message fully in English
@@ -41,11 +43,12 @@ Future<String?> translateToEnglish({
   required LlmClient client,
   required String message,
   required String systemPrompt,
+  required String targetLang,
   double temperature = 0.1,
   CancelToken? cancelToken,
 }) async {
-  // App-side skip: no Japanese → no LLM call at all (nothing to translate).
-  if (message.trim().isEmpty || !hasAnyJapanese(message)) return null;
+  // App-side skip: no target-language text → no LLM call at all.
+  if (message.trim().isEmpty || !hasAnyTarget(message, targetLang)) return null;
 
   final sys = systemPrompt.trim().isEmpty ? translatePrompt : systemPrompt;
   // Byte-exact QC shape: system = prompt with {msg} filled in place, plus the
@@ -69,7 +72,7 @@ Future<String?> translateToEnglish({
       cancelToken: cancelToken,
     );
     DebugLog.log('TRANSLATE-RAW', 'chars=${raw.length}\n$raw');
-    final out = _clean(raw, original: message);
+    final out = _clean(raw, original: message, targetLang: targetLang);
     DebugLog.log('TRANSLATE-OUT', out == null ? 'null (keep original)' : '«$out»');
     return out;
   } on LlmCancelledException {
@@ -86,10 +89,17 @@ Future<String?> translateToEnglish({
 /// LLM output that still leaks kana/kanji or "(arigatou gozaimasu)"-style
 /// transliterations, so garbage never reaches the visible bubble — the app
 /// simply keeps the original mixed text instead.
-bool _isDirty(String t) {
-  // Leftover kana/kanji → untranslated Japanese remains.
-  final p = ScriptCheck.profileOf(t);
-  if (p.kana > 0 || p.kanji > 0) return true;
+bool _isDirty(String t, String targetLang) {
+  // Leftover target-script text → the source language was not translated.
+  //
+  // This is the mirror of the skip gate: the call is made because the message
+  // HAS target text, so a result that still has some was not translated. For a
+  // non-Japanese target it is the target's script that is checked, which is why
+  // a hardcoded kana/kanji test would reject every correct Russian translation
+  // as "dirty" and leave the original mixed text on screen.
+  if (hasAnyTarget(t, targetLang)) return true;
+  // A Japanese translate prompt additionally requires that NOTHING in the target
+  // script survives, including kana. `hasAnyTarget` already covers that for ja.
   // Latin text wrapped in parentheses/brackets → "word (reading)" annotations.
   final re = RegExp(r'[\(（\[［][A-Za-z]{2,}[\)）\]］]');
   if (re.hasMatch(t)) return true;
@@ -112,7 +122,7 @@ bool _isDirty(String t) {
 /// enclosing quote pair, then validate. Returns null when the output is
 /// unusable (empty, echoes the original, or is dirty — leftover Japanese or
 /// romaji artifacts).
-String? _clean(String raw, {required String original}) {
+String? _clean(String raw, {required String original, required String targetLang}) {
   var t = raw.trim();
   if (t.isEmpty) return null;
   if (t.length >= 2 &&
@@ -121,7 +131,7 @@ String? _clean(String raw, {required String original}) {
     t = t.substring(1, t.length - 1).trim();
   }
   if (t.isEmpty || t == original) return null;
-  if (_isDirty(t)) {
+  if (_isDirty(t, targetLang)) {
     DebugLog.log('TRANSLATE-CLEAN',
         'rejected dirty output (leftover JP/romaji): «$t»');
     return null;

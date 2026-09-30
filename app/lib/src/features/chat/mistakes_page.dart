@@ -13,8 +13,18 @@ import 'mistake_store.dart';
 import '../../core/text/diff_words.dart';
 
 class MistakesPage extends StatefulWidget {
-  const MistakesPage({super.key, required this.store});
+  const MistakesPage({super.key, required this.store, required this.pair});
+
   final MistakeStore store;
+
+  /// The language pair being studied. The bank is one file for every pair, so
+  /// this is what keeps a Russian card off the Japanese list. Records from
+  /// before pairs existed carry no pair and are shown for every pair — see
+  /// [MistakeEntry.belongsTo].
+  ///
+  /// Required rather than defaulted: a wrong value here shows the user the wrong
+  /// history, and a default would make that silent.
+  final String? pair;
 
   @override
   State<MistakesPage> createState() => _MistakesPageState();
@@ -40,7 +50,9 @@ class _MistakesPageState extends State<MistakesPage> {
       ),
     );
     if (ok == true) {
-      await widget.store.delete(e.original);
+      // Scoped to the same pair the list showed, so deleting cannot remove
+      // another pair's card that happens to share the text.
+      await widget.store.delete(e.original, pair: widget.pair);
       if (mounted) setState(() {});
     }
   }
@@ -64,6 +76,8 @@ class _MistakesPageState extends State<MistakesPage> {
       ),
     );
     if (ok == true) {
+      // Wipe everything, not just this pair: the button says "all", and a
+      // per-pair clear would silently keep data the user cannot see.
       await widget.store.clear();
       if (mounted) setState(() {});
     }
@@ -71,8 +85,8 @@ class _MistakesPageState extends State<MistakesPage> {
 
   /// Total occurrences, plus the unique-entry count whenever repeats exist.
   String _summary() {
-    final n = widget.store.entries.length;
-    final total = widget.store.totalCount;
+    final n = widget.store.entriesFor(widget.pair).length;
+    final total = widget.store.totalCountFor(widget.pair);
     final plural = n == 1 ? '' : 's';
     return total == n
         ? '$n mistake$plural'
@@ -82,7 +96,7 @@ class _MistakesPageState extends State<MistakesPage> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final entries = widget.store.entries;
+    final entries = widget.store.entriesFor(widget.pair);
 
     return Scaffold(
       appBar: AppBar(

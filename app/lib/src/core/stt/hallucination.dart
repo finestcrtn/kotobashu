@@ -1,40 +1,24 @@
+import '../lang/pack_checks.dart';
+
 /// Detects whisper hallucinations and anomalous transcriptions.
+///
+/// The two lists are per language pack (see `PackChecks`) and default to the
+/// shipped eng-jp ones, so every existing call site behaves exactly as before.
+/// They are not defaulted by a mutable static, because a mutable static here
+/// would be shared process-wide and a test for one pack would silently change
+/// the behaviour of another.
 class HallucinationFilter {
-  /// Known whisper hallucination phrases.
-  static const _blocklist = <String>[
-    'ご視聴ありがとうございました',
-    'ご視聴ありがとうございます',
-    'チャンネル登録',
-    'おやすみなさい',
-    'thank you for watching',
-    'subtitles by',
-    'thanks for watching',
-    'продолжение следует',
-    'subscribe',
-  ];
-
-  /// Common romaji patterns that indicate Japanese spoken but transcribed
-  /// as Latin characters by whisper. Maps romaji to kana equivalents.
-  static const _romajiPatterns = <String>[
-    'ohio', 'ohayou', 'konnichiwa', 'konbanwa', 'sayonara',
-    'arigatou', 'sumimasen', 'gomennasai', 'itadakimasu',
-    'gochisousama', 'desu', 'masu', 'deshita', 'mashita',
-    'watashi', 'anata', 'kore', 'sore', 'are',
-    'nani', 'doko', 'itsu', 'doushite', 'wakarimasen',
-    'hai', 'iie', 'chotto', 'daijoubu', 'okagesama',
-    'gozaimasu', 'onegaishimasu', 'yoroshiku', 'dozo',
-    'tadaima', 'okaeri', 'ittekimasu', 'itterasshai',
-    'oyasumi', 'ohayou', 'konnichiwa',
-    'cafe', 'menu', 'coffee',
-  ];
-
   /// Checks if [text] is a hallucination given [audioLength].
-  static bool isHallucination(String text, {required Duration audioLength}) {
+  static bool isHallucination(
+    String text, {
+    required Duration audioLength,
+    List<String>? blocklist,
+  }) {
     final t = text.toLowerCase().trim();
     if (t.isEmpty) return false;
 
     // Blocklist check.
-    for (final b in _blocklist) {
+    for (final b in blocklist ?? PackChecks.defaultHallucinationBlocklist) {
       if (t.contains(b.toLowerCase())) return true;
     }
 
@@ -52,7 +36,11 @@ class HallucinationFilter {
 
   /// Returns true if [text] looks like romanized Japanese (romaji).
   /// Useful when target language is Japanese but whisper outputs Latin.
-  static bool looksLikeRomaji(String text) {
+  ///
+  /// Meaningless for a non-Japanese target, and the caller is expected to have
+  /// gated on the target script already — this measures a Whisper mishearing,
+  /// not the target language.
+  static bool looksLikeRomaji(String text, {List<String>? patterns}) {
     final lower = text.toLowerCase().trim();
     if (lower.isEmpty) return false;
 
@@ -68,7 +56,7 @@ class HallucinationFilter {
     var matches = 0;
     for (final word in words) {
       if (word.isEmpty) continue;
-      for (final pattern in _romajiPatterns) {
+      for (final pattern in patterns ?? PackChecks.defaultRomajiPatterns) {
         if (word.contains(pattern)) {
           matches++;
           break;

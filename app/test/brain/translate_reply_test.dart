@@ -27,36 +27,35 @@ class _TranslateClient extends LlmClient {
 }
 
 void main() {
-  group('hasAnyJapanese (app-side skip gate)', () {
+  group('hasAnyTarget (app-side skip gate, target=ja)', () {
     test('mixed EN+JP → true', () {
-      expect(hasAnyJapanese('I want to eat. 食べたいです。 行きましょう。'), isTrue);
+      expect(hasAnyTarget('I want to eat. 食べたいです。 行きましょう。', 'ja'), isTrue);
     });
 
     test('full Japanese → true', () {
-      expect(hasAnyJapanese('今日はいい天気ですね。食べたいです。'), isTrue);
+      expect(hasAnyTarget('今日はいい天気ですね。食べたいです。', 'ja'), isTrue);
     });
 
     test('kana-only (hiragana) → true', () {
-      expect(hasAnyJapanese('ひらがな だけで だいじょうぶ'), isTrue);
+      expect(hasAnyTarget('ひらがな だけで だいじょうぶ', 'ja'), isTrue);
     });
 
     test('katakana-only → true', () {
-      expect(hasAnyJapanese('コンビニで コーヒーを かう'), isTrue);
+      expect(hasAnyTarget('コンビニで コーヒーを かう', 'ja'), isTrue);
     });
 
     test('full English → false (tool must be skipped, no LLM call)', () {
-      expect(hasAnyJapanese("I love this. It's beautiful and amazing."), isFalse);
+      expect(hasAnyTarget("I love this. It's beautiful and amazing.", 'ja'), isFalse);
     });
 
     test('numbers/ASCII punctuation only → false', () {
-      expect(hasAnyJapanese('Room 302 is on the third floor, near the elevator.'),
-          isFalse);
-      expect(hasAnyJapanese('Call me 555-1234!'), isFalse);
+      expect(hasAnyTarget('Room 302 is on the third floor, near the elevator.', 'ja'), isFalse);
+      expect(hasAnyTarget('Call me 555-1234!', 'ja'), isFalse);
     });
 
     test('empty text → false', () {
-      expect(hasAnyJapanese(''), isFalse);
-      expect(hasAnyJapanese('   '), isFalse);
+      expect(hasAnyTarget('', 'ja'), isFalse);
+      expect(hasAnyTarget('   ', 'ja'), isFalse);
     });
   });
 
@@ -66,7 +65,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: "I love this. It's beautiful and amazing.",
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
       );
       expect(out, isNull);
       expect(client.calls, isEmpty, reason: 'no Japanese → no LLM call at all');
@@ -78,7 +77,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: 'I want to eat. 食べたいです。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
       );
       expect(out, "I want to eat. I want to eat.");
       expect(client.calls, hasLength(1));
@@ -96,7 +95,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: '今日はいい天気ですね。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
       );
       expect(out, 'Nice weather.');
       expect(client.calls.single.first['content'], contains('Message:'));
@@ -107,7 +106,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: '今日はいい天気ですね。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
       );
       expect(out, 'Nice weather today.');
     });
@@ -117,7 +116,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: '今日はいい天気ですね。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
       );
       expect(out, isNull);
     });
@@ -129,7 +128,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: 'ありがとうございます。助かりました。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
       );
       expect(out, isNull, reason: 'leftover Japanese must never reach the UI');
     });
@@ -140,7 +139,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: 'ありがとうございます。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
       );
       expect(out, isNull);
     });
@@ -150,7 +149,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: 'ありがとう！',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
       );
       expect(out, isNull);
     });
@@ -161,7 +160,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: 'ありがとうございます、助かりました！',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
       );
       expect(out, 'Thank you very much, I really appreciate it!');
     });
@@ -172,7 +171,7 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: '食べたいです。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja',
       );
       expect(out, isNull);
       expect(client.temperature, before);
