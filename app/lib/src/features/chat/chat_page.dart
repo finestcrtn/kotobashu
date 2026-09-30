@@ -21,6 +21,8 @@ import '../../core/brain/context_budget.dart';
 import '../../core/lang/language_pack.dart';
 import '../../core/lang/pair_config.dart';
 import '../../core/stt/language_pair.dart';
+import '../../core/lang/pack_checks.dart';
+import '../../core/lang/pack_content.dart';
 import '../../core/lang/pack_resolver.dart';
 import '../../core/lang/pair_registry.dart';
 import '../../core/lang/pack_store.dart';
@@ -332,6 +334,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     _roleplay = RoleplayModeController(
       tools: RoleplayTools(_brain.client),
       scenarios: () => loadScenarios(_packDir),
+      // Both are set once boot has loaded the pack's files; until then they are
+      // null and the shipped consts are used, which is the pre-Phase-21
+      // behaviour. The roleplay flow cannot start before boot completes anyway.
+      content: _content,
     );
     _historyAnimCtrl = AnimationController(
       vsync: this,
@@ -617,6 +623,16 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// undid the first.
   PackResolver? _packs;
 
+  /// Every language-specific string in the pack, loaded once at boot and again
+  /// after a pair switch.
+  ///
+  /// Separate from [_packs] because the two answer different questions: the
+  /// resolver says WHERE the pack is and which prompts it holds, this says what
+  /// the rest of the pack's files say. Before this existed the roleplay texts,
+  /// the tool prompts and the voice pools were Dart consts, so a second language
+  /// got translated prompts and an English roleplay.
+  PackContent? _content;
+
   /// The language pair from config, read before speech init. Stage 6b changes
   /// this when a pack is selected; until then it only ever holds the shipped
   /// pair, so the STT path is provably unchanged.
@@ -629,6 +645,16 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
 
   /// The active pack, or the shipped one before the resolver exists.
   LanguagePack get _pack => _packs?.pack ?? LanguagePack.engJp;
+
+  /// The pack's behavioural rules, from `checks.json`.
+  ///
+  /// Falls back to the shipped rules for the pair, which is what every caller
+  /// used before Phase 21. Cached because it is read per turn by the translate
+  /// and corrections gates.
+  PackChecks get _checks => _checksCache ??= _content?.checks() ??
+      PackChecks.forTarget(_configuredPair.target, _configuredPair.native_);
+
+  PackChecks? _checksCache;
 
   /// The name of the language the user already speaks, for the translate chip's
   /// label. Derived from the pair so a Russian learner is not offered
@@ -748,6 +774,17 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     _suggestPrompt = await packs.prompt('suggest');
     _translatePrompt = await packs.prompt('translate');
     _correctPrompt = await packs.prompt('correct');
+
+    // The roleplay texts, tool prompts and voice pools too. Without this a pair
+    // switch would swap the prompts and leave the roleplay speaking the previous
+    // language — the exact bug the file layout exists to prevent, reintroduced
+    // one level down.
+    final content = PackContent(PackStore(_referencesDir), pack);
+    await content.load();
+    _content = content;
+    _checksCache = null; // derived from _content, so it must not survive a switch
+    _speech.setConfiguredChecks(_checks);
+
     await _loadLevels();
     _brain.setSystemPrompt(_buildSystemPrompt());
 
@@ -973,6 +1010,18 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       // Every prompt now comes through the resolver, by ROLE rather than by
       // filename, with the shipped const as the per-file fallback so a
       // half-written pack still runs.
+      // The four prompts keep their own async path (the resolver reads them per
+      // turn, so a hand edit applies without a restart). Everything else is read
+      // once here, because it is only consulted when a feature is used.
+      final content = PackContent(
+        PackStore(_referencesDir),
+        pack,
+      );
+      await content.load();
+      _content = content;
+      _checksCache = null;
+      _speech.setConfiguredChecks(_checks);
+
       _masterPrompt = await packs.prompt('master');
       _suggestPrompt = await packs.prompt('suggest');
       _translatePrompt = await packs.prompt('translate');
@@ -1340,18 +1389,20 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
 
     // 2. LLM-A runs FIRST (blocks until reply is ready)
     try {
-      // Fresh context every turn: re-read master.md + suggest.md + correct.md
-      // (hand-edits apply on the next message) and refresh the STT pair.
-      try {
-        _masterPrompt =
-            await File('$_referencesDir/master.md').readAsString();
-        _suggestPrompt =
-            await File('$_referencesDir/suggest.md').readAsString();
-        _translatePrompt =
-            await File('$_referencesDir/translate.md').readAsString();
-        _correctPrompt =
-            await File('$_referencesDir/correct.md').readAsString();
-      } catch (_) {}
+      // Fresh context every turn: re-read the four prompts (hand-edits apply on
+      // the next message) and refresh the STT pair.
+      //
+      // Through the RESOLVER, not `File('$_referencesDir/master.md')`. That read
+      // was left pointing at the top-level path by the move to per-pair folders,
+      // where the file no longer exists — so it threw every turn, `catch (_) {}`
+      // swallowed it, and the prompt silently kept its boot value. Nothing looked
+      // broken, because the boot value is correct; edit-live was simply gone.
+      // A test now pins the path, because "silently reads nothing" is the one
+      // failure shape this whole phase keeps producing.
+      _masterPrompt = await _packs?.prompt('master') ?? _masterPrompt;
+      _suggestPrompt = await _packs?.prompt('suggest') ?? _suggestPrompt;
+      _translatePrompt = await _packs?.prompt('translate') ?? _translatePrompt;
+      _correctPrompt = await _packs?.prompt('correct') ?? _correctPrompt;
       await _profile.load();
       _speech.updateLanguagePair(_profile.languagePair);
       _brain.setSystemPrompt(_buildSystemPrompt());
@@ -1538,8 +1589,12 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// free mode from the language-neutral pool. Rotated by epoch so repeats
   /// across turns don't loop on one line.
   String _fallbackSuggestion() {
-    final pool =
-        _mode == ChatMode.roleplay ? userVoicePool : genericFallbackPool;
+    // From the pack's `user-voice.json`, not the consts. Roleplay chips are
+    // written as lines the USER would say in the target language, so an English
+    // pool under a Russian lesson offers chips the user cannot use.
+    final pool = _mode == ChatMode.roleplay
+        ? (_content?.userVoicePool() ?? userVoicePool)
+        : (_content?.genericFallbackPool() ?? genericFallbackPool);
     return pool[_replyEpoch % pool.length];
   }
 
@@ -1716,7 +1771,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       return;
     }
     // App-side skip: no Japanese characters → nothing to translate, no call.
-    if (!hasAnyTarget(message.text, _configuredPair.target)) return;
+    if (!_checks.hasAnyTarget(message.text)) return;
     final gen = _tools.generation;
     setState(() => _translateLoadingId = id);
     final token = _tools.start();
@@ -2764,7 +2819,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     }
     final showMainTranslate = lastAssistant != null &&
         !_awaitingUserTurn &&
-        (hasAnyTarget(lastAssistant.text, _configuredPair.target) ||
+        (_checks.hasAnyTarget(lastAssistant.text) ||
             _translatedById.containsKey(lastAssistant.id));
     // Card text is DERIVED from translate state at build time — when this
     // reply is showing its translation, the card displays the all-English
@@ -3139,10 +3194,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     final assistant = lastAssistant;
     if (assistant == null || assistant.text.trim().isEmpty) return;
     if (_cannedReplies.isNotEmpty || _suggestLoadingId != null) return;
-    // Re-read the tool prompt live (edit-live, same as the send path).
-    try {
-      _suggestPrompt = await File('$_referencesDir/suggest.md').readAsString();
-    } catch (_) {}
+    // Re-read the tool prompt live (edit-live, same as the send path, and
+    // through the resolver for the same reason: the old top-level path stopped
+    // existing when the files moved into the pack folder).
+    _suggestPrompt = await _packs?.prompt('suggest') ?? _suggestPrompt;
     final gen = _tools.generation;
     final id = assistant.id;
     final replyText = assistant.text;

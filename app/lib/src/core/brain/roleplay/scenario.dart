@@ -166,8 +166,14 @@ RpScenario pickRandom(List<RpScenario> pool, [Random? rng]) {
 /// transcript, so it is also what a later reload of the session replays as that
 /// assistant turn — which is why it reads as a sentence rather than as a
 /// fragment.
-String buildIntro(RpScenario s) =>
-    renderRoleplayIntro(LanguagePack.engJp.roleplayIntroTemplate, s);
+///
+/// The template is passed in by the caller, which has already read it from the
+/// pack's `roleplay.json`. The app loads it at boot; the QC harness passes the
+/// shipped one. Neither this function nor [buildInitiator] touches the disk, so
+/// they stay synchronous and unit-testable.
+String buildIntro(RpScenario s, {String? template}) =>
+    renderRoleplayIntro(
+        template ?? LanguagePack.engJp.roleplayIntroTemplate, s);
 
 /// Fills a pack's roleplay-intro [template] for [s].
 ///
@@ -186,5 +192,10 @@ String renderRoleplayIntro(String template, RpScenario s) => template
 /// direct message that works reliably ("let's roleplay … you are …, I am …").
 /// This is the FIRST real message in the session. It is filled from
 /// [activeInitiatorTemplate] (measured iteratively by `tool/roleplay_qc.dart`).
-String buildInitiator(RpScenario s) =>
-    buildInitiatorFrom(activeInitiatorTemplate, s);
+///
+/// As with [buildIntro], [template] comes from `roleplay.json` and is passed in.
+/// This is the FIRST real message of the roleplay and the one thing that tells
+/// the model which language to speak, so a pack that cannot change it is a pack
+/// that cannot change the language.
+String buildInitiator(RpScenario s, {String? template}) =>
+    buildInitiatorFrom(template ?? activeInitiatorTemplate, s);

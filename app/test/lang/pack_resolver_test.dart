@@ -106,13 +106,24 @@ void main() {
       // Files that legitimately mention the name for a non-fallback reason.
       // Each is pinned so the justification cannot rot into a loophole.
       final otherAllowed = <String, List<String>>{
-        // The pack's own fallbacks. This is where the resolver's per-file
-        // fallback text comes from, so it MUST name the consts.
-        'lib/src/core/lang/pack_resolver.dart': [
+        // The pack's own fallbacks. `shippedPrompt` MOVED from here to
+        // language_pack.dart when PackContent needed it too — the lang layer
+        // should not depend on the resolver to know what its own pack ships.
+        // The gate tracks the move rather than the history, because what it has
+        // to police is "which files name a const, and why", not where the helper
+        // lives.
+        'lib/src/core/lang/language_pack.dart': [
           "'master' => masterPrompt,",
           "'suggest' => suggestPrompt,",
           "'translate' => translatePrompt,",
           "'correct' => correctPrompt,",
+        ],
+        'lib/src/core/lang/pack_content.dart': [
+          "(p) => p.roleplayIntroTemplate)",
+          "(p) => p.activeInitiator)",
+          "(p) => p.approvalToolPromptActive)",
+          "(p) => p.createSettingToolPromptActive)",
+          "(p) => p.sceneReviewTemplate)",
         ],
         // The definitions themselves.
         'lib/src/core/brain/prompts/prompts.dart': [
@@ -124,6 +135,7 @@ void main() {
       };
       final allowedFiles = {
         'lib/src/core/lang/language_pack.dart', // the pack: it IS the consts
+        'lib/src/core/lang/pack_content.dart', // the loader's fallback floor
         ...fallbacks.keys,
         ...otherAllowed.keys,
       };

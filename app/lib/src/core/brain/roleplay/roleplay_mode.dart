@@ -18,6 +18,7 @@
 import 'dart:math';
 
 import '../../debug/debug_log.dart';
+import '../../lang/pack_content.dart';
 import 'roleplay_tools.dart';
 import 'scenario.dart';
 
@@ -44,7 +45,22 @@ class RoleplayModeController {
     required this.tools,
     required this.scenarios,
     Random? rng,
+    this.content,
   }) : _rng = rng ?? Random();
+
+  /// The active pack's content, or null when there is none (headless tests, the
+  /// QC harness).
+  ///
+  /// Supplies the two texts that decide the language of the whole roleplay: the
+  /// intro the user reads and the initiator the model receives. Null falls back
+  /// to the shipped consts, which is what every caller did before Phase 21.
+  final PackContent? content;
+
+  /// The intro template, from `roleplay.json`.
+  String? get _introTemplate => content?.introTemplate();
+
+  /// The initiator template, from `roleplay.json`.
+  String? get _initiatorTemplate => content?.initiatorTemplate();
 
   /// Hidden tool calls (approval classifier + scenario extractor).
   final RoleplayTools tools;
@@ -81,7 +97,7 @@ class RoleplayModeController {
     }
     _pending = pickRandom(_pool, _rng);
     _awaitingChoice = true;
-    final intro = buildIntro(_pending!);
+    final intro = buildIntro(_pending!, template: _introTemplate);
     DebugLog.log('RP-START', 'picked «${_pending!.setting}» intro=$intro');
     return intro;
   }
@@ -113,7 +129,7 @@ class RoleplayModeController {
       _active = pending;
       return RoleplayChoice(
         scenario: pending,
-        initiator: buildInitiator(pending),
+        initiator: buildInitiator(pending, template: _initiatorTemplate),
         usedSuggested: false,
       );
     }
@@ -138,7 +154,7 @@ class RoleplayModeController {
     _active = scenario;
     return RoleplayChoice(
       scenario: scenario,
-      initiator: buildInitiator(scenario),
+      initiator: buildInitiator(scenario, template: _initiatorTemplate),
       usedSuggested: extracted != null,
     );
   }

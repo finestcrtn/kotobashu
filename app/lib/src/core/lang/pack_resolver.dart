@@ -259,14 +259,3 @@ class PackResolver {
     }
   }
 }
-
-extension on LanguagePack {
-  /// The shipped text for a prompt role, for the per-file fallback.
-  String shippedPrompt(String role) => switch (role) {
-        'master' => masterPrompt,
-        'suggest' => suggestPrompt,
-        'translate' => translatePrompt,
-        'correct' => correctPrompt,
-        _ => '',
-      };
-}

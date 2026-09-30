@@ -1,6 +1,8 @@
 // Aliased, not `show`-n: every one of these names is also a field on
 // [LanguagePack], so an unprefixed reference inside the `engJp` initializer
 // resolves to the instance field rather than the imported const.
+import 'dart:convert';
+
 import '../brain/compaction/scene_reviewer.dart' as scene;
 import '../brain/correct_reply.dart' as correct;
 import '../brain/prompts/prompts.dart' as prompts;
@@ -11,6 +13,7 @@ import '../brain/roleplay/tool_prompts.dart' as toolp;
 import '../brain/suggest_reply.dart' as voice;
 import '../brain/topic/topic.dart' as topic;
 import '../stt/language_pair.dart';
+import 'pack_checks.dart' show PackChecks;
 
 /// Everything that is written in ONE language pair, gathered so that adding a
 /// pair is a data change and never a code change.
@@ -54,6 +57,8 @@ class LanguagePack {
     required this.sceneReviewTemplate,
     required this.warmupProbe,
     required this.levelsAsset,
+    this.approvalToolPromptActive = '',
+    this.createSettingToolPromptActive = '',
   });
 
   /// Folder name, e.g. `eng-jp`. Doubles as the id in config.json and in logs.
@@ -87,6 +92,15 @@ class LanguagePack {
 
   /// Which initiator the app actually sends.
   final String activeInitiator;
+
+  /// The approval-classifier prompt the app actually sends.
+  ///
+  /// Named separately from [approvalPrompts] because the map holds five QC
+  /// candidates and the app sends one. The seed has to know which.
+  final String approvalToolPromptActive;
+
+  /// The scenario-extractor prompt the app actually sends.
+  final String createSettingToolPromptActive;
 
   /// TTS-spoken line offered before a roleplay starts. `{setting}`,
   /// `{llm_role}` and `{user_role}` are substituted.
@@ -134,16 +148,125 @@ class LanguagePack {
     'levels.json',
     'topics.jsonl',
     'scenarios.jsonl',
+    // The five added after stages 1-7. Stages 1-7 routed the prompts and left
+    // the roleplay machinery as Dart constants, which is the bug this phase
+    // exists to prevent appearing in the one place it hides best: a pack whose
+    // master prompt says "reply in Russian" while its approval classifier still
+    // asks whether the user wants the Japanese cafe barista.
+    'roleplay.json',
+    'tool-prompts.json',
+    'user-voice.json',
+    'checks.json',
+    'scene-review.md',
   ];
 
   /// The per-file bookkeeping file, never itself seeded with content.
   static const String metaFile = 'meta.json';
 
+  /// The shipped text for a prompt [role], for a per-file fallback.
+  ///
+  /// Lives here rather than in `pack_resolver.dart` because [PackContent] needs
+  /// it too, and the lang layer should not depend on the resolver to know what
+  /// its own pack ships.
+  String shippedPrompt(String role) => switch (role) {
+        'master' => masterPrompt,
+        'suggest' => suggestPrompt,
+        'translate' => translatePrompt,
+        'correct' => correctPrompt,
+        _ => '',
+      };
+
+  // ---- Seed JSON for the five files added after stages 1-7 ----
+  //
+  // Stages 1-7 routed the four prompts and the levels through files and left
+  // the roleplay machinery as Dart constants. That is the same class of bug the
+  // whole phase exists to prevent, in the one place it was most likely to hide:
+  // a pack whose master prompt says "reply in Russian" while its approval
+  // classifier still asks whether the user wants the Japanese café barista.
+  //
+  // These are built from the SAME constants the app used before, so the seed is
+  // byte-identical to the previous behaviour, and the tests pin the rendered
+  // JSON against those constants.
+
+  /// Seed for `roleplay.json`.
+  ///
+  /// Three texts in one file because they are one feature: [roleplayIntro] is
+  /// what the user READS, [activeInitiator] is what the MODEL receives, and the
+  /// initiator map is the 14 QC candidates with one marked active. The 13
+  /// inactive ones are kept so a user can compare them, which is what the QC
+  /// harness did and why they existed at all.
+  String get roleplayJson {
+    final initiators = <String, String>{};
+    roleplayInitiators.forEach((k, v) => initiators[k] = v);
+    return const JsonEncoder.withIndent('  ').convert({
+      'intro': roleplayIntroTemplate,
+      'active': _activeKey,
+      'initiators': initiators,
+    });
+  }
+
+  /// Which initiator key [activeInitiator] is. Derived rather than declared, so
+  /// the file can never disagree with the const about which one ships active.
+  String get _activeKey {
+    for (final e in roleplayInitiators.entries) {
+      if (identical(e.value, activeInitiator)) return e.key;
+    }
+    return roleplayInitiators.keys.isEmpty ? '' : roleplayInitiators.keys.first;
+  }
+
+  /// Seed for `tool-prompts.json`.
+  ///
+  /// `approval` and `create_setting` are the ACTIVE variants, stored under
+  /// their role name so the loader does not hardcode "B" — that letter is a
+  /// QC-era artefact and nothing else. The lettered variants follow so a user can
+  /// A/B them without a rebuild, which is how the originals were chosen.
+  String get toolPromptsJson {
+    final map = <String, String>{};
+    approvalPrompts.forEach((k, v) => map['approval_$k'] = v);
+    createSettingPrompts.forEach((k, v) => map['setting_$k'] = v);
+    // A DISCOVERED pack has empty maps, and `.values.first` on an empty iterable
+    // throws. That is not hypothetical: it crashed boot for every custom pair
+    // before this guard, because a new pack's folder is seeded before it has any
+    // content. The role keys are simply omitted, and the loader's own fallback
+    // handles their absence.
+    if (approvalPrompts.isNotEmpty) {
+      map['approval'] = approvalPrompts.values.firstWhere(
+        (v) => identical(v, approvalToolPromptActive),
+        orElse: () => approvalPrompts['B'] ?? approvalPrompts.values.first,
+      );
+    }
+    if (createSettingPrompts.isNotEmpty) {
+      map['create_setting'] = createSettingPrompts.values.firstWhere(
+        (v) => identical(v, createSettingToolPromptActive),
+        orElse: () =>
+            createSettingPrompts['B'] ?? createSettingPrompts.values.first,
+      );
+    }
+    return const JsonEncoder.withIndent('  ').convert(map);
+  }
+
+  /// Seed for `user-voice.json`.
+  String get userVoiceJson => const JsonEncoder.withIndent('  ').convert({
+        'roleplay': userVoicePool,
+        'free': genericFallbackPool,
+      });
+
+  /// Seed for `checks.json`.
+  String get checksJson => const JsonEncoder.withIndent('  ').convert({
+        'romaji': PackChecks.defaultRomajiPatterns,
+        'hallucinations': PackChecks.defaultHallucinationBlocklist,
+        'approval_words': approvalWords.toList()..sort(),
+        'suggestion_phrases': roleplayPhrases,
+      });
+
+  /// Seed for `scene-review.md`.
+  String get sceneReviewMarkdown => sceneReviewTemplate;
+
   /// The seed content for [fileName], or null when this pack has none.
   ///
   /// `levels.json` is null here because it is still a bundled asset; Stage 3
-  /// moved the READ to this folder, and the seed follows once the asset can be
-  /// dropped.
+  /// moved the READ to this folder, and the asset is the seed for a fresh
+  /// install.
   String? seedFor(String fileName) {
     // A discovered pack has no shipped text. Returning an empty string here
     // would make PackStore.ensure WRITE empty files over a user's prompts,
@@ -162,6 +285,16 @@ class LanguagePack {
         return topicSeedJsonl;
       case 'scenarios.jsonl':
         return scenarioSeedJsonl;
+      case 'roleplay.json':
+        return roleplayJson;
+      case 'tool-prompts.json':
+        return toolPromptsJson;
+      case 'user-voice.json':
+        return userVoiceJson;
+      case 'checks.json':
+        return checksJson;
+      case 'scene-review.md':
+        return sceneReviewMarkdown;
     }
     return null;
   }
@@ -205,6 +338,8 @@ class LanguagePack {
         'setting?',
     approvalPrompts: toolp.approvalPromptVariants,
     createSettingPrompts: toolp.createSettingPromptVariants,
+    approvalToolPromptActive: toolp.approvalToolPrompt,
+    createSettingToolPromptActive: toolp.createSettingToolPrompt,
     approvalWords: rptools.roleplayApprovalWords,
     roleplayPhrases: rptools.roleplayPhrases,
     userVoicePool: voice.userVoicePool,

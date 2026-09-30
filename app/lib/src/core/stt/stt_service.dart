@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import '../debug/debug_log.dart';
+import '../lang/pack_checks.dart';
 import 'hallucination.dart';
 import 'language_pair.dart';
 import 'script_check.dart';
@@ -18,7 +19,21 @@ abstract class SttEngine {
 
 /// Public facade for STT with script-check cascade.
 class SttService {
-  SttService({required this.engine, required this.languagePair});
+  SttService({
+    required this.engine,
+    required this.languagePair,
+    this.checks,
+  });
+
+  /// The pack's behavioural rules, from `checks.json`.
+  ///
+  /// Null means "use the shipped lists", which is what every caller did before
+  /// Phase 21 and what the STT harness still does. The blocklist is worth
+  /// carrying per pack because a pack author is the person who would know what
+  /// their Whisper build emits from silence, and the romaji list is genuinely
+  /// Japanese and simply does not apply to another target.
+  final PackChecks? checks;
+
 
   final SttEngine engine;
   final LanguagePair languagePair;
@@ -43,7 +58,8 @@ class SttService {
 
     // Hallucination check.
     final audioLen = Duration(milliseconds: pcm16k.length ~/ 16);
-    if (HallucinationFilter.isHallucination(text, audioLength: audioLen)) {
+    if (HallucinationFilter.isHallucination(text,
+        audioLength: audioLen, blocklist: checks?.hallucinationBlocklist)) {
       DebugLog.log('STT-HALLU', 'rejected: «${_truncate(text)}»');
       return SttResult(text: '', lang: 'und', confidence: 0,
           pass: SttPass.auto, elapsed: sw.elapsed);
@@ -80,7 +96,9 @@ class SttService {
     }
 
     // Romaji check (informational, doesn't change output).
-    if (languagePair.target == 'ja' && HallucinationFilter.looksLikeRomaji(text)) {
+    if (languagePair.target == 'ja' &&
+        HallucinationFilter.looksLikeRomaji(text,
+            patterns: checks?.romajiPatterns)) {
       DebugLog.log('STT-ROMAJI', 'detected: «${_truncate(text)}»');
     }
 

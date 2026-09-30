@@ -28,6 +28,14 @@ import 'prompts/prompts.dart';
 bool hasAnyTarget(String text, String target) =>
     PackChecks.forTarget(target, 'en').hasAnyTarget(text);
 
+/// The same gate, but with the pack's OWN rules from `checks.json`.
+///
+/// [hasAnyTarget] derives the shipped rules from the target code, which is right
+/// for a call site with nothing but a language code. A pack can also carry its
+/// own list, so the app passes this one and the harness passes the other.
+bool hasAnyTargetWith(String text, PackChecks checks) =>
+    checks.hasAnyTarget(text);
+
 /// Hidden translate call (LLM-C). Receives [message] (the assistant's raw
 /// bubble text), renders the COMPLETE original message fully in English
 /// (every Japanese portion translated in place, English portions untouched),

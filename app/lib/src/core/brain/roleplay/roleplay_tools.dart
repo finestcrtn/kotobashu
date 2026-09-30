@@ -18,11 +18,22 @@ import '../../debug/debug_log.dart';
 import '../llm_client.dart';
 import 'scenario.dart';
 import 'tool_prompts.dart';
+import '../../lang/pack_content.dart';
 
 class RoleplayTools {
-  RoleplayTools(this.client, {this.temperature = 0.2});
+  RoleplayTools(this.client, {this.temperature = 0.2, this.content});
 
   final LlmClient client;
+
+  /// The pack's `tool-prompts.json`, or null before boot / for a caller that has
+  /// no pack (the QC harness, headless tests).
+  ///
+  /// Null means the consts are used, which is exactly what every caller did
+  /// before Phase 21. It is a fallback rather than a hard failure because these
+  /// are two hidden tool calls: an empty prompt would make the classifier
+  /// meaningless and the flow would silently always take the suggest path, which
+  /// is far harder to notice than "it behaved in English".
+  final PackContent? content;
 
   /// Sampling temperature for the tool calls — low for deterministic one-word
   /// JSON answers. Saved/restored around each call.
@@ -32,19 +43,23 @@ class RoleplayTools {
   ///   true  — user approved the proposed scenario,
   ///   false — user proposed their own scenario,
   ///   null  — answer unparseable (caller falls back).
-  Future<bool?> classifyApproval(String userText, RpScenario proposed) {
-    final prompt = approvalToolPrompt
-        .replaceAll('{setting}', proposed.setting)
-        .replaceAll('{llm_role}', proposed.llmRole)
-        .replaceAll('{user_role}', proposed.userRole)
-        .replaceAll('{message}', userText);
+  Future<bool?> classifyApproval(String userText, RpScenario proposed) async {
+    final prompt = content == null
+        ? approvalToolPrompt
+            .replaceAll('{setting}', proposed.setting)
+            .replaceAll('{llm_role}', proposed.llmRole)
+            .replaceAll('{user_role}', proposed.userRole)
+            .replaceAll('{message}', userText)
+        : await content!.approvalPrompt(proposed, userText);
     return _runTool('RP-TOOL-APPROVE', prompt, userText, parseApprovalVerdict);
   }
 
   /// Hidden call #2. Extracts the 4 scenario values from the user's own
   /// proposal; null when the JSON answer is unusable.
-  Future<RpScenario?> extractScenario(String userText) {
-    final prompt = createSettingToolPrompt.replaceAll('{message}', userText);
+  Future<RpScenario?> extractScenario(String userText) async {
+    final prompt = content == null
+        ? createSettingToolPrompt.replaceAll('{message}', userText)
+        : await content!.createSettingPrompt(userText);
     return _runTool('RP-TOOL-SETTING', prompt, userText, parseScenarioJson);
   }
 

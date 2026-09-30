@@ -264,6 +264,24 @@ class PackStore {
     return results;
   }
 
+  /// Reads one file from a pack folder, or null when it is absent or empty.
+  ///
+  /// Distinct from [readOrSeed] because the five content files added after
+  /// stages 1-7 need to distinguish "absent" from "present but stale": the
+  /// caller owns the fallback text and the log line, and those differ per file.
+  /// A single `readOrSeed` would hide that distinction behind one silent path.
+  Future<String?> tryRead(String packId, String file) async {
+    try {
+      final f = File(p.join(dirFor(packId), file));
+      if (!await f.exists()) return null;
+      final s = await f.readAsString();
+      return s.trim().isEmpty ? null : s;
+    } catch (e) {
+      DebugLog.log('LANGPACK', '$packId/$file unreadable ($e)');
+      return null;
+    }
+  }
+
   /// The pack folder for [packId], or null when it does not exist.
   String? existingDir(String packId) =>
       folderExists(packId) ? dirFor(packId) : null;

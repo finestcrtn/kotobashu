@@ -19,6 +19,7 @@ import 'reply_tags.dart';
 import 'play_gap.dart';
 import 'voice_bank.dart';
 import 'voice_catalog.dart';
+import '../lang/pack_checks.dart';
 import 'speech_worker.dart';
 
 class SpeakResult {
@@ -122,6 +123,19 @@ class SpeechService {
   /// it. Called from the boot sequence once config has been read.
   void setConfiguredLanguagePair(LanguagePair pair) {
     _pendingPair = pair;
+  }
+
+  /// The pack's `checks.json`, set before init and carried across pair changes.
+  PackChecks? _pendingChecks;
+
+  /// Sets the pack's behavioural rules, so STT's blocklist and romaji list come
+  /// from the pack folder rather than from a constant in `hallucination.dart`.
+  void setConfiguredChecks(PackChecks? checks) {
+    _pendingChecks = checks;
+    final stt = _stt;
+    if (stt != null) {
+      _stt = SttService(engine: stt.engine, languagePair: _pendingPair, checks: checks);
+    }
   }
 
   /// Selects a voice, clamped to the bank. Returns the id actually in effect —
@@ -257,7 +271,10 @@ class SpeechService {
         vadBinary: WhisperEngine.defaultVadBinary,
         sileroModel: WhisperEngine.defaultSileroModel,
       );
-      _stt = SttService(engine: whisperEngine, languagePair: _pendingPair);
+      _stt = SttService(
+          engine: whisperEngine,
+          languagePair: _pendingPair,
+          checks: _pendingChecks);
 
       _player = AudioPlayer();
       _playerB = AudioPlayer();
@@ -352,7 +369,8 @@ class SpeechService {
     _pendingPair = pair;
     final stt = _stt;
     if (stt != null) {
-      _stt = SttService(engine: stt.engine, languagePair: pair);
+      _stt = SttService(
+          engine: stt.engine, languagePair: pair, checks: _pendingChecks);
     }
   }
 
