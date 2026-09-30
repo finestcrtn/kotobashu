@@ -22,6 +22,7 @@ import '../../core/lang/language_pack.dart';
 import '../../core/lang/pair_config.dart';
 import '../../core/stt/language_pair.dart';
 import '../../core/lang/pack_resolver.dart';
+import '../../core/lang/pair_registry.dart';
 import '../../core/lang/pack_store.dart';
 import '../../core/brain/llm_client.dart';
 import '../../core/brain/memory/user_profile_file.dart';
@@ -52,6 +53,7 @@ import '../../core/storage/app_storage.dart';
 import '../../core/text/wire_clean.dart';
 import 'app_toast.dart';
 import 'level_picker_page.dart';
+import 'pair_picker_page.dart';
 import 'chat_history.dart';
 import 'context_meter.dart';
 import 'count_badge.dart';
@@ -660,13 +662,97 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   }
 
   /// The bundled `assets/levels.json`, or null when it cannot be read.
+  ///
+  /// Null for a DISCOVERED pack, which has no asset of its own: falling back to
+  /// the Japanese levels here would inject Japanese level wording into a Russian
+  /// session, and that failure is invisible in the reply.
   Future<String?> _tryBundleLevels() async {
+    if (!_pack.shipped) return null;
     try {
       return await rootBundle.loadString(_pack.levelsAsset);
     } catch (e) {
       DebugLog.log('LEVEL', 'bundled levels seed unreadable: $e');
       return null;
     }
+  }
+
+  /// Switches the language pair.
+  ///
+  /// The order here is not arbitrary, and each step is something the previous one
+  /// makes possible:
+  ///
+  ///  1. **Persist first.** A crash between the write and the reload would
+  ///     leave the app running the old pair with the new one stored; the reverse
+  ///     leaves the new pair stored but not applied, which self-heals on the
+  ///     next launch. Failing closed is the recoverable direction.
+  ///  2. **Then the config pair, then the resolver.** STT's script check reads
+  ///     the config pair, and the resolver is what every prompt read goes
+  ///     through. Swapping the resolver before the folder is attached would make
+  ///     the first read fall back to the new pack's (empty) shipped text.
+  ///  3. **Then re-attach and re-read the prompts and levels.** This is what
+  ///     actually loads the other language's files.
+  ///  4. **Then the system prompt**, so the very next reply uses them.
+  ///  5. **Then the profile's language lines**, so a wiped references folder
+  ///     does not re-seed a Japanese profile under a Russian session.
+  Future<void> _applyPack(LanguagePack pack) async {
+    final pair = LanguagePair(target: pack.target, native_: pack.native);
+    DebugLog.log('LANGPACK', 'switching to ${pack.id}');
+
+    await _writeConfig(languagePair: pair);
+    setState(() => _configuredPair = pair);
+    _speech.applyConfiguredLanguagePair(pair);
+
+    final packs = _packs;
+    if (packs == null) {
+      DebugLog.log('LANGPACK', 'no resolver yet; ${pack.id} takes effect on '
+          'the next launch');
+      return;
+    }
+    packs.select(pack);
+    // A discovered pack has no seed text, so `ensure` must not be asked to seed
+    // one; attach() only creates the folder and syncs what the pack actually has.
+    await packs.attach(levelSeed: null);
+
+    // Read AFTER attach, and assign without a setState in between: a setState
+    // here would paint one frame with the new pack's (empty) shipped text
+    // before the folder's real files arrived, which on a discovered pack means a
+    // visible flash of a blank character.
+    _masterPrompt = await packs.prompt('master');
+    _suggestPrompt = await packs.prompt('suggest');
+    _translatePrompt = await packs.prompt('translate');
+    _correctPrompt = await packs.prompt('correct');
+    await _loadLevels();
+    _brain.setSystemPrompt(_buildSystemPrompt());
+
+    // The profile is what STT's cascade and the memory block read, so it has to
+    // agree with the pair or the app describes the user as a Japanese speaker
+    // while conversing in Russian.
+    await _profile.setLanguagePair(pair);
+    if (mounted) setState(() {});
+    DebugLog.log('LANGPACK', 'now running ${pack.id}');
+  }
+
+  /// Opens the pair picker. A pack with a missing prompt file cannot be chosen
+  /// there, and this method trusts that: selecting one is not a recoverable
+  /// state, so the check belongs where the choice is made.
+  Future<void> _openPairPicker() async {
+    if (!mounted) return;
+    final registry = PairRegistry(_referencesDir);
+    final pairs = await registry.discover();
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PairPickerPage(
+          pairs: pairs,
+          currentId: _pack.id,
+          onSelected: _applyPack,
+          onCreateCustom: (t, n) => registry.createCustom(target: t, native: n),
+        ),
+      ),
+    );
+    // A pack created inside the picker is not in the list we passed in, so
+    // rebuild it: the new pair should be there, marked incomplete, next time.
+    if (mounted) setState(() {});
   }
 
   /// Opens the level picker. Applies to the next reply, not retroactively.
@@ -799,21 +885,42 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       // pair is a folder rather than a branch in the code. Migration runs FIRST
       // — seed first and the fresh seed would overwrite the file the migration
       // was about to move in, and the user's hand edits would be lost either way.
-      final pack = LanguagePack.engJp;
-      await migrateLegacyFiles(
-        refsDir: _referencesDir,
-        packId: pack.id,
-        files: LanguagePack.fileOrder,
-      );
+      //
+      // The pack comes from CONFIG, not from a hardcoded constant. This is the
+      // line that makes the pair real: before Stage 6b the config pair was read
+      // and used only for STT's script check, so a user could be configured for
+      // Russian and still be given the Japanese prompts from the Japanese folder.
+      final pack = PairRegistry.resolve(_configuredPair.id);
+      if (pack.id != _configuredPair.id) {
+        DebugLog.log('BOOT', 'config pair ${_configuredPair.id} has no pack; '
+            'using ${pack.id}');
+        _configuredPair = LanguagePair(target: pack.target, native_: pack.native);
+        _speech.setConfiguredLanguagePair(_configuredPair);
+      }
+
+      // Migration moves the pre-Phase-21 top-level files into the SHIPPED
+      // pack's folder. A configured non-shipped pack has no legacy files to
+      // move, and running it against a discovered folder would be a no-op at
+      // best and a surprise at worst.
+      if (pack.shipped) {
+        await migrateLegacyFiles(
+          refsDir: _referencesDir,
+          packId: pack.id,
+          files: LanguagePack.fileOrder,
+        );
+      }
 
       // The level rules stop being a bundled asset here: they become a file in
       // the pack folder, which means they are editable per pair. The asset is
-      // still the seed for a fresh install.
+      // still the seed for a fresh install — and only for a SHIPPED pack. A
+      // discovered pack has no asset and must not be given the Japanese one.
       String? levelSeed;
-      try {
-        levelSeed = await rootBundle.loadString(pack.levelsAsset);
-      } catch (e) {
-        DebugLog.log('BOOT', 'levels seed unreadable ($e) — not seeded');
+      if (pack.shipped) {
+        try {
+          levelSeed = await rootBundle.loadString(pack.levelsAsset);
+        } catch (e) {
+          DebugLog.log('BOOT', 'levels seed unreadable ($e) — not seeded');
+        }
       }
 
       // The resolver is the ONE place language-specific files are read. It also
@@ -1815,6 +1922,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         await _openVoiceSettings();
       case 'level':
         await _openLevelPicker();
+      case 'pair':
+        await _openPairPicker();
       case 'reset':
         await _flushUser();
       case 'about':
@@ -2528,6 +2637,18 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                   leading: const Icon(Icons.trending_up_rounded, size: 20),
                   title: Text('Level: $_level'
                       '${_levelNameSuffix()}'),
+                ),
+              ),
+              // The pair, shown as its two languages rather than its id, because
+              // the id is a folder name and nobody thinks in folder names.
+              PopupMenuItem(
+                value: 'pair',
+                child: ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.translate_rounded, size: 20),
+                  title: Text(
+                      '${LanguagePair.nameOf(_configuredPair.native_)} → '
+                      '${LanguagePair.nameOf(_configuredPair.target)}'),
                 ),
               ),
               const PopupMenuItem(

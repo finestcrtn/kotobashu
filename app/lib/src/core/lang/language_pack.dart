@@ -10,6 +10,7 @@ import '../brain/roleplay/scenario.dart' as scen;
 import '../brain/roleplay/tool_prompts.dart' as toolp;
 import '../brain/suggest_reply.dart' as voice;
 import '../brain/topic/topic.dart' as topic;
+import '../stt/language_pair.dart';
 
 /// Everything that is written in ONE language pair, gathered so that adding a
 /// pair is a data change and never a code change.
@@ -144,6 +145,10 @@ class LanguagePack {
   /// moved the READ to this folder, and the seed follows once the asset can be
   /// dropped.
   String? seedFor(String fileName) {
+    // A discovered pack has no shipped text. Returning an empty string here
+    // would make PackStore.ensure WRITE empty files over a user's prompts,
+    // which is the one outcome worse than not supporting custom packs.
+    if (isDiscovered) return null;
     switch (fileName) {
       case 'master.md':
         return masterPrompt;
@@ -209,12 +214,70 @@ class LanguagePack {
     levelsAsset: 'assets/levels.json',
   );
 
+  /// A pack discovered on disk, with no Dart-side content of its own.
+  ///
+  /// A folder the user (or a community pack) created has no shipped consts, so
+  /// every field is empty. Two consequences, both deliberate:
+  ///
+  ///  * [seedFor] returns null for everything, so [PackStore.ensure] writes
+  ///    NOTHING into a discovered folder. Seeding it from an empty string would
+  ///    replace a user's prompts with blanks -- the one outcome worse than not
+  ///    supporting custom packs at all.
+  ///  * There is no fallback text either, so a missing file yields an EMPTY
+  ///    prompt rather than Japanese. That is why the picker refuses to select
+  ///    an incomplete pack: the emptiness is a visible "this pack is not
+  ///    finished" state, not a silent wrong-language reply.
+  factory LanguagePack.discovered({
+    required String target,
+    required String native,
+  }) =>
+      LanguagePack(
+        id: '$target-$native',
+        title: '${LanguagePair.nameOf(native)} → ${LanguagePair.nameOf(target)}',
+        target: target,
+        native: native,
+        masterPrompt: '',
+        suggestPrompt: '',
+        translatePrompt: '',
+        correctPrompt: '',
+        correctPromptFallback: '',
+        topicSeedJsonl: '',
+        scenarioSeedJsonl: '',
+        roleplayInitiators: const {},
+        activeInitiator: '',
+        roleplayIntroTemplate: '',
+        approvalPrompts: const {},
+        createSettingPrompts: const {},
+        approvalWords: const {},
+        roleplayPhrases: const [],
+        userVoicePool: const [],
+        genericFallbackPool: const [],
+        sceneReviewTemplate: '',
+        warmupProbe: '',
+        levelsAsset: '',
+      );
+
   /// Every pack the app knows how to seed. A second shipped pair is added here
   /// and nowhere else.
   static const List<LanguagePack> all = [engJp];
 
   /// The pack used when the selected one is unknown or has no folder.
   static const LanguagePack fallback = engJp;
+
+  /// True for a pack that came from a folder rather than from a Dart const.
+  ///
+  /// A shipped pack always has content; a discovered one never does. The flag is
+  /// derived from the prompts rather than stored, so a pack cannot claim to be
+  /// shipped while carrying no text.
+  bool get isDiscovered => masterPrompt.isEmpty && suggestPrompt.isEmpty;
+
+  /// True when this pack is one the app ships.
+  ///
+  /// A shipped pack has Dart-side content, a bundled levels asset, and legacy
+  /// top-level files worth migrating. A discovered one has none of the three,
+  /// and being handed any of them is a bug: the Japanese level rules injected
+  /// into a Russian session fail invisibly.
+  bool get shipped => !isDiscovered;
 
   /// Looks up a pack by [id], or null when there is no such pack.
   static LanguagePack? byId(String id) {
