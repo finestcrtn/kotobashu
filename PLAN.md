@@ -1196,10 +1196,37 @@ Two things that are easy to get backwards a second time:
 - **`_isDirty` for a Latin target cannot be "any Latin letter"** — Latin is also
   every brand name, so `«Я работаю в Google»` is a *complete* translation that
   the old rule threw away, which looked exactly like a dead button.
-- **The language instruction must precede the foreign nouns** in the initiator.
-  The model reads left to right; introducing `«сотрудник консульства»` before
-  saying what to do about Russian shows a 1.2B model a Russian pattern and then
-  asks it not to copy it.
+
+### Stage 8d — CORRECTION: the initiator shape, and a stale model claim
+
+**DONE.** Two mistakes of mine, both worth recording because the second one is a
+habit rather than a slip.
+
+**The model is `gemma-4-E4B-it-QUASAR-Q4_0`, not 1.2B.** Four comments in `lib/`
+said "1.2B" because they were written when the app ran LFM2.5-1.2B. I repeated
+them as fact. Each now names the model it was measured on and says what the app
+runs now — a stale *"it is a small model"* is worse than no comment, because it
+licenses skipping the run.
+
+**"A small model will copy the first pattern it sees" was an excuse.** I had
+built the ru-en initiator as English-with-Russian-nouns-in-it, which eng-jp does
+**not** do: eng-jp's is entirely English with the single word `japanese` in it,
+and it works while carrying *more* rules than ru-en needs (kana/kanji, never
+romaji, never Latin for Japanese). The symmetric shape is the correct one, so
+ru-en's is now **entirely Russian** with the single phrase `на английском` in it.
+No English anywhere; no mixed prompt; no shape invented for one pair.
+
+**A Russian constraint a template cannot dodge:** it cannot inflect a value it
+did not write. `за {llm_role}` yields *"за сотрудник консульства"*, which is not
+Russian. So the rule says *"за другого персонажа"* and each role appears exactly
+once, in nominative — the only case that survives every value in the file.
+
+**Parity is measured.** `tool/roleplay_ru_check.dart` runs the same scenario
+through both packs against the real Gemma: **eng-jp 3/3, ru-en 3/3**. The
+decisive turn is the one where the user replies in their **native** language and
+the model must not follow them out of it. Note the harness must feed each pair
+its own native language — feeding Russian to eng-jp tests a third language that
+pair has no rules for, and makes the *other* pack look broken.
 
 ### Stage 9 — dictionary and SRS, last
 
