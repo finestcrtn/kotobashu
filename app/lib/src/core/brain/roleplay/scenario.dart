@@ -126,12 +126,16 @@ const scenarioSeedJsonl = '''
 /// Loads (seeding on first run) the scenario pool from
 /// `<refsDir>/scenarios.jsonl`. Malformed lines are skipped.
 Future<List<RpScenario>> loadScenarios(String refsDir,
-    {bool seedIfMissing = true}) async {
+    {bool seedIfMissing = true, String? seed}) async {
   try {
     final file = File('$refsDir/scenarios.jsonl');
-    if (!await file.exists() && seedIfMissing) {
+    // Same rule as `loadTopics`: a BLANK seed writes nothing rather than an
+    // empty file, so a pack with no scenarios shows an empty picker instead of
+    // a pool of another language's.
+    final text = (seed ?? scenarioSeedJsonl).trimLeft();
+    if (!await file.exists() && seedIfMissing && text.trim().isNotEmpty) {
       await file.parent.create(recursive: true);
-      await file.writeAsString(scenarioSeedJsonl.trimLeft());
+      await file.writeAsString(text);
     }
     if (!await file.exists()) return const [];
     final out = <RpScenario>[];

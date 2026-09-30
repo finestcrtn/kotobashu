@@ -29,6 +29,11 @@ void main() {
         // completeness check is pinned in test/lang/custom_pack_test.dart, so
         // allowing it here cannot quietly become a second prompt path.
         'lib/src/core/lang/pair_registry.dart',
+        // Names `levels.json` once, as `kLevelsFile`, so every caller uses the
+        // constant rather than repeating the string. The pack layer OWNS the
+        // filenames, so this is where the name belongs — the gate polices
+        // callers, not the layer that defines the vocabulary.
+        'lib/src/core/lang/pack_activation.dart',
       };
       final offenders = <String>[];
       for (final f in _dartFilesIn('lib')) {

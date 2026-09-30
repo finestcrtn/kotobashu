@@ -22,6 +22,7 @@ import '../../core/lang/language_pack.dart';
 import '../../core/lang/pair_config.dart';
 import '../../core/stt/language_pair.dart';
 import '../../core/lang/pack_checks.dart';
+import '../../core/lang/pack_activation.dart' show PackActivation, kLevelsFile;
 import '../../core/lang/pack_content.dart';
 import '../../core/lang/pack_resolver.dart';
 import '../../core/lang/pair_registry.dart';
@@ -333,7 +334,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     // through the closure, by which time _referencesDir is set.
     _roleplay = RoleplayModeController(
       tools: RoleplayTools(_brain.client),
-      scenarios: () => loadScenarios(_packDir),
+      // The PACK's scenarios, not the Japanese const: seeding the wrong
+      // language's pool into a folder is worse than seeding nothing, because
+      // the userOwned rule then protects it.
+      scenarios: () => loadScenarios(_packDir, seed: _pack.topicSeedJsonl),
       // Both are set once boot has loaded the pack's files; until then they are
       // null and the shipped consts are used, which is the pre-Phase-21
       // behaviour. The roleplay flow cannot start before boot completes anyway.
@@ -583,6 +587,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     bool? expressionTags,
     int? level,
     LanguagePair? languagePair,
+    String? packId,
   }) async {
     final cfg = (await _storage.readJson(_storage.configFile())) ?? {};
     if (provider != null) cfg['provider'] = provider;
@@ -596,7 +601,14 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       // The PACK id alongside the pair. They are different strings for the same
       // thing -- `eng-jp` vs `ja-en` -- and conflating them once already made the
       // app load a different pack than the user was on. See kConfigPackId.
-      cfg[kConfigPackId] = _pack.id;
+      //
+      // Taken as an ARGUMENT, not read from `_pack`. `_pack` is derived from the
+      // resolver (`_packs?.pack`), and `_applyPack` calls this BEFORE
+      // `packs.select(newPack)`, so reading the resolver here wrote the OLD pack
+      // id. The pair changed, the pack id did not, and on the next launch the app
+      // silently reverted to the previous pair -- the switch looked like it had
+      // been undone.
+      cfg[kConfigPackId] = packId ?? _pack.id;
     }
     await _storage.writeJson(_storage.configFile(), cfg);
   }
@@ -691,15 +703,18 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// when the file is missing or unparseable. Never throws: a broken file must
   /// not stop the app from booting, it should just mean no level is injected,
   /// loudly.
-  Future<void> _loadLevels() async {
+  Future<void> _loadLevels({Future<String?> Function(String)? bundleSeed}) async {
     final fromPack = await _packs?.levels() ?? const <LevelInfo>[];
     if (fromPack.isNotEmpty) {
       _levels = fromPack;
       return;
     }
-    // The pack had nothing usable, so fall back to the bundled seed. Only a
-    // fresh install is in this position, and a broken file logs loudly.
-    final seed = await _tryBundleLevels();
+    // The pack had nothing usable, so fall back to the bundled seed. This matters
+    // on a pack SWITCH, not only on a fresh install: the new pack may have no
+    // levels file yet, and without the fallback the previous pack's level block
+    // would be injected into a conversation in the wrong language.
+    final seed = await _packs?.bundleSeed(kLevelsFile, bundleSeed) ??
+        await _tryBundleLevels();
     try {
       if (seed == null) throw const FormatException('no level text found');
       _levels = parseLevels(seed);
@@ -769,6 +784,13 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   ///     the config pair, and the resolver is what every prompt read goes
   ///     through. Swapping the resolver before the folder is attached would make
   ///     the first read fall back to the new pack's (empty) shipped text.
+  ///
+  ///     Because the resolver is deliberately updated AFTER the config write,
+  ///     `_writeConfig` cannot derive the pack id from `_pack` — it still points
+  ///     at the old pack at that moment. It did, and the switch wrote the previous
+  ///     pair's id into `packId`, so the pair changed but the pack did not, and
+  ///     the next launch silently reverted. The id is therefore passed in as an
+  ///     argument; `pair_config_test.dart` gates that every call site does.
   ///  3. **Then re-attach and re-read the prompts and levels.** This is what
   ///     actually loads the other language's files.
   ///  4. **Then the system prompt**, so the very next reply uses them.
@@ -779,7 +801,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     DebugLog.log('LANGPACK', 'switching to ${pack.id}');
 
     _configuredPackId = pack.id;
-    await _writeConfig(languagePair: pair);
+    await _writeConfig(languagePair: pair, packId: pack.id);
     setState(() => _configuredPair = pair);
     _speech.applyConfiguredLanguagePair(pair);
 
@@ -791,34 +813,37 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     }
     packs.select(pack);
     packs.fallbackPackFor(pack);
-    // A discovered pack has no seed text, so `ensure` must not be asked to seed
-    // one; attach() only creates the folder and syncs what the pack actually has.
-    await packs.attach(levelSeed: null);
-
-    // Read AFTER attach, and assign without a setState in between: a setState
-    // here would paint one frame with the new pack's (empty) shipped text
-    // before the folder's real files arrived, which on a discovered pack means a
-    // visible flash of a blank character.
-    _masterPrompt = await packs.prompt('master');
-    _suggestPrompt = await packs.prompt('suggest');
-    _translatePrompt = await packs.prompt('translate');
-    _correctPrompt = await packs.prompt('correct');
-
-    // The roleplay texts, tool prompts and voice pools too. Without this a pair
-    // switch would swap the prompts and leave the roleplay speaking the previous
-    // language — the exact bug the file layout exists to prevent, reintroduced
-    // one level down.
-    final content = PackContent(
-      PackStore(_referencesDir),
-      pack,
-      isSkeleton: pack.shipped ? null : PairRegistry.isSkeleton,
+    // A DISCOVERED pack has no seed text, so nothing is written into its folder
+    // beyond the placeholders `createCustom` already made. An ASSET-backed
+    // shipped pack (ru-en) has no Dart consts either, so the bundle IS the seed
+    // and it has to be handed over here exactly as it is at boot.
+    //
+    // Passing neither is what made selecting ru-en do nothing: the folder was
+    // created, every file was left absent, and every read then fell back to
+    // eng-jp. So a Russian learner got the Japanese prompts, the Japanese topics
+    // (self-seeded by `loadTopics` from the Japanese const) and the Japanese
+    // levels. The ONLY symptom was a log line, and the picker showed the pair
+    // as selected.
+    // All disk work goes through ONE function, which boot also uses. The boot
+    // path and the switch path had drifted — boot passed the bundle seeder and
+    // the switch did not — and only boot was covered by a test, so selecting
+    // ru-en created an empty folder and silently kept using English.
+    final activation = PackActivation(
+      resolver: packs,
+      refsDir: _referencesDir,
+      seedFromBundle: _bundleSeederFor(pack),
     );
-    await content.load();
+    final content = await activation.run(pack);
     _content = content;
     _checksCache = null; // derived from _content, so it must not survive a switch
     _speech.setConfiguredChecks(_checks);
 
-    await _loadLevels();
+    final p = await activation.prompts();
+    _masterPrompt = p['master']!;
+    _suggestPrompt = p['suggest']!;
+    _translatePrompt = p['translate']!;
+    _correctPrompt = p['correct']!;
+    await _loadLevels(bundleSeed: _bundleSeederFor(pack));
     _brain.setSystemPrompt(_buildSystemPrompt());
 
     // The profile is what STT's cascade and the memory block read, so it has to
@@ -1024,19 +1049,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         );
       }
 
-      // The level rules stop being a bundled asset here: they become a file in
-      // the pack folder, which means they are editable per pair. The asset is
-      // still the seed for a fresh install — and only for a SHIPPED pack. A
-      // discovered pack has no asset and must not be given the Japanese one.
-      String? levelSeed;
-      if (pack.shipped) {
-        try {
-          levelSeed = await rootBundle.loadString(pack.levelsAsset);
-        } catch (e) {
-          DebugLog.log('BOOT', 'levels seed unreadable ($e) — not seeded');
-        }
-      }
-
       // The resolver is the ONE place language-specific files are read. It also
       // does the seeding and the migration bookkeeping, so this boot step stays
       // a sequence of named steps rather than a pile of file writes.
@@ -1054,28 +1066,21 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         // So a skeleton stub is never sent to the model as a system prompt.
         packs.useSkeletonPredicate(PairRegistry.isSkeleton);
       }
-      await packs.attach(
-        levelSeed: levelSeed,
+      // The SAME function the pair switch uses, so the two cannot drift. They
+      // did, once, and only the boot path had a test.
+      _packs = packs;
+      final activation = PackActivation(
+        resolver: packs,
+        refsDir: _referencesDir,
         seedFromBundle: _bundleSeederFor(pack),
       );
-      _packs = packs;
-
-      // Every prompt now comes through the resolver, by ROLE rather than by
-      // filename, with the shipped const as the per-file fallback so a
-      // half-written pack still runs.
-      // The four prompts keep their own async path (the resolver reads them per
-      // turn, so a hand edit applies without a restart). Everything else is read
-      // once here, because it is only consulted when a feature is used.
-      final content = PackContent(
-        PackStore(_referencesDir),
-        pack,
-        isSkeleton: pack.shipped ? null : PairRegistry.isSkeleton,
-      );
-      await content.load();
-      _content = content;
+      _content = await activation.run(pack);
       _checksCache = null;
       _speech.setConfiguredChecks(_checks);
 
+      // The four prompts keep their own async path (the resolver reads them per
+      // turn, so a hand edit applies without a restart). Everything else is read
+      // once, because it is only consulted when a feature is used.
       _masterPrompt = await packs.prompt('master');
       _suggestPrompt = await packs.prompt('suggest');
       _translatePrompt = await packs.prompt('translate');
@@ -2012,6 +2017,13 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         languagePair: const LanguagePair(
             target: LanguagePair.engJpFallbackTarget,
             native_: LanguagePair.engJpFallbackNative),
+        // Reset returns the pair to eng-jp, so the pack id must return with it.
+        // Without this the default was `_pack.id` — the pack in use BEFORE the
+        // reset — so a Russian session would be left configured `en`/`ru` with
+        // `packId: ru-en`, and the next launch would load ru-en's prompts under a
+        // pair that claims to be the Japanese one. Exactly the mismatch
+        // `pair_switch_config_test.dart` gates against.
+        packId: LanguagePack.fallback.id,
       );
       _configuredPair = const LanguagePair(
           target: LanguagePair.engJpFallbackTarget,
@@ -3077,7 +3089,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     // Read the pool every time, exactly like the roleplay scenario pool: the
     // file is user-editable, so an edit must take effect on the next topic chat
     // without restarting the app.
-    final pool = await loadTopics(_packDir);
+    final pool = await loadTopics(_packDir, seed: _pack.topicSeedJsonl);
     if (!mounted) return;
     if (pool.isEmpty) {
       DebugLog.log('TOPIC', 'no topics available');

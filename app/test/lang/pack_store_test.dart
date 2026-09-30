@@ -37,6 +37,16 @@ void main() {
 
   Future<String> readFile(String name) => File(fileIn(name)).readAsString();
 
+  /// The real bundled ru-en files, as the app's seeder supplies them.
+  ///
+  /// Reading the actual assets rather than a stub: the point of these tests is
+  /// that the RUSSIAN text lands on disk, and a stub would not notice if the
+  /// bundled file went missing or changed shape.
+  String ruBundleText(String name) =>
+      File('assets/packs/ru-en/$name').readAsStringSync();
+
+  Future<String?> ruBundle(String name) async => ruBundleText(name);
+
   group('a fresh install', () {
     test('creates the folder and every seeded file', () async {
       final results = await (await store()).ensure(
@@ -312,6 +322,74 @@ void main() {
       expect(await readFile('eng-jp/master.md'), 'MY OWN PROMPT');
       expect(results.firstWhere((r) => r.file == 'master.md').outcome,
           SyncOutcome.keptUserEdit);
+    });
+  });
+
+  group('a file that is ANOTHER pack seed is corrected, not protected', () {
+    // The state the user was left in. `loadTopics` found no topics.jsonl in a
+    // freshly activated ru-en and seeded the module-level JAPANESE constant
+    // there. The userOwned rule then protected it, so a Russian learner got 45
+    // Japanese questions with no recovery short of deleting the file by hand.
+    //
+    // The distinction this draws: byte-identical to ANOTHER pack's shipped seed
+    // is not a user edit, it is the wrong pack's seed in the wrong folder.
+    test('is replaced when its hash is in the foreign set', () async {
+      final s = await store();
+      // The Japanese topics, sitting in the ru-en folder — written there by
+      // `loadTopics` self-seeding from the module-level constant.
+      await writeFile('ru-en/topics.jsonl', LanguagePack.engJp.topicSeedJsonl);
+
+      final foreign = LanguagePack.seedHashesExcept('ru-en');
+      expect(foreign, isNotEmpty,
+          reason: 'eng-jp ships in Dart, so it has hashes to recognise');
+
+      final results = await s.ensure(
+        LanguagePack.ruEn,
+        levelSeed: null,
+        seedFromBundle: ruBundle,
+        otherPackSeedHashes: foreign,
+      );
+      expect(results.firstWhere((r) => r.file == 'topics.jsonl').outcome,
+          SyncOutcome.updated,
+          reason: 'a wrong pair seed must be corrected, not protected');
+      // And the file is now the RUSSIAN one, which is the whole point.
+      expect(await readFile('ru-en/topics.jsonl'), ruBundleText('topics.jsonl'));
+      expect(await readFile('ru-en/topics.jsonl'),
+          isNot(LanguagePack.engJp.topicSeedJsonl));
+    });
+
+    test('but a user edit that merely resembles it is still protected', () async {
+      final s = await store();
+      // The Japanese topics with ONE line changed: now it really is the user's,
+      // so the foreign-seed exception must not swallow it.
+      final edited =
+          LanguagePack.engJp.topicSeedJsonl.replaceFirst('movies', 'films');
+      await writeFile('ru-en/topics.jsonl', edited);
+      final results = await s.ensure(
+        LanguagePack.ruEn,
+        levelSeed: null,
+        seedFromBundle: ruBundle,
+        otherPackSeedHashes: LanguagePack.seedHashesExcept('ru-en'),
+      );
+      expect(results.firstWhere((r) => r.file == 'topics.jsonl').outcome,
+          SyncOutcome.keptUserEdit);
+      expect(await readFile('ru-en/topics.jsonl'), edited);
+    });
+
+    test('and with no foreign set supplied, nothing changes', () async {
+      // The default is the OLD behaviour, so a caller that has not opted in
+      // protects everything -- the safe direction.
+      final s = await store();
+      await writeFile('ru-en/topics.jsonl', LanguagePack.engJp.topicSeedJsonl);
+      final results = await s.ensure(
+        LanguagePack.ruEn,
+        levelSeed: null,
+        seedFromBundle: ruBundle,
+      );
+      expect(results.firstWhere((r) => r.file == 'topics.jsonl').outcome,
+          SyncOutcome.keptUserEdit);
+      expect(await readFile('ru-en/topics.jsonl'),
+          LanguagePack.engJp.topicSeedJsonl);
     });
   });
 

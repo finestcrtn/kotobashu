@@ -135,11 +135,32 @@ class PackMeta {
     required String seed,
     required bool existsOnDisk,
     required String? diskHash,
+    Set<String>? foreignSeedHashes,
   }) {
     final shippedHash = _shipped(file);
     final currentHash = _current(file);
 
     if (!existsOnDisk) return SyncOutcome.created;
+
+    // A file that is byte-identical to ANOTHER pack's shipped seed is not a user
+    // edit — it is another pack's seed that landed in the wrong folder, and it is
+    // replaced. This is checked BEFORE either branch that can report
+    // `keptUserEdit`, because which branch applies depends on whether a baseline
+    // happens to exist, and the answer must not depend on that.
+    //
+    // The exception exists because the APP can write into a pack folder: when
+    // `loadTopics` found no topics.jsonl in a freshly activated `ru-en`, it
+    // seeded the module-level JAPANESE constant there. The userOwned rule then
+    // correctly protected that file forever, and a Russian learner was served 45
+    // Japanese questions with no way to recover short of deleting it by hand.
+    //
+    // Anything that is not an exact match is still the user's, untouched.
+    if (foreignSeedHashes != null && foreignSeedHashes.contains(diskHash)) {
+      DebugLog.log('LANGPACK',
+          '$file was another pair\'s shipped seed — replacing it');
+      return SyncOutcome.updated;
+    }
+
     // No baseline yet. Either this is a migration (a file the user already has,
     // at the top level or from an older layout) or a folder someone copied.
     if (shippedHash == null || currentHash == null) {
@@ -166,7 +187,8 @@ class PackMeta {
   }
 
   /// Applies [seed] to [file] according to [decide], and updates the bookkeeping.
-  Future<SyncResult> sync(String file, String seed) async {
+  Future<SyncResult> sync(String file, String seed,
+      {Set<String>? foreignSeedHashes}) async {
     final f = File(path.replaceFirst(metaFileName, file));
     var exists = false;
     String? diskHash;
@@ -186,6 +208,7 @@ class PackMeta {
       seed: seed,
       existsOnDisk: exists,
       diskHash: diskHash,
+      foreignSeedHashes: foreignSeedHashes,
     );
 
     try {
@@ -242,6 +265,7 @@ class PackStore {
     LanguagePack pack, {
     required String? levelSeed,
     Future<String?> Function(String file)? seedFromBundle,
+    Set<String> otherPackSeedHashes = const {},
   }) async {
     final dir = Directory(dirFor(pack.id));
     if (!await dir.exists()) {
@@ -267,7 +291,8 @@ class PackStore {
         DebugLog.log('LANGPACK', 'no seed for $name in ${pack.id} — skipped');
         continue;
       }
-      results.add(await meta.sync(name, seed));
+      results.add(await meta.sync(name, seed,
+          foreignSeedHashes: otherPackSeedHashes));
     }
     await meta.save();
     return results;

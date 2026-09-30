@@ -71,12 +71,14 @@ class PackResolver {
   Future<void> attach({
     required String? levelSeed,
     Future<String?> Function(String file)? seedFromBundle,
+    Set<String> otherPackSeedHashes = const {},
   }) async {
     final store = PackStore(refsDir);
     final results = await store.ensure(
       _pack,
       levelSeed: levelSeed,
       seedFromBundle: seedFromBundle,
+      otherPackSeedHashes: otherPackSeedHashes,
     );
     for (final r in results) {
       if (r.outcome != SyncOutcome.unchanged) {
@@ -170,6 +172,27 @@ class PackResolver {
   }
 
   /// The prompt roles currently falling back to another pack, for the UI.
+  /// Reads a seed file for THIS pack from [bundle], or null.
+  ///
+  /// The only place a bundled pack filename is turned into a read, so the routing
+  /// gate has one call site to police instead of one per caller. Naming the file
+  /// in `chat_page` or in `PackActivation` would be exactly the second call site
+  /// the Stage 5 gate exists to catch — and it caught this one.
+  Future<String?> bundleSeed(
+    String file,
+    Future<String?> Function(String file)? bundle,
+  ) async {
+    if (bundle == null || _pack.assetsDir == null) return null;
+    try {
+      final raw = await bundle(file);
+      return (raw == null || raw.trim().isEmpty) ? null : raw;
+    } catch (e) {
+      DebugLog.log('LANGPACK', 'bundled seed $file unreadable ($e)');
+      return null;
+    }
+  }
+
+  /// The prompt roles currently falling back, for the UI.
   ///
   /// Reads the DISK, not the pack's own fields. A discovered pack's fields are
   /// all empty by construction, so asking them would report "all four" forever

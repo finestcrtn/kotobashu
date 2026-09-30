@@ -13,6 +13,7 @@ import '../brain/suggest_reply.dart' as voice;
 import '../brain/topic/topic.dart' as topic;
 import '../stt/language_pair.dart';
 import 'pack_checks.dart' show PackChecks;
+import 'pack_store.dart' show PackMeta;
 
 
 
@@ -546,6 +547,29 @@ class LanguagePack {
     levelsAsset: 'assets/packs/ru-en/levels.json',
     assetsDir: 'assets/packs/ru-en',
   );
+
+  /// Hashes of every OTHER shipped pack's seed files.
+  ///
+  /// Passed to the sync so a file that is byte-identical to another pack's
+  /// shipped text is recognised as that pack's seed that landed in the wrong
+  /// folder, rather than as a user edit. See [PackMeta.decide] for why the
+  /// distinction is not academic: the app itself wrote a Japanese topics file
+  /// into a Russian pack, and the userOwned rule then protected it forever.
+  ///
+  /// Only DARTH-side seeds can be hashed, so this covers `eng-jp` and is empty
+  /// for an asset-backed pack. That is enough for the case that occurred, and a
+  /// bundle seed is never written by the sync path anyway.
+  static Set<String> seedHashesExcept(String packId) {
+    final out = <String>{};
+    for (final p in all) {
+      if (p.id == packId) continue;
+      for (final f in LanguagePack.files) {
+        final seed = p.seedFor(f.name);
+        if (seed != null) out.add(PackMeta.hashOf(seed));
+      }
+    }
+    return out;
+  }
 
   /// A pack discovered on disk, with no Dart-side content of its own.
   ///

@@ -139,12 +139,21 @@ const topicSeedJsonl = '''
 /// Loads (seeding on first run) the topic pool from `<refsDir>/topics.jsonl`.
 /// Malformed lines are skipped.
 Future<List<RpTopic>> loadTopics(String refsDir,
-    {bool seedIfMissing = true}) async {
+    {bool seedIfMissing = true, String? seed}) async {
   try {
     final file = File('$refsDir/topics.jsonl');
-    if (!await file.exists() && seedIfMissing) {
+    // [seed] is the CALLING PACK's topics. Writing `topicSeedJsonl` — the
+    // Japanese const — into any other pack's folder put 45 Japanese questions
+    // in front of a Russian learner, and the userOwned rule then PROTECTED them,
+    // so the file had to be deleted by hand before the real one could land.
+    //
+    // A BLANK seed writes nothing at all rather than an empty file: an empty
+    // pool is a clear "No topics available" in the UI, while 45 topics in the
+    // wrong language is a lesson in the wrong language.
+    final text = (seed ?? topicSeedJsonl).trimLeft();
+    if (!await file.exists() && seedIfMissing && text.trim().isNotEmpty) {
       await file.parent.create(recursive: true);
-      await file.writeAsString(topicSeedJsonl.trimLeft());
+      await file.writeAsString(text);
     }
     if (!await file.exists()) return const [];
     final out = <RpTopic>[];
