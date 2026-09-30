@@ -146,7 +146,8 @@ const approvalToolPrompt = approvalPromptVariantB;
 /// that still degrade to a playable scenario.
 const createSettingToolPrompt = createSettingPromptVariantB;
 
-/// APPROVAL — variant E: default-to-no framing. The 1.2B model over-says
+/// APPROVAL — variant E: default-to-no framing. LFM2.5-1.2B (the model in
+/// use when this was measured; the app now runs gemma-4-E4B) over-says
 /// "yes" when it sees any roleplay/suggestion sentence; this biases it the
 /// other way by listing what counts as approval explicitly.
 const approvalPromptVariantE = '''

@@ -6,8 +6,14 @@
 /// turns, suggestion perspective, naturalness.
 ///
 /// Unlike the tool prompts (measured once), the initiator must hold up over
-/// MULTIPLE turns on a tiny 1.2B model — measured multi-turn by
-/// `tool/roleplay_qc.dart` (read the replies, not just the first one).
+/// MULTIPLE turns — measured multi-turn by `tool/roleplay_qc.dart` (read the
+/// replies, not just the first one).
+///
+/// The multi-turn rounds were run on LFM2.5-1.2B. The app now runs
+/// gemma-4-E4B-it-QUASAR-Q4_0, and `tool/roleplay_ru_check.dart` re-checks
+/// both shipped packs against it, because a number measured on one model says
+/// nothing about another — which is exactly the mistake of treating "it is a
+/// small model" as an explanation for a prompt that had not been run.
 library;
 
 /// Minimal shape of a roleplay scenario the initiator filler needs. Kept here

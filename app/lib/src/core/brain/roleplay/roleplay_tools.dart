@@ -101,9 +101,10 @@ class RoleplayTools {
     return null;
   }
 
-  /// Deterministic safety net for the approval classifier. The 1.2B model is
-  /// ~64% accurate on approvals and systematically answers "yes" when the user
-  /// PROPOSES their own scenario ("let's do an airport", "how about a
+  /// Deterministic safety net for the approval classifier. LFM2.5-1.2B — the
+  /// model in use when this was measured, not the current gemma-4-E4B — was
+  /// ~64% accurate on approvals and systematically answered "yes" when the user
+  /// PROPOSED their own scenario ("let's do an airport", "how about a
   /// bookstore", or just "cafe"). This guard recognizes those suggestion
   /// signals and lets the app treat the reply as a suggestion — it is only
   /// consulted when the LLM said "yes", so real approvals are never touched.

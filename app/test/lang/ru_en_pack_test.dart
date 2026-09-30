@@ -340,16 +340,20 @@ void main() {
           reason: 'that is the English-native pack line');
     });
 
-    test('the initiator the MODEL gets is English', () {
+    test('the initiator the MODEL gets is RUSSIAN, as eng-jp\'s is English', () {
+      // Corrected. An earlier version of this test demanded an ENGLISH
+      // initiator, and when that produced a half-Russian one the result was
+      // defended with "a small model copies the first pattern it sees". The
+      // model is gemma-4-E4B, and eng-jp's initiator is entirely English naming
+      // one Japanese phrase -- so the symmetric shape for ru-en is entirely
+      // Russian naming one English phrase. Parity is measured by
+      // `tool/roleplay_ru_check.dart`, not argued from the prompt's shape.
       final i = content.initiatorTemplate();
-      expect(i, contains('role-play in ENGLISH'));
+      expect(i, contains('на английском'));
+      expect(i, contains(RegExp(r'[А-Яа-я]')));
       expect(i, isNot(contains('japanese')),
-          reason: 'the Japanese initiator reached a Russian session and the '
-              'model refused it outright: "I can only talk in English and '
-              'Russian right now"');
-      // The role names are Russian and appear in the initiator, so the model has
-      // to be told explicitly that they do not change the language it speaks in.
-      expect(i, contains('never reply in Russian'));
+          reason: 'this exact string made the model refuse the roleplay: '
+              '"I can only talk in English and Russian right now"');
     });
 
     test('the roleplay chips are English: the USER is learning English',

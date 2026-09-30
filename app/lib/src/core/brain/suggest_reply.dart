@@ -1,7 +1,8 @@
 // LLM-B suggestion tool — produces the user's next line via a FLIPPED-ROLE
 // second LLM call (Phase 9 architecture).
 //
-// Problem the old world solved with JSON + a guard: a 1.2B cannot write two
+// Problem the old world solved with JSON + a guard: a small model (LFM2.5-1.2B
+// at the time; the app now runs gemma-4-E4B) cannot write two
 // different people's lines in ONE generation ("my reply" + "the user's next
 // line") — it anchors the suggestion on its own just-written serving line.
 //
