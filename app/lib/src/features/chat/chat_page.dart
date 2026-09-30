@@ -709,6 +709,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       return;
     }
     packs.select(pack);
+    packs.fallbackPackFor(pack);
     // A discovered pack has no seed text, so `ensure` must not be asked to seed
     // one; attach() only creates the folder and syncs what the pack actually has.
     await packs.attach(levelSeed: null);
@@ -926,7 +927,20 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       // The resolver is the ONE place language-specific files are read. It also
       // does the seeding and the migration bookkeeping, so this boot step stays
       // a sequence of named steps rather than a pile of file writes.
-      final packs = PackResolver(_referencesDir, pack: pack);
+      // A DISCOVERED pack falls back to the shipped one per file, so a
+      // half-written custom pack still produces a working conversation while
+      // the user fills it in. The shipped pack is also its levels fallback, and
+      // the skeleton predicate stops "TODO — not written yet" being sent to the
+      // model as a system prompt. Every fallback logs.
+      final packs = PackResolver(
+        _referencesDir,
+        pack: pack,
+        fallbackPack: pack.shipped ? null : LanguagePack.fallback,
+      );
+      if (!pack.shipped) {
+        // So a skeleton stub is never sent to the model as a system prompt.
+        packs.useSkeletonPredicate(PairRegistry.isSkeleton);
+      }
       await packs.attach(levelSeed: levelSeed);
       _packs = packs;
 

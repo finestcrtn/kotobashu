@@ -23,6 +23,12 @@ void main() {
         'lib/src/core/lang/pack_resolver.dart',
         'lib/src/core/lang/pack_store.dart',
         'lib/src/core/lang/language_pack.dart',
+        // The registry READS prompt files to decide whether a pack is finished,
+        // and writes the skeleton into a new one. It never supplies a prompt to
+        // the model -- that is the resolver's job and only the resolver's. Its
+        // completeness check is pinned in test/lang/custom_pack_test.dart, so
+        // allowing it here cannot quietly become a second prompt path.
+        'lib/src/core/lang/pair_registry.dart',
       };
       final offenders = <String>[];
       for (final f in _dartFilesIn('lib')) {

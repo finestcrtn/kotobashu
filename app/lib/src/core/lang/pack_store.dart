@@ -269,21 +269,33 @@ class PackStore {
       folderExists(packId) ? dirFor(packId) : null;
 
   /// Reads one file from a pack folder, falling back to [seed] when the folder
-  /// or the file is missing.
+  /// or the file is missing — or when the file is still the `TODO` skeleton.
   ///
-  /// The fallback is what makes a half-written community pack usable: the app
-  /// runs, and every missing file says so in the log rather than throwing.
+  /// The skeleton check is what stops a freshly created custom pack from
+  /// sending "TODO — this file has not been written yet" to the model as a
+  /// system prompt. A skeleton file is PRESENT, so a presence check alone would
+  /// happily use it, and the result would be a model that has been told its
+  /// entire personality is a placeholder.
+  ///
+  /// [isSkeleton] is injected rather than imported so this class does not depend
+  /// on the registry that also depends on it.
   Future<String> readOrSeed(
     String packId,
     String file,
-    String Function() seed,
-  ) async {
+    String Function() seed, {
+    bool Function(String content)? isSkeleton,
+  }) async {
     final f = File(p.join(dirFor(packId), file));
     try {
       if (await f.exists()) {
         final s = await f.readAsString();
-        if (s.trim().isNotEmpty) return s;
-        DebugLog.log('LANGPACK', '$packId/$file is empty — using shipped');
+        if (s.trim().isNotEmpty) {
+          if (isSkeleton == null || !isSkeleton(s)) return s;
+          DebugLog.log('LANGPACK', '$packId/$file is still a TODO skeleton — '
+              'not using it');
+        } else {
+          DebugLog.log('LANGPACK', '$packId/$file is empty — using shipped');
+        }
         return seed();
       }
     } catch (e) {

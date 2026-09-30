@@ -168,34 +168,51 @@ void main() {
   });
 
   group('creating a custom pack', () {
-    test('creates the folder EMPTY, with a README', () async {
+    test('creates a skeleton with every file present and marked TODO', () async {
+      // Stage 7. The plan's design, and the better one: the user can see what to
+      // write instead of staring at a blank folder, and the list of what is
+      // unfinished is derivable from the files rather than from absence.
       final pack = await reg().createCustom(target: 'ru', native: 'en');
       expect(pack, isNotNull);
       expect(pack!.id, 'ru-en');
       expect(pack.shipped, isFalse);
       final dir = Directory('${tmp.path}/ru-en');
-      expect(dir.existsSync(), isTrue);
-      // EMPTY is the point. Seeding Japanese prompts into a Russian folder would
-      // produce a pack that is installed and behaves as Japanese.
-      final files = dir.listSync().whereType<File>().map((f) => f.uri.pathSegments.last).toList();
-      expect(files, ['README.md']);
-      final readme = await File('${dir.path}/README.md').readAsString();
-      expect(readme, contains('master.md'));
-      expect(readme, contains('correct.md'));
-      // Two fragments, not one sentence: the README is hard-wrapped for
-      // readability, so a phrase that straddles a newline is not in the file
-      // even though it reads as present. Matching the full sentence "passes"
-      // only for a reader who has not looked.
-      expect(readme, contains('will not let you'));
-      expect(readme, contains('select this pack'));
-      expect(readme, contains('Do not copy'));
+      final files = dir
+          .listSync()
+          .whereType<File>()
+          .map((f) => f.uri.pathSegments.last)
+          .toList()
+        ..sort();
+      expect(files, hasLength(8));
+      expect(files, containsAll(['master.md', 'suggest.md', 'translate.md',
+        'correct.md', 'levels.json', 'topics.jsonl', 'scenarios.jsonl',
+        'meta.json']));
+      for (final f in files.where((f) => f != 'meta.json')) {
+        expect(PairRegistry.isSkeleton(File('${dir.path}/$f').readAsStringSync()),
+            isTrue, reason: '$f should be a TODO stub');
+      }
+      expect(File('${dir.path}/meta.json').readAsStringSync(),
+          contains('"ready": false'));
     });
 
-    test('the new pack is immediately offered, as INCOMPLETE', () async {
+    test('NO Japanese prompt text is copied in', () async {
+      // The obvious shortcut, and the one that produces a pack which is
+      // installed, complete by every check, and behaves as Japanese.
+      await reg().createCustom(target: 'ru', native: 'en');
+      for (final e in Directory('${tmp.path}/ru-en').listSync()) {
+        if (e is! File) continue;
+        final s = e.readAsStringSync();
+        expect(s, isNot(contains('NEVER add romaji')), reason: e.path);
+        expect(s, isNot(contains('bilingual friend')), reason: e.path);
+      }
+    });
+
+    test('the new pack is immediately offered, as unfinished', () async {
       await reg().createCustom(target: 'ru', native: 'en');
       final ru = (await reg().discover()).firstWhere((a) => a.id == 'ru-en');
       expect(ru.isComplete, isFalse,
-          reason: 'an empty folder must not look finished');
+          reason: 'a folder of placeholders must not look finished');
+      expect(ru.missing, hasLength(4));
     });
 
     test('refuses a pair it cannot run', () async {
@@ -204,10 +221,17 @@ void main() {
       expect(Directory('${tmp.path}/klingon-en').existsSync(), isFalse);
     });
 
-    test('creating twice is harmless', () async {
+    test('creating twice does not reset work in progress', () async {
+      // "Add a custom pair…" is a button a user may press twice, and a pack is
+      // somewhere they come back to. Resetting it would be unforgivable.
       await reg().createCustom(target: 'ru', native: 'en');
+      final f = File('${tmp.path}/ru-en/master.md');
+      await f.writeAsString('МОЙ ТЕКСТ');
       await reg().createCustom(target: 'ru', native: 'en');
-      expect(Directory('${tmp.path}/ru-en').existsSync(), isTrue);
+      expect(f.readAsStringSync(), 'МОЙ ТЕКСТ');
+      // And meta.json is not reset either.
+      expect(File('${tmp.path}/ru-en/meta.json').readAsStringSync(),
+          contains('"ready": false'));
     });
   });
 
@@ -294,7 +318,7 @@ void main() {
           ],
           currentId: 'eng-jp',
           onSelected: (_) => selected++,
-          onCreateCustom: (_, __) async => null,
+          onCreateCustom: (_, _) async => null,
         ),
       ));
       await tester.pumpAndSettle();
@@ -322,7 +346,7 @@ void main() {
           pairs: [shipped()],
           currentId: 'eng-jp',
           onSelected: (_) => selected++,
-          onCreateCustom: (_, __) async => null,
+          onCreateCustom: (_, _) async => null,
         ),
       ));
       await tester.pumpAndSettle();
@@ -345,7 +369,7 @@ void main() {
           ],
           currentId: 'eng-jp',
           onSelected: (_) {},
-          onCreateCustom: (_, __) async => null,
+          onCreateCustom: (_, _) async => null,
         ),
       ));
       await tester.pumpAndSettle();
@@ -367,7 +391,7 @@ void main() {
           ],
           currentId: 'eng-jp',
           onSelected: (_) {},
-          onCreateCustom: (_, __) async => null,
+          onCreateCustom: (_, _) async => null,
         ),
       ));
       await tester.pumpAndSettle();

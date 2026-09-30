@@ -35,18 +35,17 @@ class AvailablePair {
   /// folder.
   final bool shipped;
 
-  /// Whether this pack may be selected.
+  /// Whether every required file has been written.
   ///
-  /// This is checked in the picker BEFORE the row is tappable, not after a
-  /// failure. An incomplete pack that can be selected is a pack that will
-  /// silently answer in the wrong language, which is the single worst outcome
-  /// this whole phase exists to prevent.
+  /// NOT "may be selected" — an unfinished pack IS selectable, because the app
+  /// falls back to the shipped pack per file and therefore still produces a
+  /// working conversation, which is the point of the skeleton. What the flag
+  /// drives is the WARNING, and the confirmation before switching.
   bool get isComplete => missing.isEmpty;
 
-  /// Short reason, for the disabled row.
-  String get blockedReason => isComplete
-      ? ''
-      : 'Needs ${missing.join(', ')}';
+  /// What the row shows under the title, and what the confirmation names.
+  String get blockedReason =>
+      isComplete ? '' : 'Still TODO: ${missing.join(', ')}';
 
   String get id => pack.id;
   String get title => pack.title;
@@ -112,31 +111,39 @@ class PairRegistry {
     return out;
   }
 
-  /// The prompts a pack needs and does not have.
+  /// The prompts a pack has not had written yet.
   ///
-  /// Always empty for a SHIPPED pack. Its prompts are Dart consts, so a missing
+  /// A file counts as missing when it is ABSENT, EMPTY, or still the skeleton
+  /// `TODO` stub. Presence alone would say a freshly created pack is finished,
+  /// which it emphatically is not — the stub exists precisely so the user can
+  /// see what to write.
+  ///
+  /// Always empty for a SHIPPED pack. Its prompts are Dart consts, so a stale
   /// folder file is a cache miss that gets re-seeded, not a broken pack.
-  /// Blocking a shipped pack for a missing file would make the one pair that
-  /// always works the one pair that can be unselectable.
   Future<List<String>> _missingFor(String dir, LanguagePack pack) async {
     if (pack.shipped) return const [];
     final missing = <String>[];
     for (final role in ['master', 'suggest', 'translate', 'correct']) {
       final file = LanguagePack.promptFileOf[role]!;
-      if (await _hasContent('$dir/$file')) continue;
+      if (await _isWritten('$dir/$file')) continue;
       missing.add(file);
     }
     return missing;
   }
 
-  /// Non-empty AND, for a shipped pack, matching what it ships. A shipped pack's
-  /// folder can be a stale copy, but a shipped pack is never blocked by that:
-  /// its content lives in Dart and the folder is only a cache.
-  Future<bool> _hasContent(String path) async {
+  /// Whether [path] holds something the user actually wrote.
+  ///
+  /// Empty counts as unwritten. The skeleton predicate alone would say an empty
+  /// file is fine, because it has no sentinel in it — which is exactly backwards:
+  /// a pack is finished when its files have content, and `isSkeleton` is only
+  /// there to catch the one case where a file HAS content and is still a stub.
+  Future<bool> _isWritten(String path) async {
     try {
       final f = File(path);
       if (!await f.exists()) return false;
-      return (await f.readAsString()).trim().isNotEmpty;
+      final s = await f.readAsString();
+      if (s.trim().isEmpty) return false;
+      return !isSkeleton(s);
     } catch (e) {
       DebugLog.log('LANGPACK', 'could not read $path: $e');
       return false;
@@ -170,13 +177,19 @@ class PairRegistry {
   static List<String> candidateNatives() =>
       LanguagePair.supportedLanguages.toList(growable: false);
 
-  /// Creates the folder for a new pack and writes a README explaining exactly
-  /// what goes in it.
+  /// Creates the folder for a new pack: every file present but marked `TODO`,
+  /// plus a `meta.json` with `ready: false`.
   ///
-  /// The folder is created EMPTY on purpose. Seeding a ru→en pack from the
-  /// shipped Japanese prompts would produce a Russian pack whose entire
-  /// personality is "You are NOT an AI… NEVER add romaji", which is worse than
-  /// no pack: it looks installed and behaves as Japanese.
+  /// Every file PRESENT and marked TODO, rather than an empty folder, is the
+  /// plan's design and it is the better one: the user gets a skeleton that names
+  /// what each file is FOR, so they are not staring at a blank folder wondering
+  /// what `suggest.md` wants, and the list of what is still unfinished is
+  /// derivable from the files themselves rather than from absence.
+  ///
+  /// What is deliberately NOT done is copying the `eng-jp` prompts in. That is
+  /// the obvious shortcut and it produces a pack that is installed, complete by
+  /// every check, and behaving as Japanese — the worst outcome in this whole
+  /// phase, because nothing anywhere reports a problem.
   ///
   /// Returns the created pack, or null when the pair is not one the app can run.
   Future<LanguagePack?> createCustom({
@@ -190,49 +203,91 @@ class PairRegistry {
     final pack = LanguagePack.discovered(target: target, native: native);
     final dir = Directory(_store(refsDir).dirFor(pack.id));
     await dir.create(recursive: true);
-    await File(p.join(dir.path, 'README.md')).writeAsString(_readme(pack));
-    DebugLog.log('LANGPACK', 'created empty pack folder ${dir.path}');
+
+    // Never overwrite a file the user has already written: creating a second
+    // pair is how people come back to a half-finished one, and silently
+    // resetting it would be the single most annoying thing this feature could
+    // do. `createCustom` is called on "Add a custom pair…", which a user may
+    // well press twice.
+    for (final e in skeletonFiles(pack).entries) {
+      final f = File(p.join(dir.path, e.key));
+      if (await f.exists()) continue;
+      await f.writeAsString(e.value);
+    }
+    final meta = File(p.join(dir.path, PackMeta.metaFileName));
+    if (!await meta.exists()) {
+      await meta.writeAsString('{\n  "ready": false\n}\n');
+    }
+    DebugLog.log('LANGPACK', 'created skeleton pack at ${dir.path}');
     return pack;
   }
 
-  /// The instructions written into a new pack folder.
+  /// The sentinel that marks a file as unwritten.
   ///
-  /// Says what each file is FOR, not just what to call it. A user who copies
-  /// the Japanese pack and edits the target language name has produced a pack
-  /// that instructs the model to roleplay a Japanese person, and the file list
-  /// alone would not have warned them.
-  static String _readme(LanguagePack pack) => '''
-# ${pack.title}
+  /// Deliberately a WHOLE LINE and deliberately verbose. A bare "TODO" cannot be
+  /// told apart from a user's own note, and the whole job of this marker is to
+  /// stop "not written yet" being sent to the model as a system prompt — so it
+  /// has to be something a user replacing the file will certainly delete, and
+  /// something a user writing a real prompt will certainly not type.
+  static const String todoSentinel =
+      'TODO: this file has not been written yet.';
 
-A Kotoba language pack. This folder is the whole pair: prompts, level rules,
-topics and scenarios. Editing a file here changes what the model does, with no
-rebuild.
+  /// The skeleton a new pack starts from, keyed by filename.
+  ///
+  /// Each file states what it is FOR, so the folder is self-describing: someone
+  /// who opens it months later, or shares it with someone else, can tell what is
+  /// still unwritten without consulting the app.
+  static Map<String, String> skeletonFiles(LanguagePack pack) {
+    String stub(String what) => '$todoSentinel\n'
+        '\n'
+        'The app falls back to the built-in English -> Japanese text for this\n'
+        'file until this marker is gone, so anything written above it is\n'
+        'ignored. Replace the whole file.\n'
+        '\n'
+        'What goes here:\n'
+        '$what\n';
+    return {
+      'master.md': stub(
+          '\n'
+          '  The system prompt: who the character is, the reply format, and\n'
+          '  every rule about the language. This file matters more than the\n'
+          '  other three -- without it the model is nobody in particular, and\n'
+          '  no reply will have a shape.'),
+      'suggest.md': stub(
+          '\n'
+          '  Used only for the suggested-replies chips. Never sent in a normal\n'
+          '  reply, so it matters much less than master.md.'),
+      'translate.md': stub(
+          '\n'
+          '  Used only for the translate button on a bubble. Must contain {msg},\n'
+          '  which is replaced by the message being translated.'),
+      'correct.md': stub(
+          '\n'
+          '  The proofreader behind the correction tick. Explains EVERY mistake,\n'
+          '  adds no transliteration, and never "corrects" punctuation. Must\n'
+          '  contain {msg}.'),
+      'levels.json': stub(
+          '\n'
+          '  JSON: {"levels":[{"level":1,"name":"...","text":"..."}, ...]}. The\n'
+          '  text is injected wherever {level} appears in master.md, so without\n'
+          '  this file no level is ever applied.'),
+      'topics.jsonl': stub('\n  One JSON topic per line, for the topic pool.'),
+      'scenarios.jsonl': stub(
+          '\n  One JSON scenario per line, for roleplay.'),
+    };
+  }
 
-Put these four files in this folder:
-
-| File | What it is |
-| --- | --- |
-| \`master.md\` | The system prompt. The character's personality, the reply format, and every rule about the language. This is the file that matters most. |
-| \`suggest.md\` | Used only for the suggested-replies chips. |
-| \`translate.md\` | Used only for the translate button on a bubble. |
-| \`correct.md\` | The proofreader behind the correction tick. |
-
-Optional:
-
-| File | What it is |
-| --- | --- |
-| \`levels.json\` | One block per level, injected where \`{level}\` appears in \`master.md\`. |
-| \`topics.jsonl\` | One JSON topic per line, for the topic pool. |
-| \`scenarios.jsonl\` | One JSON scenario per line, for roleplay. |
-
-Until all four prompt files exist and are non-empty, Kotoba will not let you
-select this pack — a half-finished pack would answer in the wrong language with
-no error anywhere.
-
-**Do not copy the \`eng-jp\` folder and translate the words.** Those prompts
-describe a specific character with specific rules, and most of them are rules
-about Japanese. Start from scratch, or adapt one rule at a time and test.
-''';
+  /// Whether [content] is still an unwritten skeleton file.
+  ///
+  /// Sentinel-based, and that is the whole design. An earlier version tried to
+  /// tell by "does this look like a stub" and got it wrong in both directions:
+  /// it read the stub's own explanation as user writing, and it would have
+  /// flagged a finished prompt that happened to mention TODO in a comment.
+  ///
+  /// One consequence worth stating: a user who APPENDS real text below the
+  /// marker still has a stub, and the app keeps falling back for that file.
+  /// That is the safe direction -- half a system prompt is not a system prompt.
+  static bool isSkeleton(String content) => content.contains(todoSentinel);
 
   /// Validates a pack id for storage in config.json.
   ///

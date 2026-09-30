@@ -49,14 +49,48 @@ class PairPickerPage extends StatefulWidget {
 class _PairPickerPageState extends State<PairPickerPage> {
   late String _current = widget.currentId;
 
-  void _select(AvailablePair a) {
-    // Guarded here as well as by the disabled row. The row is the affordance;
-    // this is the invariant, and a disabled widget is not a guarantee.
-    if (!a.isComplete) return;
+  Future<void> _select(AvailablePair a) async {
     if (a.id == _current) return;
+    // An UNFINISHED pack is selectable — the app falls back to the shipped pack
+    // per file, so it still produces a working conversation, which is what the
+    // plan asked for. But those replies will partly follow another language's
+    // rules, so the user is told which files, and by name, before it happens.
+    //
+    // The alternative — refusing outright — makes the fallback code unreachable
+    // and turns "create a pack, start filling it in" into "create a pack, hit a
+    // wall, restart from scratch later". The trade is real either way; this one
+    // at least tells the user which way it went.
+    if (!a.isComplete) {
+      final ok = await _confirmUnfinished(a);
+      if (ok != true || !mounted) return;
+    }
     setState(() => _current = a.id);
     widget.onSelected(a.pack);
   }
+
+  Future<bool?> _confirmUnfinished(AvailablePair a) => showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('${a.title} is not finished'),
+          content: Text(
+            'These files are still the TODO placeholders:\n\n'
+            '${a.missing.map((m) => '  • $m').join('\n')}\n\n'
+            'Replies will use the built-in English → Japanese rules for those '
+            'parts until you write them. The app logs every such fallback.',
+            style: const TextStyle(fontSize: 13),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Use it anyway'),
+            ),
+          ],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -87,10 +121,10 @@ class _PairPickerPageState extends State<PairPickerPage> {
     final selected = a.id == _current;
     final warn = a.isComplete ? null : Colors.amber.shade800;
     return ListTile(
-      // The whole affordance is disabled, not just greyed: a tappable row that
-      // refuses to do anything looks broken, while a visibly non-tappable row
-      // with a reason reads as a state.
-      enabled: a.isComplete,
+      // Tappable even when unfinished: the app falls back per file, so the pair
+      // genuinely works, and _select asks for confirmation first. Disabling it
+      // would make the per-file fallback unreachable and leave a user who has
+      // started writing four prompts with no way to try their work.
       onTap: () => _select(a),
       leading: Icon(
         selected
@@ -118,7 +152,8 @@ class _PairPickerPageState extends State<PairPickerPage> {
                   style: TextStyle(fontSize: 11, color: cs.outline))
               : null)
           : Tooltip(
-              message: 'Not selectable until these exist',
+              // The warning is about CONTENT, not about being unable to select.
+              message: 'Still unfinished — will fall back per file',
               child: Icon(Icons.warning_amber_rounded, size: 18, color: warn),
             ),
     );

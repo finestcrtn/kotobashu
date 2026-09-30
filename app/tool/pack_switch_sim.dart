@@ -52,16 +52,38 @@ Future<void> main(List<String> argv) async {
   stdout.writeln('  levels        ${(await ja.levels()).map((l) => l.name).join(", ")}');
   stdout.writeln('');
 
-  // --- the user creates a ru pack and writes its four prompts ---
+  // --- the user creates a ru pack ---
   final created = await registry.createCustom(target: 'ru', native: 'en');
-  stdout.writeln('CUSTOM PACK CREATED (folder is empty on purpose)');
-  final beforeFiles = (await registry.discover())
-      .firstWhere((a) => a.id == 'ru-en');
-  stdout.writeln('  ${created!.id} complete=${beforeFiles.isComplete} '
-      'missing=${beforeFiles.missing.length}');
-  stdout.writeln('  -> not selectable yet, as intended');
+  if (created == null) throw StateError('createCustom refused ru-en');
+  stdout.writeln('CUSTOM PACK CREATED (skeleton, every file a TODO stub)');
+  final skeleton = Directory('${refs}/ru-en').listSync().whereType<File>()
+      .map((f) => f.uri.pathSegments.last).toList()..sort();
+  stdout.writeln('  files: ${skeleton.join(", ")}');
+  final stub = PairRegistry.isSkeleton(
+      File('${refs}/ru-en/master.md').readAsStringSync());
+  stdout.writeln('  master.md is a stub: $stub');
+  stdout.writeln('  has Japanese prompt text: '
+      '${File('${refs}/ru-en/master.md').readAsStringSync().contains("NEVER add romaji")}');
+  var ruEntry = (await PairRegistry(refs).discover()).firstWhere((a) => a.id == 'ru-en');
+  stdout.writeln('  unfinished: ${!ruEntry.isComplete}, still TODO: '
+      '${ruEntry.missing.join(", ")}');
   stdout.writeln('');
 
+  // --- used as-is, before a single file is written ---
+  final halfDone = PackResolver(
+    refs,
+    pack: PairRegistry.resolve('ru-en'),
+    fallbackPack: LanguagePack.fallback,
+  )..useSkeletonPredicate(PairRegistry.isSkeleton);
+  await halfDone.attach(levelSeed: null);
+  stdout.writeln('SELECTED WITH NOTHING WRITTEN');
+  stdout.writeln('  master.md is the stub text: '
+      '${(await halfDone.prompt('master')).startsWith("TODO")}');
+  stdout.writeln('  -> the app falls back to eng-jp, so it still works');
+  stdout.writeln('  roles falling back: ${(await halfDone.fallingBackRoles()).join(", ")}');
+  stdout.writeln('');
+
+  // --- the user creates a ru pack and writes its four prompts ---
   for (final e in _ru.entries) {
     await File('$refs/ru-en/${e.key}').writeAsString(e.value);
   }
@@ -70,7 +92,7 @@ Future<void> main(List<String> argv) async {
       .firstWhere((a) => a.id == 'ru-en');
   stdout.writeln('AFTER WRITING THE FOUR PROMPTS');
   stdout.writeln('  ${afterFiles.id} complete=${afterFiles.isComplete} '
-      'missing=${afterFiles.missing.length}');
+      'still TODO: ${afterFiles.missing.length}');
   stdout.writeln('');
 
   // --- the next launch, with the pair stored in config ---
@@ -100,25 +122,33 @@ Future<void> main(List<String> argv) async {
   stdout.writeln('');
 
   // --- the failure this whole phase exists to prevent ---
-  final broken = Directory('${refs}/de-en')..createSync(recursive: true);
-  await File('${broken.path}/master.md').writeAsString('Du bist...');
+  await registry.createCustom(target: 'de', native: 'en');
+  await File('${refs}/de-en/master.md').writeAsString('Du bist...');
   final de = (await registry.discover()).firstWhere((a) => a.id == 'de-en');
-  final deResolver = PackResolver(refs, pack: PairRegistry.resolve('de-en'));
+  final deResolver = PackResolver(
+    refs,
+    pack: PairRegistry.resolve('de-en'),
+    fallbackPack: LanguagePack.fallback,
+  )..useSkeletonPredicate(PairRegistry.isSkeleton);
   await deResolver.attach(levelSeed: null);
-  stdout.writeln('AN INCOMPLETE PACK, IF IT WERE EVER SELECTED');
-  stdout.writeln('  picker says selectable: ${de.isComplete} '
-      '(missing ${de.missing.join(", ")})');
-  stdout.writeln('  master.md (present) -> "${await deResolver.prompt('master')}"');
-  stdout.writeln('  correct.md (absent) -> '
-      '"${await deResolver.prompt('correct')}"  (${(await deResolver.prompt('correct')).length} chars)');
-  stdout.writeln('  levels      (absent) -> ${(await deResolver.levels()).length} levels');
+  stdout.writeln('A PARTLY-WRITTEN PACK (master.md done, the rest stubs)');
+  stdout.writeln('  picker shows: complete=${de.isComplete} '
+      '(still TODO: ${de.missing.join(", ")}) — selectable, after confirming');
+  stdout.writeln('  master.md  (written) -> "${await deResolver.prompt('master')}"');
+  final deCorrect = await deResolver.prompt('correct');
+  stdout.writeln('  correct.md (stub)    -> '
+      '${deCorrect.isEmpty ? "EMPTY" : "the eng-jp text"} '
+      '(${deCorrect.length} chars, ja proofreader: '
+      '${deCorrect.contains("strict Japanese proofreader")})');
+  stdout.writeln('  levels     (stub)    -> ${(await deResolver.levels()).length} levels '
+      '(from the eng-jp folder)');
+  stdout.writeln('  roles still falling back: '
+      '${(await deResolver.fallingBackRoles()).join(", ")}');
   stdout.writeln('');
-  stdout.writeln('  The absent files yield EMPTY, never the Japanese text. That');
-  stdout.writeln('  matters: a pack that silently inherited the Japanese prompts');
-  stdout.writeln('  would be a German session with a Japanese personality and no');
-  stdout.writeln('  way to tell from the outside. An empty prompt is a loud,');
-  stdout.writeln('  obviously-wrong state instead — and the picker is what stops');
-  stdout.writeln('  the user reaching it.');
+  stdout.writeln('  A stub is never sent to the model: it falls back to the shipped');
+  stdout.writeln('  text, and every fallback is logged. The cost of that is a partly-');
+  stdout.writeln('  German session following Japanese rules, which is why the picker');
+  stdout.writeln('  names the unfinished files on the row and asks before switching.');
   stdout.writeln('');
 
   await root.delete(recursive: true);
