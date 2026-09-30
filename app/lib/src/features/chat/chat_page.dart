@@ -383,6 +383,24 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       _configuredPackId = cfg?[kConfigPackId] is String
           ? cfg![kConfigPackId] as String
           : null;
+      // A pack and its pair must agree: the pack decides which prompts load and
+      // the pair decides which language STT expects. A config where they
+      // disagree gives Japanese prompts with a Russian speech recogniser, and
+      // nothing anywhere says so.
+      //
+      // Such a config was WRITTEN by the pair-switch bug where the new pair was
+      // saved with the previous pack's id, so it is not hypothetical — it is what
+      // that bug leaves behind on disk.
+      //
+      // The PAIR wins, because it is the user's actual selection and STT has
+      // already been handed it, three lines above. Trusting the stale id instead
+      // would silently undo the switch the user made and re-create the exact
+      // confusion this file documents. `resolveConfigPackId` is where the rule
+      // lives so it can be tested without a widget.
+      _configuredPackId = resolveConfigPackId(
+        configuredId: _configuredPackId,
+        pair: pair,
+      );
       DebugLog.log('LANG', 'configured pair ${pair.target}-${pair.native_} '
           'pack=${_configuredPackId ?? "(not set)"}');
     } catch (e) {
