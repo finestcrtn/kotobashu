@@ -610,6 +610,11 @@ class SpeechService {
   /// Ceiling on any single audio-backend call inside the playback pump.
   static const int _playStartTimeoutMs = 8000;
 
+  /// Silence prepended to every segment so the audio sink has time to open
+  /// before the first word starts. See [_flushBuffer] for why this is needed and
+  /// why the cost is silence rather than speech.
+  static const int leadInMs = 300;
+
   /// A reply with no audible progress for this long is declared dead.
   ///
   /// 15 seconds against a measured worst case of ~3.4s per segment, so a slow
@@ -1116,6 +1121,22 @@ class SpeechService {
     }
   }
 
+  /// The player's own idea of how far through the current file it is, in ms.
+  ///
+  /// Never throws: a player that cannot answer is reporting zero, and the
+  /// callers already treat an unknown position as "keep waiting", which is the
+  /// safe direction.
+  Future<int> _pollPosition(AudioPlayer player) async {
+    try {
+      final p = await player
+          .getCurrentPosition()
+          .timeout(const Duration(milliseconds: 500));
+      return p?.inMilliseconds ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   /// Plays one segment to the end, and reports whether the reply should continue.
   ///
   /// Returns false only if playback could not be started at all, which abandons
@@ -1134,6 +1155,21 @@ class SpeechService {
       _droppedSegments++;
       _droppedMs += seg.durationMs;
       return false;
+    }
+
+    // How much of the file is already gone by the time the sink is actually
+    // running. This is the number the lead-in is sized against, and it has never
+    // been measured before -- every theory about the missing first word was a
+    // guess because nothing here reported the player's own view of time.
+    //
+    // `play()` returning says only that the pipeline was told to play. If the
+    // position is already at 200ms when we first look, 200ms of audio was
+    // consumed before anything reached the speakers.
+    final posAtStart = await _pollPosition(player);
+    if (posAtStart > 20) {
+      DebugLog.log('TTS-LEAD', 'segment #${seg.order}: the player had already '
+          'consumed ${posAtStart}ms when play() returned '
+          '(lead-in is ${leadInMs}ms)');
     }
 
     // Wait for the audio to finish, with a hard ceiling. The segment's own
@@ -1219,8 +1255,35 @@ class SpeechService {
       DebugLog.log('TTS-THROW', 'trailing trim failed on segment $index '
           '($total samples): $e -- playing it untrimmed rather than losing it');
     }
+    // Lead-in silence.
+    //
+    // The file is provably complete -- the speaker button replays the same bytes
+    // and the first word is there -- so what is missing is consumed by the time
+    // the audio becomes audible. The cause is in audioplayers_linux: every
+    // `play()` does `SetPosition(0); Resume();` while the plugin's source-setup
+    // handler tears the pipeline to GST_STATE_NULL and rebuilds it for the new
+    // URI. The sink is renegotiated on every segment, decoding starts
+    // immediately, and the head of the file is spent before anything is heard.
+    // Turning the volume up on a TV that is already showing the programme.
+    //
+    // The fix is to make that cost land on silence instead of speech. The amount
+    // is generous on purpose: too much is a barely perceptible pause, too little
+    // is the bug again, and the real figure is measured by TTS-LEAD below rather
+    // than guessed.
+    final lead = _sampleRate * leadInMs ~/ 1000;
+    if (lead > 0) {
+      final padded = Uint8List(pcm.length + lead * 4);
+      // Uint8List is zero-filled, so the head is silence by construction.
+      padded.setRange(lead * 4, padded.length, pcm);
+      pcm = padded;
+    }
     final sampleCount = pcm.length ~/ 4;
     final durMs = (sampleCount * 1000 / _sampleRate).round();
+    if (index == 0) {
+      DebugLog.log('TTS-LEAD', 'reply opens with ${leadInMs}ms of silence so '
+          'the audio sink can come up before the first word; speech starts at '
+          '${lead}ms');
+    }
     if (durMs <= 0) {
       DebugLog.log('TTS-SILENT', 'segment $index was $total samples of '
           'silence, all trimmed away; skipping it');
