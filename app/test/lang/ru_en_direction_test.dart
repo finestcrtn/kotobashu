@@ -265,34 +265,39 @@ void main() {
   });
 
   group('the roleplay initiator mirrors eng-jp exactly', () {
-    // My earlier premise here was wrong and is corrected: I asserted the
-    // initiator must be English, and then defended a half-translated English
-    // initiator with "a small model will copy the pattern it sees first". The
-    // model is gemma-4-E4B, not 1.2B, and eng-jp's initiator is entirely English
-    // with the single word "japanese" in it. So the symmetric shape for ru-en is
-    // entirely RUSSIAN with the single phrase "на английском" in it — and the
-    // parity is measured by `tool/roleplay_ru_check.dart`, not argued.
-    test('it is RUSSIAN, like eng-jp is English', () {
+    // The premise here went wrong twice before it was right. It first demanded
+    // an ENGLISH initiator; when that produced a half-Russian one, the result
+    // was defended with "a small model copies the pattern it sees first", and
+    // then the whole thing was rewritten in Russian. None of that was the rule.
+    //
+    // The rule is one line: we talk to the MODEL in English, always, because
+    // English is what it understands best — and the instruction NAMES the other
+    // language. eng-jp's is English naming "japanese"; ru-en's is English naming
+    // "english". The scenario values that land inside it are Russian because
+    // they are DATA, and data follows the pair.
+    //
+    // The full table is `test/lang/pack_language_roles_test.dart`. Parity is
+    // measured by `tool/roleplay_ru_check.dart`, not argued from the prompt.
+    test('it is ENGLISH, like eng-jp\'s', () {
       final i = content.initiatorTemplate();
-      expect(_ru.hasMatch(i), isTrue,
-          reason: 'the hidden instruction is in the language of the user, '
-              'exactly as eng-jp writes its hidden instruction in English');
+      expect(_latinWords.hasMatch(i), isTrue,
+          reason: 'the instruction is addressed to the model, in English');
     });
 
-    test('and it contains no English, unlike the version it replaced', () {
-      // The placeholders are substituted before the model sees anything, so
-      // they are stripped first -- their names are the only Latin in the string.
-      // Replaced with a non-letter, so the sentinel cannot itself trip the
-      // Latin test, which it did once before this was noticed.
-      final i = content.initiatorTemplate().replaceAll(
+    test('and its prose contains no Russian, once the slots are removed', () {
+      // Only the DATA slots may hold Russian. Replaced with a non-letter, so the
+      // sentinel cannot itself trip the Cyrillic test — which it did once.
+      final bare = content.initiatorTemplate().replaceAll(
           RegExp(r'\{[a-z_]+\}'), '□');
-      expect(_latinWords.hasMatch(i), isFalse,
-          reason: 'mixing two languages inside one instruction is the shape '
-              'eng-jp does not use and should not have been invented here');
+      expect(_ru.hasMatch(bare), isFalse,
+          reason: 'Russian may arrive as scenario data, never as instruction');
     });
 
-    test('and names the target language once, as eng-jp names "japanese"', () {
-      expect(content.initiatorTemplate(), contains('на английском'));
+    test('and it names the TARGET language, as eng-jp names "japanese"', () {
+      expect(content.initiatorTemplate(), contains('roleplay in english'));
+      expect(content.initiatorTemplate(),
+          isNot(contains('in russian')),
+          reason: 'the model must speak the language being LEARNED');
       expect(LanguagePack.engJp.activeInitiator, contains('in japanese'));
     });
 
@@ -302,24 +307,24 @@ void main() {
       expect(_ru.hasMatch(i), isFalse);
     });
 
-    test('it fills in from a Russian scenario', () {
+    test('it fills in from a Russian scenario without losing its English', () {
       final filled =
           initiatorFor(content, 'виза', 'сотрудник консульства', 'заявитель');
       expect(filled, contains('виза'));
-      expect(filled, contains('на английском'));
+      expect(filled, isNot(contains('рольплей')));
+      expect(filled, contains('roleplay in english'));
       expect(filled, isNot(contains('{setting}')));
     });
 
-    test('no substituted role name is put into an oblique Russian case', () {
-      // "Отвечай ТОЛЬКО за {llm_role}" would need the instrumental, and a
-      // template cannot inflect a value it did not write: "за сотрудник
-      // консульства" is not Russian. The rule therefore says "the other
-      // character", and the roles appear exactly once each, in nominative.
+    test('and the role name goes in verbatim, with nothing to inflect', () {
+      // A Russian version of this sentence would need the instrumental and
+      // produce "за сотрудник консульства", which is not Russian — a template
+      // cannot inflect a value it did not write. English has no such problem,
+      // which is one more reason the instruction is English.
       final i = content.initiatorTemplate();
-      expect(RegExp(r'\{llm_role\}').allMatches(i).length, 1);
+      expect(RegExp(r'\{llm_role\}').allMatches(i).length, 2,
+          reason: 'once to cast, once in the rule itself, as eng-jp does');
       expect(RegExp(r'\{user_role\}').allMatches(i).length, 1);
-      expect(i, contains('ты — {llm_role}, я — {user_role}'),
-          reason: 'nominative is the only case a template can rely on');
     });
   });
 
@@ -339,7 +344,7 @@ void main() {
       expect(c.content, isNull, reason: 'null falls back to the ja consts');
       c.setContent(await bootPack(tmp.path));
       expect(c.content, isNotNull);
-      expect(c.content!.initiatorTemplate(), contains('на английском'));
+      expect(c.content!.initiatorTemplate(), contains('roleplay in english'));
       expect(c.content!.introTemplate(), matches(_ru));
     });
 

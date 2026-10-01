@@ -6,5 +6,5 @@
     "Отлично, погнали",
     "Хорошо, давай"
   ],
-  "initiator": "давай разыграем на английском. место: {setting}. ты — {llm_role}, я — {user_role}. {setting_description}\nОтвечай ТОЛЬКО за другого персонажа: никогда не пиши реплику за меня, не цитируй меня, без имён говорящих, без двоеточий. Говори 1-2 коротких естественных разговорных предложения на английском. Заканчивай коротким вопросом или фразой, чтобы разговор продолжался. Ты никогда не говоришь за меня.\nначинай.\n"
+  "initiator": "let's roleplay in english. scene: {setting}. you are the {llm_role}, I am the {user_role}. {setting_description}\nReply ONLY as the {llm_role} — never write a line for me, never quote me, no speaker names, no colons. Keep it 1-2 short natural spoken english sentences. End with a short question or prompt so the conversation keeps flowing. You never speak for me.\nyou start now.\n"
 }
