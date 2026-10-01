@@ -26,13 +26,95 @@ import '../debug/debug_log.dart';
 import '../text/wire_clean.dart';
 import 'prompts/prompts.dart';
 
+/// Whether [text] is the learner configuring a roleplay, rather than talking.
+///
+/// A setup line is not a conversational turn. It is the learner telling the APP
+/// what character to play, and once the flip runs that line reads as the model's
+/// OWN words -- so "you are the waiter, I am the guest" becomes an instruction
+/// the suggestion model obeys, and it writes the waiter's next line. That was the
+/// bug, caught from the real log:
+///
+///   SUGGEST-REQ: [assistant] let's roleplay in english. scene: ресторан.
+///                you are the официант, I am the гость ... you start now.
+///                [user] Hi there. Welcome to the restaurant. What can I get?
+///   SUGGEST-RAW:  What would you like to order tonight?   <- the waiter again
+///
+/// The app has no roleplay flag, because a learner can type one at any time, so
+/// this is recognised by shape. Two things that shape is easy to get wrong, and
+/// both were caught by checking against the app's own templates rather than by
+/// eye:
+///
+///  * **Hyphens and contractions.** The shipped English intro is "Let's
+///    role-PLAY in a {setting}. I'M the {llm_role}, YOU'RE the {user_role}."
+///    A search for "let's roleplay" misses it on the hyphen, and a search for
+///    "you are the" misses it on the contraction.
+///  * **Language.** The learner reads the intro in their OWN language. The
+///    Russian pack's intro is "Давай разыграем сценку «{setting}». Я — ..., ты —
+///    ...", which no English-only pattern will ever match.
+///
+/// So the text is normalised first, and the markers cover both languages. A
+/// Russian learner's roleplay is just as broken as an English learner's, and a
+/// detector that only knows English silently leaves it broken.
+bool isRoleplaySetup(String text) {
+  var t = text.toLowerCase();
+  // Unify the ways one idea gets written: role-play / role play / roleplay, and
+  // the contractions that hide a role assignment.
+  t = t
+      .replaceAll('-', ' ')
+      .replaceAll("i'm ", 'i am ')
+      .replaceAll("you're ", 'you are ')
+      .replaceAll("lets ", 'let us ')
+      .replaceAll("let's ", 'let us ')
+      .replaceAll('ё', 'е')
+      .replaceAll('—', ' ')
+      .replaceAll('–', ' ');
+  t = t.replaceAll(RegExp(r'\s+'), ' ');
+
+  // English: the app's own intro, its initiator, and how people type it.
+  if (t.contains('roleplay') || t.contains('role play')) return true;
+  if (t.contains('you start now')) return true;
+  if (t.contains('reply only as')) return true;
+  if (t.contains('never write a line')) return true;
+  if (t.contains('you are the') && t.contains('i am the')) return true;
+  if (t.contains('scene:') &&
+      (t.contains('you are') ||
+          t.contains('i am') ||
+          t.contains('roleplay') ||
+          t.contains('role play'))) {
+    return true;
+  }
+
+  // Russian: the pack's own intro, and how people type it.
+  if (t.contains('разыграем') || t.contains('ролевая') || t.contains('сценку')) {
+    return true;
+  }
+  if (t.contains('давай') && t.contains('сцен')) return true;
+  if (t.contains('ты будешь') || t.contains('я буду')) return true;
+
+  return false;
+}
+
 /// Pure helper: builds the flipped-role message list LLM-B receives. Swaps
-/// every `user` ↔ `assistant` role, preserving content and order. Exposed for
-/// unit tests.
+/// every `user` ↔ `assistant` role, preserving content and order, and drops the
+/// learner's roleplay setup lines on the way.
+///
+/// Dropping them is what makes the roleplay case work. Keeping them, even
+/// neutralised with a note, was tested against the real failing input: both reach
+/// a customer line, but dropping also avoids the model answering the framing
+/// instead of the scene ("I just wanna practice speaking English" to a doctor
+/// asking what is wrong) and keeps the wording varied instead of copying the
+/// prompt's own examples back verbatim.
+///
+/// The conversation itself is untouched -- a setup is configuration, so removing
+/// it loses nothing that was being said TO anyone.
 List<Map<String, dynamic>> buildFlippedMessages(
   List<Map<String, dynamic>> history,
 ) {
-  return history.map((m) {
+  return history
+      .where((m) =>
+          !(m['role'] == 'user' &&
+              isRoleplaySetup('${m['content'] ?? ''}')))
+      .map((m) {
     final role = m['role'];
     return <String, dynamic>{
       'role': role == 'user' ? 'assistant' : 'user',
