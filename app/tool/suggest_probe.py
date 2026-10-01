@@ -31,8 +31,18 @@ import json
 import sys
 import urllib.request
 
-PORT = 38891
-URL = f"http://127.0.0.1:{PORT}/v1/chat/completions"
+# The app starts llama-server on an ephemeral port, so this is discovered rather
+# than hardcoded: the server is whatever is holding the model, and it moves
+# every time the app restarts.
+def _find_port():
+    import subprocess
+    out = subprocess.run(["ss", "-ltnp"], capture_output=True, text=True).stdout
+    for line in out.splitlines():
+        if "llama-server" in line:
+            port = line.split("127.0.0.1:")[1].split()[0]
+            return int(port)
+    raise SystemExit("llama-server is not running; start the app first")
+
 SHIPPED = "assets/packs/ru-en/suggest.md"
 CANDIDATE = "tool/suggest_candidate.md"
 JA = "tool/suggest_ja.md"
@@ -43,6 +53,18 @@ JA2 = "tool/suggest_ja_probe.md"
 JA_SETUP = ("Let's role-play in a restaurant. I'm the waiter, you're the "
             "customer. Does that work, or would you rather choose a different "
             "setting?")
+
+# Verbatim from the real log (05:24:59). The chip it produced was
+# "I just want to chat and practice English" for "What can I do for you today?"
+BARBER_SETUP = (
+    "let's roleplay in english. scene: \u043f\u0430\u0440\u0438\u043a\u043c\u0430\u0445\u0435\u0440\u0441\u043a\u0430\u044f. "
+    "you are the \u043f\u0430\u0440\u0438\u043a\u043c\u0430\u0445\u0435\u0440, "
+    "I am the \u043a\u043b\u0438\u0435\u043d\u0442. "
+    "\u043a\u043b\u0438\u0435\u043d\u0442 \u043f\u0440\u0438\u0445\u043e\u0434\u0438\u0442 "
+    "\u043f\u043e\u0434\u0441\u0442\u0440\u0438\u0447\u044c\u0441\u044f\n"
+    "Reply ONLY as the \u043f\u0430\u0440\u0438\u043a\u043c\u0430\u0445\u0435\u0440 \u2014 never "
+    "write a line for me, never quote me, no speaker names, no colons. Keep it "
+    "1-2 short natural spoken english sentences.\nyou start now.")
 
 RU_SETUP = ("let's roleplay in english. scene: ресторан. you are the "
             "официант, I am the гость. гость садится за столик\n"
@@ -72,14 +94,36 @@ def strip_setups(history):
 # the app's own line is ambiguous ("Yes, of course."). Neutralising keeps that
 # signal and removes only the bait -- "you are the waiter" -- which is the part
 # the model was obeying as its own instruction.
-NEUTRAL = "(the other person set up a roleplay scene. you are not the "\
+NEUTRAL_UNUSED = "(the other person set up a roleplay scene. you are not the "\
           "character they described. you are the person in the scene.)"
 
 
+def read_roles(text):
+    import re as _re
+    m = _re.search(
+        r"you(?:'re| are)?\s+(?:the\s+)?([\w\u0400-\u04ff -]{2,40}?)\s*[,;.]\s*"
+        r"(?:and\s+)?i(?:'m| am)\s+(?:the\s+)?([\w\u0400-\u04ff -]{2,40}?)(?:[.,\n]|$)",
+        text, _re.IGNORECASE)
+    return (m.group(1).strip(), m.group(2).strip()) if m else None
+
+
 def neutralise_setups(history):
-    return [{**m, "content": NEUTRAL}
-            if (m["role"] == "user" and _SETUP.search(m["content"])) else m
-            for m in history]
+    """Mirrors neutraliseRoleplaySetup() in suggest_reply.dart."""
+    out = []
+    for m in history:
+        c = m["content"]
+        if m["role"] == "user" and _SETUP.search(c):
+            roles = read_roles(c)
+            if roles:
+                c = (f"(the other person set up a roleplay scene. THEY are the "
+                     f"{roles[0]}, YOU are the {roles[1]}. Stay in the scene as "
+                     f"yourself, and never speak for them.)")
+            else:
+                c = ("(the other person set up a roleplay scene. You are a "
+                     "character IN it, not the one running it. Stay in the scene "
+                     "as yourself, and never speak for them.)")
+        out.append({**m, "content": c})
+    return out
 
 
 def flip(history):
@@ -95,13 +139,14 @@ def flip(history):
 
 
 def ask(system, messages, temperature=0.8, max_tokens=64):
+    url = f"http://127.0.0.1:{_PORT[0]}/v1/chat/completions"
     body = json.dumps({
         "messages": [{"role": "system", "content": system}] + messages,
         "temperature": temperature,
         "max_tokens": max_tokens,
         "stream": False,
     }).encode()
-    req = urllib.request.Request(URL, data=body,
+    req = urllib.request.Request(url, data=body,
                                  headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=90) as r:
         return json.loads(r.read())["choices"][0]["message"]["content"]
@@ -166,6 +211,23 @@ SCENARIOS = [
         {"role": "assistant", "content":
          "Follow me, please. Here is your table by the window."},
     ], "the GUEST reacting to being seated. NOT the waiter."),
+
+    ("BARBER, verbatim from the log: chip was 'I just want to chat'", [
+        {"role": "user", "content": BARBER_SETUP},
+        {"role": "assistant", "content": "Hey there. What can I do for you today?"},
+    ], "the CLIENT asking for a haircut or a price. NOT 'practice English'."),
+
+    ("BARBER: app asks what to do, client must say what they want", [
+        {"role": "user", "content": BARBER_SETUP},
+        {"role": "assistant", "content": "Hey there. What can I do for you today?"},
+    ], "a haircut request, a price, or a style. NOT meta, NOT English practice."),
+
+    ("BARBER: follow-up, app asks about the sides", [
+        {"role": "user", "content": BARBER_SETUP},
+        {"role": "assistant", "content": "Hey there. What can I do for you today?"},
+        {"role": "user", "content": "Just a trim, nothing fancy"},
+        {"role": "assistant", "content": "Got it. How short do you want the sides?"},
+    ], "the CLIENT answering with a length. NOT the barber."),
 
     ("SYNTHETIC: waiter with no setup line, isolates the cause", [
         {"role": "user", "content": "hi"},
@@ -247,16 +309,17 @@ def run(path, title, filter_setups=False, neutralise=False):
         print(f"    GOT:  {out}")
 
 
+_PORT = [0]
+
 if __name__ == "__main__":
+    _PORT[0] = _find_port()
+    print(f"# llama-server on port {_PORT[0]}")
     arg = sys.argv[1] if len(sys.argv) > 1 else ""
     if arg == "cand":
         run(CANDIDATE, "CANDIDATE PROMPT (seat defined explicitly)")
     elif arg == "cand+filter":
         run(CANDIDATE, "CANDIDATE PROMPT + roleplay setup stripped before flip",
             filter_setups=True)
-    elif arg == "cand+neutral":
-        run(CANDIDATE, "CANDIDATE PROMPT + roleplay setup NEUTRALISED",
-            neutralise=True)
     elif arg == "ja":
         run(JA, "JAPANESE VARIANT: the new const, seeded into eng-jp")
     elif arg == "ja2+filter":
@@ -264,8 +327,8 @@ if __name__ == "__main__":
     elif arg == "ja+filter":
         run(JA, "JAPANESE VARIANT + roleplay setup stripped before flip",
             filter_setups=True)
-    elif arg == "filter":
-        run(SHIPPED, "SHIPPED PROMPT + roleplay setup stripped before flip",
-            filter_setups=True)
+    elif arg == "prod":
+        run(SHIPPED, "PRODUCTION: new pack prompt + roleplay setup RE-STATED",
+            neutralise=True)
     else:
         run(SHIPPED, "SHIPPED PROMPT (current behaviour, the baseline to beat)")

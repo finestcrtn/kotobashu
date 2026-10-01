@@ -26,39 +26,102 @@ import '../debug/debug_log.dart';
 import '../text/wire_clean.dart';
 import 'prompts/prompts.dart';
 
+/// What a roleplay setup assigns, if it can be read.
+class _RoleAssignment {
+  final String theirs;
+  final String yours;
+  const _RoleAssignment(this.theirs, this.yours);
+}
+
+/// Reads a setup line's role assignment so it can be stated the other way round.
+///
+/// A setup says "you are the barber, I am the client". The LEARNER wrote it, so
+/// "you" is the app and "I" is the learner. After the flip the model reads its own
+/// words and obeys them, so the assignment has to be re-stated with the seats
+/// swapped: "they are the barber, you are the client".
+///
+/// Returns null when the line sets up a scene without naming both sides, which is
+/// the common case for something typed by hand.
+_RoleAssignment? _readRoles(String text) {
+  // Normalise the same way isRoleplaySetup does, so contractions and hyphens
+  // cannot hide the assignment.
+  final t = text.toLowerCase()
+      .replaceAll('-', ' ')
+      .replaceAll("i'm ", 'i am ')
+      .replaceAll("you're ", 'you are ')
+      .replaceAll("let's ", 'let us ')
+      .replaceAll('—', ' ')
+      .replaceAll('–', ' ');
+
+  // Both orders occur in the wild, and both mean the same thing: the FIRST role
+  // named belongs to the app, the SECOND to the learner.
+  //   "you are the barber, I am the client"   -- typed by the learner
+  //   "I'm the waiter, you're the customer"   -- the app's own intro template
+  final youFirst = RegExp(
+    r"you are\s+(?:the\s+)?([\w\u0400-\u04ff -]{2,40}?)\s*[,;.]\s*"
+    r"(?:and\s+)?i am\s+(?:the\s+)?([\w\u0400-\u04ff -]{2,40}?)(?:[.,\n]|$)",
+  ).firstMatch(t);
+  if (youFirst != null) {
+    return _RoleAssignment(youFirst.group(1)!.trim(), youFirst.group(2)!.trim());
+  }
+  final iFirst = RegExp(
+    r"i am\s+(?:the\s+)?([\w\u0400-\u04ff -]{2,40}?)\s*[,;.]\s*"
+    r"(?:and\s+)?you are\s+(?:the\s+)?([\w\u0400-\u04ff -]{2,40}?)(?:[.,\n]|$)",
+  ).firstMatch(t);
+  if (iFirst != null) {
+    return _RoleAssignment(iFirst.group(1)!.trim(), iFirst.group(2)!.trim());
+  }
+  return null;
+}
+
+/// Rewrites a roleplay setup into a note the flipped model reads correctly.
+///
+/// The reported failure was the suggestion writing the APP's own role back at
+/// the user. Dropping the setup fixes that but throws away the only thing that
+/// said a scene was happening, and the chip then has nothing to go on -- from a
+/// real log, a barber roleplay whose setup was dropped produced "I just want to
+/// chat and practice English" for the line "What can I do for you today?", which
+/// is not a thing a customer says to a barber.
+///
+/// So the setup is kept, and only the part that misleads is replaced: the
+/// directive ("Reply ONLY as the barber -- never write a line for me") goes, and
+/// the roles are re-stated the right way round. Where the line names both sides
+/// the note is exact; where it does not, the note still says a scene is running
+/// and that the model is in it rather than watching it.
+String neutraliseRoleplaySetup(String text) {
+  final roles = _readRoles(text);
+  if (roles != null) {
+    final theirs = roles.theirs.replaceAll(RegExp(r'\s+'), ' ');
+    final yours = roles.yours.replaceAll(RegExp(r'\s+'), ' ');
+    return '(the other person set up a roleplay scene. THEY are the $theirs, '
+        'YOU are the $yours. Stay in the scene as yourself, and never speak for '
+        'them.)';
+  }
+  return '(the other person set up a roleplay scene. You are a character IN it, '
+      'not the one running it. Stay in the scene as yourself, and never speak '
+      'for them.)';
+}
+
 /// Whether [text] is the learner configuring a roleplay, rather than talking.
 ///
-/// A setup line is not a conversational turn. It is the learner telling the APP
-/// what character to play, and once the flip runs that line reads as the model's
-/// OWN words -- so "you are the waiter, I am the guest" becomes an instruction
-/// the suggestion model obeys, and it writes the waiter's next line. That was the
-/// bug, caught from the real log:
+/// A setup line is not a conversational turn -- it is the learner telling the APP
+/// what character to play -- and after the flip it reads as the model's OWN words.
 ///
-///   SUGGEST-REQ: [assistant] let's roleplay in english. scene: ресторан.
-///                you are the официант, I am the гость ... you start now.
-///                [user] Hi there. Welcome to the restaurant. What can I get?
-///   SUGGEST-RAW:  What would you like to order tonight?   <- the waiter again
-///
-/// The app has no roleplay flag, because a learner can type one at any time, so
-/// this is recognised by shape. Two things that shape is easy to get wrong, and
-/// both were caught by checking against the app's own templates rather than by
-/// eye:
+/// Recognition is deliberately strict, and two things about it were wrong on the
+/// first attempt, both silently:
 ///
 ///  * **Hyphens and contractions.** The shipped English intro is "Let's
-///    role-PLAY in a {setting}. I'M the {llm_role}, YOU'RE the {user_role}."
-///    A search for "let's roleplay" misses it on the hyphen, and a search for
-///    "you are the" misses it on the contraction.
-///  * **Language.** The learner reads the intro in their OWN language. The
+///    role-PLAY in a {setting}. I'M the {llm_role}, YOU'RE the {user_role}." A
+///    search for "let's roleplay" misses it on the hyphen, and a search for "you
+///    are the" misses it on the contraction.
+///  * **Language.** The learner reads the intro in their OWN language, and the
 ///    Russian pack's intro is "Давай разыграем сценку «{setting}». Я — ..., ты —
-///    ...", which no English-only pattern will ever match.
+///    ...", which no English-only pattern will ever match. An English-only
+///    detector leaves Russian roleplays exactly as broken as before.
 ///
-/// So the text is normalised first, and the markers cover both languages. A
-/// Russian learner's roleplay is just as broken as an English learner's, and a
-/// detector that only knows English silently leaves it broken.
+/// So the text is normalised first and the markers cover both languages.
 bool isRoleplaySetup(String text) {
   var t = text.toLowerCase();
-  // Unify the ways one idea gets written: role-play / role play / roleplay, and
-  // the contractions that hide a role assignment.
   t = t
       .replaceAll('-', ' ')
       .replaceAll("i'm ", 'i am ')
@@ -70,7 +133,6 @@ bool isRoleplaySetup(String text) {
       .replaceAll('–', ' ');
   t = t.replaceAll(RegExp(r'\s+'), ' ');
 
-  // English: the app's own intro, its initiator, and how people type it.
   if (t.contains('roleplay') || t.contains('role play')) return true;
   if (t.contains('you start now')) return true;
   if (t.contains('reply only as')) return true;
@@ -84,7 +146,6 @@ bool isRoleplaySetup(String text) {
     return true;
   }
 
-  // Russian: the pack's own intro, and how people type it.
   if (t.contains('разыграем') || t.contains('ролевая') || t.contains('сценку')) {
     return true;
   }
@@ -110,16 +171,20 @@ bool isRoleplaySetup(String text) {
 List<Map<String, dynamic>> buildFlippedMessages(
   List<Map<String, dynamic>> history,
 ) {
-  return history
-      .where((m) =>
-          !(m['role'] == 'user' &&
-              isRoleplaySetup('${m['content'] ?? ''}')))
-      .map((m) {
+  return history.map((m) {
     final role = m['role'];
-    return <String, dynamic>{
-      'role': role == 'user' ? 'assistant' : 'user',
-      'content': m['content'],
-    };
+    var content = '${m['content'] ?? ''}';
+    // A setup is the learner's message, so it becomes the model's OWN words after
+    // the flip and any "you are the barber" in it arrives as an instruction.
+    // Re-stating the seats the other way round keeps the scene and removes the
+    // bait. Only the learner's lines are rewritten: an `assistant` line becomes a
+    // `user` line, i.e. something said TO the model, so it is harmless and is
+    // worth keeping as context.
+    if (role == 'user' && isRoleplaySetup(content)) {
+      content = neutraliseRoleplaySetup(content);
+    }
+    return <String, dynamic>{'role': role == 'user' ? 'assistant' : 'user',
+      'content': content};
   }).toList();
 }
 

@@ -2950,7 +2950,22 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
           // never overflow a narrow window.
           LayoutBuilder(
             builder: (context, constraints) {
-              final hasReplay = _speech.hasReplayAudio;
+              // Only when there is something to replay AND nothing else is
+              // happening.
+              //
+              // `hasReplayAudio` alone was wrong. It is cleared in beginReply,
+              // which runs AFTER the model has answered, so for the whole of the
+              // "thinking" stage the button was still up offering the PREVIOUS
+              // reply's audio -- clicking it during your own turn played the last
+              // thing the app said. And because the bubble is empty while the
+              // model is thinking, a lone button in a centred row left the thing
+              // parked in the middle of the screen.
+              //
+              // The user asked for it to appear only once the new TTS is ready
+              // and before they reply, which is precisely SpeakMode.idle: not
+              // thinking, not recording, not speaking.
+              final hasReplay =
+                  _speech.hasReplayAudio && _speakMode == SpeakMode.idle;
               const buttonW = 44.0;
               // 0 on purpose: ReplySubtitles carries its own 20px horizontal
               // gutter inside its box, and that gutter is what visually

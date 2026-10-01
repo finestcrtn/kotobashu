@@ -118,6 +118,46 @@ void main() {
     });
   });
 
+  group('neutraliseRoleplaySetup', () {
+    test('re-states the seats the other way round, which is the whole point', () {
+      // "you are the barber, I am the client" is written BY the learner, so "you"
+      // is the app. After the flip the model reads it as its own words, so the
+      // note has to say who is who from the model's side of the table.
+      final out = neutraliseRoleplaySetup(
+          "let's roleplay in english. scene: barber shop. you are the barber, "
+          'I am the client. you start now.');
+      expect(out, contains('THEY are the barber'));
+      expect(out, contains('YOU are the client'));
+      expect(out, isNot(contains('Reply ONLY as')),
+          reason: 'the directive is the bait and must not survive');
+    });
+
+    test('handles the shipped English template, hyphen and contraction', () {
+      final out = neutraliseRoleplaySetup(
+          "Let's role-play in a restaurant. I'm the waiter, you're the customer.");
+      expect(out, contains('THEY are the waiter'));
+      expect(out, contains('YOU are the customer'));
+    });
+
+    test('keeps Cyrillic role names', () {
+      final out = neutraliseRoleplaySetup(
+          'let us roleplay in english. scene: парикмахерская. you are the '
+          'парикмахер, I am the клиент. you start now.');
+      expect(out, contains('THEY are the парикмахер'));
+      expect(out, contains('YOU are the клиент'));
+    });
+
+    test('when the roles cannot be read, it still says a scene is running', () {
+      // Dropping the line entirely was tried and is worse: a barber scene whose
+      // setup was dropped produced "I just want to chat and practice English" for
+      // "What can I do for you today?", because nothing was left to say a scene
+      // was happening.
+      final out = neutraliseRoleplaySetup('let us roleplay in english, you start now.');
+      expect(out, contains('roleplay scene'));
+      expect(out, contains('a character IN it'));
+    });
+  });
+
   group('buildFlippedMessages', () {
     test('still swaps every role and preserves order', () {
       final flipped = buildFlippedMessages([
@@ -130,55 +170,44 @@ void main() {
       ]);
     });
 
-    test('drops the setup, so no role instruction survives the flip', () {
+    test('the scene survives, and no role instruction is left standing', () {
       final flipped = buildFlippedMessages([
         {'role': 'user', 'content':
-            "let's roleplay in english. you are the waiter, I am the guest. "
-            'you start now.'},
-        {'role': 'assistant', 'content':
-            'Welcome to the restaurant. What can I get for you?'},
+            "let's roleplay in english. scene: barber shop. you are the "
+            'barber, I am the client. Reply ONLY as the barber — never write a '
+            'line for me. you start now.'},
+        {'role': 'assistant', 'content': 'Hey there. What can I do for you today?'},
       ]);
-      // The decisive assertion: nothing that assigns a role is left standing in
-      // a position the model will read as its own instruction.
-      expect(flipped.length, 1);
-      expect(flipped.single['role'], 'user');
-      expect(flipped.single['content'],
-          'Welcome to the restaurant. What can I get for you?');
+      expect(flipped.length, 2,
+          reason: 'the setup is kept: it is the only thing that says a scene '
+              'is happening, and dropping it costs the suggestion the context');
+      expect(flipped.last['content'],
+          'Hey there. What can I do for you today?');
+      final rewritten = '${flipped.first['content']}';
+      expect(rewritten, contains('YOU are the client'));
+      expect(rewritten, isNot(contains('never write a line')));
+      expect(rewritten, isNot(contains('Reply ONLY as')));
     });
 
-    test('keeps a normal first user message', () {
+    test('a normal first user message is untouched', () {
       final flipped = buildFlippedMessages([
         {'role': 'user', 'content': 'you are the only one I trust'},
         {'role': 'assistant', 'content': 'hi'},
       ]);
-      expect(flipped.length, 2);
+      expect(flipped.first['content'], 'you are the only one I trust');
     });
 
-    test('a roleplay setup mid-history is dropped too, not just at the start',
-        () {
-      final flipped = buildFlippedMessages([
-        {'role': 'user', 'content': 'hey'},
-        {'role': 'user', 'content': 'you are the barista, I am the customer'},
-        {'role': 'assistant', 'content': 'What can I get for you?'},
-      ]);
-      expect(flipped.map((m) => m['content']).toList(),
-          ['hey', 'What can I get for you?']);
-    });
-
-    test('only the LEARNER\'s lines are dropped, and that is the point', () {
+    test('only the LEARNER\'s lines are rewritten, and that is the point', () {
       // After the flip a `user` message becomes the model's OWN words, which is
-      // how "you are the waiter" became an instruction it obeyed. An `assistant`
-      // message becomes a `user` message, i.e. something said TO it -- so a line
+      // how "you are the barber" became an instruction it obeyed. An `assistant`
+      // message becomes a `user` message, i.e. something said TO it, so a line
       // that merely mentions roleplay is harmless and worth keeping as context.
-      // Filtering both would throw away real conversation for no gain.
       final flipped = buildFlippedMessages([
         {'role': 'assistant', 'content': 'sure, let us do a role-play'},
         {'role': 'user', 'content': 'you are the waiter, I am the guest'},
       ]);
-      expect(flipped.map((m) => m['content']).toList(),
-          ['sure, let us do a role-play']);
-      expect(flipped.single['role'], 'user',
-          reason: 'it arrived as the other person saying it, not as the model');
+      expect(flipped.first['content'], 'sure, let us do a role-play');
+      expect('${flipped.last['content']}', contains('YOU are the guest'));
     });
   });
 }

@@ -635,9 +635,11 @@ class SpeechService {
   /// mid-reply, and it is why paying 500ms on every segment would have been a
   /// tax for nothing.
   ///
-  /// What is left is a breath, so two independently-rendered parts do not run
-  /// together as one continuous sentence.
-  static const int interSegmentLeadInMs = 100;
+  /// Raised from 100ms to 300ms after listening: 100ms made the parts run
+  /// together as one unbroken sentence, which read as one long utterance rather
+  /// than a reply with two halves. 300ms is roughly the gap a person leaves
+  /// between two thoughts, and it is the same figure the reply opener uses.
+  static const int interSegmentLeadInMs = 300;
 
   /// A reply with no audible progress for this long is declared dead.
   ///
