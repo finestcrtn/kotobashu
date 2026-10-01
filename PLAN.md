@@ -1545,3 +1545,42 @@ early would sit at the head and play early. The cursor is the fix.
 **Explicitly not done:** moving the encode off the isolate is unnecessary — ffmpeg
 is already a separate process. No per-pack TTS preview re-rendering. No in-app
 voice cloning.
+
+### Phase 22d — the reply that never finishes
+
+Follows directly from 22c, and the logs settled it: 576 replies started, 550
+finished. `TTS-DROP 0`, `TTS-OGG 0` — nothing was discarded, and the second
+`TTS-SEG` never arrived — so nothing was lost either. The reply could not *finish*.
+
+**Four independent stalls, all on the path between "audio exists" and "reply
+ends":**
+
+1. `_pendingOggCount` went **negative**, because `beginReply` reset it while an
+   encode was in flight. Every exit test is `== 0`/`!= 0`, so -1 meant never.
+2. A segment that failed to encode left a **permanent gap** in the submission
+   order, and the pump's only response to a gap was to wait.
+3. `_drainingEngine` was cleared by `beginReply` but belongs to the pump, letting
+   **two pumps share one queue and one cursor**.
+4. `await target.play(...)` was **unbounded**, so a backend that never answers
+   stops the pump for good.
+
+**Decisions worth keeping:**
+
+- **Never reset a counter that outstanding work will decrement.** The counter was
+  reset by a reply boundary while work from the previous reply was still landing.
+  Work is now tagged with an epoch and a stale completion mutates nothing.
+  *Counting must be derived, never manually maintained across an async boundary.*
+- **A gap has two meanings and they need opposite responses.** "Still coming" and
+  "never coming" are indistinguishable from the queue alone, so the caller has to
+  supply the missing fact. Waiting is only correct while waiting can still help.
+- **Fix the cause, then bound the class.** Each stall is fixed at its source, and
+  a 30-second no-progress watchdog covers the one nobody has found. It is armed on
+  every sign of life and finishes the reply with a warning rather than hanging,
+  because a partial reply the user can retry beats a permanent one.
+- **A diagnostic that guesses is worse than one that admits its limit.** `TTS-SEG`
+  attributed a finish time to the wrong segment; the fix was to report a count,
+  not to invent a better guess.
+
+**Explicitly not done:** cancelling in-flight ffmpeg on supersession. Letting it
+finish and discarding its result is safer than racing a process teardown, and
+costs nothing — the encode is already paid for.
