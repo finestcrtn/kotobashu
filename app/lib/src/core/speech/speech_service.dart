@@ -19,6 +19,7 @@ import 'play_gap.dart';
 import 'voice_bank.dart';
 import 'voice_catalog.dart';
 import '../lang/pack_checks.dart';
+import 'for_speech.dart';
 import 'ordered_segment_queue.dart';
 import 'pcm_silence_trimmer.dart';
 import 'tts_segmenter.dart';
@@ -196,7 +197,14 @@ class SpeechService {
   ///
   /// `cleanSpeechText` is applied first because it strips wire markers and
   /// angle brackets, which would otherwise be read aloud.
-  String _textForWorker(String text) => cleanSpeechText(text);
+  /// The text handed to the SPEECH MODEL, which is not the text on screen.
+  ///
+  /// The model pronounces some punctuation rather than treating it as a pause --
+  /// measured: an ellipsis costs +681ms and an em dash +338ms, against +172ms for
+  /// three full stops. So repeated stops, dashes and decorations are removed here
+  /// and only here. The bubble, the karaoke reveal and the transcript keep their
+  /// original punctuation, which is correct to look at and wrong to say.
+  String _textForWorker(String text) => forSpeech(cleanSpeechText(text));
 
   Future<bool> init() async {
     if (_initialized) return true;
