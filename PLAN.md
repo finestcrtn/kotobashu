@@ -1291,6 +1291,49 @@ story attached to it.
 
 Plus: **one approve chip**, not four.
 
+### Phase 22 — one language per synthesis
+
+**DONE.** A reply mixing the learner's target with their native was read with
+the wrong accent; either language alone was fine.
+
+**Cause:** `_runTtsStream` hands the whole reply to `generateWithConfig`, so one
+generation renders every language in one voice.
+
+**The fix is two changes that must ship together.**
+
+1. **`TtsSegmenter`** — cut at sentence boundaries *and* script changes.
+   Sentence boundaries alone are not enough: `Wow, это интересно, right?` is one
+   sentence in two languages, and that is the shape the app produces.
+2. **`PcmSilenceTrimmer`** — remove the edges. Measured: **~430ms leading and
+   ~500ms trailing on every independent synthesis**, so ~930ms per part. A
+   five-part reply would gain **~4.7 seconds of dead air** without it.
+
+Splitting without trimming would have been **worse than the bug**. That number
+is the whole reason the second change exists, and it came from listening to the
+pad probe rather than from reasoning about it.
+
+**Expression tags are deleted**, along with their settings switch and config key.
+They only ever worked as one narrow tag shape, and a tag on a segment is a marker
+the model may drop silently or read aloud — which is the opposite of the
+independent rendering this phase is for.
+
+### Never, when verifying
+
+- **`flutter test` on more than one directory at a time.** It runs files in
+  parallel and loads the test bundle and the asset graph. Use
+  `--concurrency=1` and one directory per run.
+- **A probe that starts `llama-server` without stopping it.** 5 GB resident, and
+  it survives the tool that spawned it. Stop it in a `finally`, and check
+  afterwards.
+- **`dart run` on pure-Dart logic that could use a Flutter test.** The harness
+  costs gigabytes; `tool/segmenter_check.dart` costs a few MB and runs the same
+  table.
+
+An infinite loop in my own splitter caused an OOM kill of the whole machine, with
+the test runner as the innocent-looking cause. Pure logic that runs on
+model-generated text must therefore **assert forward progress**, not assume it,
+and carry a deadline guard.
+
 ### Stage 9 — dictionary and SRS, last
 
 Gate both on `target == 'ja'` and hide the entry points otherwise. Only after
