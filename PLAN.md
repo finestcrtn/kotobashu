@@ -1584,3 +1584,46 @@ ends":**
 **Explicitly not done:** cancelling in-flight ffmpeg on supersession. Letting it
 finish and discarding its result is safer than racing a process teardown, and
 costs nothing — the encode is already paid for.
+
+### Phase 22e — the exception, and the design that hid it
+
+Follows 22c/22d, and overturns them. Those rounds hardened the *stall* paths. The
+fault was not a stall: running the real binary natively produced an unhandled
+exception in a stream callback, and everything after the throw — including the
+decrement that lets a reply end — silently did not run.
+
+**The lesson, and it is the reason this phase exists:** a stall guard placed
+downstream cannot protect the thing upstream. Two rounds of watchdog, cursor,
+epoch and timeout work all sat between the fault and the user and none of them
+could see it. The only fixes that mattered were (a) making a throw unable to
+strand a reply, and (b) removing the inference that let the fault happen.
+
+**Design faults removed, not worked around:**
+
+- **The protocol discarded segment identity.** Messages carried the reply's
+  stream id, identical for every segment, so the receiver guessed boundaries from
+  a shared buffer and a duration threshold. The worker now echoes the caller's
+  index; one synthesis in, one segment out.
+- **Encode filenames were reused across replies.** A new reply's ffmpeg overwrote
+  the file an unfinished reply's player held — a truncated opening, which is the
+  "lost first word" the user had been reporting since the first round.
+- **The crossfade raced the audio backend to hide a gap the trimmer already
+  removes.** It is deleted. Sequential playback plus a known per-segment duration
+  makes the wait bounded by construction.
+
+**Decisions worth keeping:**
+
+- **Accounting belongs in a `finally`.** A reply's completion must not depend on
+  the code above it not throwing. This is the single change that prevents the
+  whole class.
+- **Verify where it breaks, not where you can.** `flutter test` cannot load the
+  native TTS plugin, so the live test has always self-skipped and every unit test
+  was green while the app was broken. Booting the real binary found it in one
+  run. Green unit tests were the misleading signal, not a lack of tests.
+- **A watchdog is a backstop, never the fix.** It printed the state that solved
+  this (`0 queued, 0 in flight, 2 outstanding`) and it should have been read as
+  "this is not a stall" rather than "widen the timeout".
+
+**Still outstanding, and it needs a native run:** watching a real two-segment
+mixed reply play through the rewritten pipeline. The on-device test now asserts
+the one thing that matters — that `finishReply()` returns.
