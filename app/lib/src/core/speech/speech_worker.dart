@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'pcm_silence_trimmer.dart';
+
 import 'package:path/path.dart' as p;
 import 'package:sherpa_onnx/sherpa_onnx.dart';
 
@@ -413,8 +415,33 @@ void _runTtsStream(
     return;
   }
 
-  final allSamples = <double>[];
-  var reportedSampleRate = 0;
+  // Edge-silence trimming happens HERE, not on the interface isolate.
+  //
+  // It is per-sample work, and it used to run in the ttsChunk handler on the
+  // isolate that draws the app. That was a measured freeze, not a guess: the
+  // model emits one chunk per synthesis, so a 60-second reply arrived as a
+  // single 2.6-million-sample message and the trimming held the UI thread long
+  // enough that the interface stopped responding and the first word of the reply
+  // went missing with it (tool/trimmer_perf.dart).
+  //
+  // The worker already has the samples, already knows where a segment begins and
+  // ends, and is already off the interface thread -- so the work belongs here.
+  // What crosses the port is a finished Float32List, which is one memcpy, and
+  // the interface thread goes back to doing nothing per sample.
+  final reportedSampleRate = tts.sampleRate;
+  final trimmer = PcmSilenceTrimmer(sampleRate: reportedSampleRate);
+  var sentSamples = 0;
+
+  void sendChunk(Float32List samples) {
+    if (samples.isEmpty) return;
+    sentSamples += samples.length;
+    controlPort.send({
+      'cmd': 'ttsChunk',
+      'samples': samples,
+      'streamId': streamId,
+      if (sentSamples == samples.length) 'sampleRate': reportedSampleRate,
+    });
+  }
 
   tts.generateWithConfig(
     text: text,
@@ -426,25 +453,23 @@ void _runTtsStream(
     ),
     onProgress: (Float32List samples, _) {
       if (samples.isEmpty) return 0;
-      allSamples.addAll(samples);
-      final msg = <String, dynamic>{
-        'cmd': 'ttsChunk',
-        'samples': samples,
-        'streamId': streamId,
-      };
-      if (reportedSampleRate == 0) {
-        reportedSampleRate = tts.sampleRate;
-        msg['sampleRate'] = reportedSampleRate;
-      }
-      controlPort.send(msg);
+      sendChunk(trimmer.add(samples));
       return 0;
     },
   );
 
+  // The last of this segment's speech may still be in the trimmer's tail window.
+  sendChunk(trimmer.finish());
+
   controlPort.send({
     'cmd': 'ttsDone',
-    'totalSamples': allSamples.length,
+    'totalSamples': sentSamples,
     'sampleRate': reportedSampleRate,
+    'trimmedSamples': trimmer.trimmedSamples,
+    // True when a leading run was too long to be framing silence, so padding was
+    // kept rather than a word dropped. Surfaced by the interface so a clipped
+    // reply is explainable from the log.
+    'gaveUpOnLeadingTrim': trimmer.gaveUpOnLeadingTrim,
     'streamId': streamId,
   });
 }

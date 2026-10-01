@@ -19,6 +19,7 @@ import 'play_gap.dart';
 import 'voice_bank.dart';
 import 'voice_catalog.dart';
 import '../lang/pack_checks.dart';
+import 'ordered_segment_queue.dart';
 import 'pcm_silence_trimmer.dart';
 import 'tts_segmenter.dart';
 import 'speech_worker.dart';
@@ -32,7 +33,18 @@ class SpeakResult {
 class _OggSegment {
   final String path;
   final int durationMs;
-  const _OggSegment(this.path, this.durationMs);
+
+  /// Submission order. **Playback must follow this, not completion order.**
+  ///
+  /// Each segment is encoded by its own ffmpeg process and they are launched
+  /// concurrently, so the one that finishes first is not the one submitted
+  /// first. Appending on completion therefore played a reply backwards whenever
+  /// the race went the other way -- "russian part. english part." came out
+  /// swapped. One synthesis used to make that rare; splitting a reply into six
+  /// segments made it the common case.
+  final int order;
+
+  const _OggSegment(this.path, this.durationMs, this.order);
 }
 
 class SpeechService {
@@ -507,12 +519,17 @@ class SpeechService {
   }
 
   // --- streaming playback engine state (one active reply at a time) ---
-  ///
-  /// One trimmer per SEGMENT. Every independent synthesis arrives with ~430ms of
-  /// silence in front of it and ~500ms behind, so without this a five-part reply
-  /// would carry about 4.7 seconds of dead air — see `PcmSilenceTrimmer` for the
-  /// measurements. Reset between segments so each is judged on its own edges.
-  PcmSilenceTrimmer _trimmer = PcmSilenceTrimmer();
+  //
+  // Note what is NOT here: a trimmer. Edge-silence trimming is per-sample work
+  // and it used to run in the ttsChunk handler below, on this isolate -- the one
+  // that draws the interface. Measured, that held the UI thread for 212ms on a
+  // 60-second reply, because the model emits one chunk per synthesis and the
+  // whole segment arrived in a single message. The interface stopped responding
+  // and the first word of the reply went missing with it.
+  //
+  // The worker isolate owns it now. This isolate receives finished, trimmed
+  // Float32Lists, appends them to a buffer, and spawns ffmpeg. It does no
+  // per-sample work at all, so no reply length can stall the interface.
 
   bool _replyActive = false;
   int _replySessionId = 0;
@@ -556,7 +573,14 @@ class SpeechService {
   int _bufferSamples = 0;
   bool _drainingEngine = false;
   bool _firstAudioFired = false;
-  final List<_OggSegment> _oggQueue = [];
+  /// Encoded segments awaiting playback.
+  ///
+  /// Ordered by submission, not completion: each segment gets its own ffmpeg
+  /// process and they run concurrently, so the fastest encode would otherwise be
+  /// played first and the reply would come out with its sentences shuffled. See
+  /// `OrderedSegmentQueue` for why sorting alone is not enough.
+  final OrderedSegmentQueue<_OggSegment> _oggQueue =
+      OrderedSegmentQueue<_OggSegment>();
   final List<String> _replaySegmentsCapture = [];
   int _segIndex = 0;
   int _completedMs = 0;
@@ -583,7 +607,7 @@ class SpeechService {
   int get _knownTotalMs {
     if (!_streamingActive || _sampleRate == 0) return _currentTotalMs;
     var t = _completedMs;
-    for (final s in _oggQueue) {
+    for (final s in _oggQueue.pending) {
       t += s.durationMs;
     }
     if (_bufferSamples > 0) {
@@ -670,12 +694,11 @@ class SpeechService {
         if (_sampleRate == 0 && msg.containsKey('sampleRate')) {
           _sampleRate = msg['sampleRate'] as int;
         }
-        // Trim this segment's leading silence before it reaches the buffer, and
-        // hold back its trailing silence until speech actually follows. The
-        // output is what is played; the untrimmed samples never are.
-        final trimmed = _trimmer.add(samples);
-        _chunkBuffer.add(Float32List.fromList(trimmed));
-        _bufferSamples += trimmed.length;
+        // Already edge-trimmed by the worker, which owns the per-sample work so
+        // that this isolate stays free to draw the app. Stored as-is: the
+        // trimmed samples are what is played, and the padding never is.
+        _chunkBuffer.add(samples);
+        _bufferSamples += samples.length;
 
         // First flush fires early (0.3s of audio, down from 0.5s) so sound starts
         // sooner; later flushes use a 1.8s cadence. A unit is a slice of ONE
@@ -689,17 +712,15 @@ class SpeechService {
       } else if (cmd == 'ttsDone') {
         final sr = msg['sampleRate'] as int? ?? _sampleRate;
         if (sr > 0) _sampleRate = sr;
-        // This segment's speech may still be sitting in the trimmer's tail
-        // window. Release it, then reset for the next segment — which is the
-        // next call to enqueueText, and the worker serializes them, so one
-        // trimmer per stream is exactly one trimmer per segment.
-        final tail = _trimmer.finish();
-        if (tail.isNotEmpty) {
-          _chunkBuffer.add(Float32List.fromList(tail));
-          _bufferSamples += tail.length;
-        }
         _segSynthesisEnded[_segIndex] = _ttsClock?.elapsedMilliseconds ?? -1;
-        _trimmer.reset();
+        if (msg['gaveUpOnLeadingTrim'] == true) {
+          // Padding was kept because a leading run was longer than framing
+          // silence should be. Loud on purpose: it is the difference between a
+          // slightly late-sounding reply and a reply that lost a word.
+          DebugLog.log('TTS-PAD', 'segment ${_segIndex} kept up to '
+              '${PcmSilenceTrimmer.maxPendingMs}ms of leading padding rather '
+              'than risk dropping the first word');
+        }
         // Flush any remaining samples for this unit.
         _flushBuffer(trimTail: true);
         // Finalize this batch's produced corpus and lock the reveal rate once.
@@ -845,7 +866,12 @@ class SpeechService {
           continue;
         }
 
-        final seg = _oggQueue.removeAt(0);
+        // Wait for this segment's turn even if a later one is already encoded.
+        final seg = _oggQueue.takeNext();
+        if (seg == null) {
+          await wait(_pollMs);
+          continue;
+        }
         // Measure the audible pause since the previous segment ended (0/negative
         // when the two-player overlap already started the next sound).
         final gapMs = _gap.segmentStarted();
@@ -948,7 +974,7 @@ class SpeechService {
     _bufferSamples = 0;
     if (trimTail) {
       pcm = _trimTrailingPcm(pcm, _sampleRate);
-      sampleCount = pcm.length ~/ 2;
+      sampleCount = pcm.length ~/ 4;
     }
     final durMs = (sampleCount * 1000 / _sampleRate).round();
     if (_batchQueue.isNotEmpty) {
@@ -963,7 +989,7 @@ class SpeechService {
         // worst kind of bug: the reply is shorter than it should be and nothing
         // says why. It is now counted and logged, so the next report can be
         // answered from the log instead of guessed at.
-        DebugLog.log('TTS-DROP', 'segment $idx (${pcm.length ~/ 2} samples) '
+        DebugLog.log('TTS-DROP', 'segment $idx (${pcm.length ~/ 4} samples) '
             'discarded — audio generated but never played');
         _droppedSegments++;
         _droppedMs += sampleCount * 1000 / (_sampleRate == 0 ? 1 : _sampleRate);
@@ -975,11 +1001,11 @@ class SpeechService {
       if (!_segPlayableLogged.contains(idx)) {
         _segPlayableLogged.add(idx);
         DebugLog.log('TTS-SEG',
-            '#$idx ${pcm.length ~/ 2} samples -> ${durMs}ms playable at '
+            '#$idx ${pcm.length ~/ 4} samples -> ${durMs}ms playable at '
             '${ready}ms (synthesis ended '
             '${_segSynthesisEnded[idx] ?? -1}ms)');
       }
-      _oggQueue.add(_OggSegment(oggPath, durMs));
+      _oggQueue.add(idx, _OggSegment(oggPath, durMs, idx));
       _replaySegmentsCapture.add(oggPath);
       _drainQueue();
       _tryCompleteEngine();
@@ -1091,9 +1117,14 @@ class SpeechService {
     final tempDir = await getTemporaryDirectory();
     final oggPath = p.join(tempDir.path, 'kotoba_stream$suffix.ogg');
     try {
+      // f32le, not s16le: the buffer holds the model's own floats and ffmpeg
+      // narrows them to int16 itself while encoding. Converting here instead
+      // meant a per-sample loop on the interface isolate, which is a freeze for
+      // a long reply. Both formats are little-endian on the platforms this runs
+      // on, which is also what the previous s16le pipe assumed.
       final process = await Process.start('ffmpeg', [
         '-y',
-        '-f', 's16le',
+        '-f', 'f32le',
         '-ar', sampleRate.toString(),
         '-ac', '1',
         '-i', 'pipe:0',
@@ -1110,25 +1141,34 @@ class SpeechService {
       // LOUD, because the next line drops this segment's audio entirely and the
       // result is indistinguishable from "the model did not say it".
       DebugLog.log('TTS-OGG', 'ffmpeg failed (exit=$exitCode) for $suffix '
-          '(${pcm.length ~/ 2} samples) — this segment will NOT be played');
+          '(${pcm.length ~/ 4} samples) — this segment will NOT be played');
     } catch (e) {
       DebugLog.log('TTS-OGG', 'error on $suffix: $e '
-          '(${pcm.length ~/ 2} samples) — this segment will NOT be played');
+          '(${pcm.length ~/ 4} samples) — this segment will NOT be played');
     }
     return null;
   }
 
   /// Assembles accumulated float32 chunks into a single PCM16 LE byte buffer.
+  /// Concatenates the buffered chunks into one raw float buffer for ffmpeg.
+  ///
+  /// This is a copy and nothing else, and that is deliberate. The obvious version
+  /// -- loop over the samples and write each one as int16 -- is per-sample work on
+  /// the isolate that draws the interface, and it was the last place a reply
+  /// could still freeze the app: measured at 44ms for a 60-second reply
+  /// (tool/trimmer_perf.dart), because the model emits one chunk per synthesis
+  /// and the whole segment therefore arrived in a single message.
+  ///
+  /// ffmpeg reads `f32le` natively and clips to int16 itself when encoding, so
+  /// the app does not have to. The bytes go to the encoder exactly as the model
+  /// produced them.
   static Uint8List _assembleChunks(List<Float32List> chunks, int totalSamples) {
-    final bytes = Uint8List(totalSamples * 2);
-    final bd = ByteData.sublistView(bytes);
+    final bytes = Uint8List(totalSamples * 4);
+    final out = Float32List.sublistView(bytes);
     var offset = 0;
     for (final chunk in chunks) {
-      for (var i = 0; i < chunk.length; i++) {
-        bd.setInt16(
-            offset, (chunk[i].clamp(-1.0, 1.0) * 32767).toInt(), Endian.little);
-        offset += 2;
-      }
+      out.setRange(offset, offset + chunk.length, chunk);
+      offset += chunk.length;
     }
     return bytes;
   }
@@ -1136,26 +1176,32 @@ class SpeechService {
   /// Cuts the trailing near-silence off raw PCM16 LE audio so two streamed TTS
   /// batches connect with a natural breath pause instead of a stacked silence.
   /// Only trims when the silent tail is clearly longer than a natural pause.
+  /// Cuts a long silent tail, reading the same raw floats ffmpeg will read.
+  ///
+  /// Scans in 20ms hops from the end and stops at the last one holding real
+  /// audio, so the cost is a handful of hops rather than a pass over the reply.
   static Uint8List _trimTrailingPcm(Uint8List pcm, int sampleRate) {
-    const ampThreshold = 300; // abs int16 below this counts as silence
+    // The same threshold _trimTrailingPcm has always used, in float: 300/32767.
+    const ampThreshold = 0.00916;
     const minTailSec = 0.25; // only trim if tail is at least this long
     const keepTailSec = 0.12; // leave this much rest at the end
 
     final hopSamples = sampleRate ~/ 50; // 20 ms
-    final totalSamples = pcm.length ~/ 2;
+    final totalSamples = pcm.length ~/ 4; // float32, 4 bytes each
     if (totalSamples <= hopSamples) return pcm;
-    final bd = ByteData.sublistView(pcm);
+    final samples = Float32List.sublistView(pcm, 0, totalSamples);
 
     // Find the last 20ms hop that still contains real audio.
     var lastHot = -1;
     for (var t = totalSamples - hopSamples; t >= 0; t -= hopSamples) {
-      var maxAbs = 0;
-      for (var i = t; i < t + hopSamples && i < totalSamples; i++) {
-        final a = bd.getInt16(i * 2, Endian.little).abs();
+      var maxAbs = 0.0;
+      final end = (t + hopSamples) < totalSamples ? t + hopSamples : totalSamples;
+      for (var i = t; i < end; i++) {
+        final a = samples[i].abs();
         if (a > maxAbs) maxAbs = a;
       }
       if (maxAbs >= ampThreshold) {
-        lastHot = t + hopSamples;
+        lastHot = end;
         break;
       }
     }
@@ -1165,7 +1211,7 @@ class SpeechService {
     if (newSampleCount >= totalSamples) return pcm; // nothing to cut
     final cutSamples = totalSamples - newSampleCount;
     if (cutSamples < sampleRate * minTailSec) return pcm; // natural pause
-    return pcm.sublist(0, newSampleCount * 2);
+    return pcm.sublist(0, newSampleCount * 4);
   }
 
   Future<String> _convertToOgg(String wavPath, String oggPath) async {
