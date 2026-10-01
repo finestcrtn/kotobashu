@@ -624,6 +624,21 @@ class SpeechService {
   /// position instead, which is where the unobservable cost actually shows up.
   static const int leadInMs = 500;
 
+  /// Silence before every segment *after* the first.
+  ///
+  /// The reply opener needs the full [leadInMs] because it is the first sound
+  /// after a quiet period and the sink is genuinely cold then. Later segments
+  /// reuse the same player, and `autoaudiosink` lives inside an `audiobin` that
+  /// the plugin does not tear down -- only the pipeline state and the URI change
+  /// -- so the pulse connection survives and the open is cheap. That is why the
+  /// missing first word was always the *reply's* first word and never a word
+  /// mid-reply, and it is why paying 500ms on every segment would have been a
+  /// tax for nothing.
+  ///
+  /// What is left is a breath, so two independently-rendered parts do not run
+  /// together as one continuous sentence.
+  static const int interSegmentLeadInMs = 100;
+
   /// A reply with no audible progress for this long is declared dead.
   ///
   /// 15 seconds against a measured worst case of ~3.4s per segment, so a slow
@@ -1289,7 +1304,9 @@ class SpeechService {
     // is generous on purpose: too much is a barely perceptible pause, too little
     // is the bug again, and the real figure is measured by TTS-LEAD below rather
     // than guessed.
-    final lead = _sampleRate * leadInMs ~/ 1000;
+    final isOpener = index == 0;
+    final leadMs = isOpener ? leadInMs : interSegmentLeadInMs;
+    final lead = _sampleRate * leadMs ~/ 1000;
     if (lead > 0) {
       final padded = Uint8List(pcm.length + lead * 4);
       // Uint8List is zero-filled, so the head is silence by construction.
@@ -1298,10 +1315,10 @@ class SpeechService {
     }
     final sampleCount = pcm.length ~/ 4;
     final durMs = (sampleCount * 1000 / _sampleRate).round();
-    if (index == 0) {
+    if (isOpener) {
       DebugLog.log('TTS-LEAD', 'reply opens with ${leadInMs}ms of silence so '
-          'the audio sink can come up before the first word; speech starts at '
-          '${lead}ms');
+          'the sink can come up before the first word; later parts get '
+          '${interSegmentLeadInMs}ms each');
     }
     if (durMs <= 0) {
       DebugLog.log('TTS-SILENT', 'segment $index was $total samples of '
