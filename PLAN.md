@@ -1272,6 +1272,25 @@ initiator is English: **English has no case inflection**, so
 `"Reply ONLY as the {llm_role}"` interpolates every value safely, where the
 Russian equivalent needs the instrumental that a template cannot produce.
 
+### Stage 8f — BUG FIX: approval discarded the approved scenario
+
+**DONE.** Three defects in one line of a real session, each with a plausible
+story attached to it.
+
+1. **The suggestion-signal guard matched on substrings.** `"а давай"` ("how
+   about") is a real suggestion phrase and a **substring of `"да давай"`** ("yes,
+   let's") — Russian writes the two with the same letters in the same order. The
+   shipped approve chip therefore read as a suggestion, overrode a model that had
+   already agreed, and the scenario was dropped. Now matched on **token runs**.
+2. **A reply of nothing but approval words is an approval**, checked first. This
+   also exposed a latent bug in the *working* pair: `"yeah"` / `"yep"` alone read
+   as bare topic picks, since `yes` was listed and they were not.
+3. **`"undefined"` parsed as a scenario** — valid JSON, non-empty values — so the
+   `extracted ?? picked` fallback never ran and **the garbage looked like a
+   success**. Placeholders are now rejected on both parse paths.
+
+Plus: **one approve chip**, not four.
+
 ### Stage 9 — dictionary and SRS, last
 
 Gate both on `target == 'ja'` and hide the entry points otherwise. Only after
