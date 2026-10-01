@@ -122,8 +122,9 @@ class PackChecks {
   /// The shipped approval words, moved here verbatim from the hoisted consts in
   /// `roleplay_tools.dart`.
   static const Set<String> defaultApprovalWords = {
-    'yes', 'ok', 'okay', 'go', 'good', 'sure', 'perfect', 'start',
-    'approve', 'begin', 'great', 'fine', 'nice', 'agreed', 'deal', 'done',
+    'yes', 'yeah', 'yep', 'yup', 'ok', 'okay', 'alright', 'go', 'good',
+    'sure', 'perfect', 'start', 'approve', 'begin', 'great', 'fine', 'nice',
+    'agreed', 'deal', 'done',
     'はい', 'いいよ', 'うん',
   };
 

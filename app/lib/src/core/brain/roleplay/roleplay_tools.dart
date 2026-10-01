@@ -129,23 +129,61 @@ class RoleplayTools {
   }) {
     final t = userText.trim().toLowerCase();
     if (t.isEmpty) return false;
-    final folded = t.replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ');
+    final words = _tokens(t);
+    final approvals = approvalWords ?? roleplayApprovalWords;
 
-    // Folded form: punctuation (incl. apostrophes) became spaces, so phrases
-    // are written apostrophe-free ("let s do a" = "let's do a").
+    // **A reply made only of approval words is an approval.** Checked FIRST,
+    // because it is the one case where the answer is certain — and it is what
+    // was broken in the field. The Russian approve chip "Да, давай!" folds to
+    // "да давай", the suggestion phrase "а давай" ("how about") is a SUBSTRING
+    // of it, because Russian writes the two with the same letters in the same
+    // order. So the substring test below reported a suggestion signal, the
+    // signal overruled a model that had already said yes, and the scenario the
+    // user had just approved was discarded.
+    //
+    // It also repairs a second case on its own: "yeah" and "yep" alone used to
+    // read as bare topic picks, since the shipped list had "yes" but neither of
+    // those and the bare-topic rule fires on any single unlisted word.
+    if (words.isNotEmpty && words.every(approvals.contains)) return false;
+
+    // Phrase match on TOKEN RUNS rather than on substrings.
+    //
+    // Substring matching is the bug: it matches across token boundaries, so one
+    // phrase can be found inside a different one. Requiring the phrase's tokens
+    // to appear consecutively and in order removes that whole class of false
+    // positive without losing a real one — "давай в кафе" still matches "давай в".
     for (final p in phrases ?? roleplayPhrases) {
-      if (folded.contains(p)) return true;
+      if (_hasRun(words, _tokens(p))) return true;
     }
     // A single-word reply that is not an approval word is a bare topic pick
     // ("cafe", "airport", "hotel") — a suggestion.
-    final words = folded
-        .split(' ')
-        .where((w) => w.isNotEmpty)
-        .toList();
-    if (words.length == 1) {
-      if (!(approvalWords ?? roleplayApprovalWords).contains(words.single)) {
-        return true;
+    if (words.length == 1 && !approvals.contains(words.single)) return true;
+    return false;
+  }
+
+  /// Lower-cased word tokens: punctuation and apostrophes become separators, so
+  /// "let's" and "let s" produce the same two tokens.
+  static List<String> _tokens(String s) => s
+      .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+      .split(' ')
+      .where((w) => w.isNotEmpty)
+      .toList();
+
+  /// Whether [needle] appears in [hay] as a consecutive, in-order token run.
+  ///
+  /// Substring matching was the bug: it matches across token boundaries, so one
+  /// phrase can be found inside a completely different one.
+  static bool _hasRun(List<String> hay, List<String> needle) {
+    if (needle.isEmpty || needle.length > hay.length) return false;
+    for (var i = 0; i + needle.length <= hay.length; i++) {
+      var ok = true;
+      for (var j = 0; j < needle.length; j++) {
+        if (hay[i + j] != needle[j]) {
+          ok = false;
+          break;
+        }
       }
+      if (ok) return true;
     }
     return false;
   }
@@ -184,17 +222,26 @@ class RoleplayTools {
     final llmRole = grab('llm_role');
     final userRole = grab('user_role');
     var desc = grab('setting_description');
-    if (setting == null || setting.isEmpty || llmRole == null ||
-        llmRole.isEmpty || userRole == null || userRole.isEmpty) {
+    // The same placeholder rule as `RpScenario.tryParse`, which the branch above
+    // already applied. Without it this fallback re-admits exactly what that
+    // branch rejected, and the roleplay starts on `scene: undefined`.
+    if (!RpScenario.isRealValue(setting) ||
+        !RpScenario.isRealValue(llmRole) ||
+        !RpScenario.isRealValue(userRole)) {
       return null;
     }
-    if (desc == null || desc.isEmpty) {
-      desc = 'a $userRole arrives at a $setting';
+    // Narrowed by the check above; needed because `isRealValue` takes String?.
+    final realSetting = setting!;
+    final realLlmRole = llmRole!;
+    final realUserRole = userRole!;
+    if (desc == null || desc.trim().isEmpty) {
+      desc = 'a $realUserRole arrives at a $realSetting';
     }
+    if (!RpScenario.isRealValue(desc)) return null;
     return RpScenario(
-      setting: setting,
-      llmRole: llmRole,
-      userRole: userRole,
+      setting: realSetting,
+      llmRole: realLlmRole,
+      userRole: realUserRole,
       settingDescription: desc,
     );
   }
@@ -221,7 +268,8 @@ const List<String> roleplayPhrases = [
 
 /// Words that mean "yes" when the user is asked to approve a scenario.
 const Set<String> roleplayApprovalWords = {
-  'yes', 'ok', 'okay', 'go', 'good', 'sure', 'perfect', 'start',
-  'approve', 'begin', 'great', 'fine', 'nice', 'agreed', 'deal', 'done',
+  'yes', 'yeah', 'yep', 'yup', 'ok', 'okay', 'alright', 'go', 'good',
+  'sure', 'perfect', 'start', 'approve', 'begin', 'great', 'fine', 'nice',
+  'agreed', 'deal', 'done',
   'はい', 'いいよ', 'うん',
 };

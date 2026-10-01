@@ -49,10 +49,10 @@ class RpScenario implements RpScenarioLike {
     final llmRole = v['llm_role'];
     final userRole = v['user_role'];
     final desc = v['setting_description'];
-    if (setting is String && setting.trim().isNotEmpty &&
-        llmRole is String && llmRole.trim().isNotEmpty &&
-        userRole is String && userRole.trim().isNotEmpty &&
-        desc is String && desc.trim().isNotEmpty) {
+    if (setting is String && _isReal(setting) &&
+        llmRole is String && _isReal(llmRole) &&
+        userRole is String && _isReal(userRole) &&
+        desc is String && _isReal(desc)) {
       return RpScenario(
         setting: setting.trim(),
         llmRole: llmRole.trim(),
@@ -62,6 +62,42 @@ class RpScenario implements RpScenarioLike {
     }
     return null;
   }
+
+  /// Words a model emits when it has nothing to say, which must not be mistaken
+  /// for content.
+  ///
+  /// These are not hypothetical: the extractor returned
+  /// `{"setting":"undefined","llm_role":"undefined","user_role":"undefined",
+  /// "setting_description":"no scenario provided"}` — a perfectly valid JSON
+  /// object, every value a non-empty string, so it parsed. The roleplay then
+  /// began with `scene: undefined`, the model had no scene, and it asked what to
+  /// talk about instead. Worse, the `extracted ?? picked` fallback never ran,
+  /// because `extracted` was not null — the garbage looked like a success.
+  ///
+  /// Rejecting it here means the caller falls back to the scenario the user
+  /// actually approved, which is the recoverable direction.
+  static const _placeholderWords = {
+    'undefined', 'null', 'none', 'nil', 'nan', 'unknown', 'n/a', 'na',
+    'nothing', 'empty', 'no scenario', 'not specified', 'not provided',
+    'no scenario provided', 'unspecified', 'tbd', 'xxx', 'todo', 'placeholder',
+    'example', 'test', '???', '-', '--', '.',
+  };
+
+  static bool _isReal(String? v) {
+    if (v == null) return false;
+    final t = v.trim().toLowerCase();
+    if (t.isEmpty) return false;
+    if (_placeholderWords.contains(t)) return false;
+    // A value that is only punctuation is a placeholder in disguise.
+    return t.replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '')
+        .trim()
+        .isNotEmpty;
+  }
+
+  /// Whether [v] is usable content rather than a placeholder. Public because
+  /// `RoleplayTools.parseScenarioJson` applies the same rule on its
+  /// regex-fallback path, and one rule in one place is the whole point.
+  static bool isRealValue(String? v) => _isReal(v);
 
   @override
   String toString() =>
