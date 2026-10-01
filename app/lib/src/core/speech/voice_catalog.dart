@@ -167,14 +167,6 @@ const double kMaxSpeechSpeed = 1.0;
 /// Japanese is easiest to follow for a learner. Also what the reset returns to.
 const double kDefaultSpeechSpeed = 0.9;
 
-/// Whether a fresh install adds breath/laugh/cough sounds to replies.
-///
-/// On by default, because it is the feature, but it is one tap from off in the
-/// voice menu: the sounds are an embellishment, and a learner who is following
-/// the grammar of the sentence should be able to switch them off without
-/// touching config.json.
-const bool kDefaultExpressionTags = true;
-
 /// Keeps a stored or dragged speed inside the slider's range.
 ///
 /// Out of range would otherwise reach the model, which rejects `speed <= 0`

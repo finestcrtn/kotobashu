@@ -15,11 +15,12 @@ import '../stt/language_pair.dart';
 import '../stt/stt_service.dart';
 import '../stt/whisper_engine.dart';
 import '../text/wire_clean.dart';
-import 'reply_tags.dart';
 import 'play_gap.dart';
 import 'voice_bank.dart';
 import 'voice_catalog.dart';
 import '../lang/pack_checks.dart';
+import 'pcm_silence_trimmer.dart';
+import 'tts_segmenter.dart';
 import 'speech_worker.dart';
 
 class SpeakResult {
@@ -161,93 +162,29 @@ class SpeechService {
   }
 
   // ---------------------------------------------------------------------------
-  // Expression tags
+  // Text handed to the worker
   // ---------------------------------------------------------------------------
-  // Supertonic 3 can perform `<breath>`, `<laugh>` and `<cough>`, but only as the
-  // same tag TWICE at the END of a sentence — measured by listening, not assumed
-  // (see reply_tags.dart for the full result and the six tags that do nothing).
+  // The expression tags this used to inject are GONE, deliberately rather than
+  // by attrition. They were unreliable in the only form the model accepts (the
+  // same tag twice, at the end of a sentence), they fought the sentence
+  // segmentation below — a tag appended to a segment is a marker the model may
+  // or may not honour, and a missed one is silence while a doubled one is read
+  // aloud — and they cost a code path, a settings switch and two test files.
+  // See current_state.md for the measurements.
   //
-  // The LLM never writes these. They are injected here, on the last hop, into a
-  // copy of the text bound for the worker: the bubble, the transcript, the
-  // session file and the context sent back to the model are all untouched, so
-  // the corrections tool, the translator and suggest-reply never see markup.
-  //
-  // [tagChance] is the odds the FIRST sentence of a reply carries a tag, and
-  // [tagRepeatChance] the odds of each additional one. They are plain properties
-  // precisely so they are easy to turn down — set `tagChance = 0` to disable
-  // entirely, or lower it to make tags rarer. See the PLAN for the rationale.
-  double _tagChance = kDefaultTagChance;
-  double _tagRepeatChance = kDefaultRepeatTagChance;
-
-  /// Odds that a reply's first sentence carries a tag. 0 disables them.
-  double get tagChance => _tagChance;
-  set tagChance(double v) => _tagChance = v.clamp(0.0, 1.0);
-
-  /// Odds that each sentence after the first carries a further tag.
-  double get tagRepeatChance => _tagRepeatChance;
-  set tagRepeatChance(double v) => _tagRepeatChance = v.clamp(0.0, 1.0);
-
-  /// Hard cap on tags per reply.
-  ///
-  /// Separate from [tagChance] on purpose: the chance decides how OFTEN a reply
-  /// is tagged, this decides how MANY. Lowering [tagChance] to 0.2 and keeping
-  /// this at 2 gives a quieter app that still occasionally says two sounds; 1
-  /// makes every tagged reply carry exactly one.
-  int _tagMaxPerReply = kDefaultMaxTagsPerReply;
-
-  int get tagMaxPerReply => _tagMaxPerReply;
-  set tagMaxPerReply(int v) => _tagMaxPerReply = v < 0 ? 0 : v;
-
-  /// Master switch for the breath/laugh/cough sounds, driven by the voice menu.
-  ///
-  /// This is a hard short-circuit, not a chance of zero: [ _textForWorker]
-  /// returns the cleaned text untouched, so no tag can be injected no matter
-  /// what [tagChance] says. A setting the user flipped to off and still heard a
-  /// sigh on the next reply would be worse than having no setting at all.
-  bool _tagsEnabled = kDefaultExpressionTags;
-
-  bool get tagsEnabled => _tagsEnabled;
-  set tagsEnabled(bool v) {
-    if (_tagsEnabled == v) return;
-    _tagsEnabled = v;
-    DebugLog.log('TTS-TAGS', v ? 'enabled' : 'DISABLED — no tags will be added');
-  }
-
-  /// Seeded once per service so a session's tags are reproducible in a log
-  /// replay, and so the rolls are not reseeded identically on every reply.
-  final Random _tagRandom = Random();
+  // What replaced them is a segmentation that makes the model render each part
+  // in one language, which is the difference a listener actually notices.
 
   /// The text actually handed to the worker for [text].
   ///
-  /// **Must be called exactly once per reply.** It is not idempotent, and that
-  /// is the whole trap. `cleanSpeechText` does NOT delete a tag — it strips the
-  /// angle brackets and leaves the word inside, so running this twice turns a
-  /// correctly injected `<breath> <breath>` into the spoken words
-  /// "breath breath". Verified:
-  /// `cleanSpeechText('Nice weather. <breath> <breath>')` returns
-  /// `'Nice weather. breath breath'`.
+  /// Cleans and splits. Splitting happens HERE rather than in the page so that
+  /// every caller — streamed replies, history replay, one-shot `speak` — gets
+  /// the same segments, and so no caller can synthesise a whole mixed reply in
+  /// one pass again by forgetting.
   ///
-  /// `enqueueText` is therefore the only caller. Nothing upstream may transform
-  /// the text and pass it along; it hands over cleaned text and lets the one
-  /// call here do the work. A test counts the call sites to keep it that way.
-  String _textForWorker(String text) {
-    final clean = cleanSpeechText(text);
-    if (clean.isEmpty) return clean;
-    // The voice menu's off switch. Checked BEFORE any rolling, so "off" means
-    // no tag under any seed rather than merely an unlikely one.
-    if (!_tagsEnabled) return clean;
-    final tagged = injectReplyTags(clean,
-        random: _tagRandom,
-        chance: _tagChance,
-        repeatChance: _tagRepeatChance,
-        maxTags: _tagMaxPerReply);
-    if (tagged != clean) {
-      DebugLog.log('TTS-TAG',
-          'chance=${_tagChance.toStringAsFixed(2)} '
-          '«${_truncate(tagged)}»');
-    }
-    return tagged;
-  }
+  /// `cleanSpeechText` is applied first because it strips wire markers and
+  /// angle brackets, which would otherwise be read aloud.
+  String _textForWorker(String text) => cleanSpeechText(text);
 
   Future<bool> init() async {
     if (_initialized) return true;
@@ -570,6 +507,13 @@ class SpeechService {
   }
 
   // --- streaming playback engine state (one active reply at a time) ---
+  ///
+  /// One trimmer per SEGMENT. Every independent synthesis arrives with ~430ms of
+  /// silence in front of it and ~500ms behind, so without this a five-part reply
+  /// would carry about 4.7 seconds of dead air — see `PcmSilenceTrimmer` for the
+  /// measurements. Reset between segments so each is judged on its own edges.
+  PcmSilenceTrimmer _trimmer = PcmSilenceTrimmer();
+
   bool _replyActive = false;
   int _replySessionId = 0;
   int _activeSpeakerId = 0;
@@ -710,13 +654,16 @@ class SpeechService {
         if (_sampleRate == 0 && msg.containsKey('sampleRate')) {
           _sampleRate = msg['sampleRate'] as int;
         }
-        _chunkBuffer.add(samples);
-        _bufferSamples += samples.length;
+        // Trim this segment's leading silence before it reaches the buffer, and
+        // hold back its trailing silence until speech actually follows. The
+        // output is what is played; the untrimmed samples never are.
+        final trimmed = _trimmer.add(samples);
+        _chunkBuffer.add(Float32List.fromList(trimmed));
+        _bufferSamples += trimmed.length;
 
         // First flush fires early (0.3s of audio, down from 0.5s) so sound starts
-        // sooner; later flushes use a 1.8s cadence. Segments are slices of ONE
-        // continuous synthesis (whole-reply TTS), so a smaller first cut is safe
-        // — no per-unit seams, just an earlier first byte to the speakers.
+        // sooner; later flushes use a 1.8s cadence. A unit is a slice of ONE
+        // synthesis, so a smaller first cut costs nothing but latency.
         final firstThreshold = (_sampleRate * 3) ~/ 10;
         final threshold =
             _firstAudioFired ? (_sampleRate * 9) ~/ 5 : firstThreshold;
@@ -726,9 +673,17 @@ class SpeechService {
       } else if (cmd == 'ttsDone') {
         final sr = msg['sampleRate'] as int? ?? _sampleRate;
         if (sr > 0) _sampleRate = sr;
-        // Flush any remaining samples for this unit, trimming the model's
-        // per-utterance trailing silence so consecutive batches connect
-        // naturally.
+        // This segment's speech may still be sitting in the trimmer's tail
+        // window. Release it, then reset for the next segment — which is the
+        // next call to enqueueText, and the worker serializes them, so one
+        // trimmer per stream is exactly one trimmer per segment.
+        final tail = _trimmer.finish();
+        if (tail.isNotEmpty) {
+          _chunkBuffer.add(Float32List.fromList(tail));
+          _bufferSamples += tail.length;
+        }
+        _trimmer.reset();
+        // Flush any remaining samples for this unit.
         _flushBuffer(trimTail: true);
         // Finalize this batch's produced corpus and lock the reveal rate once.
         if (_batchQueue.isNotEmpty) {
@@ -750,18 +705,44 @@ class SpeechService {
   /// spoken in order (the worker serializes them); completion waits for all.
   void enqueueText(String text) {
     if (!_replyActive || _worker == null) return;
-    final safe = _textForWorker(text);
-    if (safe.isEmpty) return;
-    _outstandingTexts++;
-    _estChars += safe.length;
-    _batchQueue.add((chars: safe.length, durMs: 0));
-    _replyText.write(safe);
-    _currentTotalMs = (_estChars * 125).clamp(2000, 120000);
-    DebugLog.log('TTS-ENQ',
-        'chars=${safe.length} totalChars=$_estChars out=$_outstandingTexts '
-        'text=«${_truncate(safe)}»');
-    _worker!.synthesizeStream(safe,
-        sid: _activeSpeakerId, speed: _activeSpeed, id: _replySessionId);
+    final clean = _textForWorker(text);
+    if (clean.isEmpty) return;
+
+    // One synthesis per LANGUAGE, not per reply.
+    //
+    // The model renders whatever string it is given in a single pass and its
+    // voice is tuned for one language, so a reply mixing the learner's target
+    // with their native is read with the wrong accent on whichever part it
+    // treats as foreign. Splitting at sentence AND language boundaries means each
+    // part is one language and is rendered on its own.
+    //
+    // The splitting happens here rather than in the page so that every caller --
+    // streamed replies, history replay, one-shot speak -- gets the same
+    // segments, and so nothing can silently go back to one pass for the whole
+    // reply.
+    //
+    // Enqueued as several units of ONE reply, which is what keeps playback
+    // gapless: the segments queue behind each other and the existing two-player
+    // crossfade joins them. Each unit's edge silence is removed by the trimmer
+    // on the way through, so what meets at the seam is speech.
+    final segments = TtsSegmenter.segments(clean);
+    DebugLog.log('TTS-SPLIT',
+        '${clean.length} chars -> ${segments.length} segment(s)'
+        '${segments.length > 1 ? ' «${_truncate(segments.join(" | "))}»' : ''}');
+
+    for (final seg in segments) {
+      if (seg.trim().isEmpty) continue;
+      _outstandingTexts++;
+      _estChars += seg.length;
+      _batchQueue.add((chars: seg.length, durMs: 0));
+      _replyText.write(seg);
+      _currentTotalMs = (_estChars * 125).clamp(2000, 120000);
+      DebugLog.log('TTS-ENQ',
+          'chars=${seg.length} totalChars=$_estChars '
+          'out=$_outstandingTexts text=«${_truncate(seg)}»');
+      _worker!.synthesizeStream(seg,
+          sid: _activeSpeakerId, speed: _activeSpeed, id: _replySessionId);
+    }
   }
 
   /// Number of enqueued-but-not-yet-synthesized text batches. Used by the UI to

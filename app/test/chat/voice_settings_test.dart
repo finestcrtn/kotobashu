@@ -166,8 +166,6 @@ void main() {
       void Function(int)? onVoice,
       void Function(double)? onSpeed,
       VoicePreviewPlayer Function()? playerFactory,
-      bool tagsEnabled = true,
-      void Function(bool)? onTags,
     }) =>
         MaterialApp(
           home: VoiceSettingsPage(
@@ -176,8 +174,6 @@ void main() {
             voiceCount: voiceCount,
             onVoiceChanged: onVoice ?? (_) {},
             onSpeedChanged: onSpeed ?? (_) {},
-            tagsEnabled: tagsEnabled,
-            onTagsEnabledChanged: onTags ?? (_) {},
             playerFactory: playerFactory,
           ),
         );
@@ -195,82 +191,18 @@ void main() {
       });
     }
 
-    group('the extra-sounds switch', () {
-      testWidgets('is on by default and says so', (tester) async {
-        tallSurface(tester);
-        await tester.pumpWidget(wrap());
+    // The breath/laugh/cough switch used to live here and was removed with the
+    // tag system: the sounds did not reliably work, and they fought the sentence
+    // segmentation the TTS now uses. Its absence is asserted below rather than
+    // left as a silent gap.
 
-        final sw = tester.widget<SwitchListTile>(
-          find.byKey(const ValueKey('expression-tags-switch')),
-        );
-        expect(sw.value, isTrue);
-        expect(find.text('Breath, laugh and cough'), findsOneWidget);
-        expect(find.textContaining('occasionally end'), findsOneWidget);
-      });
-
-      testWidgets('reflects a host that starts it off', (tester) async {
-        tallSurface(tester);
-        await tester.pumpWidget(wrap(tagsEnabled: false));
-
-        final sw = tester.widget<SwitchListTile>(
-          find.byKey(const ValueKey('expression-tags-switch')),
-        );
-        expect(sw.value, isFalse);
-        expect(find.textContaining('no added sounds'), findsOneWidget);
-      });
-
-      testWidgets('tapping it reports the new value to the host',
-          (tester) async {
-        tallSurface(tester);
-        final seen = <bool>[];
-        await tester.pumpWidget(wrap(onTags: seen.add));
-
-        final key = find.byKey(const ValueKey('expression-tags-switch'));
-        await tester.tap(key);
-        await tester.pumpAndSettle();
-        expect(seen, [false]);
-
-        // And the row must SHOW the new state. This page was shipped broken once
-        // precisely because a pushed route does not rebuild from the parent's
-        // setState, so the page owns its state and the assertion is on the
-        // rendered tile, not just on the callback having fired.
-        expect(
-          tester.widget<SwitchListTile>(key).value,
-          isFalse,
-          reason: 'the tile must reflect the change even if the host ignores it',
-        );
-        expect(find.textContaining('no added sounds'), findsOneWidget);
-      });
-
-      testWidgets('tapping it twice returns to on', (tester) async {
-        tallSurface(tester);
-        final seen = <bool>[];
-        await tester.pumpWidget(wrap(onTags: seen.add));
-
-        final key = find.byKey(const ValueKey('expression-tags-switch'));
-        await tester.tap(key);
-        await tester.pumpAndSettle();
-        await tester.tap(key);
-        await tester.pumpAndSettle();
-        expect(seen, [false, true]);
-      });
-
-      testWidgets('is disabled when the host does not offer the setting',
-          (tester) async {
-        tallSurface(tester);
-        await tester.pumpWidget(MaterialApp(
-          home: VoiceSettingsPage(
-            voiceId: 0,
-            speed: 0.9,
-            onVoiceChanged: (_) {},
-            onSpeedChanged: (_) {},
-          ),
-        ));
-        final sw = tester.widget<SwitchListTile>(
-          find.byKey(const ValueKey('expression-tags-switch')),
-        );
-        expect(sw.onChanged, isNull, reason: 'no callback, so it must not move');
-      });
+    testWidgets('shows no expression-sounds switch any more',
+        (tester) async {
+      tallSurface(tester);
+      await tester.pumpWidget(wrap());
+      expect(find.byKey(const ValueKey('expression-tags-switch')), findsNothing);
+      expect(find.text('Breath, laugh and cough'), findsNothing);
+      expect(find.text('Extra sounds'), findsNothing);
     });
 
     testWidgets('lists every voice with its name and description',

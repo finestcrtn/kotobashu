@@ -566,10 +566,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       // Absent means a fresh install, which has them on. Only an explicit false
       // turns them off, so an old config.json that predates the setting keeps
       // the default rather than silently disabling a feature.
-      _tagsEnabled = cfg?['expressionTags'] is bool
-          ? cfg!['expressionTags'] as bool
-          : kDefaultExpressionTags;
-      _speech.tagsEnabled = _tagsEnabled;
       // Levels first: the system prompt is built below and must already know
       // which one to inject, or the first turn would go out with no level.
       await _loadLevels();
@@ -602,7 +598,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     String? provider,
     int? voiceId,
     double? ttsSpeed,
-    bool? expressionTags,
     int? level,
     LanguagePair? languagePair,
     String? packId,
@@ -611,7 +606,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     if (provider != null) cfg['provider'] = provider;
     if (voiceId != null) cfg['voiceId'] = voiceId;
     if (ttsSpeed != null) cfg['ttsSpeed'] = ttsSpeed;
-    if (expressionTags != null) cfg['expressionTags'] = expressionTags;
     if (level != null) cfg['level'] = level;
     if (languagePair != null) {
       cfg[kConfigTargetLang] = languagePair.target;
@@ -637,10 +631,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
 
   /// Speaking rate, applied as soon as the service exists.
   double _speechSpeed = kDefaultSpeechSpeed;
-
-  /// Whether replies carry breath/laugh/cough sounds. Mirrors
-  /// [SpeechService.tagsEnabled] and is persisted as `expressionTags`.
-  bool _tagsEnabled = kDefaultExpressionTags;
 
   /// The player's level, 1–5, persisted as `level`. Injected into the `{level}`
   /// placeholder of the master prompt on every system-prompt build.
@@ -955,17 +945,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
             _speechSpeed = _speech.setSpeed(v);
             unawaited(_writeConfig(ttsSpeed: _speechSpeed));
             setState(() {});
-          },
-          tagsEnabled: _tagsEnabled,
-          onTagsEnabledChanged: (v) {
-            _tagsEnabled = v;
-            _speech.tagsEnabled = v;
-            unawaited(_writeConfig(expressionTags: v));
-            setState(() {});
-            showAppToast(
-              context,
-              v ? 'Extra sounds on' : 'Extra sounds off',
-            );
           },
         ),
       ),

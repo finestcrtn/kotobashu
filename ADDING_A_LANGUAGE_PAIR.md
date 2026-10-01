@@ -313,5 +313,4 @@ Do not touch these when adding a pair:
 | `tool/pack_switch_sim.dart` | end-to-end switch on a temp dir |
 | `current_state.md` §14 | the full history, including why each rule exists |
 
-**Restore points.** `git reset --hard before-multilang` (tag) or
-`git checkout backup-working-engjp`. Commit before starting.
+Commit before starting.
