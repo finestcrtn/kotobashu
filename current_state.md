@@ -742,8 +742,24 @@ focused areas are the source of truth:
 
 ---
 
+## 13. Build traps on this project
+
+- **A stale Flutter build cache will serve a half-applied change.** The symptom is
+  code that provably cannot throw, throwing. `strings` on
+  `build/linux/x64/release/bundle/lib/libapp.so` is the fastest way to check
+  whether the binary matches the source: grep for a string that only exists in
+  the current code. Hit twice -- once with the pubspec asset directories, once
+  with a float32/int16 conversion where the build paired the new consumer with
+  the old producer. **`rm -rf .dart_tool/flutter_build build/linux` and rebuild.**
+- **pubspec asset dirs need the leaf folder.** `assets/packs/` silently includes
+  nothing; it must be `assets/packs/ru-en/`.
+- **Verify the release binary is newer than every `lib/` file** before asking the
+  user to test:
+  `python3 -c "import os,glob;print(max(os.path.getmtime(f) for f in glob.glob('lib/**/*.dart',recursive=True)) < os.path.getmtime('build/linux/x64/release/bundle/kotoba'))"`
+
 ## 14. Change log
 
+- **2026-10-02 (Phase 22f - "no audio at all": a stale build cache, not a code fault):** reported as *"currently no audio from tts at all, you fully broke it."* The `TTS-THROW` diagnostic added in Phase 22e said why, twice per reply: **`RangeError (length): Not in inclusive range 0..20943: 82894`** and **`Invalid argument(s): The number of bytes to view must be a multiple of 4`**, both inside `_assembleChunks`. **Both are impossible against the source in the tree**, which allocates `Uint8List(totalSamples * 4)` and then copies in exactly `totalSamples` samples, because `total` is the sum of the very chunks it copies. So the running code was not the code on disk. `strings` on `libapp.so` showed the build was from the right era -- it had the f32le pipe, the new `kotoba_` filenames and the alignment fix -- **but a function body was still the old `Uint8List(totalSamples * 2)` version**, which is exactly a buffer whose length is not a multiple of 4 and whose element count is half what the caller writes. **A half-applied change: the producer was converted to float32 and the consumer converted separately, and the build paired the new consumer with the old producer.** `rm -rf .dart_tool/flutter_build build/linux` and a clean rebuild fixed it; the rebuilt binary plays every segment in order, with audio. **What I should have done sooner:** I had already been bitten by a stale Flutter build cache in this project, and the moment the error was *impossible against the source* was the moment to check the binary rather than keep reasoning about the code. Two changes kept regardless: **a trimming failure can no longer cost audio** -- `_trimTrailingPcm` runs inside a try/catch that logs and continues with the untrimmed buffer, because removing padding is an optimisation and never worth losing speech over, which is exactly what turned a repair into an outage; and **the stack trace now goes to the log file**, because `TTS-THROW` logged only the message while the trace went to `debugPrint`, which does not reach the debug log the bug reports come from -- the one diagnostic that mattered was invisible where it needed to be. speech 125, binary verified newer than every `lib/` file. Full build traps now recorded in section 13.
 - **2026-10-02 (Phase 22e - the actual cause was an unhandled exception, and the design that let one exception end a reply):** reported as *"still the same behaviour: russian part lost first word, english part never delivered, endless audio playing phase with no end"*, with the instruction to *"think about the tts and related things fundamentally and fix it, that should not be that hard. we just have a lot of stale old shit that we need to clear from the tts system."* **Running the real binary natively produced the answer in one line, and it was not any of the stalls from the last two rounds:**
 ```
 Unhandled Exception: Invalid argument(s): The number of bytes to view must be a multiple of 4
