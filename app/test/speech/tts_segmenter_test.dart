@@ -10,7 +10,7 @@
 //
 // Two invariants hold for every case and are asserted by `check` rather than
 // repeated per case, so a new case cannot forget them:
-//   1. `segments(text).join() == text` — nothing lost, reordered or rewritten.
+//   1. `segments(text).join() == text.trim()` — nothing lost or reordered.
 //   2. No segment is empty, and none is pure punctuation.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/speech/tts_segmenter.dart';
@@ -18,7 +18,9 @@ import 'package:kotoba/src/core/speech/tts_segmenter.dart';
 void main() {
   List<String> check(String text) {
     final segs = TtsSegmenter.segments(text);
-    expect(segs.join(), text, reason: 'the parts must reconstruct the input');
+    expect(segs.join(), text.trim(),
+        reason: 'the parts must reconstruct the input, modulo its outer '
+            'whitespace');
     for (final s in segs) {
       expect(s.trim(), isNotEmpty, reason: 'an empty segment is not a segment');
     }
@@ -336,21 +338,30 @@ void main() {
     }
   });
 
-  group('a segment is a fixed point', () {
-    // The streaming path re-splits text it has already split, so a segment that
-    // splits again would be cut shorter on every pass.
-    test('re-splitting a segment returns it unchanged', () {
-      for (final text in [
-        "That's interesting. Это интересно.",
-        'Wow, это интересно, right?',
-        'I met Dr. Smith. She was nice.',
-        'He said "stop." and I did.',
-      ]) {
+  group('re-splitting a segment never loses content', () {
+    // The property that matters if anything ever splits an already-split reply:
+    // a segment must not be cut shorter, or each pass would drop text.
+    //
+    // String identity is deliberately NOT asserted. A segment carries the
+    // inter-sentence gap as trailing whitespace, and re-splitting trims outer
+    // whitespace by contract — so `That's interesting. ` comes back as
+    // `That's interesting.` Same content, and nothing is lost.
+    for (final text in [
+      "That's interesting. Это интересно.",
+      'Wow, это интересно, right?',
+      'I met Dr. Smith. She was nice.',
+      'He said "stop." and I did.',
+      '1. 2. 3.',
+    ]) {
+      test('«$text»', () {
         for (final seg in TtsSegmenter.segments(text)) {
-          expect(TtsSegmenter.segments(seg), [seg],
-              reason: '"$seg" is not a fixed point');
+          final again = TtsSegmenter.segments(seg);
+          expect(again.length, 1,
+              reason: '"$seg" was cut into ${again.length} on a second pass');
+          expect(again.join().trim(), seg.trim(),
+              reason: 'content changed on a second pass');
         }
-      }
-    });
+      });
+    }
   });
 }

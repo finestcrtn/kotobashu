@@ -26,10 +26,12 @@
 ///
 /// ## The contract
 ///
-/// `segments(text).join()` is [text] byte-for-byte. Nothing is dropped,
-/// reordered, or rewritten — the parts are exactly the original text in the
-/// original order, cut at boundaries. That is what makes the subtitle path able
-/// to reuse this and stay in sync with what is spoken.
+/// `segments(text).join()` is `text.trim()` — nothing dropped, reordered or
+/// rewritten, the parts being exactly the original text in the original order,
+/// cut at boundaries. Outer whitespace is the one exception, and it is trimmed
+/// before the split rather than filtered after it, so the contract stays exact
+/// even for a reply that arrived with a leading newline. That exactness is what
+/// lets the subtitle path reuse this and stay in sync with what is spoken.
 library;
 
 /// A script family, which is what "one language" means to the TTS.
@@ -91,18 +93,25 @@ class TtsSegmenter {
   };
 
   static List<String> segments(String text) {
-    if (text.trim().isEmpty) return const [];
-    final cuts = _boundaries(text);
-    if (cuts.isEmpty) return _isSpeakable(text) ? [text] : const [];
+    // Outer whitespace is dropped up front rather than filtered out afterwards.
+    // A whitespace-only segment carries nothing to speak, so it is not a
+    // segment; but discarding it afterwards would break the round trip for a
+    // reply that arrived with a leading newline. Trimming first makes the
+    // contract exact: `segments(t).join() == t.trim()`.
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return const [];
+    final text_ = trimmed;
+    final cuts = _boundaries(text_);
+    if (cuts.isEmpty) return _isSpeakable(text_) ? [text_] : const [];
 
     final out = <String>[];
     var start = 0;
     for (final c in cuts) {
       if (c.at <= start) continue;
-      out.add(text.substring(start, c.at));
+      out.add(text_.substring(start, c.at));
       start = c.at;
     }
-    if (start < text.length) out.add(text.substring(start));
+    if (start < text_.length) out.add(text_.substring(start));
     // A segment with no letter or digit in it is punctuation, not something to
     // hand the model: it would be read as a pause at best. Dropping it is safe
     // because the caller rejoins what remains and whitespace absorbs the gap.

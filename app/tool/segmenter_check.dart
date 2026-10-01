@@ -36,7 +36,7 @@ void expectSplit(String label, String text, List<String> expected) {
   final segs = TtsSegmenter.segments(text);
   final problems = <String>[];
 
-  if (segs.join() != text) {
+  if (segs.join() != text.trim()) {
     problems.add('round trip lost text: joined="${segs.join()}"');
   }
   for (final s in segs) {
