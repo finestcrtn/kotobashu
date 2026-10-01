@@ -1228,6 +1228,50 @@ the model must not follow them out of it. Note the harness must feed each pair
 its own native language — feeding Russian to eng-jp tests a third language that
 pair has no rules for, and makes the *other* pack look broken.
 
+### Stage 8e — THE RULE, written down and then checked
+
+**DONE.** This is the rule the previous two stages kept half-applying.
+
+> **Text that INSTRUCTS the model is always English, whatever the pair.
+> Text the USER reads, taps, or receives as behaviour follows the pair.**
+
+We talk to the model in English because English is what it understands best, and
+we **name** the other languages inside the instruction: *"reply in russian"*,
+*"translate to russian"*, *"if the user says «да» …"*. A prompt written in
+Russian is not more personal to the model; it is a worse instruction.
+
+| | English | Russian |
+|---|---|---|
+| `master.md`, `suggest.md`, `translate.md`, `correct.md`, `levels.json` | instruction | — |
+| `tool-prompts.json` (approval, extractor) | instruction | words to match, quoted |
+| `roleplay.json` → `initiator` | instruction | scenario data only |
+| `roleplay.json` → `intro`, `approve_replies` | — | **user-facing** |
+| `topics.jsonl` → `question` | — | user-facing |
+| `topics.jsonl` → `target` | being practised | — |
+| `scenarios.jsonl` (all fields) | — | quoted in the intro |
+| `user-voice.json` → `free` / `roleplay` | roleplay = practised | free = user-facing |
+| `checks.json` → phrases | bilingual on purpose | |
+| `checks.json` → `hallucinations` | multilingual by nature | |
+
+`test/lang/pack_language_roles_test.dart` is that table as code, and it runs
+against **eng-jp too** — a rule only the new pack satisfies is a description.
+
+Writing it surfaced the two cases that make the rule non-trivial, both of which
+are correct and both now pinned so the exception cannot widen quietly:
+- **an instruction file may contain Russian as DATA** — `master.md` shows
+  `"yesterday вчера"` as a WRONG example and `translate.md` demonstrates its own
+  output with `RIGHT: Сегодня хорошая погода.`. So the check strips quoted spans
+  and the two *pure-data* line shapes, and requires the remaining **prose** to
+  be English. Quoting the examples instead was rejected: these prompts forbid
+  quotes in the output, so quoting invites the model to emit them.
+- **`checks.json` phrases are bilingual**, because a learner code-switches.
+
+The two halves meet in exactly one place — the scenario values, interpolated into
+both the intro (native) and the initiator (English). That is also why the
+initiator is English: **English has no case inflection**, so
+`"Reply ONLY as the {llm_role}"` interpolates every value safely, where the
+Russian equivalent needs the instrumental that a template cannot produce.
+
 ### Stage 9 — dictionary and SRS, last
 
 Gate both on `target == 'ja'` and hide the entry points otherwise. Only after
