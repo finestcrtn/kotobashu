@@ -1496,3 +1496,52 @@ missed** (added as items), and **things that look like problems but are not**
   language-neutral style vectors, so the audition still shows the right voice;
   re-rendering ten clips per pack buys a more appropriate demo line for ~3 minutes
   of TTS each. A conscious accepted limitation.
+
+### Phase 22c — the split stopped the app and reordered the audio
+
+Raised by two reports against Phase 22: the interface freezes while audio is
+prepared and the first word is lost with it, and a bubble reading `russian part.
+english part.` is spoken in the wrong order. Neither is a text problem. The
+segmenter produced the right segments in the right order and the worker
+synthesised them in the right order; the audio was discarded and rearranged on
+its way to the speakers.
+
+**The freeze.** Three per-sample paths were running on the interface isolate:
+
+| path | cost | removed by |
+|---|---|---|
+| trimmer `removeAt(0)` on a 44100-element list | O(n^2), ~2e9 copies for one reply | read index instead of shifting |
+| trimmer's own per-sample work on a 60s reply | 212ms | moved into the worker isolate |
+| float→int16 conversion in `_assembleChunks` | 44ms on a 60s reply | ffmpeg reads `f32le` and clips itself |
+
+The middle row is the one that mattered. Being linear and typed was not enough,
+because **the model emits one chunk per synthesis** — a whole long reply arrives
+in a single message, so the entire cost lands as one stall. Only moving the work
+to the worker isolate makes the interface immune, and only dropping the
+conversion makes the remaining copy a `memcpy`.
+
+Result: the interface isolate is held for 0.69ms at 10s and 3.30ms at 60s, and
+does no per-sample logic at all.
+
+**The wrong order.** Segments are encoded by concurrent ffmpeg processes, so
+completion order is not submission order, and the queue was a list appended on
+completion. Sorting is not a sufficient fix on its own: a segment that arrives
+early would sit at the head and play early. The cursor is the fix.
+
+**Decisions worth keeping:**
+
+- **A cap that protects memory must not protect it by discarding data.** The
+  trimmer's capacity now means "this was not silence after all" and releases the
+  run, reporting `TTS-PAD`. Extra padding is inaudible; a lost word is not.
+- **No per-sample work on the interface isolate, ever.** Stated as a rule rather
+  than a fix, because every one of these three was a different code path and only
+  the rule prevents the fourth.
+- **A comparison that passes on silence proves nothing.** `f32_pipe_check` did
+  exactly that on its first run. Real audio is now a precondition of the check.
+- **A regression test has to be run against the old behaviour to be believed.**
+  The permutation test is trusted because the old queue fails 5 of its 6 cases,
+  and one of them is the reported symptom verbatim.
+
+**Explicitly not done:** moving the encode off the isolate is unnecessary — ffmpeg
+is already a separate process. No per-pack TTS preview re-rendering. No in-app
+voice cloning.
