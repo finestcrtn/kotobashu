@@ -613,7 +613,16 @@ class SpeechService {
   /// Silence prepended to every segment so the audio sink has time to open
   /// before the first word starts. See [_flushBuffer] for why this is needed and
   /// why the cost is silence rather than speech.
-  static const int leadInMs = 300;
+  ///
+  /// 300ms was tried first and reported as "kinda helped, but still omits
+  /// sometimes when the word is short" -- so the sink's start-up occasionally
+  /// costs more than 300ms, which is exactly the long tail this number exists to
+  /// absorb. 500ms is a short pause before someone speaks, not a gap you would
+  /// notice as a problem. The position diagnostic below could not confirm the
+  /// figure because it sampled the instant `play()` returned, before the pipeline
+  /// had consumed anything; it now measures the largest jump in reported
+  /// position instead, which is where the unobservable cost actually shows up.
+  static const int leadInMs = 500;
 
   /// A reply with no audible progress for this long is declared dead.
   ///
@@ -1165,12 +1174,6 @@ class SpeechService {
     // `play()` returning says only that the pipeline was told to play. If the
     // position is already at 200ms when we first look, 200ms of audio was
     // consumed before anything reached the speakers.
-    final posAtStart = await _pollPosition(player);
-    if (posAtStart > 20) {
-      DebugLog.log('TTS-LEAD', 'segment #${seg.order}: the player had already '
-          'consumed ${posAtStart}ms when play() returned '
-          '(lead-in is ${leadInMs}ms)');
-    }
 
     // Wait for the audio to finish, with a hard ceiling. The segment's own
     // trimmed duration is known, so the wait is bounded by construction: it
@@ -1181,6 +1184,7 @@ class SpeechService {
     var waited = 0;
     var lastPos = -1;
     var stuckPolls = 0;
+    var biggestJump = 0;
     while (waited < deadline) {
       final stop = _stopSignal;
       if (stop != null && stop.isCompleted) return true;
@@ -1190,6 +1194,14 @@ class SpeechService {
         if (p != null) pos = p.inMilliseconds;
       } catch (_) {}
       if (pos > lastPos) {
+        // The largest single step in reported position is where the sink's
+        // start-up cost actually shows up: the poll interval is 30ms, so a jump
+        // far larger than that is audio that was consumed between two samples,
+        // which is audio the listener never heard. Sampling right after play()
+        // returned showed nothing at all, because the pipeline had not begun by
+        // then -- the loss is only visible in the gap between two positions.
+        final jump = pos - lastPos;
+        if (jump > biggestJump) biggestJump = jump;
         lastPos = pos;
         stuckPolls = 0;
         _noteProgress();
@@ -1210,6 +1222,13 @@ class SpeechService {
       waited += _pollMs;
     }
     _gap.segmentEnded();
+    // Reported for every segment, because whether the cost is paid once per reply
+    // or once per segment decides the shape of the next fix.
+    if (biggestJump > _pollMs * 4) {
+      DebugLog.log('TTS-LEAD', 'segment #${seg.order} (${seg.durationMs}ms): '
+          'the player jumped ${biggestJump}ms between two samples, so that much '
+          'was consumed without being heard; lead-in is ${leadInMs}ms');
+    }
     return true;
   }
 
