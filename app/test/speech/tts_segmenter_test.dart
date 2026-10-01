@@ -33,21 +33,36 @@ void main() {
 
   // ------------------------------------------------------------ one language
 
-  group('one language is left in as few segments as possible', () {
+  group('one language is ONE segment, whatever the punctuation', () {
+    // This is the rule that came out of measuring the cost. Splitting inside one
+    // language buys no accent improvement and costs a full independent
+    // synthesis each time -- ~1.6s idle, ~3.2s with the app loaded -- which is
+    // what made replies start five seconds late. So a sentence boundary is found
+    // and then merged away unless the language actually changes across it.
     test('a single sentence stays one segment', () {
       expectSplit('I really liked that film.', ['I really liked that film.']);
       expectSplit('Это очень интересно.', ['Это очень интересно.']);
       expectSplit('今日はいい天気ですね。', ['今日はいい天気ですね。']);
     });
 
-    test('sentences split, and the gap rides with the one before', () {
-      expectSplit('I liked it. It was good.', ['I liked it. ', 'It was good.']);
-      expectSplit('One. Two. Three.', ['One. ', 'Two. ', 'Three.']);
+    test('sentences do NOT split one language', () {
+      expectSplit('I liked it. It was good.', ['I liked it. It was good.']);
+      expectSplit('One. Two. Three.', ['One. Two. Three.']);
+      expectSplit('Ok. Ok. Ok. Ok.', ['Ok. Ok. Ok. Ok.']);
     });
 
-    test('a newline is a cut as well', () {
-      expectSplit('First line\nsecond line', ['First line\n', 'second line']);
-      expectSplit('a\n\nb', ['a\n\n', 'b']);
+    test('nor does a newline', () {
+      expectSplit('First line\nsecond line', ['First line\nsecond line']);
+      expectSplit('a\n\nb', ['a\n\nb']);
+    });
+
+    test('and a Russian or Japanese reply is likewise one synthesis', () {
+      // The user reports these already sound right, which is exactly why they
+      // must not be made slower.
+      expectSplit('Это интересно. Мне понравилось. Финал хороший.',
+          ['Это интересно. Мне понравилось. Финал хороший.']);
+      expectSplit('今日はいい天気ですね。映画も楽しかったです。',
+          ['今日はいい天気ですね。映画も楽しかったです。']);
     });
 
     test('pure Russian is NOT split, because it needs no help', () {
@@ -155,9 +170,8 @@ void main() {
       expectSplit('Update to 2.1 first.', ['Update to 2.1 first.']);
     });
 
-    test('and a number still ends a sentence', () {
-      expectSplit('That was 3.50. Cheap enough.', ['That was 3.50. ',
-        'Cheap enough.']);
+    test('and a number still ends a sentence, within one language', () {
+      expectSplit('That was 3.50. Cheap enough.', ['That was 3.50. Cheap enough.']);
     });
 
     test('a numbered list', () {
@@ -184,58 +198,62 @@ void main() {
       // testing its case made every initial look like an ordinary word, and
       // treating every single letter as an initial stopped "x. y" from ever
       // splitting. Both directions were real bugs.
-      expectSplit('a. b. c.', ['a. ', 'b. ', 'c.']);
-      expectSplit('x. y', ['x. ', 'y']);
+      expectSplit('a. b. c.', ['a. b. c.']);
+      expectSplit('x. y', ['x. y']);
     });
 
-    test('then a real sentence still splits', () {
-      expectSplit('I met Dr. Smith. She was nice.', ['I met Dr. Smith. ',
-        'She was nice.']);
+    test('then a real sentence, still one language', () {
+      expectSplit('I met Dr. Smith. She was nice.',
+          ['I met Dr. Smith. She was nice.']);
     });
   });
 
   // ---------------------------------------------------------------- ellipses
 
-  group('ellipses', () {
-    test('three dots are one terminator', () {
-      expectSplit('Hmm... I am not sure.', ['Hmm... ', 'I am not sure.']);
+  group('ellipses do not split one language', () {
+    test('three dots', () {
+      expectSplit('Hmm... I am not sure.', ['Hmm... I am not sure.']);
     });
 
     test('the ellipsis character too', () {
-      expectSplit('Hmm… I am not sure.', ['Hmm… ', 'I am not sure.']);
+      expectSplit('Hmm… I am not sure.', ['Hmm… I am not sure.']);
     });
 
     test('a trailing one', () {
-      expectSplit('Wait... what? Really...', ['Wait... ', 'what? ', 'Really...']);
+      expectSplit('Wait... what? Really...', ['Wait... what? Really...']);
+    });
+
+    test('but an ellipsis between two languages still splits', () {
+      // The merge is only allowed to undo a cut that does not change language.
+      expectSplit('Hmm... Это интересно...', ['Hmm... ', 'Это интересно...']);
     });
   });
 
   // ----------------------------------------------------------------- awkward
 
   group('awkward punctuation', () {
-    test('a period inside a quoted span ends the sentence AFTER the quote', () {
+    test('a period inside a quoted span, one language', () {
       // Cutting between the dot and the closing quote would hand the model
-      // `He said "stop.` as a whole utterance — an unbalanced quote.
-      expectSplit('He said "stop." and I did.', ['He said "stop." ',
-        'and I did.']);
+      // `He said "stop.` as a whole utterance -- an unbalanced quote.
+      expectSplit('He said "stop." and I did.', ['He said "stop." and I did.']);
     });
 
     test('an emoticon is not a terminator', () {
       expectSplit('That is great :) really.', ['That is great :) really.']);
     });
 
-    test('an emoji carries no script and joins whichever side it sits on', () {
-      expectSplit('Nice one. 🔥 That was good.', ['Nice one. ',
-        '🔥 That was good.']);
+    test('an emoji carries no script, so it does not split', () {
+      expectSplit('Nice one. 🔥 That was good.',
+          ['Nice one. 🔥 That was good.']);
     });
 
     test('a slash is not a terminator', () {
-      expectSplit('Yes or no? Ok/ok.', ['Yes or no? ', 'Ok/ok.']);
+      expectSplit('Yes or no? Ok/ok.', ['Yes or no? Ok/ok.']);
     });
 
-    test('stacked terminators are one cut', () {
-      expectSplit('Really?! Yes.', ['Really?! ', 'Yes.']);
-      expectSplit('Stop!! Ok.', ['Stop!! ', 'Ok.']);
+    test('stacked terminators, one language', () {
+      expectSplit('Really?! Yes.', ['Really?! Yes.']);
+      expectSplit('Stop!! Ok.', ['Stop!! Ok.']);
     });
   });
 
@@ -289,9 +307,9 @@ void main() {
       expect(TtsSegmenter.segments('12345'), ['12345']);
     });
 
-    test('ten short sentences', () {
+    test('ten short sentences make one synthesis', () {
       expectSplit('Ok. Ok. Ok. Ok. Ok. Ok. Ok. Ok. Ok. Ok.',
-          [...List.filled(9, 'Ok. '), 'Ok.']);
+          ['Ok. Ok. Ok. Ok. Ok. Ok. Ok. Ok. Ok. Ok.']);
     });
 
     test('leading and trailing whitespace round-trips', () {

@@ -104,18 +104,86 @@ class TtsSegmenter {
     final cuts = _boundaries(text_);
     if (cuts.isEmpty) return _isSpeakable(text_) ? [text_] : const [];
 
-    final out = <String>[];
+    // Each part remembers WHY it starts where it does, because the reason decides
+    // whether it may be merged away.
+    final parts = <String>[];
+    final reasons = <_Reason>[_Reason.terminator];
     var start = 0;
     for (final c in cuts) {
       if (c.at <= start) continue;
-      out.add(text_.substring(start, c.at));
+      parts.add(text_.substring(start, c.at));
+      reasons.add(c.reason);
       start = c.at;
     }
-    if (start < text_.length) out.add(text_.substring(start));
+    if (start < text_.length) {
+      parts.add(text_.substring(start));
+      reasons.add(_Reason.terminator);
+    }
     // A segment with no letter or digit in it is punctuation, not something to
     // hand the model: it would be read as a pause at best. Dropping it is safe
     // because the caller rejoins what remains and whitespace absorbs the gap.
-    return out.where(_isSpeakable).toList();
+    return _mergeSameLanguage(parts.where(_isSpeakable).toList(), reasons);
+  }
+
+  /// Joins neighbours written in the same language.
+  ///
+  /// Cutting at every sentence is right for finding language boundaries and wrong
+  /// for synthesis: splitting "Nice weather today. That's fine. I agree." into
+  /// three parts buys no accent improvement, because all three are English, and
+  /// each part costs a full independent synthesis. Measured on this machine, one
+  /// synthesis is ~1.6s idle and ~3.2s with the app's LLM resident, so a
+  /// single-language reply was paying 3x for nothing — the regression that made
+  /// replies start five seconds late.
+  ///
+  /// So the cut points stay cheap to find, and this is where they are only kept
+  /// where they change the language. Adjacent segments merge when the script
+  /// their boundary runs across is the same on both sides, which also means a
+  /// boundary that produced no script change is undone.
+  ///
+  /// Merging concatenates without touching the text, so the round trip holds.
+  static List<String> _mergeSameLanguage(
+      List<String> parts, List<_Reason> reasons) {
+    if (parts.length < 2) return parts;
+    final out = <String>[parts.first];
+    final outReasons = <_Reason>[reasons.isEmpty ? _Reason.terminator : reasons.first];
+    for (var i = 1; i < parts.length; i++) {
+      final prev = out.last;
+      // A CAP cut exists because the model cannot be handed an unbounded amount
+      // of text in one generation, so it is never merged away — that would put
+      // the whole run back in one call and delay the first sound for the entire
+      // reply. Every other cut is a candidate.
+      final reason = i < reasons.length ? reasons[i] : _Reason.terminator;
+      if (reason == _Reason.cap) {
+        out.add(parts[i]);
+        outReasons.add(reason);
+        continue;
+      }
+      // The scripts present on each side of the seam. Equal means the seam does
+      // not separate languages, so the cut was free to undo.
+      final a = _scriptsIn(prev);
+      final b = _scriptsIn(parts[i]);
+      if (a.length == 1 && b.length == 1 && a.first == b.first) {
+        out[out.length - 1] = prev + parts[i];
+      } else {
+        out.add(parts[i]);
+        outReasons.add(reason);
+      }
+    }
+    return out;
+  }
+
+  /// The spoken scripts in [s], ignoring digits, punctuation and spaces.
+  ///
+  /// More than one entry means the text genuinely mixes languages and must not
+  /// be merged with anything.
+  static List<_Script> _scriptsIn(String s) {
+    final found = <_Script>{};
+    for (final c in s.split('')) {
+      final sc = _scriptOf(c);
+      if (sc != _Script.none && sc != _Script.other) found.add(sc);
+    }
+    final list = found.toList()..sort((x, y) => x.index.compareTo(y.index));
+    return list;
   }
 
   /// Whether [s] contains something a person would say.

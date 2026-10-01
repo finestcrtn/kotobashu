@@ -91,13 +91,13 @@ void main() {
   expectSplit('single RU sentence', 'Это очень интересно.', ['Это очень интересно.']);
   expectSplit('single JA sentence', '今日はいい天気ですね。',
       ['今日はいい天気ですね。']);
-  expectSplit('two EN sentences', 'I liked it. It was good.',
-      ['I liked it. ', 'It was good.']);
-  expectSplit('three EN sentences', 'One. Two. Three.',
-      ['One. ', 'Two. ', 'Three.']);
-  expectSplit('newline cut', 'First line\nsecond line',
-      ['First line\n', 'second line']);
-  expectSplit('blank-line cut', 'a\n\nb', ['a\n\n', 'b']);
+  expectSplit('two EN sentences stay in ONE synthesis', 'I liked it. It was good.',
+      ['I liked it. It was good.']);
+  expectSplit('three EN sentences stay in ONE synthesis', 'One. Two. Three.',
+      ['One. Two. Three.']);
+  expectSplit('a newline does not split one language', 'First line\nsecond line',
+      ['First line\nsecond line']);
+  expectSplit('nor does a blank line', 'a\n\nb', ['a\n\nb']);
   expectSplit('pure Russian stays whole (no padding for nothing)',
       'Мне нравится этот фильм, он очень хороший.',
       ['Мне нравится этот фильм, он очень хороший.']);
@@ -141,8 +141,8 @@ void main() {
   expectSplit('decimal, no space', 'Temperature is 21.5 outside.',
       ['Temperature is 21.5 outside.']);
   expectSplit('version', 'Update to 2.1 first.', ['Update to 2.1 first.']);
-  expectSplit('decimal then sentence', 'That was 3.50. Cheap enough.',
-      ['That was 3.50. ', 'Cheap enough.']);
+  expectSplit('decimal then sentence, one language', 'That was 3.50. Cheap enough.',
+      ['That was 3.50. Cheap enough.']);
   expectSplit('numbered list', '1. 2. 3.', ['1. ', '2. ', '3.']);
 
   stdout.writeln('\nan abbreviation dot is not a sentence end\n');
@@ -151,26 +151,28 @@ void main() {
       ['Bring bread, milk, etc. and come over.']);
   expectSplit('initials', 'Ask J. R. R. Tolkien about it.',
       ['Ask J. R. R. Tolkien about it.']);
-  expectSplit('then a real sentence', 'I met Dr. Smith. She was nice.',
-      ['I met Dr. Smith. ', 'She was nice.']);
+  expectSplit('then a real sentence, one language', 'I met Dr. Smith. She was nice.',
+      ['I met Dr. Smith. She was nice.']);
 
   stdout.writeln('\nellipses\n');
-  expectSplit('three dots are one terminator', 'Hmm... I am not sure.',
-      ['Hmm... ', 'I am not sure.']);
-  expectSplit('ellipsis character', 'Hmm… I am not sure.', ['Hmm… ', 'I am not sure.']);
-  expectSplit('trailing ellipsis', 'Wait... what? Really...',
-      ['Wait... ', 'what? ', 'Really...']);
+  expectSplit('three dots are one terminator, one language',
+      'Hmm... I am not sure.', ['Hmm... I am not sure.']);
+  expectSplit('ellipsis character, one language', 'Hmm… I am not sure.',
+      ['Hmm… I am not sure.']);
+  expectSplit('trailing ellipsis, one language', 'Wait... what? Really...',
+      ['Wait... what? Really...']);
 
   stdout.writeln('\nawkward punctuation\n');
-  expectSplit('quote containing a full stop', 'He said "stop." and I did.',
-      ['He said "stop." ', 'and I did.']);
+  expectSplit('quote containing a full stop, one language',
+      'He said "stop." and I did.', ['He said "stop." and I did.']);
   expectSplit('emoticon is not a terminator', 'That is great :) really.',
       ['That is great :) really.']);
-  expectSplit('slash is not a terminator', 'Yes or no? Ok/ok.',
-      ['Yes or no? ', 'Ok/ok.']);
-  expectSplit('stacked terminators', 'Really?! Yes.', ['Really?! ', 'Yes.']);
-  expectSplit('emoji between sentences', 'Nice one. 🔥 That was good.',
-      ['Nice one. ', '🔥 That was good.']);
+  expectSplit('slash is not a terminator, one language', 'Yes or no? Ok/ok.',
+      ['Yes or no? Ok/ok.']);
+  expectSplit('stacked terminators, one language', 'Really?! Yes.',
+      ['Really?! Yes.']);
+  expectSplit('emoji between sentences, one language',
+      'Nice one. 🔥 That was good.', ['Nice one. 🔥 That was good.']);
 
   stdout.writeln('\nJapanese\n');
   expectSplit('Latin word inside Japanese, with a space', 'これは iPhone のケースです。',
@@ -194,8 +196,8 @@ void main() {
         ...List.filled(5000 ~/ 220, 'x' * 220),
         'x' * (5000 % 220)
       ]);
-  expectSplit('ten short sentences', 'Ok. Ok. Ok. Ok. Ok. Ok. Ok. Ok. Ok. Ok.',
-      [...List.filled(9, 'Ok. '), 'Ok.']);
+  expectSplit('ten short sentences make ONE synthesis',
+      'Ok. Ok. Ok. Ok. Ok. Ok. Ok. Ok. Ok. Ok.', ['Ok. Ok. Ok. Ok. Ok. Ok. Ok. Ok. Ok. Ok.']);
 
   stdout.writeln('\nthe hard cap\n');
   {
@@ -251,10 +253,17 @@ void main() {
     for (final t in texts) {
       for (final seg in TtsSegmenter.segments(t)) {
         final again = TtsSegmenter.segments(seg);
-        if (again.length != 1 || again.first != seg) bad.add('"$seg"');
+        // Compared trimmed: a segment carries the inter-sentence gap as trailing
+        // whitespace, and re-splitting trims outer whitespace by contract. Same
+        // content — what must never happen is a segment being cut SHORTER, since
+        // each pass would then drop text.
+        if (again.length != 1 || again.join().trim() != seg.trim()) {
+          bad.add('"$seg" -> ${again.length} ${again.map((e) => "\u00ab$e\u00bb").toList()}');
+        }
       }
     }
-    expectTrue('every segment re-splits to itself', bad.isEmpty, bad.join('; '));
+    expectTrue('a re-split never cuts a segment shorter', bad.isEmpty,
+        bad.join('; '));
   }
 
   stdout.writeln('\n${'=' * 70}');

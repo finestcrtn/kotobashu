@@ -562,6 +562,18 @@ class SpeechService {
   int _completedMs = 0;
   int _pendingOggCount = 0;
 
+  /// Segments whose audio was produced and then thrown away, and how much audio.
+  /// Zero in every healthy reply; non-zero means part of a reply was never
+  /// played, which is exactly the report this exists to make diagnosable.
+  int _droppedSegments = 0;
+  double _droppedMs = 0;
+
+  /// Per-segment timeline for the active reply. Purely diagnostic; see
+  /// `TTS-SEG`, which exists because a single "gap" number could not say whether
+  /// the cost was the model or everything downstream of it.
+  final Map<int, int> _segSynthesisEnded = {};
+  final Set<int> _segPlayableLogged = {};
+
   /// Signal used to interrupt a blocked [_drainQueue] playback on stop.
   Completer<void>? _stopSignal;
 
@@ -625,6 +637,10 @@ class SpeechService {
     _segIndex = 0;
     _completedMs = 0;
     _pendingOggCount = 0;
+    _droppedSegments = 0;
+    _droppedMs = 0;
+    _segSynthesisEnded.clear();
+    _segPlayableLogged.clear();
     _stopSignal = Completer<void>();
     _ttsClock = Stopwatch()..start();
     _gap
@@ -682,6 +698,7 @@ class SpeechService {
           _chunkBuffer.add(Float32List.fromList(tail));
           _bufferSamples += tail.length;
         }
+        _segSynthesisEnded[_segIndex] = _ttsClock?.elapsedMilliseconds ?? -1;
         _trimmer.reset();
         // Flush any remaining samples for this unit.
         _flushBuffer(trimTail: true);
@@ -740,6 +757,10 @@ class SpeechService {
       DebugLog.log('TTS-ENQ',
           'chars=${seg.length} totalChars=$_estChars '
           'out=$_outstandingTexts text=«${_truncate(seg)}»');
+      // Two timestamps per segment, because the start-up gap was the one number
+      // nobody could explain: the synthesis cost, and the cost of everything
+      // after it (buffering, ffmpeg, the player). Logged separately because the
+      // difference between them is the part that was invisible.
       _worker!.synthesizeStream(seg,
           sid: _activeSpeakerId, speed: _activeSpeed, id: _replySessionId);
     }
@@ -783,6 +804,11 @@ class SpeechService {
       clock.stop();
       clockMs = clock.elapsedMilliseconds;
       DebugLog.log('TTS-DONE', '${clock.elapsedMilliseconds}ms');
+      if (_droppedSegments > 0) {
+        DebugLog.log('TTS-LOSS',
+            '$_droppedSegments segment(s) generated but never played '
+            '(${_droppedMs.round()}ms of audio missing from this reply)');
+      }
     }
     DebugLog.log('LA', 'ttsTotal=${clockMs}ms');
     _lastReplySegments = _replaySegmentsCapture.isEmpty
@@ -933,9 +959,25 @@ class SpeechService {
     _pcmToOgg(pcm, _sampleRate, suffix: '_seg$idx').then((oggPath) {
       _pendingOggCount--;
       if (oggPath == null) {
+        // The audio was generated and is now discarded. Silence here is the
+        // worst kind of bug: the reply is shorter than it should be and nothing
+        // says why. It is now counted and logged, so the next report can be
+        // answered from the log instead of guessed at.
+        DebugLog.log('TTS-DROP', 'segment $idx (${pcm.length ~/ 2} samples) '
+            'discarded — audio generated but never played');
+        _droppedSegments++;
+        _droppedMs += sampleCount * 1000 / (_sampleRate == 0 ? 1 : _sampleRate);
         _drainQueue();
         _tryCompleteEngine();
         return;
+      }
+      final ready = _ttsClock?.elapsedMilliseconds ?? -1;
+      if (!_segPlayableLogged.contains(idx)) {
+        _segPlayableLogged.add(idx);
+        DebugLog.log('TTS-SEG',
+            '#$idx ${pcm.length ~/ 2} samples -> ${durMs}ms playable at '
+            '${ready}ms (synthesis ended '
+            '${_segSynthesisEnded[idx] ?? -1}ms)');
       }
       _oggQueue.add(_OggSegment(oggPath, durMs));
       _replaySegmentsCapture.add(oggPath);
@@ -1063,12 +1105,15 @@ class SpeechService {
       await process.stdin.close();
       final exitCode = await process.exitCode;
       if (exitCode == 0 && File(oggPath).existsSync()) {
-        debugPrint('[TTS] PCM→OGG: ${File(oggPath).lengthSync()} bytes');
         return oggPath;
       }
-      debugPrint('[TTS] PCM→OGG failed (exit=$exitCode)');
+      // LOUD, because the next line drops this segment's audio entirely and the
+      // result is indistinguishable from "the model did not say it".
+      DebugLog.log('TTS-OGG', 'ffmpeg failed (exit=$exitCode) for $suffix '
+          '(${pcm.length ~/ 2} samples) — this segment will NOT be played');
     } catch (e) {
-      debugPrint('[TTS] PCM→OGG error: $e');
+      DebugLog.log('TTS-OGG', 'error on $suffix: $e '
+          '(${pcm.length ~/ 2} samples) — this segment will NOT be played');
     }
     return null;
   }
