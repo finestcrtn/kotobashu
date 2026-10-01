@@ -157,4 +157,128 @@ void main() {
       expect(q.takeNext(), isNull);
     });
   });
+
+// The reply played its first part and then sat on "playing" forever.
+//
+// Second hang, same neighbourhood as the reordering. Segments that failed to
+// encode left a permanent gap in the submission order, and the pump's only
+// response to a gap was to wait -- correctly, while the encode was still running,
+// and forever once it was not. Every segment behind the gap was stranded with it.
+//
+// 576 replies, 26 of which never completed. The log shows the shape exactly:
+// `TTS-SPLIT ... 2 segment(s)`, then `TTS-SEG: #0`, and then nothing at all --
+// no `#1`, no `TTS-DONE`.
+//
+// These tests pin the distinction the fix rests on: a gap that might still be
+// filled, and a gap that cannot.
+
+  group('a gap that can never be filled, the second hang', () {
+    late OrderedSegmentQueue<String> q;
+    setUp(() => q = OrderedSegmentQueue<String>());
+
+    test('a lost segment does not strand the ones behind it', () {
+      q
+        ..add(0, 'first')
+        ..add(1, 'second')
+        ..markUnavailable(1)
+        ..add(2, 'third');
+
+      expect(q.takeNext(), 'first');
+      // The pump must step over the loss instead of waiting for a segment that
+      // is never going to arrive. This is the whole fix.
+      expect(q.takeNext(), 'third');
+      expect(q.takeNext(), isNull);
+    });
+
+    test('a hole at the front does not swallow the reply', () {
+      q
+        ..markUnavailable(0)
+        ..add(1, 'first real')
+        ..add(2, 'second real');
+      expect(q.takeNext(), 'first real');
+      expect(q.takeNext(), 'second real');
+    });
+
+    test('every segment lost still terminates', () {
+      q
+        ..markUnavailable(0)
+        ..markUnavailable(1)
+        ..markUnavailable(2);
+      expect(q.takeNext(), isNull);
+      expect(q.isEmpty, isTrue);
+    });
+
+    test('lostOrders reports what went missing', () {
+      q
+        ..add(0, 'kept')
+        ..markUnavailable(1)
+        ..markUnavailable(2);
+      expect(q.lostOrders, {1, 2});
+    });
+
+    test('audio arriving for a written-off order is kept, not discarded', () {
+      q.markUnavailable(4);
+      q.add(4, 'late but real');
+      expect(q.lostOrders, isEmpty);
+      q.skipPermanentGaps();
+      expect(q.takeNext(), 'late but real');
+    });
+  });
+
+  group('skipPermanentGaps, for gaps nobody recorded', () {
+    late OrderedSegmentQueue<String> q;
+    setUp(() => q = OrderedSegmentQueue<String>());
+
+    test('steps over missing orders while later audio exists', () {
+      q
+        ..add(0, 'first')
+        ..add(3, 'fourth');
+      expect(q.takeNext(), 'first');
+      expect(q.takeNext(), isNull, reason: 'order 1 never arrived');
+      q.skipPermanentGaps();
+      expect(q.takeNext(), 'fourth');
+    });
+
+    test('cannot run away when nothing is left at all', () {
+      q
+        ..add(0, 'first')
+        ..add(1, 'second');
+      q.takeNext();
+      q.takeNext();
+      // Repeatedly asking must be a no-op, not an unbounded advance.
+      for (var i = 0; i < 5; i++) {
+        q.skipPermanentGaps();
+        expect(q.takeNext(), isNull);
+      }
+    });
+
+    test('an empty queue is left alone', () {
+      q.skipPermanentGaps();
+      expect(q.takeNext(), isNull);
+      expect(q.nextOrder, 0);
+    });
+
+    test('the reported gap is the one being skipped', () {
+      q
+        ..add(0, 'a')
+        ..add(2, 'c');
+      q.takeNext();
+      expect(q.nextOrder, 1);
+      q.skipPermanentGaps();
+      expect(q.nextOrder, 2);
+    });
+  });
+
+  group('clear', () {
+    test('forgets losses too, so a new reply starts clean', () {
+      final q = OrderedSegmentQueue<String>()
+        ..markUnavailable(0)
+        ..markUnavailable(1)
+        ..clear();
+      expect(q.lostOrders, isEmpty);
+      expect(q.nextOrder, 0);
+      q.add(0, 'next reply');
+      expect(q.takeNext(), 'next reply');
+    });
+  });
 }

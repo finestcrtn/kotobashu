@@ -584,7 +584,28 @@ class SpeechService {
   final List<String> _replaySegmentsCapture = [];
   int _segIndex = 0;
   int _completedMs = 0;
-  int _pendingOggCount = 0;
+  /// Encodes in flight right now, tagged with the epoch that started them.
+  ///
+  /// This replaces a bare counter, and the counter was a hang. `beginReply` set
+  /// it to 0 while an ffmpeg encode from the previous reply was still running;
+  /// that encode then completed and decremented it to **-1**. Every exit test is
+  /// `== 0` or `!= 0`, so a reply whose counter went to -1 could never finish:
+  /// the drain loop never broke and `_tryCompleteEngine` never completed, which
+  /// is the speaker button stuck on "playing" forever. It only fired when a new
+  /// reply began inside ffmpeg's 50-230ms window, hence "very frequently" and
+  /// nothing else.
+  ///
+  /// Tagging each encode with the epoch that started it means a completion that
+  /// belongs to a superseded reply is discarded outright instead of mutating the
+  /// new reply's state.
+  final Map<int, int> _encodesInFlight = <int, int>{};
+  int _encodeEpoch = 0;
+
+  /// Number of encodes running for the *current* reply.
+  int get _pendingOggCount => _encodesInFlight.length;
+
+  /// Ceiling on any single audio-backend call inside the playback pump.
+  static const int _playStartTimeoutMs = 8000;
 
   /// Segments whose audio was produced and then thrown away, and how much audio.
   /// Zero in every healthy reply; non-zero means part of a reply was never
@@ -595,7 +616,16 @@ class SpeechService {
   /// Per-segment timeline for the active reply. Purely diagnostic; see
   /// `TTS-SEG`, which exists because a single "gap" number could not say whether
   /// the cost was the model or everything downstream of it.
-  final Map<int, int> _segSynthesisEnded = {};
+  /// Segments the worker has finished synthesising for this reply.
+  ///
+  /// A count, not a per-index map of finish times: the worker's messages are
+  /// tagged with the reply's stream id, which is the same for every segment, so
+  /// there is nothing to attribute a finish time to. The previous code wrote the
+  /// finish time under [_segIndex] -- the index of the *next* segment -- and then
+  /// printed it as this segment's, which is why TTS-SEG reported "synthesis ended
+  /// -1ms" for a segment that plainly had finished. A diagnostic that guesses is
+  /// worse than one that admits it only knows the count.
+  int _synthesisedSegments = 0;
   final Set<int> _segPlayableLogged = {};
 
   /// Signal used to interrupt a blocked [_drainQueue] playback on stop.
@@ -635,6 +665,10 @@ class SpeechService {
     // enqueueText() right after this call is accepted.
     _ttsStreamSub?.cancel();
     _ttsStreamSub = null;
+    // Supersede every encode still in flight. They keep running to completion --
+    // cancelling ffmpeg would be its own risk -- but when they land they are
+    // recognised as belonging to a dead reply and change nothing.
+    _encodeEpoch++;
     _streamSessionId++;
     _streamingActive = false;
     _replySessionId = _streamSessionId++;
@@ -654,16 +688,19 @@ class SpeechService {
     _sampleRate = 0;
     _chunkBuffer.clear();
     _bufferSamples = 0;
-    _drainingEngine = false;
+    // NOTE: _drainingEngine is deliberately NOT reset here. It belongs to the
+    // pump in _drainQueue, not to a reply. Clearing it from here let a second
+    // pump start while the first was still running, and both then popped the
+    // same queue and advanced the same cursor. The running pump re-reads the
+    // per-reply state every iteration, so it simply serves this reply instead.
     _firstAudioFired = false;
     _oggQueue.clear();
     _replaySegmentsCapture.clear();
     _segIndex = 0;
     _completedMs = 0;
-    _pendingOggCount = 0;
     _droppedSegments = 0;
     _droppedMs = 0;
-    _segSynthesisEnded.clear();
+    _synthesisedSegments = 0;
     _segPlayableLogged.clear();
     _stopSignal = Completer<void>();
     _ttsClock = Stopwatch()..start();
@@ -712,7 +749,9 @@ class SpeechService {
       } else if (cmd == 'ttsDone') {
         final sr = msg['sampleRate'] as int? ?? _sampleRate;
         if (sr > 0) _sampleRate = sr;
-        _segSynthesisEnded[_segIndex] = _ttsClock?.elapsedMilliseconds ?? -1;
+        _synthesisedSegments++;
+        DebugLog.log('TTS-SYNTH', 'segment $_synthesisedSegments of this '
+            'reply synthesised, ${_outstandingTexts - 1} still queued');
         if (msg['gaveUpOnLeadingTrim'] == true) {
           // Padding was kept because a leading run was longer than framing
           // silence should be. Loud on purpose: it is the difference between a
@@ -840,28 +879,54 @@ class SpeechService {
     completer.complete(SpeakResult(_replyText.toString(), duration));
   }
 
+  /// Awaits [f], giving up after [_playStartTimeoutMs] and reporting false.
+  ///
+  /// Every unbounded await on the audio backend is a way for a reply to stop
+  /// making progress without any error anywhere. The pump is the only thing that
+  /// moves audio along, so a single await that never returns is a dead interface
+  /// and a reply stuck on "playing". The ceiling is deliberately far longer than
+  /// starting playback needs, because the cost of waiting is a slightly slower
+  /// healthy path and the cost of not waiting is a permanently stuck app.
+  Future<bool> _bounded(Future<void> f, String what) async {
+    try {
+      await f.timeout(const Duration(milliseconds: _playStartTimeoutMs));
+      return true;
+    } catch (e) {
+      DebugLog.log('TTS-STALL', '$what did not finish within '
+          '${_playStartTimeoutMs}ms: $e');
+      return false;
+    }
+  }
+
   Future<void> _drainQueue() async {
     if (_drainingEngine) return;
     _drainingEngine = true;
-    final stopSignal = _stopSignal;
-    final stopFut = stopSignal?.future ?? Completer<void>().future;
 
+    // Re-read per iteration rather than captured once. A pump is long-lived: it
+    // outlives any single reply and serves whichever reply is current, so
+    // holding a stop signal from the moment it started meant a later
+    // stopStreaming() completed a signal this loop was no longer watching, and
+    // the loop could never be woken or stopped.
     Future<void> wait(int ms) async {
+      final stop = _stopSignal;
       await Future.any<void>([
         Future<void>.delayed(Duration(milliseconds: ms)),
-        stopFut,
+        if (stop != null) stop.future else Future<void>.delayed(Duration.zero),
       ]);
     }
 
     try {
       while (true) {
+        final stopSignal = _stopSignal;
         if (stopSignal != null && stopSignal.isCompleted) break;
+
+        final idle = _pendingOggCount == 0 &&
+            _outstandingTexts == 0 &&
+            _finishAsked;
 
         if (_oggQueue.isEmpty) {
           // Nothing to play; keep waiting unless the reply is fully done.
-          if (_pendingOggCount == 0 && _outstandingTexts == 0 && _finishAsked) {
-            break;
-          }
+          if (idle) break;
           await wait(_pollMs);
           continue;
         }
@@ -869,6 +934,20 @@ class SpeechService {
         // Wait for this segment's turn even if a later one is already encoded.
         final seg = _oggQueue.takeNext();
         if (seg == null) {
+          // Segments are waiting but the one whose turn it is has not arrived,
+          // so there is a gap in the order. Waiting is right while the gap can
+          // still be filled. When nothing is in flight, no more text is
+          // outstanding and the reply is finished, the gap can never be filled
+          // -- and a bare `continue` here spins until the heat death of the
+          // universe, which is the other half of the stuck speaker button. Step
+          // over the hole and say so.
+          if (idle) {
+            DebugLog.log('TTS-HOLE',
+                'skipped order ${_oggQueue.nextOrder} (never encoded); '
+                '${_oggQueue.length} segment(s) still queued');
+            _oggQueue.skipPermanentGaps();
+            continue;
+          }
           await wait(_pollMs);
           continue;
         }
@@ -897,10 +976,24 @@ class SpeechService {
         final prevDur = _activeDurMs;
         final prevCounted = _activeCounted;
 
-        await target.stop();
+        await _bounded(target.stop(), 'stop before play');
         _sentenceCompletedMs = _completedMs;
         _sentenceTotalMs = seg.durationMs;
-        await target.play(DeviceFileSource(seg.path));
+        // `play()` is awaited with no timeout, and that is a stall of its own: if
+        // the audio device disappears or the backend never answers, this await
+        // never returns, the pump never loops again, and the reply sits on
+        // "playing" for good. Starting a segment is milliseconds of work, so a
+        // generous ceiling costs nothing when things are healthy and rescues the
+        // reply when they are not.
+        if (!await _bounded(target.play(DeviceFileSource(seg.path)),
+            'start segment #${seg.order}')) {
+          DebugLog.log('TTS-STALL', 'the player never started segment '
+              '#${seg.order} (${seg.durationMs}ms); abandoning this reply '
+              'rather than leaving it on "playing"');
+          _droppedSegments++;
+          _droppedMs += seg.durationMs;
+          break;
+        }
         _activePlayer = target;
         _activeDurMs = seg.durationMs;
         _activeCounted = false;
@@ -945,11 +1038,15 @@ class SpeechService {
               pos >= seg.durationMs - _crossfadeMs) {
             break; // next is queued and near — overlap start on the other player
           }
+          // The CURRENT reply's stop signal, not the one from whenever this pump
+          // started -- so stopStreaming() can still interrupt a segment that is
+          // already playing.
+          final stop = _stopSignal;
           final r = await Future.any<int>([
             completeFut.then((_) => 1),
             Future<void>.delayed(const Duration(milliseconds: _pollMs))
                 .then((_) => 2),
-            stopFut.then((_) => 3),
+            if (stop != null) stop.future.then((_) => 3) else Future.value(0),
           ]);
           if (r == 3) break;
           if (r == 1) {
@@ -981,9 +1078,14 @@ class SpeechService {
       _batchQueue[0] = (chars: _batchQueue[0].chars, durMs: _batchQueue[0].durMs + durMs);
     }
     final idx = _segIndex++;
-    _pendingOggCount++;
+    final epoch = _encodeEpoch;
+    _encodesInFlight[idx] = epoch;
+    // A completion belonging to a superseded reply must touch nothing: not the
+    // in-flight set, not the queue, not the cursors. It only has to not lie.
+    if (epoch != _encodeEpoch) return;
     _pcmToOgg(pcm, _sampleRate, suffix: '_seg$idx').then((oggPath) {
-      _pendingOggCount--;
+      _encodesInFlight.remove(idx);
+      if (epoch != _encodeEpoch) return;
       if (oggPath == null) {
         // The audio was generated and is now discarded. Silence here is the
         // worst kind of bug: the reply is shorter than it should be and nothing
@@ -993,6 +1095,10 @@ class SpeechService {
             'discarded — audio generated but never played');
         _droppedSegments++;
         _droppedMs += sampleCount * 1000 / (_sampleRate == 0 ? 1 : _sampleRate);
+        // Close the hole. Without this the pump waits for order $idx forever and
+        // every segment behind it is stranded -- the reply plays its first part
+        // and then never finishes.
+        _oggQueue.markUnavailable(idx);
         _drainQueue();
         _tryCompleteEngine();
         return;
@@ -1002,16 +1108,20 @@ class SpeechService {
         _segPlayableLogged.add(idx);
         DebugLog.log('TTS-SEG',
             '#$idx ${pcm.length ~/ 4} samples -> ${durMs}ms playable at '
-            '${ready}ms (synthesis ended '
-            '${_segSynthesisEnded[idx] ?? -1}ms)');
+            '${ready}ms');
       }
       _oggQueue.add(idx, _OggSegment(oggPath, durMs, idx));
       _replaySegmentsCapture.add(oggPath);
       _drainQueue();
       _tryCompleteEngine();
     }).catchError((e) {
-      _pendingOggCount--;
-      debugPrint('[TTS] Segment $idx OGG failed: $e');
+      _encodesInFlight.remove(idx);
+      DebugLog.log('TTS-OGG', 'segment $idx threw and will NOT be played: $e');
+      // A dropped segment leaves a hole in the order, which the pump would
+      // otherwise wait on forever. Say so, and let the pump step over it.
+      if (epoch != _encodeEpoch) return;
+      _droppedSegments++;
+      _oggQueue.markUnavailable(idx);
       _drainQueue();
       _tryCompleteEngine();
     });
