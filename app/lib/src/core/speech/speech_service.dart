@@ -607,6 +607,54 @@ class SpeechService {
   /// Ceiling on any single audio-backend call inside the playback pump.
   static const int _playStartTimeoutMs = 8000;
 
+  /// A reply with no audible progress for this long is declared dead.
+  ///
+  /// The individual stalls are all fixed at their source -- a negative counter, a
+  /// gap nothing could fill, an unbounded await on the audio backend. But a reply
+  /// that cannot finish takes the whole interface with it: the button stays on
+  /// "playing" and nothing else in the app is reachable. This is the backstop for
+  /// the cause nobody has found yet.
+  ///
+  /// It is armed when a reply starts and re-armed on every sign of life -- a
+  /// segment beginning, the playhead moving, an encode landing -- so a long
+  /// segment or a slow model keeps it quiet and only genuine silence trips it.
+  static const Duration _replyStallTimeout = Duration(seconds: 30);
+
+  Timer? _replyWatchdog;
+  DateTime _lastProgress = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Records that the reply is still moving, and restarts the stall timer.
+  void _noteProgress() {
+    _lastProgress = DateTime.now();
+    _replyWatchdog?.cancel();
+    _replyWatchdog = Timer(_replyStallTimeout, _onReplyStalled);
+  }
+
+  /// Called when a reply has produced nothing audible for [_replyStallTimeout].
+  void _onReplyStalled() {
+    _replyWatchdog = null;
+    if (!_replyActive) return;
+    final quiet = DateTime.now().difference(_lastProgress).inMilliseconds;
+    // Whatever is true here, the reply ends now. A partial reply with a visible
+    // warning beats a button stuck on "playing" with no way out, and every one of
+    // these lines is a bug report I did not anticipate.
+    DebugLog.log('TTS-WATCHDOG', 'no progress for ${quiet}ms -- ending the '
+        'reply. waiting to play: ${_oggQueue.length} segment(s), '
+        '$_pendingOggCount encode(s) in flight, $_outstandingTexts text(s) '
+        'outstanding, drain pump running: $_drainingEngine, '
+        'finished ${_oggQueue.lostOrders.length} segment(s) lost');
+    _stopSignal?.complete();
+    final completer = _pendingCompleter;
+    _replyActive = false;
+    _streamingActive = false;
+    _pendingCompleter = null;
+    playbackProgress.value = 1.0;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete(SpeakResult(_replyText.toString(),
+          Duration(milliseconds: _completedMs)));
+    }
+  }
+
   /// Segments whose audio was produced and then thrown away, and how much audio.
   /// Zero in every healthy reply; non-zero means part of a reply was never
   /// played, which is exactly the report this exists to make diagnosable.
@@ -704,6 +752,7 @@ class SpeechService {
     _segPlayableLogged.clear();
     _stopSignal = Completer<void>();
     _ttsClock = Stopwatch()..start();
+    _noteProgress();
     _gap
       ..reset()
       ..segmentEnded();
@@ -876,6 +925,8 @@ class SpeechService {
         : List.of(_replaySegmentsCapture);
     _replyActive = false;
     _pendingCompleter = null;
+    _replyWatchdog?.cancel();
+    _replyWatchdog = null;
     completer.complete(SpeakResult(_replyText.toString(), duration));
   }
 
@@ -951,6 +1002,7 @@ class SpeechService {
           await wait(_pollMs);
           continue;
         }
+        _noteProgress();
         // Measure the audible pause since the previous segment ended (0/negative
         // when the two-player overlap already started the next sound).
         final gapMs = _gap.segmentStarted();
@@ -1015,6 +1067,7 @@ class SpeechService {
         // is the reliable "done" signal (getCurrentPosition can stall at 0).
         final completeFut = _activePlayer!.onPlayerComplete.first;
         var billed = false;
+        var lastPos = 0;
         void billCurrent() {
           if (!billed && !_activeCounted) {
             _completedMs += _activeDurMs;
@@ -1030,6 +1083,10 @@ class SpeechService {
             final p = await _activePlayer!.getCurrentPosition();
             if (p != null) pos = p.inMilliseconds;
           } catch (_) {}
+          if (pos > lastPos) {
+            lastPos = pos;
+            _noteProgress();
+          }
           if (pos >= seg.durationMs) {
             billCurrent();
             break;
@@ -1111,6 +1168,7 @@ class SpeechService {
             '${ready}ms');
       }
       _oggQueue.add(idx, _OggSegment(oggPath, durMs, idx));
+      _noteProgress();
       _replaySegmentsCapture.add(oggPath);
       _drainQueue();
       _tryCompleteEngine();
@@ -1132,6 +1190,8 @@ class SpeechService {
   /// [speakStreamed] is unblocked immediately.
   Future<void> stopStreaming() async {
     DebugLog.log('TTS-STOP', 'stopping streaming + playback');
+    _replyWatchdog?.cancel();
+    _replyWatchdog = null;
     _ttsStreamSub?.cancel();
     _ttsStreamSub = null;
     _streamSessionId++; // Invalidate any in-flight messages.
