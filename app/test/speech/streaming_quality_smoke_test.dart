@@ -3,8 +3,15 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/speech/speech_service.dart';
 
-/// Live check of the "no big silence between TTS lines" + gapless behaviour,
-/// using the REAL speech pipeline (worker + two-player playback).
+/// Live check of the "no big silence between TTS lines" behaviour, using the
+/// REAL speech pipeline (worker, edge trimmer, ffmpeg, player).
+///
+/// This is the only check that exercises the whole thing end to end, and it is
+/// the one that would have caught the reply that played its first part and then
+/// never finished: `finishReply()` either returns or this times out. Playback is
+/// sequential now, one segment at a time on one player -- the two-player
+/// crossfade is gone, because it raced the audio backend to hide a gap that the
+/// edge trimmer already removes at the source.
 ///
 /// Gated on `KOTOBA_TTS_LIVE=1` and the bundled Supertonic model; gracefully
 /// skipped when the harness can't run (no audio device / no model / flutter
@@ -39,10 +46,20 @@ void main() {
       await svc.beginReply(onFirstAudio: () {
         if (firstAudioElapsedMs < 0) firstAudioElapsedMs = clock.elapsedMilliseconds;
       });
-      // Simulate a fully-streamed reply: every sentence available up front.
-      svc.enqueueText('こんにちは。今日はいい天気ですね。');
-      svc.enqueueText('ちょっと散歩に行きましょうか。');
-      svc.enqueueText('公園でコーヒーを飲みましょうよ。');
+      // Simulate a fully-streamed reply: every sentence available up front,
+      // enqueued one call at a time exactly as a streamed reply arrives.
+      //
+      // Russian, not Japanese: this model returns silence for Japanese text, and
+      // that is worth knowing rather than papering over -- see the check below
+      // that a segment producing no audio cannot stop the reply.
+      svc.enqueueText('Это очень интересно. Мне правда понравилось.');
+      svc.enqueueText('Финал был хороший, я бы посмотрел ещё раз.');
+      svc.enqueueText('Ты бы хотел поехать в Москву?');
+      // Mixed-language, the case the per-language split exists for.
+      svc.enqueueText('That is interesting. Это интересно. Would you go?');
+      // The whole point: this returns. Every failure mode found so far left the
+      // reply unable to finish -- the counter at -1, a gap nothing could fill, an
+      // unbounded wait on the player -- and all of them hang here.
       await svc
           .finishReply()
           .timeout(const Duration(seconds: 120));

@@ -57,18 +57,18 @@ class SpeechService {
 
   SpeechWorker? _worker;
   AudioPlayer? _player;
-  AudioPlayer? _playerB;
   AudioRecorder? _recorder;
   bool _initialized = false;
   bool _recording = false;
 
-  // Gapless two-player playback state (streaming). One segment plays on
-  // [_player], the next starts on [_playerB] ~[_crossfadeMs] before the end so
-  // snippet joins are silent (no stop/play gap).
-  AudioPlayer? _activePlayer;
-  int _activeDurMs = 0;
-  bool _activeCounted = false;
-  static const int _crossfadeMs = 70;
+  // One player, one segment at a time. The two-player crossfade that used to be
+  // here is gone: it overlapped the next segment onto the previous one to hide
+  // the join, which the edge trimmer already does at the source, and it did so by
+  // racing the audio backend. Its own code carried the comment "getCurrentPosition
+  // can stall at 0", and when the position did stall, the loop waiting for a
+  // segment to end never returned -- so the check for missing segments, one level
+  // up, was never reached. That is how a reply played its first part and then sat
+  // on "playing" with nothing left to do.
   static const int _pollMs = 30;
 
   /// 0..1 playback progress of the currently playing audio, logged from the
@@ -226,7 +226,6 @@ class SpeechService {
           checks: _pendingChecks);
 
       _player = AudioPlayer();
-      _playerB = AudioPlayer();
       _durSub = _player!.onDurationChanged.listen((d) {
         if (!_streamingActive && d.inMilliseconds > 0) {
           _currentTotalMs = d.inMilliseconds;
@@ -569,8 +568,12 @@ class SpeechService {
   }
   void Function()? _firstAudioCb;
   int _sampleRate = 0;
-  final List<Float32List> _chunkBuffer = [];
-  int _bufferSamples = 0;
+  /// Trimmed audio, per segment index, while that segment is arriving.
+  ///
+  /// Keyed by the worker's own index rather than accumulated into one buffer and
+  /// cut by a duration threshold. See [_flushBuffer] for why the threshold was a
+  /// bug rather than an optimisation.
+  final Map<int, List<Float32List>> _segmentSamples = <int, List<Float32List>>{};
   bool _drainingEngine = false;
   bool _firstAudioFired = false;
   /// Encoded segments awaiting playback.
@@ -609,6 +612,10 @@ class SpeechService {
 
   /// A reply with no audible progress for this long is declared dead.
   ///
+  /// 15 seconds against a measured worst case of ~3.4s per segment, so a slow
+  /// machine never trips it, while a genuine dead reply is over in the time a
+  /// user will actually sit through.
+  ///
   /// The individual stalls are all fixed at their source -- a negative counter, a
   /// gap nothing could fill, an unbounded await on the audio backend. But a reply
   /// that cannot finish takes the whole interface with it: the button stays on
@@ -618,7 +625,7 @@ class SpeechService {
   /// It is armed when a reply starts and re-armed on every sign of life -- a
   /// segment beginning, the playhead moving, an encode landing -- so a long
   /// segment or a slow model keeps it quiet and only genuine silence trips it.
-  static const Duration _replyStallTimeout = Duration(seconds: 30);
+  static const Duration _replyStallTimeout = Duration(seconds: 15);
 
   Timer? _replyWatchdog;
   DateTime _lastProgress = DateTime.fromMillisecondsSinceEpoch(0);
@@ -664,6 +671,10 @@ class SpeechService {
   /// Per-segment timeline for the active reply. Purely diagnostic; see
   /// `TTS-SEG`, which exists because a single "gap" number could not say whether
   /// the cost was the model or everything downstream of it.
+  /// A counter that only ever goes up, so no two encodes in this process's life
+  /// have ever shared a filename.
+  int _encodeSerial = 0;
+
   /// Segments the worker has finished synthesising for this reply.
   ///
   /// A count, not a per-index map of finish times: the worker's messages are
@@ -674,6 +685,18 @@ class SpeechService {
   /// -1ms" for a segment that plainly had finished. A diagnostic that guesses is
   /// worse than one that admits it only knows the count.
   int _synthesisedSegments = 0;
+
+  /// The next index to hand the worker. Runs across the whole reply, not per
+  /// enqueueText call: a streamed reply calls enqueueText repeatedly, and a
+  /// per-call counter numbered every one of those segments 0, so the receiver
+  /// filed them all under the same index and the rest of the reply vanished.
+  int _nextSegmentIndex = 0;
+
+  /// How many segments this reply has. Known the moment they are enqueued, which
+  /// is what makes "this segment is never going to arrive" a decidable question
+  /// rather than a guess: once the worker has reported this many syntheses and no
+  /// encode is running, anything still missing is missing for good.
+  int _enqueuedSegments = 0;
   final Set<int> _segPlayableLogged = {};
 
   /// Signal used to interrupt a blocked [_drainQueue] playback on stop.
@@ -688,9 +711,12 @@ class SpeechService {
     for (final s in _oggQueue.pending) {
       t += s.durationMs;
     }
-    if (_bufferSamples > 0) {
-      t += (_bufferSamples * 1000) ~/ _sampleRate;
-    }
+    // Segments still being synthesised or encoded have no duration yet, so the
+    // rest of the reply is estimated from its characters. The old version read a
+    // single shared sample buffer instead, which no longer exists -- and a
+    // denominator that grows as segments land makes the reveal lurch.
+    final remaining = (_estChars - _producedChars).clamp(0, 1 << 30);
+    t += remaining * 125;
     return t > 0 ? t : _currentTotalMs;
   }
 
@@ -728,14 +754,10 @@ class SpeechService {
     _producedDurMs = 0;
     _lockedRateCharsPerMs = null;
     _batchQueue.clear();
-    _activePlayer = null;
-    _activeDurMs = 0;
-    _activeCounted = false;
     _replyText.clear();
     _firstAudioCb = onFirstAudio;
     _sampleRate = 0;
-    _chunkBuffer.clear();
-    _bufferSamples = 0;
+    _segmentSamples.clear();
     // NOTE: _drainingEngine is deliberately NOT reset here. It belongs to the
     // pump in _drainQueue, not to a reply. Clearing it from here let a second
     // pump start while the first was still running, and both then popped the
@@ -749,6 +771,8 @@ class SpeechService {
     _droppedSegments = 0;
     _droppedMs = 0;
     _synthesisedSegments = 0;
+    _enqueuedSegments = 0;
+    _nextSegmentIndex = 0;
     _segPlayableLogged.clear();
     _stopSignal = Completer<void>();
     _ttsClock = Stopwatch()..start();
@@ -773,6 +797,56 @@ class SpeechService {
       // Ignore stale messages from a previous cancelled session.
       if (msg['streamId'] != sessionId || !_replyActive) return;
       final cmd = msg['cmd'] as String?;
+      // A throw anywhere in here used to be fatal to the reply, silently and
+      // completely. This handler is a stream callback: an exception escaping it
+      // is reported by the framework and then nothing else runs, so every step
+      // after the throw was skipped -- including the decrement that tells the
+      // engine a segment is finished. The reply then waited for a segment that
+      // had already been accounted for, and could never end. That is exactly
+      // what a real `Float32List.sublistView` alignment error did here.
+      //
+      // So the accounting is in a `finally`, not after the work: whatever goes
+      // wrong in handling a message, the reply is still told the segment is done
+      // and given the chance to finish.
+      try {
+        _handleTtsMessage(msg, cmd);
+      } catch (e, st) {
+        DebugLog.log('TTS-THROW', 'handling $cmd threw: $e');
+        debugPrint('[TTS] handler error on $cmd: $e\n$st');
+      } finally {
+        if (cmd == 'ttsDone') {
+          _onSegmentFinished(msg['index'] as int?);
+        }
+      }
+    });
+
+    await _player?.stop();
+    debugPrint('[TTS] Streaming playback session started');
+  }
+
+  /// Tells the engine one segment is finished, whatever happened above.
+  ///
+  /// Kept out of the message handler so it runs from a `finally`: a reply whose
+  /// bookkeeping is skipped is a reply that never ends, and that is a far worse
+  /// failure than one segment going missing.
+  void _onSegmentFinished(int? index) {
+    if (_batchQueue.isNotEmpty) {
+      final b = _batchQueue.removeAt(0);
+      _producedChars += b.chars;
+      _producedDurMs += b.durMs;
+      _lockRevealRate();
+    }
+    if (_outstandingTexts > 0) _outstandingTexts--;
+    // If the throw happened before the segment was filed, close its slot so the
+    // player stops waiting for audio that was never going to be encoded.
+    if (index != null && !_oggQueue.hasOrder(index) && _pendingOggCount == 0) {
+      _oggQueue.markUnavailable(index);
+    }
+    _drainQueue();
+    _tryCompleteEngine();
+  }
+
+  void _handleTtsMessage(Map<String, dynamic> msg, String? cmd) {
 
       if (cmd == 'ttsChunk') {
         final samples = msg['samples'] as Float32List?;
@@ -783,24 +857,22 @@ class SpeechService {
         // Already edge-trimmed by the worker, which owns the per-sample work so
         // that this isolate stays free to draw the app. Stored as-is: the
         // trimmed samples are what is played, and the padding never is.
-        _chunkBuffer.add(samples);
-        _bufferSamples += samples.length;
-
-        // First flush fires early (0.3s of audio, down from 0.5s) so sound starts
-        // sooner; later flushes use a 1.8s cadence. A unit is a slice of ONE
-        // synthesis, so a smaller first cut costs nothing but latency.
-        final firstThreshold = (_sampleRate * 3) ~/ 10;
-        final threshold =
-            _firstAudioFired ? (_sampleRate * 9) ~/ 5 : firstThreshold;
-        if (_sampleRate > 0 && _bufferSamples >= threshold) {
-          _flushBuffer();
-        }
+        //
+        // Collected under the segment's own index. There used to be one buffer
+        // and a size threshold, on the reasoning that a synthesis arrives in
+        // pieces worth cutting up: that reasoning is how a segment's audio got
+        // filed under the wrong index, and how some of it got filed nowhere. One
+        // synthesis in, one segment out -- no threshold, nothing to guess.
+        final idx = msg['index'] as int? ?? _segIndex;
+        _segmentSamples.putIfAbsent(idx, () => <Float32List>[]).add(samples);
       } else if (cmd == 'ttsDone') {
         final sr = msg['sampleRate'] as int? ?? _sampleRate;
         if (sr > 0) _sampleRate = sr;
         _synthesisedSegments++;
-        DebugLog.log('TTS-SYNTH', 'segment $_synthesisedSegments of this '
-            'reply synthesised, ${_outstandingTexts - 1} still queued');
+        final doneIndex = msg['index'] as int? ?? _segIndex;
+        DebugLog.log('TTS-SYNTH', 'segment $doneIndex synthesised, '
+            '${_outstandingTexts - 1} still queued'
+            '${(msg['totalSamples'] as int? ?? 0) == 0 ? ' (NO AUDIO)' : ''}');
         if (msg['gaveUpOnLeadingTrim'] == true) {
           // Padding was kept because a leading run was longer than framing
           // silence should be. Loud on purpose: it is the difference between a
@@ -809,22 +881,11 @@ class SpeechService {
               '${PcmSilenceTrimmer.maxPendingMs}ms of leading padding rather '
               'than risk dropping the first word');
         }
-        // Flush any remaining samples for this unit.
-        _flushBuffer(trimTail: true);
-        // Finalize this batch's produced corpus and lock the reveal rate once.
-        if (_batchQueue.isNotEmpty) {
-          final b = _batchQueue.removeAt(0);
-          _producedChars += b.chars;
-          _producedDurMs += b.durMs;
-          _lockRevealRate();
-        }
-        if (_outstandingTexts > 0) _outstandingTexts--;
-        _tryCompleteEngine();
+        // The worker has finished this segment, so its audio is complete. Seal
+        // it and encode it. If it produced nothing, say so and close the slot, so
+        // playback moves on instead of waiting for audio that will never exist.
+        _flushBuffer(index: doneIndex);
       }
-    });
-
-    await _player?.stop();
-    debugPrint('[TTS] Streaming playback session started');
   }
 
   /// Queues [text] for synthesis+playback in this session. Multiple calls are
@@ -866,11 +927,13 @@ class SpeechService {
       DebugLog.log('TTS-ENQ',
           'chars=${seg.length} totalChars=$_estChars '
           'out=$_outstandingTexts text=«${_truncate(seg)}»');
-      // Two timestamps per segment, because the start-up gap was the one number
-      // nobody could explain: the synthesis cost, and the cost of everything
-      // after it (buffering, ffmpeg, the player). Logged separately because the
-      // difference between them is the part that was invisible.
+      // The index is how the worker labels every message this synthesis
+      // produces, and it is what lets the receiving side know which segment it is
+      // looking at. The reply's stream id is the same for all of them, so it
+      // cannot do that job.
+      _enqueuedSegments++;
       _worker!.synthesizeStream(seg,
+          index: _nextSegmentIndex++,
           sid: _activeSpeakerId, speed: _activeSpeed, id: _replySessionId);
     }
   }
@@ -949,15 +1012,28 @@ class SpeechService {
     }
   }
 
+  /// Plays the reply's segments, strictly in order, one at a time.
+  ///
+  /// This replaces a two-player crossfade that overlapped consecutive segments to
+  /// hide the join. It was solving a real problem -- each independently rendered
+  /// segment carries the model's framing silence, so untrimmed they butt together
+  /// with a gap -- but the trimmer removes that silence at the source, and the
+  /// crossfade then bought its smoothness by starting the next player before the
+  /// previous one had finished and stopping the previous one 70ms later. That
+  /// races the audio backend to save a few tens of milliseconds, and it was
+  /// implicated in truncated openings.
+  ///
+  /// Sequential playback also removes the reason this function could hang. The
+  /// crossfade loop waited on `onPlayerComplete` for a segment to finish, with
+  /// `getCurrentPosition()` as a fallback, and the code even carried a comment
+  /// admitting the position "can stall at 0". When it did, the loop never exited,
+  /// the outer loop that checks for missing segments was never reached, and the
+  /// reply sat on "playing" indefinitely. Now the wait has a ceiling derived from
+  /// the segment's own known duration, so it cannot outlast the audio.
   Future<void> _drainQueue() async {
     if (_drainingEngine) return;
     _drainingEngine = true;
 
-    // Re-read per iteration rather than captured once. A pump is long-lived: it
-    // outlives any single reply and serves whichever reply is current, so
-    // holding a stop signal from the moment it started meant a later
-    // stopStreaming() completed a signal this loop was no longer watching, and
-    // the loop could never be woken or stopped.
     Future<void> wait(int ms) async {
       final stop = _stopSignal;
       await Future.any<void>([
@@ -971,148 +1047,59 @@ class SpeechService {
         final stopSignal = _stopSignal;
         if (stopSignal != null && stopSignal.isCompleted) break;
 
-        final idle = _pendingOggCount == 0 &&
-            _outstandingTexts == 0 &&
-            _finishAsked;
+        // The worker has synthesised every segment of this reply, and nothing is
+        // being encoded. So if the next index is not ready, it never will be --
+        // and waiting for it is the hang, not the cure.
+        final nothingLeftToArrive = _synthesisedSegments >= _enqueuedSegments &&
+            _pendingOggCount == 0;
+
+        if (_oggQueue.isReady) {
+          final seg = _oggQueue.takeNext()!;
+          _noteProgress();
+          final gapMs = _gap.segmentStarted();
+          if (gapMs > 100) DebugLog.log('TTS-GAP', 'gapMs=$gapMs');
+          if (!_firstAudioFired) {
+            _firstAudioFired = true;
+            final clock = _ttsClock;
+            if (clock != null) {
+              DebugLog.log('TTS-FIRST', '${clock.elapsedMilliseconds}ms');
+            }
+            final cb = _firstAudioCb;
+            _firstAudioCb = null;
+            cb?.call();
+          }
+
+          _sentenceCompletedMs = _completedMs;
+          _sentenceTotalMs = seg.durationMs;
+          if (!await _playSegment(seg, wait)) break;
+          _completedMs += seg.durationMs;
+          if (_batchQueue.isNotEmpty) {
+            final b = _batchQueue.removeAt(0);
+            _producedChars += b.chars;
+            _producedDurMs += b.durMs;
+            _lockRevealRate();
+          }
+          continue;
+        }
 
         if (_oggQueue.isEmpty) {
-          // Nothing to play; keep waiting unless the reply is fully done.
-          if (idle) break;
+          if (nothingLeftToArrive) break;
           await wait(_pollMs);
           continue;
         }
 
-        // Wait for this segment's turn even if a later one is already encoded.
-        final seg = _oggQueue.takeNext();
-        if (seg == null) {
-          // Segments are waiting but the one whose turn it is has not arrived,
-          // so there is a gap in the order. Waiting is right while the gap can
-          // still be filled. When nothing is in flight, no more text is
-          // outstanding and the reply is finished, the gap can never be filled
-          // -- and a bare `continue` here spins until the heat death of the
-          // universe, which is the other half of the stuck speaker button. Step
-          // over the hole and say so.
-          if (idle) {
-            DebugLog.log('TTS-HOLE',
-                'skipped order ${_oggQueue.nextOrder} (never encoded); '
-                '${_oggQueue.length} segment(s) still queued');
-            _oggQueue.skipPermanentGaps();
-            continue;
-          }
-          await wait(_pollMs);
+        // Segments are waiting but not this one's turn, so there is a gap in the
+        // order. If nothing can still fill it, step over it; if something can,
+        // wait for it.
+        if (nothingLeftToArrive) {
+          DebugLog.log('TTS-HOLE',
+              'segment ${_oggQueue.nextOrder} never arrived; '
+              '${_oggQueue.length} segment(s) still queued, '
+              'losing ${_oggQueue.lostOrders.length}');
+          _oggQueue.skipPermanentGaps();
           continue;
         }
-        _noteProgress();
-        // Measure the audible pause since the previous segment ended (0/negative
-        // when the two-player overlap already started the next sound).
-        final gapMs = _gap.segmentStarted();
-        if (gapMs > 100) {
-          DebugLog.log('TTS-GAP', 'gapMs=$gapMs');
-        }
-        if (!_firstAudioFired) {
-          _firstAudioFired = true;
-          final clock = _ttsClock;
-          if (clock != null) {
-            DebugLog.log('TTS-FIRST', '${clock.elapsedMilliseconds}ms');
-          }
-          final cb = _firstAudioCb;
-          _firstAudioCb = null;
-          cb?.call();
-        }
-
-        // Target the player that is not currently active, so consecutive
-        // segments can overlap (gapless).
-        final target = (_activePlayer == _player) ? _playerB! : _player!;
-        final previous = _activePlayer;
-        // Remember the segment currently on the old player to bill it.
-        final prevDur = _activeDurMs;
-        final prevCounted = _activeCounted;
-
-        await _bounded(target.stop(), 'stop before play');
-        _sentenceCompletedMs = _completedMs;
-        _sentenceTotalMs = seg.durationMs;
-        // `play()` is awaited with no timeout, and that is a stall of its own: if
-        // the audio device disappears or the backend never answers, this await
-        // never returns, the pump never loops again, and the reply sits on
-        // "playing" for good. Starting a segment is milliseconds of work, so a
-        // generous ceiling costs nothing when things are healthy and rescues the
-        // reply when they are not.
-        if (!await _bounded(target.play(DeviceFileSource(seg.path)),
-            'start segment #${seg.order}')) {
-          DebugLog.log('TTS-STALL', 'the player never started segment '
-              '#${seg.order} (${seg.durationMs}ms); abandoning this reply '
-              'rather than leaving it on "playing"');
-          _droppedSegments++;
-          _droppedMs += seg.durationMs;
-          break;
-        }
-        _activePlayer = target;
-        _activeDurMs = seg.durationMs;
-        _activeCounted = false;
-
-        if (previous != null) {
-          // Let the previous segment play out over the overlap window, then
-          // stop it and bill its duration once.
-          await wait(_crossfadeMs);
-          try {
-            await previous.stop();
-          } catch (_) {}
-          if (!prevCounted) {
-            _completedMs += prevDur;
-          }
-        }
-
-        // Watch the current segment: advance to the next when it's near its end
-        // (if one is queued) or bill it once it finishes. `onPlayerComplete`
-        // is the reliable "done" signal (getCurrentPosition can stall at 0).
-        final completeFut = _activePlayer!.onPlayerComplete.first;
-        var billed = false;
-        var lastPos = 0;
-        void billCurrent() {
-          if (!billed && !_activeCounted) {
-            _completedMs += _activeDurMs;
-            _activeCounted = true;
-            billed = true;
-          }
-        }
-
-        while (true) {
-          if (stopSignal != null && stopSignal.isCompleted) break;
-          var pos = 0;
-          try {
-            final p = await _activePlayer!.getCurrentPosition();
-            if (p != null) pos = p.inMilliseconds;
-          } catch (_) {}
-          if (pos > lastPos) {
-            lastPos = pos;
-            _noteProgress();
-          }
-          if (pos >= seg.durationMs) {
-            billCurrent();
-            break;
-          }
-          if (_oggQueue.isNotEmpty &&
-              pos >= seg.durationMs - _crossfadeMs) {
-            break; // next is queued and near — overlap start on the other player
-          }
-          // The CURRENT reply's stop signal, not the one from whenever this pump
-          // started -- so stopStreaming() can still interrupt a segment that is
-          // already playing.
-          final stop = _stopSignal;
-          final r = await Future.any<int>([
-            completeFut.then((_) => 1),
-            Future<void>.delayed(const Duration(milliseconds: _pollMs))
-                .then((_) => 2),
-            if (stop != null) stop.future.then((_) => 3) else Future.value(0),
-          ]);
-          if (r == 3) break;
-          if (r == 1) {
-            billCurrent();
-            break;
-          }
-        }
-        if (stopSignal != null && stopSignal.isCompleted) break;
-        _gap.segmentEnded();
+        await wait(_pollMs);
       }
     } finally {
       _drainingEngine = false;
@@ -1120,66 +1107,146 @@ class SpeechService {
     }
   }
 
-  void _flushBuffer({bool trimTail = false}) {
-    if (_chunkBuffer.isEmpty || _sampleRate == 0) return;
-    var pcm = _assembleChunks(_chunkBuffer, _bufferSamples);
-    var sampleCount = _bufferSamples;
-    _chunkBuffer.clear();
-    _bufferSamples = 0;
-    if (trimTail) {
-      pcm = _trimTrailingPcm(pcm, _sampleRate);
-      sampleCount = pcm.length ~/ 4;
+  /// Plays one segment to the end, and reports whether the reply should continue.
+  ///
+  /// Returns false only if playback could not be started at all, which abandons
+  /// the reply rather than leaving it on "playing".
+  Future<bool> _playSegment(_OggSegment seg, Future<void> Function(int) wait) async {
+    final player = _player;
+    if (player == null) return false;
+    try {
+      await player.stop();
+    } catch (_) {}
+    if (!await _bounded(player.play(DeviceFileSource(seg.path)),
+        'start segment #${seg.order}')) {
+      DebugLog.log('TTS-STALL', 'the player never started segment '
+          '#${seg.order} (${seg.durationMs}ms); abandoning this reply rather '
+          'than leaving it on "playing"');
+      _droppedSegments++;
+      _droppedMs += seg.durationMs;
+      return false;
     }
+
+    // Wait for the audio to finish, with a hard ceiling. The segment's own
+    // trimmed duration is known, so the wait is bounded by construction: it
+    // cannot outlast the audio it is waiting for, whatever the backend does.
+    // Generous because a busy machine really is slower -- the alternative is
+    // cutting a reply off mid-sentence.
+    final deadline = seg.durationMs * 2 + 3000;
+    var waited = 0;
+    var lastPos = -1;
+    var stuckPolls = 0;
+    while (waited < deadline) {
+      final stop = _stopSignal;
+      if (stop != null && stop.isCompleted) return true;
+      var pos = lastPos;
+      try {
+        final p = await player.getCurrentPosition();
+        if (p != null) pos = p.inMilliseconds;
+      } catch (_) {}
+      if (pos > lastPos) {
+        lastPos = pos;
+        stuckPolls = 0;
+        _noteProgress();
+        if (pos >= seg.durationMs) break;
+      } else {
+        // A position that never moves is a backend that has stopped reporting.
+        // Count it, and after a couple of seconds take the known duration as
+        // authoritative rather than waiting for a signal that is not coming.
+        stuckPolls++;
+        if (stuckPolls >= 20) {
+          DebugLog.log('TTS-STALL', 'the player stopped reporting position '
+              'during segment #${seg.order} at ${lastPos}ms of '
+              '${seg.durationMs}ms; finishing it on the clock instead');
+          break;
+        }
+      }
+      await wait(_pollMs);
+      waited += _pollMs;
+    }
+    _gap.segmentEnded();
+    return true;
+  }
+
+  /// Encodes one finished segment to OGG and files it under [index].
+  ///
+  /// One synthesis in, one segment out. The previous version accumulated
+  /// everything into a single buffer and cut it up by a duration threshold,
+  /// which meant the cutting decided which segment a piece of audio belonged to
+  /// -- and when the threshold and the actual segment boundaries disagreed, audio
+  /// was filed under the wrong index or under none at all, and playback waited
+  /// forever for a segment that was never going to arrive. The worker knows
+  /// exactly where each synthesis ends, so this no longer guesses.
+  void _flushBuffer({required int index}) {
+    final pieces = _segmentSamples.remove(index);
+    if (_sampleRate == 0) return;
+    final total =
+        pieces == null ? 0 : pieces.fold<int>(0, (a, c) => a + c.length);
+    if (total == 0) {
+      // The model produced silence for this text. Close the slot explicitly:
+      // the player must not wait on it, and the reason belongs in the log
+      // because "one part of the reply was silent" is otherwise invisible.
+      DebugLog.log('TTS-SILENT', 'segment $index produced no audio at all; '
+          'skipping it so the rest of the reply still plays');
+      _oggQueue.markUnavailable(index);
+      _droppedSegments++;
+      _drainQueue();
+      _tryCompleteEngine();
+      return;
+    }
+    var pcm = _assembleChunks(pieces ?? const <Float32List>[], total);
+    if (pcm.length != total * 4) {
+      DebugLog.log('TTS-PCM', 'assembled ${pcm.length} bytes for $total '
+          'samples; expected ${total * 4}');
+    }
+    pcm = _trimTrailingPcm(pcm, _sampleRate);
+    final sampleCount = pcm.length ~/ 4;
     final durMs = (sampleCount * 1000 / _sampleRate).round();
-    if (_batchQueue.isNotEmpty) {
-      _batchQueue[0] = (chars: _batchQueue[0].chars, durMs: _batchQueue[0].durMs + durMs);
+    if (durMs <= 0) {
+      DebugLog.log('TTS-SILENT', 'segment $index was $total samples of '
+          'silence, all trimmed away; skipping it');
+      _oggQueue.markUnavailable(index);
+      _droppedSegments++;
+      _drainQueue();
+      _tryCompleteEngine();
+      return;
     }
-    final idx = _segIndex++;
+    if (_batchQueue.isNotEmpty) {
+      _batchQueue[0] =
+          (chars: _batchQueue[0].chars, durMs: _batchQueue[0].durMs + durMs);
+    }
     final epoch = _encodeEpoch;
-    _encodesInFlight[idx] = epoch;
-    // A completion belonging to a superseded reply must touch nothing: not the
-    // in-flight set, not the queue, not the cursors. It only has to not lie.
+    _encodesInFlight[index] = epoch;
     if (epoch != _encodeEpoch) return;
-    _pcmToOgg(pcm, _sampleRate, suffix: '_seg$idx').then((oggPath) {
-      _encodesInFlight.remove(idx);
+    _pcmToOgg(pcm, _sampleRate, tag: index).then((oggPath) {
+      _encodesInFlight.remove(index);
       if (epoch != _encodeEpoch) return;
       if (oggPath == null) {
-        // The audio was generated and is now discarded. Silence here is the
-        // worst kind of bug: the reply is shorter than it should be and nothing
-        // says why. It is now counted and logged, so the next report can be
-        // answered from the log instead of guessed at.
-        DebugLog.log('TTS-DROP', 'segment $idx (${pcm.length ~/ 4} samples) '
-            'discarded — audio generated but never played');
+        DebugLog.log('TTS-DROP', 'segment $index ($sampleCount samples) '
+            'discarded - audio generated but never played');
         _droppedSegments++;
-        _droppedMs += sampleCount * 1000 / (_sampleRate == 0 ? 1 : _sampleRate);
-        // Close the hole. Without this the pump waits for order $idx forever and
-        // every segment behind it is stranded -- the reply plays its first part
-        // and then never finishes.
-        _oggQueue.markUnavailable(idx);
+        _droppedMs += durMs;
+        // Close the hole, or every later segment is stranded behind it.
+        _oggQueue.markUnavailable(index);
         _drainQueue();
         _tryCompleteEngine();
         return;
       }
       final ready = _ttsClock?.elapsedMilliseconds ?? -1;
-      if (!_segPlayableLogged.contains(idx)) {
-        _segPlayableLogged.add(idx);
-        DebugLog.log('TTS-SEG',
-            '#$idx ${pcm.length ~/ 4} samples -> ${durMs}ms playable at '
-            '${ready}ms');
-      }
-      _oggQueue.add(idx, _OggSegment(oggPath, durMs, idx));
+      DebugLog.log('TTS-SEG',
+          '#$index $sampleCount samples (${pcm.length} bytes) -> ${durMs}ms '
+          'playable at ${ready}ms');
+      _oggQueue.add(index, _OggSegment(oggPath, durMs, index));
       _noteProgress();
       _replaySegmentsCapture.add(oggPath);
       _drainQueue();
       _tryCompleteEngine();
     }).catchError((e) {
-      _encodesInFlight.remove(idx);
-      DebugLog.log('TTS-OGG', 'segment $idx threw and will NOT be played: $e');
-      // A dropped segment leaves a hole in the order, which the pump would
-      // otherwise wait on forever. Say so, and let the pump step over it.
+      _encodesInFlight.remove(index);
+      DebugLog.log('TTS-OGG', 'segment $index threw and will NOT be played: $e');
       if (epoch != _encodeEpoch) return;
       _droppedSegments++;
-      _oggQueue.markUnavailable(idx);
+      _oggQueue.markUnavailable(index);
       _drainQueue();
       _tryCompleteEngine();
     });
@@ -1197,8 +1264,7 @@ class SpeechService {
     _streamSessionId++; // Invalidate any in-flight messages.
     _streamingActive = false;
     _replyActive = false;
-    _chunkBuffer.clear();
-    _bufferSamples = 0;
+    _segmentSamples.clear();
     playbackProgress.value = 0;
     _sentenceCompletedMs = 0;
     _sentenceTotalMs = 0;
@@ -1206,10 +1272,6 @@ class SpeechService {
     final stopSignal = _stopSignal;
     if (stopSignal != null && !stopSignal.isCompleted) stopSignal.complete();
     await _player?.stop();
-    await _playerB?.stop();
-    _activePlayer = null;
-    _activeDurMs = 0;
-    _activeCounted = false;
 
     // Unblock the caller awaiting speakStreamed.
     final pending = _pendingCompleter;
@@ -1266,10 +1328,6 @@ class SpeechService {
     if (rp != null && !rp.isCompleted) rp.complete();
     _replayCompleter = null;
     await _player?.stop();
-    await _playerB?.stop();
-    _activePlayer = null;
-    _activeDurMs = 0;
-    _activeCounted = false;
     for (final path in _lastReplySegments ?? const <String>[]) {
       try {
         final f = File(path);
@@ -1283,9 +1341,18 @@ class SpeechService {
   /// Pipes the PCM data to ffmpeg's stdin and reads the OGG from disk.
   /// [suffix] differentiates concurrent segment files (e.g. '_seg0').
   Future<String?> _pcmToOgg(Uint8List pcm, int sampleRate,
-      {String suffix = ''}) async {
+      {int tag = 0}) async {
     final tempDir = await getTemporaryDirectory();
-    final oggPath = p.join(tempDir.path, 'kotoba_stream$suffix.ogg');
+    // A name no other encode has ever used, and never will again.
+    //
+    // This used to be 'kotoba_stream_seg$idx.ogg' with idx restarting at 0 for
+    // every reply, so each reply wrote the same three filenames. A reply that had
+    // not finished -- which, given the stalls above, happened often -- had those
+    // exact files open or about to open, and the next reply's encode overwrote
+    // them underneath the player. The audible result was a truncated opening:
+    // the first word of a part simply not there.
+    final oggPath =
+        p.join(tempDir.path, 'kotoba_${_encodeSerial++}_$tag.ogg');
     try {
       // f32le, not s16le: the buffer holds the model's own floats and ffmpeg
       // narrows them to int16 itself while encoding. Converting here instead
@@ -1310,10 +1377,10 @@ class SpeechService {
       }
       // LOUD, because the next line drops this segment's audio entirely and the
       // result is indistinguishable from "the model did not say it".
-      DebugLog.log('TTS-OGG', 'ffmpeg failed (exit=$exitCode) for $suffix '
+      DebugLog.log('TTS-OGG', 'ffmpeg failed (exit=$exitCode) for segment $tag '
           '(${pcm.length ~/ 4} samples) — this segment will NOT be played');
     } catch (e) {
-      DebugLog.log('TTS-OGG', 'error on $suffix: $e '
+      DebugLog.log('TTS-OGG', 'error on segment $tag: $e '
           '(${pcm.length ~/ 4} samples) — this segment will NOT be played');
     }
     return null;
@@ -1357,7 +1424,18 @@ class SpeechService {
     const keepTailSec = 0.12; // leave this much rest at the end
 
     final hopSamples = sampleRate ~/ 50; // 20 ms
-    final totalSamples = pcm.length ~/ 4; // float32, 4 bytes each
+    // float32, so the buffer must be a whole number of 4-byte samples to be
+    // viewable at all. `Float32List.sublistView` throws if it is not, and this
+    // function used to be able to throw that from inside a stream callback --
+    // which silently discarded the segment, skipped the reply's bookkeeping and
+    // left the reply unable to finish. So the alignment is established here,
+    // visibly, instead of being assumed by whoever built the buffer.
+    final aligned = pcm.length - (pcm.length % 4);
+    if (aligned != pcm.length) {
+      DebugLog.log('TTS-PCM', 'trailing-trim received ${pcm.length} bytes, '
+          'which is not a whole number of float samples; using $aligned');
+    }
+    final totalSamples = aligned ~/ 4;
     if (totalSamples <= hopSamples) return pcm;
     final samples = Float32List.sublistView(pcm, 0, totalSamples);
 
@@ -1403,7 +1481,6 @@ class SpeechService {
   Future<void> stopPlayback() async {
     playbackProgress.value = 0;
     await _player?.stop();
-    await _playerB?.stop();
   }
 
   Future<void> _playFile(String path, {int totalMs = 0}) async {
@@ -1416,8 +1493,7 @@ class SpeechService {
   Future<void> dispose() async {
     _streamingActive = false;
     _replyActive = false;
-    _chunkBuffer.clear();
-    _bufferSamples = 0;
+    _segmentSamples.clear();
     await _posSub?.cancel();
     await _durSub?.cancel();
     await _completeSub?.cancel();
@@ -1426,9 +1502,7 @@ class SpeechService {
     _completeSub = null;
     _recorder?.dispose();
     await _player?.dispose();
-    await _playerB?.dispose();
     _player = null;
-    _playerB = null;
     await _worker?.stop();
     _worker = null;
     await _stt?.release();

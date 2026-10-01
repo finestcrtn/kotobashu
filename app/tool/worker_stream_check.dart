@@ -45,9 +45,12 @@ Future<void> main() async {
 
   stdout.writeln('the real worker path: stream, count, encode, decode\n');
 
-  for (final text in segments) {
+  for (var segIndex = 0; segIndex < segments.length; segIndex++) {
+    final text = segments[segIndex];
     final chunks = <Float32List>[];
     var total = -1;
+    var seenIndex = -1;
+    var chunkIndex = -1;
     var reportedRate = 0;
     var rawTotal = 0;
 
@@ -57,17 +60,21 @@ Future<void> main() async {
         final s = msg['samples'] as Float32List;
         chunks.add(s);
         rawTotal += s.length;
+        // The whole point of the protocol change: the receiver is told which
+        // segment this audio belongs to, instead of inferring it.
+        chunkIndex = msg['index'] as int? ?? -1;
         if (msg.containsKey('sampleRate')) {
           reportedRate = msg['sampleRate'] as int;
         }
       } else if (msg['cmd'] == 'ttsDone') {
         total = msg['totalSamples'] as int;
+        seenIndex = msg['index'] as int? ?? -1;
         if ((msg['sampleRate'] as int? ?? 0) > 0) {
           reportedRate = msg['sampleRate'] as int;
         }
       }
     });
-    worker.synthesizeStream(text, sid: 0, speed: 0.9);
+    worker.synthesizeStream(text, sid: 0, speed: 0.9, index: segIndex);
 
     // A deadline so a hang is a wrong answer rather than a dead machine.
     final deadline = DateTime.now().add(const Duration(seconds: 90));
@@ -82,6 +89,10 @@ Future<void> main() async {
         '${sw.elapsedMilliseconds}ms');
 
     check('ttsDone arrived', total >= 0, 'no ttsDone within 90s');
+    check('ttsDone carries the segment index', seenIndex == segIndex,
+        'asked for index $segIndex, got $seenIndex');
+    check('every chunk carries the segment index', chunkIndex == segIndex,
+        'chunk was labelled $chunkIndex, asked for $segIndex');
     check('totalSamples matches the chunks', total == carried,
         'ttsDone says $total, chunks carried $carried');
     check('a sample rate was reported', reportedRate == _sr,
@@ -99,7 +110,7 @@ Future<void> main() async {
       off += c.length;
     }
 
-    final ogg = '/tmp/wsc_${chunks.length}_$rawTotal.ogg';
+    final ogg = '/tmp/wsc_${segIndex}_$rawTotal.ogg';
     final p = await Process.start('ffmpeg', [
       '-y', '-f', 'f32le', '-ar', '$reportedRate', '-ac', '1', '-i', 'pipe:0',
       '-c:a', 'libvorbis', '-q:a', '4', ogg,

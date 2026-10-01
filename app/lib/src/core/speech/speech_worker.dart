@@ -87,7 +87,7 @@ class SpeechWorker {
   /// [id] is a session tag echoed in every message so the listener can
   /// ignore stale chunks from a previous cancelled session.
   void synthesizeStream(String text,
-      {int sid = 0, int numSteps = 8, double? speed, int? id}) {
+      {int sid = 0, int numSteps = 8, double? speed, int? id, int? index}) {
     final msgId = id ?? _nextId++;
     _sendPort!.send({
       'cmd': 'synthesizeStream',
@@ -96,6 +96,7 @@ class SpeechWorker {
       'numSteps': numSteps,
       if (speed != null) 'speed': speed,
       'id': msgId,
+      if (index != null) 'index': index,
     });
   }
 
@@ -277,6 +278,7 @@ Future<void> _workerEntry(SendPort controlPort) async {
               msg['numSteps'] as int? ?? 8,
               msg['id'] as int? ?? 0,
               _speedOf(msg),
+              msg['index'] as int? ?? -1,
             );
             break;
           case 'synthesizeSentences':
@@ -404,6 +406,7 @@ void _runTtsStream(
   int numSteps,
   int streamId,
   double speed,
+  int segmentIndex,
 ) {
   if (tts == null || text.trim().isEmpty) {
     controlPort.send({
@@ -411,6 +414,7 @@ void _runTtsStream(
       'totalSamples': 0,
       'sampleRate': 0,
       'streamId': streamId,
+      'index': segmentIndex,
     });
     return;
   }
@@ -439,6 +443,7 @@ void _runTtsStream(
       'cmd': 'ttsChunk',
       'samples': samples,
       'streamId': streamId,
+      'index': segmentIndex,
       if (sentSamples == samples.length) 'sampleRate': reportedSampleRate,
     });
   }
@@ -465,6 +470,7 @@ void _runTtsStream(
     'cmd': 'ttsDone',
     'totalSamples': sentSamples,
     'sampleRate': reportedSampleRate,
+    'index': segmentIndex,
     'trimmedSamples': trimmer.trimmedSamples,
     // True when a leading run was too long to be framing silence, so padding was
     // kept rather than a word dropped. Surfaced by the interface so a clipped

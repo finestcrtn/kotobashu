@@ -69,6 +69,14 @@ class OrderedSegmentQueue<T> {
   /// True if nothing is waiting at all.
   bool get isEmpty => _byOrder.isEmpty;
 
+  /// True if [order] has audio, or has already been played.
+  ///
+  /// Lets the caller tell "this segment is accounted for" from "this segment was
+  /// never filed", which is the difference between leaving a hole for the player
+  /// to wait on and closing it.
+  bool hasOrder(int order) =>
+      _byOrder.containsKey(order) || _unavailable.contains(order);
+
   /// True if the next segment in sequence has arrived and can be played now.
   ///
   /// This is deliberately not the same as [isNotEmpty]. A reply with one segment
