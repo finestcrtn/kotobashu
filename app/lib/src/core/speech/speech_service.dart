@@ -811,7 +811,16 @@ class SpeechService {
       try {
         _handleTtsMessage(msg, cmd);
       } catch (e, st) {
-        DebugLog.log('TTS-THROW', 'handling $cmd threw: $e');
+        // The stack goes in the log file too. `debugPrint` alone meant the one
+        // diagnostic that matters went to stdout and never reached the file the
+        // bug reports come from, so all that survived was the message.
+        final top = st
+            .toString()
+            .split('\n')
+            .where((l) => l.contains('kotoba/') || l.contains('dart:'))
+            .take(4)
+            .join(' <- ');
+        DebugLog.log('TTS-THROW', 'handling $cmd threw: $e | $top');
         debugPrint('[TTS] handler error on $cmd: $e\n$st');
       } finally {
         if (cmd == 'ttsDone') {
@@ -1199,7 +1208,17 @@ class SpeechService {
       DebugLog.log('TTS-PCM', 'assembled ${pcm.length} bytes for $total '
           'samples; expected ${total * 4}');
     }
-    pcm = _trimTrailingPcm(pcm, _sampleRate);
+    // Trimming is an optimisation: it removes the model's padding so consecutive
+    // segments do not butt together with a gap. It is never worth losing audio
+    // over, and it is exactly what threw here -- taking every segment of every
+    // reply with it, silently, which is how a repair turned into an outage.
+    // So a failure here costs the padding, never the speech.
+    try {
+      pcm = _trimTrailingPcm(pcm, _sampleRate);
+    } catch (e) {
+      DebugLog.log('TTS-THROW', 'trailing trim failed on segment $index '
+          '($total samples): $e -- playing it untrimmed rather than losing it');
+    }
     final sampleCount = pcm.length ~/ 4;
     final durMs = (sampleCount * 1000 / _sampleRate).round();
     if (durMs <= 0) {
