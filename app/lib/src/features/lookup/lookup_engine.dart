@@ -1,4 +1,4 @@
-// Word-boundary lookup engine (Phase 11) — the Yomitan core, ported.
+// Word-boundary lookup engine — the Yomitan core, ported.
 //
 // Yomitan's mechanism (translator.js + text-scanner.js): a tap fixes the START
 // of a search, the source expands FORWARD through contiguous text, and a
@@ -6,15 +6,21 @@
 // source that resolves. We harden it for the user's requirement ("tap any
 // single character → the FULL word") in two passes:
 //
-// 1) The search window is the maximal Japanese run containing the tap
-//    (expanded BOTH directions), and a candidate must COVER the tapped
-//    character — so tapping 強 in 勉強 still resolves 勉強 (or 勉強します,
-//    whichever is the longest known term starting at the run edge that
-//    spans the tap).
-// 2) If nothing spanning the tap resolves, fall back to Yomitan's literal
-//    scan direction: prefixes starting AT the tap (longest first) — so a tap
-//    on へ in 東京タワーへ resolves the へ particle entry, and a tap on じ in
-//    大丈夫です resolves じ, instead of missing outright.
+// 1) Candidates must COVER the tapped character, not merely start at or after
+//    it — so tapping 強 in 勉強 still resolves 勉強, and tapping the "d" of
+//    "adding" resolves "adding machine" rather than the fragment "ding".
+// 2) If nothing spanning the tap resolves, fall back to Yomitan's literal scan
+//    direction: prefixes starting AT the tap (longest first) — so a tap on へ in
+//    東京タワーへ resolves the へ particle entry, and a tap on じ in 大丈夫です
+//    resolves じ, instead of missing outright.
+//
+// **The engine has no language in it.** It does not know what script it is
+// looking at, and it must not acquire that knowledge: the dictionary says what
+// its own headwords contain (DictionaryStore.isWordChar) and that is the only
+// definition of a word character anywhere below. Everything language-shaped
+// that used to live here — the Japanese-run helper, the `isJapanese` gate on the
+// deinflector — was removed, and the tests that let it back in are named after
+// what they broke.
 //
 // Lookups are exact-key on expression+reading (with dedup inside the store).
 // Ranking mirrors Yomitan's placement of score BELOW match quality.
@@ -59,7 +65,6 @@ class LookupEngine {
     if (text.isEmpty || tapIndex < 0 || tapIndex >= text.length) return null;
     if (!store.isWordChar(text.codeUnitAt(tapIndex))) return null;
     final run = _runContaining(text, tapIndex);
-    if (run == null) return null;
     final start = run[0];
     final runEnd = run[1];
 
@@ -186,7 +191,13 @@ class LookupEngine {
   static const int _maxPhraseWords = 8;
 
   /// The maximal run of this dictionary's word characters containing [index].
-  List<int>? _runContaining(String text, int index) {
+  ///
+  /// Non-nullable because it cannot fail: the caller has already established that
+  /// [index] is a word character, so the run containing it always contains at
+  /// least that one character. It used to return null, inherited from the
+  /// Japanese helper it replaced, and the caller checked -- a branch that cannot
+  /// fail, reading as though run detection might.
+  List<int> _runContaining(String text, int index) {
     var start = index;
     while (start > 0 && store.isWordChar(text.codeUnitAt(start - 1))) {
       start--;
