@@ -64,6 +64,7 @@ def main(argv):
         '_inflectionsOf',             # inflection is universal, not per-language
         'findFuzzy',                  # near matching exists and is threshold-driven
         'contractionForms',           # contractions are not suffixes
+        'parsePlainEntry',            # plain-text entries are laid out, not dumped
         'lookupFuzzyThreshold',       # the threshold is persisted, not hardcoded
     ]
     # Strings that must be GONE, each one a language-specific branch we deleted.

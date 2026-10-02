@@ -181,8 +181,13 @@ void main() {
                 source: '猫', start: 0, end: 1, entries: [entry])),
       ),
     ));
-    expect(find.text('1. cat'), findsOneWidget);
-    expect(find.text('2. feline'), findsOneWidget);
+    // The marker and its text are separate widgets now, so a wrapped sense aligns
+    // under the text instead of under the digit. Joining them back into one
+    // string would undo that.
+    expect(find.text('1.'), findsOneWidget);
+    expect(find.text('cat'), findsOneWidget);
+    expect(find.text('2.'), findsOneWidget);
+    expect(find.text('feline'), findsOneWidget);
   });
 
   testWidgets('close button fires onClose', (tester) async {

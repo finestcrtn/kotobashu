@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'dictionary_data.dart';
 import 'japanese_text.dart';
 import 'lookup_engine.dart';
+import 'plain_entry.dart';
 
 /// Max senses shown across all groups (Jitendex entries can have many).
 const _maxSenses = 6;
@@ -106,7 +107,7 @@ class WordLookupPopup extends StatelessWidget {
                     if (groups.isNotEmpty)
                       _SensesBody(groups: groups, scheme: cs)
                     else
-                      _FlatDefsBody(entry: primary, scheme: cs),
+                      _PlainEntryBody(entry: primary, scheme: cs),
                     if (tags.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Wrap(
@@ -267,40 +268,208 @@ class _SensesBody extends StatelessWidget {
   }
 }
 
-/// Fallback for non-Jitendex glossaries (plain strings, text objects):
-/// the old flat numbered list.
-class _FlatDefsBody extends StatelessWidget {
-  const _FlatDefsBody({required this.entry, required this.scheme});
+/// Body for a dictionary that ships plain text rather than structured content.
+///
+/// This replaced a renderer that handed the entry's raw text to a single `Text`
+/// widget. The sloppiness was not a style choice — the source text carries its own
+/// layout: blank lines separate blocks, leading spaces indent, and lines are
+/// hard-wrapped at a fixed column. Rendering that verbatim reproduced the
+/// dictionary's spacing decisions as visible gaps and ragged indents, and for the
+/// longest entry in this archive — 227 lines, 11,341 characters — it produced a
+/// wall.
+///
+/// So the entry is parsed once (see plain_entry.dart) and laid out here:
+/// pronunciation on its own line, part-of-speech as a chip, senses numbered with
+/// a hanging indent so wrapped lines align under the text rather than under the
+/// number, and a cap with an honest count of what was left out.
+class _PlainEntryBody extends StatelessWidget {
+  const _PlainEntryBody({required this.entry, required this.scheme});
+
   final TermEntry entry;
   final ColorScheme scheme;
 
+  /// Senses shown before the rest are summarised. Twelve is enough to be useful
+  /// and short enough that the card is never a wall; entries run to 227 lines, so
+  /// some cap is needed and a count of the remainder is better than silence.
+  static const int _maxSenses = 12;
+
   @override
   Widget build(BuildContext context) {
-    final defs = entry.glossTexts;
-    if (defs.isEmpty) {
+    final cs = scheme;
+    final glosses = entry.glossTexts;
+
+    // Several glosses are several DEFINITIONS, not one formatted entry. Joining
+    // them and parsing the result merged "cat" and "feline" into a single line and
+    // lost the numbering — caught by the test that used to assert "1. cat".
+    if (glosses.length > 1) {
+      return _flatList(glosses, cs);
+    }
+    final parsed = parsePlainEntry(
+        glosses.isEmpty ? '' : glosses.first, headword: entry.expression);
+
+    if (parsed.isEmpty) {
       return Padding(
         padding: const EdgeInsets.only(top: 6),
         child: Text('(no definition)',
             style: TextStyle(
                 fontSize: 13,
                 fontStyle: FontStyle.italic,
-                color: scheme.onSurfaceVariant)),
+                color: cs.onSurfaceVariant)),
       );
     }
+
+    final widgets = <Widget>[];
+
+    // Pronunciation: its own line, muted, so it reads as metadata about the word
+    // rather than as the first sense.
+    final ipa = parsed.pronunciation;
+    if (ipa != null && ipa.isNotEmpty) {
+      widgets.add(Padding(
+        padding: const EdgeInsets.only(top: 2, bottom: 2),
+        child: Text(
+          '/ $ipa /',
+          style: TextStyle(
+            fontSize: 13,
+            color: cs.onSurfaceVariant,
+            letterSpacing: 0.2,
+          ),
+        ),
+      ));
+    }
+
+    // Part of speech as a chip, so `_n.` stops being something the reader has to
+    // decode and becomes the label it was always meant to be.
+    if (parsed.partOfSpeech.isNotEmpty) {
+      widgets.add(Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Wrap(
+          spacing: 4,
+          runSpacing: 4,
+          children: [
+            for (final tag in parsed.partOfSpeech.take(6))
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: cs.secondaryContainer,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  tag,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontStyle: FontStyle.italic,
+                    color: cs.onSecondaryContainer,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ));
+    }
+
+    // The header's own definition — for entries with no numbering at all, like
+    // "adding machine", this is the entire meaning.
+    final note = parsed.headerNote;
+    if (note != null && note.isNotEmpty) {
+      widgets.add(Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Text(note,
+            style: TextStyle(fontSize: 15, height: 1.35, color: cs.onSurface)),
+      ));
+    }
+
+    var shown = 0;
+    for (final sense in parsed.senses) {
+      if (shown >= _maxSenses) break;
+      shown++;
+      // A hanging indent: the number sits in its own column and the text wraps
+      // aligned beneath it. Without this the second line of a long sense starts
+      // under the digit, which is the single ugliest thing a numbered list can do.
+      widgets.add(Padding(
+        padding: EdgeInsets.only(top: shown == 1 ? 0 : 7, left: 4.0 + sense.depth * 12.0),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 22,
+              child: Text(
+                sense.marker,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.45,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                sense.text,
+                style: TextStyle(
+                    fontSize: 15, height: 1.35, color: cs.onSurface),
+              ),
+            ),
+          ],
+        ),
+      ));
+    }
+
+    final hidden = parsed.senses.length - shown;
+    if (hidden > 0) {
+      widgets.add(Padding(
+        padding: const EdgeInsets.only(top: 8, left: 4),
+        child: Text(
+          '+$hidden more ${hidden == 1 ? "sense" : "senses"}',
+          style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+        ),
+      ));
+    }
+
+    // Text that matched no pattern is shown rather than dropped. Losing a
+    // definition is worse than showing one that looks plain.
+    for (final raw in parsed.unstructured) {
+      widgets.add(Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(raw,
+            style: TextStyle(fontSize: 14, height: 1.35, color: cs.onSurface)),
+      ));
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: widgets,
+    );
+  }
+
+  /// One numbered row per gloss, for entries that ship several separate strings.
+  Widget _flatList(List<String> glosses, ColorScheme cs) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (var i = 0; i < defs.length && i < 8; i++)
+        for (var i = 0; i < glosses.length && i < _maxSenses; i++)
           Padding(
-            padding: const EdgeInsets.only(top: 3),
-            child: Text(
-              defs.length == 1 ? defs[0] : '${i + 1}. ${defs[i]}',
-              style: TextStyle(
-                fontSize: 15,
-                height: 1.3,
-                color: scheme.onSurface,
-              ),
+            padding: EdgeInsets.only(top: i == 0 ? 0 : 7, left: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 22,
+                  child: Text('${i + 1}.',
+                      style: TextStyle(
+                          fontSize: 13,
+                          height: 1.45,
+                          color: cs.onSurfaceVariant)),
+                ),
+                Expanded(
+                  child: Text(
+                    glosses[i],
+                    style: TextStyle(
+                        fontSize: 15, height: 1.35, color: cs.onSurface),
+                  ),
+                ),
+              ],
             ),
           ),
       ],
