@@ -3540,14 +3540,40 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       _speakMode = SpeakMode.idle;
       _awaitingUserTurn = false;
     });
+    // 3. Rebuild the model's context SYNCHRONOUSLY, and before any disk I/O.
+    //
+    // This ordering is the fix, and it was backwards. The in-memory context is
+    // what the next reply is built from; the transcript on disk only matters if
+    // the app is closed. Awaiting the write first meant the live context was
+    // gated behind an unrelated disk operation, and when that never returned the
+    // removed message stayed in the model's context with the bubble already gone
+    // -- the exact report: undo the football message, ask "you?", and the model
+    // answers about football. The store said 1 turn, the model still had 5, and
+    // no part of the UI could show the difference.
+    //
+    // So: cut the turns in memory, rebuild the context from the cut, and only
+    // then write. The context is derived from `turns` by [contextFromTurns],
+    // which is NOT one-to-one -- it merges consecutive same-role turns and drops
+    // a leading assistant run -- so the context must be rebuilt AFTER the cut
+    // rather than sliced by index.
     if (cut != null) {
-      await _sessionStore.truncateFrom(cut);
+      _sessionStore.cutFrom(cut);
     }
-
-    // 3. Rebuild the model's context from the transcript that is left, so what
-    //    the model believes matches what is on screen. Also re-seeds the
-    //    repeat guard from the restored tail.
     _brain.restoreContext(_sessionStore.contextMessages);
+    DebugLog.log('UNDO',
+        'model context now ${_brain.contextUsage.messageCount} message(s)');
+
+    // 4. Persist last. A failure here is loud but cannot affect the live
+    //    conversation, which is the correct way round for a write.
+    if (cut != null) {
+      try {
+        await _sessionStore.save();
+      } catch (e) {
+        DebugLog.log('UNDO', 'the transcript could NOT be written ($e). The '
+            'model context is already correct, but this message will come back '
+            'after a restart.');
+      }
+    }
 
     if (mounted) {
       setState(() {});

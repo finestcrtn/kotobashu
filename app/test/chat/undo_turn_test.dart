@@ -121,6 +121,101 @@ void main() {
     });
   });
 
+  group('cutFrom is synchronous and separate from the write', () {
+    // The reported bug, in the shape it actually took: undo removed the bubble
+    // and cut the transcript, but the MODEL still had the message, so the next
+    // reply answered it. The live context was gated behind a disk write that did
+    // not come back in time.
+    //
+    // So the cut must not await anything, and the context must be rebuilt from the
+    // cut rather than sliced by index -- `contextFromTurns` is not one-to-one,
+    // it merges consecutive same-role turns and drops a leading assistant run.
+    late String root;
+    late SessionStore store;
+    setUp(() async {
+      root = (await Directory.systemTemp.createTemp('kotoba_undo_')).path;
+      final storage = AppStorage(root);
+      await storage.init();
+      store = SessionStore(storage, 's1');
+      await store.load();
+    });
+    tearDown(() async {
+      if (Directory(root).existsSync()) {
+        await Directory(root).delete(recursive: true);
+      }
+    });
+
+    test('cutFrom returns synchronously and leaves the list cut', () {
+      for (var i = 0; i < 6; i++) {
+        store.turns.add(StoredTurn(
+            role: i.isEven ? 'user' : 'assistant', text: 'turn $i'));
+      }
+      final dropped = store.cutFrom(2);
+      expect(dropped, 4);
+      expect(store.turns.map((t) => t.text).toList(), ['turn 0', 'turn 1']);
+    });
+
+    test('the context reflects the cut immediately', () {
+      // No await in between: this is the property the undo path depends on.
+      // Shaped like the reported session: an exchange, then the message that was
+      // undone, then what came after it.
+      store.turns.addAll([
+        StoredTurn(role: 'user', text: 'hi'),
+        StoredTurn(role: 'assistant', text: 'hey'),
+        StoredTurn(role: 'user', text: 'played football'),
+        StoredTurn(role: 'assistant', text: 'nice'),
+        StoredTurn(role: 'user', text: 'you?'),
+        StoredTurn(role: 'assistant', text: 'me too'),
+      ]);
+      store.cutFrom(2);
+      final context = store.contextMessages;
+      expect(context.any((m) => '${m['content']}'.contains('football')),
+          isFalse,
+          reason: 'the removed message must not reach the model');
+      expect(context.any((m) => '${m['content']}'.contains('you?')), isFalse);
+      expect(context.any((m) => '${m['content']}'.contains('hey')), isTrue,
+          reason: 'everything BEFORE the cut survives');
+    });
+
+    test('consecutive same-role turns are merged, so index slicing would be wrong',
+        () {
+      // The reason the context is REBUILT rather than sliced: four turns can
+      // become three messages, and a leading assistant run is dropped entirely.
+      store.turns.addAll([
+        StoredTurn(role: 'user', text: 'one'),
+        StoredTurn(role: 'user', text: 'two'),
+        StoredTurn(role: 'assistant', text: 'three'),
+      ]);
+      final before = store.contextMessages.length;
+      store.cutFrom(1);
+      final after = store.contextMessages.length;
+      expect(before, isNot(after));
+      expect(after, 1);
+      expect('${after == before}', 'false');
+    });
+
+    test('an out-of-range index changes nothing', () {
+      store.turns.addAll([
+        StoredTurn(role: 'user', text: 'a'),
+        StoredTurn(role: 'assistant', text: 'b'),
+      ]);
+      expect(store.cutFrom(99), 0);
+      expect(store.cutFrom(-1), 0);
+      expect(store.turns.length, 2);
+    });
+
+    test('truncateFrom still cuts and persists, for callers that want both', () async {
+      for (var i = 0; i < 6; i++) {
+        await store.append(
+            StoredTurn(role: i.isEven ? 'user' : 'assistant', text: 'turn $i'));
+      }
+      await store.truncateFrom(4);
+      final reopened = SessionStore(AppStorage(root), 's1');
+      await reopened.load();
+      expect(reopened.turns.length, 4);
+    });
+  });
+
   group('SessionStore.truncateFrom', () {
     late String root;
     late SessionStore store;
@@ -159,8 +254,6 @@ void main() {
     });
 
     test('an index past the end is a no-op, not a throw', () async {
-      // Undo can be tapped twice, or a turn may have been trimmed by compaction
-      // since the bubble was drawn. Neither may throw inside a tap handler.
       await seed(3);
       await store.truncateFrom(99);
       await store.truncateFrom(-1);
@@ -168,32 +261,17 @@ void main() {
     });
 
     test('the index is a TRANSCRIPT index, not a UI one', () async {
-      // The two lists are not in lockstep: a roleplay initiation stores a turn it
-      // never shows as a bubble. Counting UI positions would cut the transcript
-      // one turn too early and delete a message that is still on screen.
       await store.append(
           StoredTurn(role: 'user', text: 'hidden roleplay turn'));
-      await seed(4); // turn 0..3, at transcript indices 1..4
-      expect(store.turns.length, 5);
-
-      // The third visible bubble (UI index 2) is 'turn 2', which sits at
-      // transcript index 3 because the hidden turn occupies 0.
+      await seed(4);
       final turn2Index = store.turns.indexWhere((t) => t.text == 'turn 2');
       expect(turn2Index, 3);
-
       await store.truncateFrom(turn2Index);
       expect(store.turns.map((t) => t.text).toList(),
           ['hidden roleplay turn', 'turn 0', 'turn 1']);
-
-      // What counting UI positions would have produced instead: one turn too
-      // few, with 'turn 1' destroyed while its bubble is still on screen.
-      expect(store.turns.length, 3);
-      expect(store.turns.any((t) => t.text == 'turn 1'), isTrue);
     });
 
     test('a reload agrees with what undo left behind', () async {
-      // The point of writing the transcript at all: the next launch must not
-      // resurrect the undone turn.
       await seed(6);
       await store.truncateFrom(2);
       final reopened = SessionStore(AppStorage(root), 's1');

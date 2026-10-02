@@ -244,23 +244,34 @@ class SessionStore {
     await save();
   }
 
-  /// Drops every turn from [index] onwards and persists the result.
+  /// Drops every turn from [index] onwards, IN MEMORY, without writing.
   ///
-  /// This is the undo seam. [index] is a `ChatMessage.turnIndex`, never a
-  /// position in the UI list, because those two are not in lockstep -- a roleplay
-  /// initiation stores a turn it never shows, so counting positions cuts the
-  /// transcript at the wrong place.
+  /// Returns how many turns went. Deliberately not async: undo needs the in-memory
+  /// transcript cut to be immediate, because the model's context is rebuilt from
+  /// it and must not be gated behind a disk write. See [truncateFrom] for the
+  /// cut-and-persist convenience.
   ///
-  /// An index past the end is a no-op rather than an error: undo can be pressed
-  /// twice, or a turn may have been trimmed by compaction since the bubble was
-  /// drawn, and neither should be able to throw inside a tap handler.
-  Future<void> truncateFrom(int index) async {
-    if (index < 0 || index >= turns.length) return;
+  /// [index] is a `ChatMessage.turnIndex`, never a position in the UI list,
+  /// because those two are not in lockstep -- a roleplay initiation stores a turn
+  /// it never shows, so counting positions cuts the transcript in the wrong place.
+  ///
+  /// An index outside the range is a no-op rather than an error: undo can be
+  /// pressed twice, or a turn may have been trimmed by compaction since the bubble
+  /// was drawn, and neither should throw inside a tap handler.
+  int cutFrom(int index) {
+    if (index < 0 || index >= turns.length) return 0;
     final dropped = turns.length - index;
     turns.removeRange(index, turns.length);
     DebugLog.log('SESSION-TRUNCATE',
         '«$id» dropped $dropped turn(s) from index $index, '
         'keeping ${turns.length}');
+    return dropped;
+  }
+
+  /// Cuts from [index] and persists. Prefer [cutFrom] plus [save] when the caller
+  /// has other work to do first.
+  Future<void> truncateFrom(int index) async {
+    if (cutFrom(index) == 0) return;
     await save();
   }
 
