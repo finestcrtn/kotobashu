@@ -254,8 +254,69 @@ PlainEntry parsePlainEntry(String raw, {String? headword}) {
     partOfSpeech: pos,
     headerNote: headerNote,
     senses: senses,
-    unstructured: loose,
+    unstructured: _groupEquivalents(loose),
   );
+}
+
+/// Whether [a] and [b] are written in the same script.
+///
+/// Used to tell a list of equivalents — several words in one language — from the
+/// next definition, which is in the other one. That distinction is the whole
+/// reason a bilingual entry can be laid out without hardcoding its shape: "хотеть",
+/// "захотеть" and "желать" sit together as one answer, and "to desire" above them
+/// is the gloss, with no marker saying so.
+bool _sameScript(String a, String b) {
+  String? scriptOf(String s) {
+    for (final r in s.runes) {
+      if (r < 0x80) return 'latin';
+      if (r >= 0x0400 && r <= 0x04FF) return 'cyrillic';
+      if (r >= 0x3040 && r <= 0x30FF) return 'kana';
+      if (r >= 0x4E00 && r <= 0x9FFF) return 'han';
+      return 'other';
+    }
+    return null;
+  }
+
+  final sa = scriptOf(a);
+  return sa != null && sa == scriptOf(b);
+}
+
+/// A long enough line is a definition in its own right, not an equivalent.
+const int _equivalentMaxChars = 48;
+
+/// Folds runs of short same-script lines into one list.
+///
+/// Without it, an entry with four Russian equivalents renders as four sparse
+/// paragraphs, which reads as four separate things said about the word. The script
+/// check is what keeps the folding honest: it never merges across a language
+/// boundary, so a new definition always starts a new line.
+List<String> _groupEquivalents(List<String> blocks) {
+  final out = <String>[];
+  var group = <String>[];
+  void flush() {
+    if (group.isNotEmpty) {
+      out.add(group.join(' · '));
+      group = <String>[];
+    }
+  }
+
+  for (final b in blocks) {
+    final isEquivalent = b.length <= _equivalentMaxChars &&
+        !RegExp(r'[.!?]$').hasMatch(b) &&
+        !b.contains(': ');
+    if (isEquivalent && group.isNotEmpty && _sameScript(group.last, b)) {
+      group.add(b);
+      continue;
+    }
+    flush();
+    if (isEquivalent) {
+      group.add(b);
+    } else {
+      out.add(b);
+    }
+  }
+  flush();
+  return out;
 }
 
 /// A metadata tag: an underscore then a short word and a full stop.

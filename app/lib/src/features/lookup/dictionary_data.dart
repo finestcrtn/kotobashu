@@ -43,13 +43,34 @@ class StructuredGloss extends Gloss {
   /// vocabulary is closed and small.
   String get plainText => _flatten(raw).trim();
 
+  /// Tags that start a new line when flattened.
+  ///
+  /// Everything else was concatenated with NOTHING between it, which is right for
+  /// inline tags like `span` and `b` and wrong for block ones. A dictionary using
+  /// the Yomitan structured-content layout —
+  ///
+  ///     div[data-content=sense-label]  "to desire"
+  ///     ul[data-content=glossary] > li  "хотеть"
+  ///
+  /// flattened to `to desireхотеть`, two languages fused into one unreadable word.
+  /// Nothing about that is the dictionary's fault: the tree says these are
+  /// separate blocks, and dropping the boundary destroyed information the
+  /// dictionary had provided.
+  static const Set<String> _blockTags = {
+    'div', 'p', 'li', 'ul', 'ol', 'blockquote', 'section', 'table', 'tr',
+  };
+
   static String _flatten(Object? node) {
     if (node is String) return node;
-    if (node is List) return node.map(_flatten).join();
+    if (node is List) {
+      final parts = node.map(_flatten).where((s) => s.isNotEmpty).toList();
+      return parts.join();
+    }
     if (node is Map) {
       final tag = node['tag'];
       final content = _flatten(node['content']);
-      if (tag == 'br' || tag == 'tr') return '\n$content';
+      if (tag == 'br') return '\n';
+      if (tag is String && _blockTags.contains(tag)) return '\n$content';
       return content;
     }
     return '';

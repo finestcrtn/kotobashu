@@ -256,8 +256,14 @@ class LookupEngine {
     );
   }
 
-  /// The single word the tap landed in, or null when the tap is not in one.
+  /// The single word the tap landed in, or null when there is none.
+  ///
+  /// A tap on a space takes the word AFTER it, matching `_wordSpans`. The two
+  /// must agree: when only this one was fixed, an exact tap in a phrase resolved
+  /// while the near-match fallback for the same tap returned nothing, which is
+  /// indistinguishable from "the dictionary does not have that word".
   List<int>? _tappedWord(String text, int start, int runEnd, int tapIndex) {
+    List<int>? before;
     var i = start;
     while (i < runEnd) {
       if (text.codeUnitAt(i) == kSpaceCodeUnit) {
@@ -269,9 +275,13 @@ class LookupEngine {
         i++;
       }
       if (tapIndex >= ws && tapIndex < i) return [ws, i];
-      if (tapIndex < ws) break;
+      if (tapIndex < ws) {
+        // The tap is in the gap before this word, so this is the one it means.
+        return [ws, i];
+      }
+      before = [ws, i];
     }
-    return null;
+    return before;
   }
 
   /// Spans that cover [tapIndex], longest first.
@@ -306,9 +316,7 @@ class LookupEngine {
     }
     if (words.isEmpty) return;
 
-    // Which word the tap belongs to. A tap landing on a space takes the word
-    // after it, falling back to the word before, so tapping the gap in
-    // "ad hoc" still reaches the phrase rather than nothing.
+    // Which word the tap belongs to.
     var t = -1;
     for (var w = 0; w < words.length; w++) {
       if (tapIndex >= words[w][0] && tapIndex < words[w][1]) {
@@ -317,12 +325,29 @@ class LookupEngine {
       }
     }
     if (t < 0) {
+      // The tap is on a space, so it belongs to no word. Take the word AFTER it,
+      // which is what someone tapping a gap means, and fall back to the one
+      // before only when the gap is at the end.
+      //
+      // Taking the one BEFORE was wrong, and wrong in a way that hid a word
+      // completely: spans then all began at that earlier word, so the only
+      // candidates were phrases anchored on it. In "Я читаю книгу", tapping the
+      // gap before "книгу" produced the phrase "читаю книгу" and nothing else —
+      // "книгу" itself was never tried, and it missed the lookup entirely. With
+      // "ad hoc" this looked fine, because the word before the gap is also the
+      // start of the phrase.
       for (var w = 0; w < words.length; w++) {
-        if (words[w][1] <= tapIndex) {
+        if (words[w][0] > tapIndex) {
           t = w;
+          break;
         }
       }
-      if (t < 0) t = 0;
+      if (t < 0) {
+        for (var w = 0; w < words.length; w++) {
+          if (words[w][1] <= tapIndex) t = w;
+        }
+        if (t < 0) t = 0;
+      }
     }
 
     // Bounded to a handful of words either side: a run is the whole sentence for
