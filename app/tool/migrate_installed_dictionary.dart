@@ -19,22 +19,28 @@ void main(List<String> args) {
   }
   final store = DictionaryStore.open(path);
   print('  terms: ${store.termCount}');
+  print('  indexes rebuilt: ${store.ensureLookupIndexes()}');
   print('  had alphabet: ${store.hasAlphabet}');
-  final before = LookupEngine(store).resolve('勉強しています。', 0);
-  print('  before: ${before?.primary.expression ?? 'NULL — silent failure'}');
+  print('  alphabet has W? ${store.isWordChar('W'.codeUnitAt(0))}  '
+        'w? ${store.isWordChar('w'.codeUnitAt(0))}');
   if (store.hasAlphabet) {
-    print('  already migrated');
-  } else {
-    final sw = Stopwatch()..start();
-    final n = store.repairAlphabet();
-    sw.stop();
-    print('  repaired: $n chars in ${sw.elapsedMilliseconds}ms');
+    print('  already had an alphabet');
   }
+  // Refreshed unconditionally. An alphabet written before case variants were
+  // recorded is present but incomplete: it knows 'w' and not 'W', so the scanner
+  // refuses a tap on a capital before any query runs — and that is invisible
+  // because lookup still works perfectly on lowercase text.
+  final sw = Stopwatch()..start();
+  final n = store.repairAlphabet();
+  sw.stop();
+  print('  alphabet: $n chars in ${sw.elapsedMilliseconds}ms');
   final after = LookupEngine(store);
   for (final (t, i, n) in const [
     ('勉強しています。', 0, 'kanji'),
     ('すずきです。', 1, 'kana reading'),
     ('私は athelete です', 2, 'latin must not resolve'),
+    ('THIS IS A TEST', 0, 'capitals, kanji dictionary'),
+    ('english', 0, 'lowercase'),
   ]) {
     print('  ${after.resolve(t, i)?.primary.expression ?? 'NULL'}  ($n)');
   }

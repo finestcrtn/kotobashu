@@ -59,10 +59,13 @@ def main(argv):
         'has no alphabet',            # refuses to claim readiness without one
         '_wordSpans',                 # phrase lookup inside a sentence
         'hasAlphabet',
+        'hasDelimitedWords',         # the dictionary says if words are delimited
+        'no resolver yet',           # refuses to guess a pack
     ]
     # Strings that must be GONE, each one a language-specific branch we deleted.
     forbidden = [
         'isJapanese',                 # the last place the engine knew its language
+        '_wordStartAt',               # narrowing the scan instead of skipping it
     ]
 
     bad = 0

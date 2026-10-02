@@ -366,7 +366,16 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     await _readPairFromConfig();
     _initSpeech();
     _initPersistence();
-    _ensureDictionary();
+    // The dictionary is NOT opened here. It used to be, and that is why the pair
+    // looked wrong: it needs the active pack, `_pack`, and at this point `_packs`
+    // is still null because the resolver is built inside `_initReferences`. So
+    // `_pack` fell back to eng-jp and EVERY launch opened the Japanese
+    // dictionary -- including a ru-en launch whose settings read "English →
+    // Russian" the whole time. Silent, and invisible from the UI: the pair
+    // display was right and the dictionary was wrong.
+    //
+    // `_initReferences` opens it instead, after the pack is resolved and the
+    // pair has been reconciled against it. Both paths now agree by construction.
     _ensureSrsStore();
   }
 
@@ -422,7 +431,17 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   Future<void> _ensureDictionary() async {
     try {
       final support = await getApplicationSupportDirectory();
-      final packId = _pack.id;
+      // Refuse rather than fall back. `_pack` returns eng-jp when the resolver is
+      // not built yet, and that is exactly how a ru-en launch ended up with the
+      // Japanese dictionary: nothing was wrong with the code below, it was
+      // handed the wrong pack and had no way to say so. Falling back is the
+      // failure; refusing is loud and cheap to fix.
+      final packs = _packs;
+      if (packs == null) {
+        DebugLog.log('DICT', 'no resolver yet — not choosing a dictionary');
+        return;
+      }
+      final packId = packs.pack.id;
       // Per pair. Dictionaries used to be one hardcoded file for the whole app,
       // so the Japanese dictionary answered every lookup in every pair -- and in a
       // pair whose headwords are Latin it answered nothing, because the scanner
@@ -448,22 +467,35 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       final base = p.basenameWithoutExtension(zip);
       final dbPath = '${dictDir.path}/$base.db';
       if (File(dbPath).existsSync()) {
-        // A database imported before the alphabet existed looks up nothing at all,
-        // because nothing in it says which characters its headwords use. Repair it
-        // in a background isolate -- the scan is ~0.6s for Jitendex's 435k rows,
-        // which is not something to spend on the UI isolate -- and log the answer,
-        // because "silently resolves nothing" is the failure this exists to catch.
-        final repaired = await Isolate.run(() {
+        // Always open once in a background isolate first, even when nothing looks
+        // like it needs doing. Two reasons, both invisible from the UI:
+        //
+        //  * Building the case-insensitive indexes over Jitendex's 435,448 rows
+        //    takes seconds, and it happens inside DictionaryStore.open. Doing
+        //    that on the UI isolate is a visible stall at startup.
+        //  * A database imported before the alphabet table existed looks up
+        //    nothing, because nothing in it says which characters its headwords
+        //    use -- and the same is true of one imported before case variants
+        //    were recorded, where every capitalised word misses.
+        //
+        // So the isolate does the schema work and any repair; the UI's own open
+        // then finds everything in place and does no DDL at all.
+        final report = await Isolate.run(() {
           final store = DictionaryStore.open(dbPath);
           try {
-            if (store.hasAlphabet) return 0;
-            return store.repairAlphabet();
+            return (
+              rebuilt: store.ensureLookupIndexes(),
+              chars: store.hasAlphabet ? 0 : store.repairAlphabet(),
+            );
           } finally {
             store.close();
           }
         });
-        if (repaired > 0) {
-          DebugLog.log('DICT', 'rebuilt alphabet for $base: $repaired chars');
+        if (report.chars > 0) {
+          DebugLog.log('DICT', 'rebuilt alphabet for $base: ${report.chars} chars');
+        }
+        if (report.rebuilt) {
+          DebugLog.log('DICT', 'created case-insensitive indexes for $base');
         }
         if (!mounted) return;
         _openLookupStore(dbPath);
@@ -1205,6 +1237,15 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       await _profile.load();
       _speech.updateLanguagePair(_profile.languagePair);
       _refsReady = true;
+
+      // The pack is resolved and the pair reconciled above, so this is the first
+      // point at which "which dictionary" has an answer that is not a default.
+      // Logged with both ids, because the failure this fixes was two parts
+      // disagreeing with nothing to say so.
+      DebugLog.log('DICT', 'pair ${_configuredPair.id} '
+          'pack=${_pack.id} refsReady=$_refsReady');
+      await _ensureDictionary();
+
       await _ensureMistakeStore();
     } catch (e) {
       DebugLog.log('BOOT', 'init failed: $e');
@@ -2890,6 +2931,19 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   }
 
   Widget _buildAppBar(ColorScheme cs) {
+    // Which pair the app is ACTUALLY running, for the menu line.
+    //
+    // Read from the resolver rather than from the configured pair, because those
+    // two disagreed and the user was told one pair while the app used another:
+    // the prompts and the dictionary follow the resolver, so the line has to as
+    // well or it is describing something that is not running. When they do
+    // disagree the configured id is shown underneath, because a silent
+    // correction would be the same bug wearing a hat.
+    final activePack = _packs?.pack;
+    final shownPair = activePack != null
+        ? LanguagePair(target: activePack.target, native_: activePack.native)
+        : _configuredPair;
+    final packStale = activePack != null && activePack.id != _configuredPair.id;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 8, 16, 4),
       child: Row(
@@ -2958,14 +3012,28 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
               ),
               // The pair, shown as its two languages rather than its id, because
               // the id is a folder name and nobody thinks in folder names.
+              //
+              // Shown from the ACTIVE pack, not from the configured pair, and that
+              // distinction is the whole point: these two disagreed, the
+              // dictionary followed one of them and the display followed the
+              // other, and the user was told one pair while the app used another.
+              // Reading the resolver makes the line incapable of lying -- whatever
+              // the prompts, the dictionary and STT are actually running on is
+              // what gets printed.
+              // The pair, shown as its two languages rather than its id, because
+              // the id is a folder name and nobody thinks in folder names. Which
+              // pair it shows is decided in _buildAppBar, from the active pack.
               PopupMenuItem(
                 value: 'pair',
                 child: ListTile(
                   dense: true,
                   leading: const Icon(Icons.translate_rounded, size: 20),
-                  title: Text(
-                      '${LanguagePair.nameOf(_configuredPair.native_)} → '
-                      '${LanguagePair.nameOf(_configuredPair.target)}'),
+                  title: Text('${LanguagePair.nameOf(shownPair.native_)} → '
+                      '${LanguagePair.nameOf(shownPair.target)}'),
+                  subtitle: packStale
+                      ? Text('configured: ${_configuredPair.id}',
+                          style: const TextStyle(fontSize: 11))
+                      : null,
                 ),
               ),
               const PopupMenuItem(

@@ -29,8 +29,44 @@ class DictionaryStore {
     db.execute('PRAGMA synchronous = NORMAL;');
     _createSchema(db);
     final store = DictionaryStore._(db);
+    store.ensureLookupIndexes();
     store._alphabet.addAll(store.readAlphabet());
     return store;
+  }
+
+  /// Creates the indexes lookup actually uses, and drops the ones it stopped
+  /// using. Idempotent, so it is safe to call on every open.
+  ///
+  /// Returns true when it changed the schema, which is how a caller knows the
+  /// open was expensive. Two case-SENSITIVE indexes used to be declared in the
+  /// schema; every query is now NOCASE, so they are dead weight -- kept, they
+  /// would double the index maintenance on every import and occupy space on a
+  /// database that is already 617 MB.
+  bool ensureLookupIndexes() {
+    var changed = false;
+    for (final row in _db.select(
+        "SELECT name FROM sqlite_master WHERE type='index' AND name IN "
+        "('idx_terms_expression','idx_terms_reading')")) {
+      final name = row['name'] as String?;
+      if (name != null) {
+        _db.execute('DROP INDEX IF EXISTS $name;');
+        changed = true;
+      }
+    }
+    for (final spec in const [
+      'idx_terms_expression_nc ON terms(expression COLLATE NOCASE)',
+      'idx_terms_reading_nc ON terms(reading COLLATE NOCASE)',
+    ]) {
+      final name = spec.split(' ').first;
+      final exists = _db.select(
+          "SELECT name FROM sqlite_master WHERE type='index' AND name = ?",
+          [name]);
+      if (exists.isEmpty) {
+        _db.execute('CREATE INDEX $spec;');
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   static void _createSchema(Database db) {
@@ -47,8 +83,26 @@ class DictionaryStore {
         sequence INTEGER NOT NULL DEFAULT 0,
         term_tags TEXT NOT NULL DEFAULT ''
       );
-      CREATE INDEX IF NOT EXISTS idx_terms_expression ON terms(expression);
-      CREATE INDEX IF NOT EXISTS idx_terms_reading ON terms(reading);
+      -- Case-insensitive lookup.
+      --
+      -- A dictionary stores headwords in ONE case -- Jitendex has none to speak
+      -- of, and all 50,481 headwords of the ru-en dictionary are lowercase --
+      -- while the learner's own text is not: "What", "THIS", "English". Matching
+      -- the stored case exactly made every capitalised word a miss, which is what
+      -- made a tap on "What" answer "hat": pass 1 could not match, so the
+      -- forward-from-the-tap fallback found the lowercase "hat" sitting inside
+      -- it. Case has to stop mattering here rather than at each call site.
+      --
+      -- NOCASE rather than a `lower()` column on purpose. SQLite's `lower()` and
+      -- NOCASE are both ASCII-only, so neither is Unicode-general -- but `lower()`
+      -- would also mean two new columns and a 435,448-row backfill on the
+      -- installed 617 MB database, and the only dictionary with case at all is
+      -- English. NOCASE needs one index.
+      -- The case-insensitive indexes are created by ensureLookupIndexes() rather
+      -- than here: building one over Jitendex's 435,448 rows takes seconds, and
+      -- _createSchema runs on whichever isolate opened the database. On the UI
+      -- isolate that is a visible stall at startup, so the app opens the database
+      -- once in a background isolate first and this is then a no-op.
       -- Every character that appears in this dictionary's headwords.
       --
       -- This is what makes lookup language-agnostic. The tap scanner used to ask
@@ -153,7 +207,24 @@ class DictionaryStore {
   bool isWordChar(int codeUnit) => _alphabet.contains(codeUnit);
 
   /// Collects the characters of one headword. Called per row on every insert.
+  ///
+  /// Both cases are recorded, and this is not a detail: matching is now
+  /// case-insensitive, so a scanner that only knew 'w' would refuse a tap on 'W'
+  /// **before any query ran** and lookup would still be broken for capitals. The
+  /// dictionary's own alphabet has to be case-complete for case-insensitive
+  /// matching to exist at all -- the two cannot be fixed independently, and
+  /// fixing only the query half is how you get a lookup that works on lowercase
+  /// text and silently fails on a sentence.
+  ///
+  /// Folding is done here in Dart rather than by the database, so it is correct
+  /// for every script and not just ASCII.
   void noteAlphabet(String text) {
+    _addChars(text);
+    _addChars(text.toLowerCase());
+    _addChars(text.toUpperCase());
+  }
+
+  void _addChars(String text) {
     for (final c in text.codeUnits) {
       _alphabet.add(c);
     }
@@ -165,6 +236,19 @@ class DictionaryStore {
   /// an empty one -- and an empty alphabet means every tap resolves nothing, so
   /// callers check this rather than assuming a store is usable.
   bool get hasAlphabet => _alphabet.isNotEmpty;
+
+  /// True when this dictionary's headwords contain spaces, i.e. its words are
+  /// delimited.
+  ///
+  /// Not a language test -- it is read off the dictionary like everything else,
+  /// and it decides something the engine genuinely cannot decide alone. A
+  /// candidate that starts in the middle of a word is a fragment, and a fragment
+  /// is never the answer; but in a script without spaces there is no such thing
+  /// as a middle of a word, and the forward-from-the-tap fallback exists for
+  /// exactly those (へ, です, which are entries in their own right). So the
+  /// fallback is only safe when the dictionary delimits its words -- which this
+  /// ru-en dictionary does, with 1,967 phrases in it.
+  bool get hasDelimitedWords => _alphabet.contains(0x20);
 
   /// Rebuilds the alphabet from the expressions already stored.
   ///
@@ -292,9 +376,13 @@ class DictionaryStore {
   List<TermEntry> findBySurface(String source) {
     final visited = <int>{};
     final out = <TermEntry>[];
+    // NOCASE on both sides of the comparison, so the index is the one that gets
+    // used. Declaring the collation only on the index would leave the comparison
+    // case-sensitive and the index unused -- the query would still return the
+    // right answer on a small table and scan on a large one.
     for (final col in ['expression', 'reading']) {
       final rs = _db.select(
-          'SELECT * FROM terms WHERE $col = ? ORDER BY score DESC',
+          'SELECT * FROM terms WHERE $col = ?1 COLLATE NOCASE ORDER BY score DESC',
           [source]);
       for (final row in rs) {
         final id = row['id'] as int;

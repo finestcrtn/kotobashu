@@ -92,8 +92,21 @@ class LookupEngine {
     }
 
     final minLen = tapIndex - start + 1;
+    // A prefix may only END at a word boundary when the dictionary delimits its
+    // words. This is the same trap as the forward scan, in the other family:
+    // shrinking "athelete" one character at a time reaches "at", which is a real
+    // headword, so the tap answered confidently and wrongly. For a dictionary
+    // with spaces in its headwords a word cannot contain a shorter word, so the
+    // shrink stops at the first space.
+    //
+    // A dictionary without spaces -- Japanese, whose 435,448 expressions contain
+    // none -- is unrestricted, which is what lets 勉強します shrink to 勉強.
+    // Whether spaces exist is read off the dictionary, not assumed.
+    final delimited = store.hasDelimitedWords;
     for (var len = runEnd - start; len >= minLen; len--) {
-      add(start, start + len);
+      final to = start + len;
+      if (delimited && to < runEnd && text.codeUnitAt(to) != _space) continue;
+      add(start, to);
     }
     for (final span in _wordSpans(text, start, runEnd, tapIndex)) {
       add(span[0], span[1]);
@@ -107,24 +120,46 @@ class LookupEngine {
       if (found != null) return found;
     }
 
-    // Pass 2: Yomitan's literal scan — longest prefix starting AT the tap
-    // (particles, copulas, kana words that begin where the tap landed).
-    for (var len = runEnd - tapIndex; len >= 1; len--) {
-      final found = _match(text, tapIndex, tapIndex + len);
-      if (found != null) return found;
+    // Pass 2: Yomitan's literal scan — the longest prefix starting exactly where
+    // the tap is (particles, copulas, kana words that begin where the tap landed).
+    //
+    // Only for dictionaries whose words are NOT delimited. It exists for へ and
+    // です — entries in their own right, following another word with nothing
+    // between them — and that situation cannot arise in a language that writes a
+    // space between its words.
+    //
+    // It is not merely unnecessary there, it is WRONG. Shrinking from the tapped
+    // word finds any shorter word nested inside it, and the shorter word is a
+    // real entry, so it answers confidently and wrongly: a tap anywhere in
+    // "athelete" came back as "at". Narrowing the scan to begin at the word
+    // start only moved the same bug one character along — "at" begins at a word
+    // start too. A word in this dictionary cannot contain a shorter word in it,
+    // so the scan is skipped rather than narrowed.
+    //
+    // Whether words are delimited is read off the dictionary. Japanese has no
+    // spaces among its headwords and no middle of a word, so the particle case
+    // is untouched.
+    if (!store.hasDelimitedWords) {
+      for (var len = runEnd - tapIndex; len >= 1; len--) {
+        final found = _match(text, tapIndex, tapIndex + len);
+        if (found != null) return found;
+      }
     }
     return null;
   }
 
   /// Spans that cover [tapIndex], longest first.
   ///
-  /// For a script without spaces the run IS the word and growing a prefix finds
+  /// For a script without spaces the run IS the word and prefix growth finds
   /// everything. A Latin dictionary is not like that: it has 1,967 multi-word
   /// entries in this one, and because its spaces are word characters the run
-  /// becomes the whole SENTENCE. So the run is split back into words and spans
-  /// are enumerated word-by-word -- otherwise only a term sitting at the very
-  /// front of the sentence could ever match, and "ad hoc" in the middle of a
-  /// line was unreachable rather than missing.
+  /// becomes the whole SENTENCE. So the run is split back into words and spans are
+  /// enumerated word-by-word -- otherwise only a term sitting at the very front of
+  /// the sentence could ever match, and "ad hoc" in the middle of a line was
+  /// unreachable rather than missing.
+  ///
+  /// Both edges sit on word boundaries. An edge inside a word can only ever
+  /// produce a fragment, and a fragment is never an answer.
   ///
   /// Longest-first preserves the priority: the longest phrase covering the tap
   /// beats the bare word inside it.
