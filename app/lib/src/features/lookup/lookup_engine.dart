@@ -23,7 +23,6 @@ library;
 import 'dictionary_data.dart';
 import 'dictionary_store.dart';
 import 'japanese_deinflector.dart';
-import 'japanese_text.dart';
 
 /// A resolved lookup: the matched [source] text at [start..end) plus ranked
 /// entries.
@@ -49,22 +48,60 @@ class LookupEngine {
   final DictionaryStore store;
 
   /// Resolves the term under [tapIndex] in [text]. Returns null when the tap is
-  /// not on a Japanese character or no term is found.
+  /// not on a character this dictionary has headwords for, or nothing resolves.
+  ///
+  /// What counts as a word is decided by [DictionaryStore.isWordChar], i.e. by the
+  /// dictionary's own alphabet -- not by a script test. That is what makes one
+  /// engine serve any pair: the Japanese dictionary answers for kana and kanji,
+  /// a Russian learner's English dictionary answers for Latin letters, and a pair
+  /// with no dictionary installed answers for nothing at all.
   LookupResult? resolve(String text, int tapIndex) {
     if (text.isEmpty || tapIndex < 0 || tapIndex >= text.length) return null;
-    final run = japaneseRunContaining(text, tapIndex);
+    if (!store.isWordChar(text.codeUnitAt(tapIndex))) return null;
+    final run = _runContaining(text, tapIndex);
     if (run == null) return null;
     final start = run[0];
     final runEnd = run[1];
-    final runLen = runEnd - start;
-    // The matched term must CONTAIN the tapped character.
-    final minLen = tapIndex - start + 1;
 
-    // Pass 1: longest run-prefix that spans the tap (whole-word priority).
-    for (var len = runLen; len >= minLen; len--) {
-      final found = _match(text, start, start + len);
+    // Candidates that COVER the tapped character, longest first.
+    //
+    // Two families, merged into one length-ordered list rather than tried in
+    // sequence, so the priority stays a single rule: the LONGEST term covering
+    // the tap wins, whichever family produced it.
+    //
+    //  * Prefix growth from the run's start -- Yomitan's own shape, and the only
+    //    family that can resolve a Japanese compound, since there the run IS the
+    //    word and shrinking is what finds the headword inside it.
+    //  * Word-boundary spans -- for a space-separated language the run is the
+    //    whole SENTENCE, so prefix growth can only ever match a term sitting at
+    //    its very front. "ad hoc" mid-line was unreachable, not missing.
+    //
+    // Both are needed: dropping the first breaks Japanese, dropping the second
+    // makes every Latin phrase unreachable except at the start of a run.
+    final candidates = <List<int>>[];
+    final seen = <String>{};
+    void add(int from, int to) {
+      if (to > runEnd) return;
+      if (!seen.add('$from:$to')) return;
+      candidates.add([from, to]);
+    }
+
+    final minLen = tapIndex - start + 1;
+    for (var len = runEnd - start; len >= minLen; len--) {
+      add(start, start + len);
+    }
+    for (final span in _wordSpans(text, start, runEnd, tapIndex)) {
+      add(span[0], span[1]);
+    }
+    candidates.sort((a, b) {
+      final la = a[1] - a[0], lb = b[1] - b[0];
+      return lb != la ? lb.compareTo(la) : a[0].compareTo(b[0]);
+    });
+    for (final span in candidates) {
+      final found = _match(text, span[0], span[1]);
       if (found != null) return found;
     }
+
     // Pass 2: Yomitan's literal scan — longest prefix starting AT the tap
     // (particles, copulas, kana words that begin where the tap landed).
     for (var len = runEnd - tapIndex; len >= 1; len--) {
@@ -74,12 +111,112 @@ class LookupEngine {
     return null;
   }
 
+  /// Spans that cover [tapIndex], longest first.
+  ///
+  /// For a script without spaces the run IS the word and growing a prefix finds
+  /// everything. A Latin dictionary is not like that: it has 1,967 multi-word
+  /// entries in this one, and because its spaces are word characters the run
+  /// becomes the whole SENTENCE. So the run is split back into words and spans
+  /// are enumerated word-by-word -- otherwise only a term sitting at the very
+  /// front of the sentence could ever match, and "ad hoc" in the middle of a
+  /// line was unreachable rather than missing.
+  ///
+  /// Longest-first preserves the priority: the longest phrase covering the tap
+  /// beats the bare word inside it.
+  Iterable<List<int>> _wordSpans(
+      String text, int start, int end, int tapIndex) sync* {
+    final words = <List<int>>[];
+    var i = start;
+    while (i < end) {
+      if (text.codeUnitAt(i) == _space) {
+        i++;
+        continue;
+      }
+      final ws = i;
+      while (i < end && text.codeUnitAt(i) != _space) {
+        i++;
+      }
+      words.add([ws, i]);
+    }
+    if (words.isEmpty) return;
+
+    // Which word the tap belongs to. A tap landing on a space takes the word
+    // after it, falling back to the word before, so tapping the gap in
+    // "ad hoc" still reaches the phrase rather than nothing.
+    var t = -1;
+    for (var w = 0; w < words.length; w++) {
+      if (tapIndex >= words[w][0] && tapIndex < words[w][1]) {
+        t = w;
+        break;
+      }
+    }
+    if (t < 0) {
+      for (var w = 0; w < words.length; w++) {
+        if (words[w][1] <= tapIndex) {
+          t = w;
+        }
+      }
+      if (t < 0) t = 0;
+    }
+
+    // Bounded to a handful of words either side: a run is the whole sentence for
+    // a space-separated language, and enumerating every span of a 30-word line
+    // is 465 queries to find a two-word phrase. No entry in any real dictionary
+    // is nine words long.
+    final lo = t - _maxPhraseWords < 0 ? 0 : t - _maxPhraseWords;
+    final hi = t + _maxPhraseWords >= words.length
+        ? words.length - 1
+        : t + _maxPhraseWords;
+    final spans = <List<int>>[];
+    for (var w = t; w >= lo; w--) {
+      for (var u = t; u <= hi; u++) {
+        spans.add([words[w][0], words[u][1]]);
+      }
+    }
+    spans.sort((a, b) {
+      final la = a[1] - a[0], lb = b[1] - b[0];
+      return lb != la ? lb.compareTo(la) : a[0].compareTo(b[0]);
+    });
+    yield* spans;
+  }
+
+  static const int _space = 0x20;
+
+  /// How many words either side of the tap a phrase may span.
+  static const int _maxPhraseWords = 8;
+
+  /// The maximal run of this dictionary's word characters containing [index].
+  List<int>? _runContaining(String text, int index) {
+    var start = index;
+    while (start > 0 && store.isWordChar(text.codeUnitAt(start - 1))) {
+      start--;
+    }
+    var end = index + 1;
+    while (end < text.length && store.isWordChar(text.codeUnitAt(end))) {
+      end++;
+    }
+    return [start, end];
+  }
+
   /// Exact-key lookup of `text[start..end)`; tries deinflected variants
   /// (知りたい → 知る) when the surface form itself misses. Returns null when
   /// nothing resolves.
   LookupResult? _match(String text, int start, int end) {
     final source = text.substring(start, end);
-    // Try surface form and its deinflected variants (BFS order, original first).
+    // Deinflection runs for every dictionary, with no language test anywhere.
+    //
+    // It used to be gated on "is this dictionary Japanese?", which was the last
+    // place the engine knew what language it was looking at -- the one thing this
+    // design is not supposed to need. The gate was never necessary: measured over
+    // all 50,481 headwords of the English dictionary, the deinflector produced
+    // zero non-identity candidates, because its rules match Japanese inflectional
+    // endings and match nothing in Latin script. So it was never rewriting an
+    // English word into a wrong answer; it was simply never doing anything.
+    //
+    // That was worth measuring rather than assuming, because the failure this
+    // guards against is silent and confident: had any rule mapped "makes" onto
+    // "make", a tap would have returned a real entry from the dictionary and been
+    // wrong. It does not, so the branch can go.
     for (final candidate in deinflect(source)) {
       final entries = store.findBySurface(candidate);
       if (entries.isEmpty) continue;

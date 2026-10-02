@@ -93,6 +93,8 @@ ImportResult importDictionaryZip(
     if (parsed.isNotEmpty) {
       store.insertTerms(parsed);
       termCount += parsed.length;
+      // The alphabet is collected by insertTerms, so every route that writes
+      // terms records it. See DictionaryStore.noteAlphabet.
     }
     done++;
     onProgress?.call(done, bankNames.length);
@@ -131,5 +133,8 @@ ImportResult importDictionaryZip(
     tagCount: tagCount,
   );
   store.writeInfo(info);
+  // Persisted only after the banks are in: a database whose alphabet is missing
+  // scans as nothing, and a half-written one is worse than no dictionary.
+  store.writeAlphabet();
   return ImportResult(info: info, skippedRows: skipped);
 }

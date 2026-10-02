@@ -292,8 +292,48 @@ Do not touch these when adding a pair:
 - **The UI chrome** — English whatever the pair, a product decision recorded in
   `PLAN.md`, not an oversight.
 - **TTS, STT and the SRS scheduler** — already pair-agnostic.
-- **Dictionary and SRS entry points** — gated on the target; deliberately not
-  built for a second pair yet.
+- **The lookup engine** — already pair-agnostic. It no longer knows what language
+  it is looking at; see below.
+
+## Dictionaries
+
+**A pair's dictionary is optional, and the pair decides it.** There is nothing to
+write in Dart and no language to declare.
+
+- Shipped: `assets/packs/<pair>/dictionaries/*.zip` — a **Yomitan v3** archive
+  (`index.json` at the root, `term_bank_N.json` in 8 positional columns).
+- The learner's own: `references/<pair>/dictionaries/*.zip`, which wins over the
+  bundled one, so a dictionary can be replaced without touching the install.
+- Neither folder present, or no zip in them: **lookup is inert and the tap does
+  nothing.** That is a supported state, not an error, and it is what a pair
+  without a dictionary looks like.
+
+The archive's own headwords decide what can be looked up. The engine records the
+characters that appear in them and expands a tap through those — so a Japanese
+dictionary answers for kana and kanji, an English one for Latin letters, and
+Cyrillic resolves to nothing in an English dictionary. **Nothing needs declaring
+per language**: no script table, no `target == 'ja'` check, no deinflector gate.
+
+Two things that will bite:
+
+- **Declare the leaf folder in `pubspec.yaml`, not the pack folder.** Flutter does
+  not recurse into a declared asset directory: `assets/packs/<pair>/` bundles its
+  immediate children only, and `dictionaries/x.zip` is silently dropped. The build
+  succeeds and says nothing. Declare `assets/packs/<pair>/dictionaries/`.
+- **Ship the zip, not the database.** The SQLite is roughly 16× the archive
+  (38 MB in, 617 MB out for Jitendex) and is built on the learner's machine on
+  first launch, into `dictionaries/<pair>/`. Bundling it would tax every install
+  to make one lookup fast.
+
+To check a dictionary before shipping it:
+
+```
+dart run tool/dict_pair_probe.dart path/to/dictionary.zip
+```
+
+It imports the archive, prints the alphabet it derived, and resolves taps in
+sample text — including taps on scripts the dictionary has no headwords for, which
+must come back empty.
 
 ---
 

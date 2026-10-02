@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../lookup/dictionary_data.dart';
@@ -421,26 +422,60 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   Future<void> _ensureDictionary() async {
     try {
       final support = await getApplicationSupportDirectory();
-      final dictDir = Directory('${support.path}/dictionaries');
+      final packId = _pack.id;
+      // Per pair. Dictionaries used to be one hardcoded file for the whole app,
+      // so the Japanese dictionary answered every lookup in every pair -- and in a
+      // pair whose headwords are Latin it answered nothing, because the scanner
+      // only expanded through Japanese characters.
+      //
+      // A pair with no dictionary is a supported state, not an error: lookup is
+      // simply inert and the tap does nothing.
+      final dictDir = Directory('${support.path}/dictionaries/$packId');
       await dictDir.create(recursive: true);
-      final dbPath = '${dictDir.path}/jitendex.db';
-      final zipPath = '${dictDir.path}/jitendex-yomitan.zip';
+
+      // User-supplied first, so a learner can add or override a dictionary
+      // without touching the install. Both folders are per pair, and both hold
+      // Yomitan v3 zips -- one format, one importer, for shipped and personal
+      // dictionaries alike.
+      final userDir = Directory('${_referencesDirFor(packId)}/dictionaries');
+      final zip = await _firstDictionary(userDir, assetPrefix: null) ??
+          await _firstBundledDictionary(packId, dictDir);
+      if (zip == null) {
+        DebugLog.log('DICT', 'no dictionary for pair $packId — lookup disabled');
+        return;
+      }
+
+      final base = p.basenameWithoutExtension(zip);
+      final dbPath = '${dictDir.path}/$base.db';
       if (File(dbPath).existsSync()) {
+        // A database imported before the alphabet existed looks up nothing at all,
+        // because nothing in it says which characters its headwords use. Repair it
+        // in a background isolate -- the scan is ~0.6s for Jitendex's 435k rows,
+        // which is not something to spend on the UI isolate -- and log the answer,
+        // because "silently resolves nothing" is the failure this exists to catch.
+        final repaired = await Isolate.run(() {
+          final store = DictionaryStore.open(dbPath);
+          try {
+            if (store.hasAlphabet) return 0;
+            return store.repairAlphabet();
+          } finally {
+            store.close();
+          }
+        });
+        if (repaired > 0) {
+          DebugLog.log('DICT', 'rebuilt alphabet for $base: $repaired chars');
+        }
+        if (!mounted) return;
         _openLookupStore(dbPath);
         return;
       }
-      if (!File(zipPath).existsSync()) {
-        DebugLog.log('DICT', 'no dictionary zip at $zipPath — lookup disabled');
-        return;
-      }
+      DebugLog.log('DICT', 'first run for $packId: importing $base');
       final result = await Isolate.run(() {
         final store = DictionaryStore.open(dbPath);
         try {
-          return importDictionaryZip(zipPath, store,
+          return importDictionaryZip(zip, store,
               onProgress: (done, total) {
-            // Progress is coarse (per 10k-row bank) — fine for a one-time
-            // first-run import.
-            DebugLog.log('DICT', 'importing $done/$total');
+            DebugLog.log('DICT', 'importing $base $done/$total');
           });
         } finally {
           store.close();
@@ -454,9 +489,70 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     }
   }
 
+  /// The reference folder for [packId] — where a learner edits the pack's
+  /// prompts, and therefore where they add their own dictionaries.
+  String _referencesDirFor(String packId) =>
+      p.join(p.dirname(_referencesDir), packId);
+
+  /// First `*.zip` in [dir], or null.
+  Future<String?> _firstDictionary(Directory dir,
+      {String? assetPrefix}) async {
+    if (!dir.existsSync()) return null;
+    final zips = dir
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.toLowerCase().endsWith('.zip'))
+        .toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
+    return zips.isEmpty ? null : zips.first.path;
+  }
+
+  /// A dictionary shipped inside the pack, copied out of the bundle on first use.
+  ///
+  /// Zips rather than the built SQLite: the database is an order of magnitude
+  /// larger than the archive it is built from (38 MB in, 617 MB out for Jitendex),
+  /// so bundling the database would bloat every install to make one lookup fast.
+  Future<String?> _firstBundledDictionary(String packId, Directory dest) async {
+    final assetDir = 'assets/packs/$packId/dictionaries';
+    final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+    final names = manifest
+        .listAssets()
+        .where((a) => a.startsWith('$assetDir/') && a.endsWith('.zip'))
+        .toList()
+      ..sort();
+    if (names.isEmpty) return null;
+    final name = names.first;
+    final out = File(p.join(dest.path, p.basename(name)));
+    if (!out.existsSync()) {
+      final data = await rootBundle.load(name);
+      await out.writeAsBytes(data.buffer.asUint8List(), flush: true);
+    }
+    return out.path;
+  }
+
   void _openLookupStore(String path) {
     try {
+      // One store at a time. Without this, switching pairs leaves the previous
+      // dictionary open and answering lookups for a language it knows nothing
+      // about -- and holding its SQLite handle open on disk.
+      final previous = _lookupStore;
+      _lookupStore = null;
+      _lookupEngine = null;
+      _dictionaryReady = false;
+      try {
+        previous?.close();
+      } catch (_) {}
+
       final store = DictionaryStore.open(path);
+      // A store with no alphabet resolves every tap to nothing, so claiming to be
+      // ready would show the learner a tap gesture that silently does nothing --
+      // the exact failure the dictionary was added to fix. Inert is the correct
+      // state here, and it is the same state as having no dictionary at all.
+      if (!store.hasAlphabet) {
+        DebugLog.log('DICT', '${p.basename(path)} has no alphabet — lookup inert');
+        store.close();
+        return;
+      }
       _lookupStore = store;
       _lookupEngine = LookupEngine(store);
       _dictionaryReady = true;
@@ -864,6 +960,13 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     // agree with the pair or the app describes the user as a Japanese speaker
     // while conversing in Russian.
     await _profile.setLanguagePair(pair);
+
+    // Dictionaries are per pair, so the one open has to be the new pair's. Left
+    // alone, switching to ru-en kept the Japanese dictionary answering -- and
+    // with it, taps on Cyrillic that a Japanese dictionary cannot resolve and the
+    // learner's English words it never had.
+    await _ensureDictionary();
+
     if (mounted) setState(() {});
     DebugLog.log('LANGPACK', 'now running ${pack.id}');
   }

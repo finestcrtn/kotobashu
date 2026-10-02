@@ -1627,3 +1627,27 @@ strand a reply, and (b) removing the inference that let the fault happen.
 **Still outstanding, and it needs a native run:** watching a real two-segment
 mixed reply play through the rewritten pipeline. The on-device test now asserts
 the one thing that matters — that `finishReply()` returns.
+
+### Phase 24 — per-pair dictionaries, and a lookup engine with no language in it
+
+Stage 9 above said to decide "whether lookup generalises to any Yomitan-format
+dictionary", and named exactly what was Japanese: the deinflector, segmentation,
+and the single-dictionary schema. **Done, and the deinflector turned out not to
+need changing at all** — see the §14 changelog. The shape of it:
+
+- **The dictionary is the only thing that decides what a word is.** The store
+  records the characters appearing in its headwords (expressions *and* readings)
+  and the scanner expands a tap through those. No script table, no per-language
+  branch, no `target ==` gate. Adding a pair with a dictionary needs no code.
+- **The pair selects the dictionary.** Bundled `assets/packs/<pair>/dictionaries/`,
+  then the learner's `references/<pair>/dictionaries/`. No zip in either means
+  lookup is inert — the same state as a pair that never had one.
+- **No dictionary, no crash and no false readiness.** A store with no alphabet
+  reports itself unusable, because the alternative is a tap gesture that silently
+  does nothing.
+
+**Do not undo the merged candidate list.** Prefix growth and word-boundary spans
+solve different problems and both are load-bearing: the first is the only thing
+that resolves a Japanese compound, the second is the only thing that reaches a
+Latin phrase in the middle of a sentence. Deleting either passes a different
+subset of the tests, which is exactly why both sets exist.
