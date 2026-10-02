@@ -23,6 +23,58 @@ class ImportResult {
 }
 
 final RegExp _termBankName = RegExp(r'^term_bank_\d+\.json$');
+
+/// Reads `transforms.json` if the archive ships one.
+///
+/// Optional and absent from most dictionaries, which is the point: the engine
+/// must give a dictionary inflection whether or not it declares any. When a
+/// dictionary DOES declare rules they are authoritative, so they are stored and
+/// take precedence over the universal table.
+void _importTransforms(Archive archive, DictionaryStore store) {
+  final file = archive.findFile('transforms.json');
+  if (file == null) return;
+  try {
+    final content = utf8.decode(file.content as List<int>);
+    final root = jsonDecode(content);
+    if (root is! Map) return;
+    final rawRules = root['transformRules'];
+    if (rawRules is! Map) return;
+    final rules = <String, List<TransformStep>>{};
+    rawRules.forEach((name, steps) {
+      if (steps is! List) return;
+      final out = <TransformStep>[];
+      for (final step in steps) {
+        if (step is! Map) continue;
+        final pattern = step['pattern'];
+        final side = step['side'];
+        if (pattern is! String || side is! String) continue;
+        final replacement = step['replace'];
+        out.add(TransformStep(
+          side: side == 'prefix' ? 'prefix' : 'suffix',
+          pattern: pattern,
+          replace: replacement is String ? replacement : '',
+        ));
+      }
+      rules[name as String] = out;
+    });
+    final rawTransforms = root['transforms'];
+    final transforms = <DeclaredTransform>[];
+    if (rawTransforms is Map) {
+      rawTransforms.forEach((name, members) {
+        if (members is! List) return;
+        transforms.add(DeclaredTransform(
+          name: name as String,
+          rules: members.whereType<String>().toList(),
+        ));
+      });
+    }
+    store.writeDeclaredTransforms(transforms, rules);
+  } catch (_) {
+    // A malformed transforms.json must not fail the import: the dictionary is
+    // still perfectly usable through the universal table.
+    store.writeDeclaredTransforms(const [], const {});
+  }
+}
 final RegExp _tagBankName = RegExp(r'^tag_bank_\d+\.json$');
 
 /// Imports the dictionary at [zipPath] into a fresh [store].
@@ -132,6 +184,12 @@ ImportResult importDictionaryZip(
     termCount: termCount,
     tagCount: tagCount,
   );
+  // Whatever morphology the dictionary ships, read before the analysis below so
+  // a dictionary that declares its own rules is not also judged against the
+  // universal suffix table.
+  _importTransforms(archive, store);
+
+
   store.writeInfo(info);
   // Persisted only after the banks are in: a database whose alphabet is missing
   // scans as nothing, and a half-written one is worse than no dictionary.

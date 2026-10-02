@@ -527,3 +527,25 @@ class DictionaryInfo {
   String toString() =>
       '$title (format $format, rev $revision) — $termCount terms, $tagCount tags';
 }
+
+/// One rewrite step from a rule a dictionary declares (`transforms.json`).
+class TransformStep {
+  const TransformStep({
+    required this.side,
+    required this.pattern,
+    required this.replace,
+  });
+
+  /// `prefix` or `suffix`.
+  final String side;
+  final String pattern;
+  final String replace;
+}
+
+/// A named group of rule names, in the order they must be tried.
+class DeclaredTransform {
+  const DeclaredTransform({required this.name, required this.rules});
+
+  final String name;
+  final List<String> rules;
+}

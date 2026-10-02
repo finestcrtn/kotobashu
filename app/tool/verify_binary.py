@@ -61,11 +61,13 @@ def main(argv):
         'hasAlphabet',
         'hasDelimitedWords',         # the dictionary says if words are delimited
         'no resolver yet',           # refuses to guess a pack
+        '_inflectionsOf',             # inflection is universal, not per-language
     ]
     # Strings that must be GONE, each one a language-specific branch we deleted.
     forbidden = [
         'isJapanese',                 # the last place the engine knew its language
         '_wordStartAt',               # narrowing the scan instead of skipping it
+        'productiveSuffixes',         # a gate that read 11% on a real dictionary
     ]
 
     bad = 0

@@ -211,8 +211,12 @@ void main() {
 
       final second = DictionaryStore.open(path);
       expect(second.hasAlphabet, isFalse);
-      expect(LookupEngine(second).resolve('I really liked it', 2), isNull,
-          reason: 'before the repair this is the silent failure');
+      // Resolution no longer DEPENDS on the alphabet: the scan is bounded by
+      // Unicode letters now, not by the characters this dictionary happens to
+      // use. What the alphabet still decides is whether the dictionary's words
+      // are delimited, and an empty one leaves that unknown — which is why the
+      // repair is still required and still asserted below.
+      expect(second.hasDelimitedWords, isFalse);
 
       expect(second.repairAlphabet(), greaterThan(0));
       expect(LookupEngine(second).resolve('I really liked it', 2), isNotNull);

@@ -27,8 +27,10 @@
 library;
 
 import 'dictionary_data.dart';
+import 'inflection.dart';
 import 'dictionary_store.dart';
 import 'japanese_deinflector.dart';
+import 'word_characters.dart';
 
 /// A resolved lookup: the matched [source] text at [start..end) plus ranked
 /// entries.
@@ -63,7 +65,11 @@ class LookupEngine {
   /// with no dictionary installed answers for nothing at all.
   LookupResult? resolve(String text, int tapIndex) {
     if (text.isEmpty || tapIndex < 0 || tapIndex >= text.length) return null;
-    if (!store.isWordChar(text.codeUnitAt(tapIndex))) return null;
+    // A space counts as tappable. Tapping the gap inside "ad hoc" should reach
+    // the phrase, and the run has to be allowed to start there -- the guard used
+    // to accept it because the dictionary's alphabet contained a space, and lost
+    // that the moment the boundary became a Unicode letter test.
+    if (!isWordCharacterOrSpace(text.codeUnitAt(tapIndex))) return null;
     final run = _runContaining(text, tapIndex);
     final start = run[0];
     final runEnd = run[1];
@@ -102,10 +108,18 @@ class LookupEngine {
     // A dictionary without spaces -- Japanese, whose 435,448 expressions contain
     // none -- is unrestricted, which is what lets 勉強します shrink to 勉強.
     // Whether spaces exist is read off the dictionary, not assumed.
-    final delimited = store.hasDelimitedWords;
+    // Two independent pieces of evidence that this script separates its words,
+    // and either is enough. The dictionary's own headwords are the reliable one —
+    // it has 1,967 phrases, so it cannot be mistaken. The text is the fallback
+    // that removes the fragility: a dictionary of single words with no phrase in
+    // it says nothing about its script, but the sentence around the tap plainly
+    // does, so fragment suppression still applies. Relying on the dictionary
+    // alone let a two-word fixture answer "at" for "athelete".
+    final delimited = store.hasDelimitedWords ||
+        text.substring(start, runEnd).contains(' ');
     for (var len = runEnd - start; len >= minLen; len--) {
       final to = start + len;
-      if (delimited && to < runEnd && text.codeUnitAt(to) != _space) continue;
+      if (delimited && to < runEnd && text.codeUnitAt(to) != kSpaceCodeUnit) continue;
       add(start, to);
     }
     for (final span in _wordSpans(text, start, runEnd, tapIndex)) {
@@ -168,12 +182,12 @@ class LookupEngine {
     final words = <List<int>>[];
     var i = start;
     while (i < end) {
-      if (text.codeUnitAt(i) == _space) {
+      if (text.codeUnitAt(i) == kSpaceCodeUnit) {
         i++;
         continue;
       }
       final ws = i;
-      while (i < end && text.codeUnitAt(i) != _space) {
+      while (i < end && text.codeUnitAt(i) != kSpaceCodeUnit) {
         i++;
       }
       words.add([ws, i]);
@@ -220,12 +234,13 @@ class LookupEngine {
     yield* spans;
   }
 
-  static const int _space = 0x20;
-
   /// How many words either side of the tap a phrase may span.
   static const int _maxPhraseWords = 8;
 
-  /// The maximal run of this dictionary's word characters containing [index].
+  /// The maximal run of word characters containing [index].
+  ///
+  /// Bounded by Unicode rather than by the dictionary — see word_characters.dart
+  /// for why deriving the boundary from the dictionary's own alphabet was wrong.
   ///
   /// Non-nullable because it cannot fail: the caller has already established that
   /// [index] is a word character, so the run containing it always contains at
@@ -234,11 +249,11 @@ class LookupEngine {
   /// fail, reading as though run detection might.
   List<int> _runContaining(String text, int index) {
     var start = index;
-    while (start > 0 && store.isWordChar(text.codeUnitAt(start - 1))) {
+    while (start > 0 && isWordCharacterOrSpace(text.codeUnitAt(start - 1))) {
       start--;
     }
     var end = index + 1;
-    while (end < text.length && store.isWordChar(text.codeUnitAt(end))) {
+    while (end < text.length && isWordCharacterOrSpace(text.codeUnitAt(end))) {
       end++;
     }
     return [start, end];
@@ -249,27 +264,31 @@ class LookupEngine {
   /// nothing resolves.
   LookupResult? _match(String text, int start, int end) {
     final source = text.substring(start, end);
-    // Deinflection runs for every dictionary, with no language test anywhere.
+    // The surface form first, always.
     //
-    // It used to be gated on "is this dictionary Japanese?", which was the last
-    // place the engine knew what language it was looking at -- the one thing this
-    // design is not supposed to need. The gate was never necessary: measured over
-    // all 50,481 headwords of the English dictionary, the deinflector produced
-    // zero non-identity candidates, because its rules match Japanese inflectional
-    // endings and match nothing in Latin script. So it was never rewriting an
-    // English word into a wrong answer; it was simply never doing anything.
-    //
-    // That was worth measuring rather than assuming, because the failure this
-    // guards against is silent and confident: had any rule mapped "makes" onto
-    // "make", a tap would have returned a real entry from the dictionary and been
-    // wrong. It does not, so the branch can go.
-    for (final candidate in deinflect(source)) {
+    // This ordering is the safety property the whole inflection mechanism rests
+    // on: a word that IS in the dictionary must never be "inflected" into a
+    // different one. "is" is in this dictionary and "i" is too, so a lookup that
+    // tried -s first would answer the letter i for the verb "is".
+    final exact = store.findBySurface(source);
+    if (exact.isNotEmpty) {
+      return LookupResult(
+        source: source,
+        start: start,
+        end: end,
+        entries: rank(exact, source),
+      );
+    }
+
+    // Nothing matched, so the learner typed something the dictionary does not
+    // spell that way: an inflection of a word it does. Candidates come from
+    // every source available, and each is accepted ONLY if it resolves -- so a
+    // wrong guess costs a query and produces silence, never a wrong translation.
+    for (final candidate in _inflectionsOf(source)) {
       final entries = store.findBySurface(candidate);
       if (entries.isEmpty) continue;
-      // Keep source as the original tapped substring (so the popup anchor
-      // covers what the user touched), but entries from the deinflected hit.
-      // Rank against the deinflected candidate — surface match means the
-      // dictionary headword equals the deinflected form.
+      // `source` stays the tapped substring so the popup covers what the learner
+      // touched; the entries come from the base form, ranked against it.
       return LookupResult(
         source: source,
         start: start,
@@ -278,6 +297,49 @@ class LookupEngine {
       );
     }
     return null;
+  }
+
+  /// Every base form worth trying for [source], most specific first.
+  ///
+  /// Three sources, in descending authority:
+  ///   1. rules the dictionary declares in `transforms.json` -- the fully general
+  ///      path, since a language can bring its own morphology;
+  ///   2. the universal suffix table, restricted to the suffixes THIS dictionary
+  ///      demonstrably uses, so "jobs" finds "job" and a dictionary that does
+  ///      not inflect that way never has the rule applied to it;
+  ///   3. the legacy Japanese rule table, which exists only because Jitendex
+  ///      ships no transforms.json. Skipped as soon as a dictionary declares its
+  ///      own rules, because then those are strictly better.
+  ///
+  /// None of this is language-specific in the engine: what applies is decided by
+  /// the dictionary's own contents, never by what the language is.
+  List<String> _inflectionsOf(String source) {
+    final out = <String>[];
+    final seen = <String>{source.toLowerCase()};
+
+    // 1. Rules the dictionary declares. Authoritative when present, and checked
+    //    first so a dictionary that brings its own morphology never falls through
+    //    to the universal table.
+    applyDeclaredTransforms(store, source, out);
+
+    // 2. A dictionary's own legacy rule table, when it has no declared rules and
+    //    does not delimit its words. Ahead of the universal table because a
+    //    Japanese word can end in a Latin letter — バス ends in "s", and stripping
+    //    that must never be preferred over conjugating it properly.
+    if (store.declaredTransforms.isEmpty && !store.hasDelimitedWords) {
+      for (final candidate in deinflect(source)) {
+        if (seen.add(candidate.toLowerCase())) out.add(candidate);
+      }
+    }
+
+    // 3. The universal suffix table. Last, because it is the guess: it is the
+    //    right tool for a dictionary that delimits its words and inflects by
+    //    suffix ("jobs" → "job"), and the wrong one to reach for first anywhere
+    //    else.
+    for (final base in baseForms(source)) {
+      if (seen.add(base)) out.add(base);
+    }
+    return out;
   }
 
   /// Yomitan-style ranking (simplified for one installed dictionary):

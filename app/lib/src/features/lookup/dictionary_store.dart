@@ -115,6 +115,28 @@ class DictionaryStore {
       CREATE TABLE IF NOT EXISTS alphabet(
         code_unit INTEGER PRIMARY KEY
       );
+      -- Suffixes this dictionary demonstrably uses, and how many (stem, stem+suffix)
+      -- pairs back that up. Measured from the dictionary's own entries, because a
+      -- dictionary is the only authority on whether its language inflects that way.
+      -- Rules the dictionary ships in transforms.json (Yomitan format). Present
+      -- only in dictionaries that declare their own morphology.
+      CREATE TABLE IF NOT EXISTS transform_rule(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        rule_name TEXT NOT NULL,
+        side TEXT NOT NULL,
+        pattern TEXT NOT NULL,
+        replacement TEXT NOT NULL DEFAULT ''
+      );
+      CREATE INDEX IF NOT EXISTS idx_transform_rule_name
+        ON transform_rule(rule_name);
+      CREATE TABLE IF NOT EXISTS transform(
+        name TEXT PRIMARY KEY,
+        position INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS transform_member(
+        transform_name TEXT NOT NULL,
+        rule_name TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS dictionary_info(
         id INTEGER PRIMARY KEY CHECK (id = 1),
         title TEXT NOT NULL,
@@ -156,6 +178,119 @@ class DictionaryStore {
   int get termCount {
     final rs = _db.select('SELECT COUNT(*) AS n FROM terms');
     return rs.first['n'] as int;
+  }
+
+
+
+
+
+  /// Rules this dictionary declares, in application order.
+  List<DeclaredTransform> get declaredTransforms {
+    if (_declaredTransforms != null) return _declaredTransforms!;
+    final members = <String, List<String>>{};
+    try {
+      for (final row in _db.select('SELECT transform_name, rule_name '
+          'FROM transform_member')) {
+        final t = row['transform_name'];
+        final r = row['rule_name'];
+        if (t is String && r is String) {
+          (members[t] ??= <String>[]).add(r);
+        }
+      }
+    } catch (_) {}
+    final byName = <String, List<TransformStep>>{};
+    try {
+      for (final row in _db.select(
+          'SELECT rule_name, side, pattern, replacement FROM transform_rule')) {
+        final n = row['rule_name'];
+        final side = row['side'];
+        final pattern = row['pattern'];
+        final replacement = row['replacement'];
+        if (n is! String || side is! String || pattern is! String) continue;
+        (byName[n] ??= <TransformStep>[]).add(TransformStep(
+          side: side,
+          pattern: pattern,
+          replace: replacement is String ? replacement : '',
+        ));
+      }
+    } catch (_) {}
+    final ordered = <DeclaredTransform>[];
+    try {
+      final rows = _db.select(
+          'SELECT name FROM transform ORDER BY position ASC');
+      for (final row in rows) {
+        final n = row['name'];
+        if (n is String) {
+          ordered.add(DeclaredTransform(
+              name: n, rules: members[n] ?? const <String>[]));
+        }
+      }
+    } catch (_) {}
+    return _declaredTransforms = ordered;
+  }
+
+  List<DeclaredTransform>? _declaredTransforms;
+  final Map<String, List<TransformStep>> _ruleCache = {};
+
+  /// The steps of a declared rule, or null when the dictionary does not have it.
+  List<TransformStep>? ruleSteps(String ruleName) {
+    final cached = _ruleCache[ruleName];
+    if (cached != null) return cached;
+    final out = <TransformStep>[];
+    try {
+      for (final row in _db.select(
+          'SELECT side, pattern, replacement FROM transform_rule '
+          'WHERE rule_name = ?',
+          [ruleName])) {
+        final side = row['side'];
+        final pattern = row['pattern'];
+        final replacement = row['replacement'];
+        if (side is! String || pattern is! String) continue;
+        out.add(TransformStep(
+          side: side,
+          pattern: pattern,
+          replace: replacement is String ? replacement : '',
+        ));
+      }
+    } catch (_) {}
+    return _ruleCache[ruleName] = out;
+  }
+
+  void clearDeclaredTransformCache() {
+    _declaredTransforms = null;
+    _ruleCache.clear();
+  }
+
+  void writeDeclaredTransforms(List<DeclaredTransform> transforms,
+      Map<String, List<TransformStep>> rules) {
+    _db.execute('DELETE FROM transform_rule;');
+    _db.execute('DELETE FROM transform_member;');
+    _db.execute('DELETE FROM transform;');
+    if (transforms.isEmpty) {
+      clearDeclaredTransformCache();
+      return;
+    }
+    final ruleBatch = _db.prepare('INSERT INTO transform_rule'
+        '(rule_name, side, pattern, replacement) VALUES (?, ?, ?, ?)');
+    for (final e in rules.entries) {
+      for (final step in e.value) {
+        ruleBatch.execute([e.key, step.side, step.pattern, step.replace]);
+      }
+    }
+    ruleBatch.dispose();
+    final tBatch =
+        _db.prepare('INSERT INTO transform(name, position) VALUES (?, ?)');
+    final mBatch = _db.prepare(
+        'INSERT INTO transform_member(transform_name, rule_name) VALUES (?, ?)');
+    for (var i = 0; i < transforms.length; i++) {
+      tBatch.execute([transforms[i].name, i]);
+      for (final r in transforms[i].rules) {
+        mBatch.execute([transforms[i].name, r]);
+      }
+    }
+    tBatch.dispose();
+    mBatch.dispose();
+    clearDeclaredTransformCache();
   }
 
   /// Up to [limit] distinct headwords, for tooling that needs to know what this
