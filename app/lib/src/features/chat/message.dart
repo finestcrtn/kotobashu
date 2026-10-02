@@ -31,6 +31,19 @@ class ChatMessage {
   final String id;
   final ValueNotifier<bool> isPlaying = ValueNotifier(false);
 
+  /// Index of this message's turn in the persisted transcript, when it has one.
+  ///
+  /// Mutable and assigned after the turn is appended, because the index only
+  /// exists once the store has taken the turn.
+  ///
+  /// Why this is needed at all: the UI list and the transcript are NOT in
+  /// lockstep. A roleplay initiation writes a turn that is never shown as a
+  /// bubble (`_sendText(hidden: true)`), so positional indexing between the two
+  /// silently drifts and an undo would cut the transcript in the wrong place --
+  /// resurrecting the very turn it was meant to remove. The reference is explicit
+  /// rather than counted.
+  int? turnIndex;
+
   /// mode in effect for this message ("free"|"roleplay"|"learn").
   final String? mode;
 
@@ -53,4 +66,25 @@ class ChatMessage {
   bool get hasSuggested => structured?.suggestedReplies.isNotEmpty ?? false;
   bool get isInfoTurn => false;
   bool get hasCorrection => structured?.hasCorrection ?? false;
+}
+
+
+/// Whether undo may be offered for the message at [index].
+///
+/// This is "I did not mean to send that", not history editing: only the most
+/// recent USER message qualifies. Undoing anything earlier is reachable by undoing
+/// forwards from there, which keeps the rule trivial to reason about -- there is
+/// at most one button on screen and it always does the same thing.
+///
+/// Returns false for an index out of range, for the app's own messages, and for
+/// a user message with no stored turn, because there would be nothing to take
+/// back and a button that does nothing is worse than no button.
+bool canUndoMessage(List<ChatMessage> messages, int index) {
+  if (index < 0 || index >= messages.length) return false;
+  if (!messages[index].isUser) return false;
+  if (messages[index].turnIndex == null) return false;
+  for (var i = messages.length - 1; i > index; i--) {
+    if (messages[i].isUser) return false;
+  }
+  return true;
 }

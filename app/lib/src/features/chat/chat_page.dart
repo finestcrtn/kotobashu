@@ -1446,11 +1446,16 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     // The transcript keeps both halves: `text` is the bubble, `contextText` is
     // what the model was given. Identical turns store only one.
     final turn = userTurnText(sent: trimmed, display: shown);
+    // Captured BEFORE the append, so undo knows exactly where this turn lives in
+    // the transcript. Reading it positionally later would be wrong: a roleplay
+    // initiation stores a turn it never shows as a bubble.
+    final myTurnIndex = _sessionStore.turns.length;
     unawaited(_sessionStore.append(StoredTurn(
       role: 'user',
       text: turn.text,
       contextText: turn.contextText,
     )));
+    addedUserMsg?.turnIndex = myTurnIndex;
 
     // 2. Create empty assistant message placeholder
     final assistantMsg = ChatMessage(role: MessageRole.assistant, text: '');
@@ -1476,10 +1481,21 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       _speech.updateLanguagePair(_profile.languagePair);
       _brain.setSystemPrompt(_buildSystemPrompt());
 
+      // The generation is captured BEFORE the await, because undo bumps it. If
+      // the user hits undo while the model is still thinking, this turn must be
+      // discarded when it lands -- otherwise the reply they just cancelled
+      // arrives afterwards and rebuilds the conversation they undid.
+      final gen = _tools.generation;
       final turn = await _brain.send(
         trimmed,
         onSpeak: _handleSpeak,
       );
+
+      if (!mounted || _tools.isStale(gen)) {
+        DebugLog.log('UNDO-LATE',
+            'a reply arrived for a turn the user had undone; discarded');
+        return;
+      }
 
       final fullText = turn.speakText;
       final raw = turn.raw ?? '';
@@ -2934,7 +2950,29 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                 correction: lastUser.correction,
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 6),
+            // Undo, shown only when there is a stored turn to actually take
+            // back. A message without a turnIndex was never persisted, so there
+            // would be nothing to undo and the button would be a lie.
+            if (canUndoMessage(
+                _messages,
+                _messages.lastIndexWhere((m) => m.id == lastUser!.id)))
+              Center(
+                child: TextButton.icon(
+                  onPressed: () => _undoMessage(
+                    _messages.lastIndexWhere((m) => m.id == lastUser!.id),
+                  ),
+                  icon: const Icon(Icons.undo_rounded, size: 16),
+                  label: const Text('Undo'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: cs.primary.withValues(alpha: 0.55),
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    textStyle: const TextStyle(fontSize: 13),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
           ],
           // [speaker] [LLM-A card] glued together and centred as a unit.
           //
@@ -3424,6 +3462,87 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   }
 
 
+
+  /// A short, log-safe rendering of a message body.
+  static String _truncateForLog(String s) => s.length <= 60
+      ? s
+      : '${s.substring(0, 60)}…';
+
+  /// Takes back the user's message at [index] and everything that came after it.
+  ///
+  /// The case: a message typed by accident, or transcribed wrongly by STT, is
+  /// already in the model's context and the model is about to answer it. Tapping
+  /// undo must leave the app exactly as it was before that message was sent --
+  /// not merely hide the bubble.
+  ///
+  /// Everything that could still be working is stopped first, through the same
+  /// seam a new message already uses. `_tools.cancelAll()` retires the hidden
+  /// tool calls AND bumps the generation, and the generation is what the send
+  /// path now checks after its await -- so a reply that was already in flight is
+  /// discarded when it lands instead of rebuilding the undone turn.
+  ///
+  /// Then three stores are reverted in step, because they are three separate
+  /// lists and a partial revert is worse than none:
+  ///   * `_messages`          the bubbles on screen
+  ///   * `_sessionStore`      the transcript on disk, so a reload agrees
+  ///   * `_brain`             the model's context, rebuilt from the transcript
+  ///
+  /// The brain is rebuilt rather than edited, because it keeps derived state too
+  /// -- `_recentSpeeches`, the guard that stops the model repeating a reply it
+  /// already gave -- and that has to shrink by exactly as much as the context.
+  ///
+  /// Undoing is only offered on a user's own message and only for the LAST one:
+  /// it is a "I did not mean to send that" button, not history editing. Anything
+  /// earlier is reachable by undoing forwards from there.
+  Future<void> _undoMessage(int index) async {
+    if (index < 0 || index >= _messages.length) return;
+    final target = _messages[index];
+    if (!canUndoMessage(_messages, index)) return;
+
+    DebugLog.log('UNDO', 'removing «${_truncateForLog(target.text)}» and '
+        '${_messages.length - index - 1} message(s) after it');
+
+    // 1. Stop everything that could still be running. Same order as the seam a
+    //    new message uses, so there is one way to interrupt a turn.
+    _tools.cancelAll();
+    _killSuggest();
+    _killTranslate();
+    await _speech.stopStreaming();
+    await _speech.stopPlayback();
+    // The replay audio belongs to the reply we are about to remove.
+    _speech.clearReplayAudio();
+
+    // 2. Cut the transcript. `turnIndex` is the reference into the store, which
+    //    is NOT the same as this list's index -- see ChatMessage.turnIndex.
+    final cut = target.turnIndex;
+    final removed = _messages.sublist(index);
+    setState(() {
+      _messages.removeRange(index, _messages.length);
+      // Any bubble that was mid-playback is now orphaned.
+      for (final m in removed) {
+        m.isPlaying.value = false;
+      }
+      _cannedReplies = const [];
+      _subtitleSentences = const [];
+      _statusText = 'Tap to speak';
+      _speakMode = SpeakMode.idle;
+      _awaitingUserTurn = false;
+    });
+    if (cut != null) {
+      await _sessionStore.truncateFrom(cut);
+    }
+
+    // 3. Rebuild the model's context from the transcript that is left, so what
+    //    the model believes matches what is on screen. Also re-seeds the
+    //    repeat guard from the restored tail.
+    _brain.restoreContext(_sessionStore.contextMessages);
+
+    if (mounted) {
+      setState(() {});
+    }
+    DebugLog.log('UNDO', 'now showing ${_messages.length} message(s), '
+        'transcript has ${_sessionStore.turns.length} turn(s)');
+  }
 
   /// Row that sits above the speak button with the replay/stop circle and
   /// the "Tap to see conversation" hint.

@@ -1155,22 +1155,6 @@ class SpeechService {
     }
   }
 
-  /// The player's own idea of how far through the current file it is, in ms.
-  ///
-  /// Never throws: a player that cannot answer is reporting zero, and the
-  /// callers already treat an unknown position as "keep waiting", which is the
-  /// safe direction.
-  Future<int> _pollPosition(AudioPlayer player) async {
-    try {
-      final p = await player
-          .getCurrentPosition()
-          .timeout(const Duration(milliseconds: 500));
-      return p?.inMilliseconds ?? 0;
-    } catch (_) {
-      return 0;
-    }
-  }
-
   /// Plays one segment to the end, and reports whether the reply should continue.
   ///
   /// Returns false only if playback could not be started at all, which abandons

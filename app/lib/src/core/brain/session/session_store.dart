@@ -244,6 +244,26 @@ class SessionStore {
     await save();
   }
 
+  /// Drops every turn from [index] onwards and persists the result.
+  ///
+  /// This is the undo seam. [index] is a `ChatMessage.turnIndex`, never a
+  /// position in the UI list, because those two are not in lockstep -- a roleplay
+  /// initiation stores a turn it never shows, so counting positions cuts the
+  /// transcript at the wrong place.
+  ///
+  /// An index past the end is a no-op rather than an error: undo can be pressed
+  /// twice, or a turn may have been trimmed by compaction since the bubble was
+  /// drawn, and neither should be able to throw inside a tap handler.
+  Future<void> truncateFrom(int index) async {
+    if (index < 0 || index >= turns.length) return;
+    final dropped = turns.length - index;
+    turns.removeRange(index, turns.length);
+    DebugLog.log('SESSION-TRUNCATE',
+        '«$id» dropped $dropped turn(s) from index $index, '
+        'keeping ${turns.length}');
+    await save();
+  }
+
   Future<void> save({bool touchUpdatedAt = true}) async {
     if (touchUpdatedAt) {
       updatedAt = DateTime.now().millisecondsSinceEpoch;
