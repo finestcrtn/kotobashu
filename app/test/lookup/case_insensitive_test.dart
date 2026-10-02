@@ -178,9 +178,16 @@ void main() {
       expect(e.resolve('THIS IS A TEST', 10)?.primary.expression, 'test');
       expect(e.resolve('Hello', 0)?.primary.expression, 'hello');
       expect(e.resolve('I', 0)?.primary.expression, 'i');
-      // And a word that is not in it must stay silent rather than answer with
-      // something from inside it.
-      expect(e.resolve('athelete', 0), isNull);
+      // A word that is not in it must not answer with something from INSIDE it.
+      // "athelete" does get answered, but by "athlete" — one edit away and a real
+      // entry — which is a near match rather than a fragment, and is labelled as
+      // such so the learner can see it is a guess.
+      final near = e.resolve('athelete', 0);
+      expect(near?.isNearMatch, isTrue);
+      expect(near?.primary.expression, 'athlete');
+      expect(near?.nearMatch?.distance, 1);
+      // Nothing close at all stays silent.
+      expect(e.resolve('Zorblax', 0), isNull);
       fresh.close();
     }, timeout: const Timeout(Duration(minutes: 3)));
   });

@@ -62,6 +62,8 @@ def main(argv):
         'hasDelimitedWords',         # the dictionary says if words are delimited
         'no resolver yet',           # refuses to guess a pack
         '_inflectionsOf',             # inflection is universal, not per-language
+        'findFuzzy',                  # near matching exists and is threshold-driven
+        'lookupFuzzyThreshold',       # the threshold is persisted, not hardcoded
     ]
     # Strings that must be GONE, each one a language-specific branch we deleted.
     forbidden = [

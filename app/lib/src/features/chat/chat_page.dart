@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import '../lookup/dictionary_data.dart';
 import '../lookup/dictionary_importer.dart';
 import '../lookup/dictionary_store.dart';
+import '../lookup/fuzzy.dart';
 import '../lookup/lookup_engine.dart';
 import '../lookup/word_lookup_popup.dart';
 import '../srs/deck_page.dart';
@@ -411,6 +412,13 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         configuredId: _configuredPackId,
         pair: pair,
       );
+      // Read alongside the pair: how forgiving lookup should be is a property of
+      // the user, not of the language, so it lives in the app config and not in a
+      // pack.
+      final thr = cfg?['lookupFuzzyThreshold'];
+      if (thr is num) {
+        _lookupFuzzyThreshold = thr.toDouble().clamp(0.5, 1.0);
+      }
       DebugLog.log('LANG', 'configured pair ${pair.target}-${pair.native_} '
           'pack=${_configuredPackId ?? "(not set)"}');
     } catch (e) {
@@ -586,7 +594,19 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         return;
       }
       _lookupStore = store;
-      _lookupEngine = LookupEngine(store);
+      // Fuzzy matching is for alphabetic scripts. The gate is the dictionary's
+      // own word delimitation, never the language: Jitendex has no space in any
+      // of its 435,448 expressions so it never qualifies, and Japanese keeps the
+      // rule-based path it already had.
+      //
+      // Spelling distance is meaningless in a logographic script — 勉強 and 本質
+      // are two characters apart and share nothing — so a near match there would
+      // be noise, and Japanese already resolves correctly without it.
+      final fuzzyOk = store.hasDelimitedWords;
+      _lookupEngine = LookupEngine(store,
+          fuzzyThreshold: _lookupFuzzyThreshold, fuzzyEnabled: fuzzyOk);
+      DebugLog.log('DICT', 'fuzzy ${fuzzyOk ? 'on' : 'off'} '
+          '(threshold ${_lookupFuzzyThreshold.toStringAsFixed(2)})');
       _dictionaryReady = true;
       DebugLog.log('DICT', 'ready: ${store.info}');
     } catch (e) {
@@ -731,12 +751,16 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     int? level,
     LanguagePair? languagePair,
     String? packId,
+    double? lookupFuzzyThreshold,
   }) async {
     final cfg = (await _storage.readJson(_storage.configFile())) ?? {};
     if (provider != null) cfg['provider'] = provider;
     if (voiceId != null) cfg['voiceId'] = voiceId;
     if (ttsSpeed != null) cfg['ttsSpeed'] = ttsSpeed;
     if (level != null) cfg['level'] = level;
+    if (lookupFuzzyThreshold != null) {
+      cfg['lookupFuzzyThreshold'] = lookupFuzzyThreshold;
+    }
     if (languagePair != null) {
       cfg[kConfigTargetLang] = languagePair.target;
       cfg[kConfigNativeLang] = languagePair.native_;
@@ -761,6 +785,28 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
 
   /// Speaking rate, applied as soon as the service exists.
   double _speechSpeed = kDefaultSpeechSpeed;
+
+  /// How alike a word must be to its nearest dictionary entry before a near match
+  /// is shown instead of nothing.
+  ///
+  /// Persisted as `lookupFuzzyThreshold`, per app rather than per pair, because
+  /// it is a statement about how forgiving the user wants lookup to be and not
+  /// about any language. 1.0 switches near matching off entirely.
+  double _lookupFuzzyThreshold = kDefaultFuzzyThreshold;
+
+  /// Exposed so a change can be applied without waiting for a relaunch.
+  set lookupFuzzyThreshold(double v) {
+    final clamped = v.clamp(0.5, 1.0).toDouble();
+    if (clamped == _lookupFuzzyThreshold) return;
+    _lookupFuzzyThreshold = clamped;
+    final engine = _lookupEngine;
+    final store = _lookupStore;
+    if (engine != null && store != null) {
+      _lookupEngine = LookupEngine(store,
+          fuzzyThreshold: clamped, fuzzyEnabled: store.hasDelimitedWords);
+    }
+    _writeConfig(lookupFuzzyThreshold: clamped);
+  }
 
   /// The player's level, 1–5, persisted as `level`. Injected into the `{level}`
   /// placeholder of the master prompt on every system-prompt build.

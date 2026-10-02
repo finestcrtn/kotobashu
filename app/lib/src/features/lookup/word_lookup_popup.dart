@@ -40,6 +40,10 @@ class WordLookupPopup extends StatelessWidget {
     final segments = distributeFurigana(primary.expression, primary.reading);
     final groups = parseJitendexGroups(primary.glossary);
     final tags = primary.tagList;
+    // A near match is a guess, and the learner has no other way to tell. Shown as
+    // a banner above the entry, with the word that was tapped, because the whole
+    // risk of this feature is that a confident-looking card is quietly wrong.
+    final near = result.nearMatch;
 
     return Material(
       elevation: 12,
@@ -56,6 +60,25 @@ class WordLookupPopup extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (near != null)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: cs.tertiaryContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  'not in the dictionary — closest is '
+                  '"${near.expression}" (${(near.score * 100).round()}%)',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: cs.onTertiaryContainer,
+                  ),
+                ),
+              ),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [

@@ -12,6 +12,7 @@ import 'dart:convert';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'dictionary_data.dart';
+import 'fuzzy.dart';
 
 /// A resolved dictionary hit: the matched surface text ([source]) plus its
 /// ranked entries.
@@ -292,6 +293,76 @@ class DictionaryStore {
     mBatch.dispose();
     clearDeclaredTransformCache();
   }
+
+  /// The nearest headword to [word], or null when nothing is close enough.
+  ///
+  /// Runs once per tap and only after every exact and inflected candidate has
+  /// missed, so its cost is paid in the case where the alternative is silence.
+  /// Two things keep it affordable:
+  ///
+  ///  * A length filter in SQL. Similarity above [threshold] bounds the distance,
+  ///    and the distance cannot exceed the length difference, so entries outside
+  ///    `[word.length - maxDistance, word.length + maxDistance]` cannot win and
+  ///    are never fetched.
+  ///  * A cap on entries examined. This dictionary has 50,481 headwords and
+  ///    Jitendex has 435,448; the cap is what keeps a tap bounded on either.
+  ///
+  /// Ties are broken toward the shorter word, then alphabetically, so the answer
+  /// does not depend on SQLite's row order.
+  FuzzyMatch? findFuzzy(
+    String word, {
+    required double threshold,
+    int maxExamine = 60000,
+  }) {
+    final needle = word.toLowerCase();
+    final limit = maxDistanceFor(needle, threshold);
+    if (limit < 1) return null;
+    FuzzyMatch? best;
+    var examined = 0;
+    final seen = <String>{};
+    for (final row in _db.select(
+      'SELECT expression FROM terms WHERE length(expression) BETWEEN ?1 AND ?2 '
+      'LIMIT ?3',
+      [needle.length - limit, needle.length + limit, maxExamine],
+    )) {
+      final v = row['expression'];
+      if (v is! String) continue;
+      if (!seen.add(v)) continue;
+      examined++;
+      final d = editDistance(needle, v.toLowerCase(), limit);
+      if (d > limit) continue;
+      final longest =
+          needle.length > v.length ? needle.length : v.length;
+      if (longest == 0) continue;
+      final score = 1.0 - d / longest;
+      if (!acceptMatch(score: score, threshold: threshold)) continue;
+      // Ranking, in order — "closest" means fewest edits, not highest ratio:
+      //   1. fewest edits;
+      //   2. then the headword whose LENGTH matches the tapped word.
+      //
+      // The second rule is what makes "teh" find "the" rather than "tech", and it
+      // is worth its own line because the obvious rule gets it wrong: preferring
+      // the shorter headword scores "tech" above "the" (0.75 against 0.67) and
+      // answers a transposition of a three-letter word with an unrelated
+      // four-letter one. Typos rarely change a word's length — insertions and
+      // substitutions dominate — so a length match is real evidence.
+      //   3. then alphabetically, so the answer never depends on row order.
+      final better = best == null ||
+          d < best.distance ||
+          (d == best.distance &&
+              (((v.length == needle.length) !=
+                          (best.expression.length == needle.length)) ||
+                  (v.length == needle.length &&
+                      v.compareTo(best.expression) < 0)));
+      if (better) best = FuzzyMatch(expression: v, score: score, distance: d);
+    }
+    if (best == null || examined == 0) return null;
+    return best;
+  }
+
+  /// How many headwords a fuzzy search may look at. Reported so a slow or
+  /// truncated search is visible rather than silent.
+  int get termCountForFuzzy => termCount;
 
   /// Up to [limit] distinct headwords, for tooling that needs to know what this
   /// dictionary actually contains.

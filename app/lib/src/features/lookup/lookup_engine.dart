@@ -27,6 +27,7 @@
 library;
 
 import 'dictionary_data.dart';
+import 'fuzzy.dart';
 import 'inflection.dart';
 import 'dictionary_store.dart';
 import 'japanese_deinflector.dart';
@@ -40,6 +41,8 @@ class LookupResult {
     required this.start,
     required this.end,
     required this.entries,
+    this.nearMatch,
+    this.viaInflection = false,
   });
 
   final String source;
@@ -47,12 +50,36 @@ class LookupResult {
   final int end;
   final List<TermEntry> entries;
 
+  /// Set when this is the nearest entry rather than the tapped word itself.
+  ///
+  /// Carried so the popup can say so. A near match presented as an exact one is
+  /// the dangerous case: the learner has no way to tell a guess from a fact.
+  final FuzzyMatch? nearMatch;
+
+  /// True when the tapped word was not in the dictionary and this is the closest
+  /// entry to it.
+  bool get isNearMatch => nearMatch != null;
+
+  /// True when the entry is an inflected form of the tapped word rather than the
+  /// word itself.
+  ///
+  /// Recorded so the caller knows this answer is only as good as the suffix rule
+  /// that produced it. "begining" is served by stripping "-ing" to "begin", which
+  /// is three edits from what the learner typed, while "beginning" is one — so
+  /// this answer has to be allowed to lose to a near match.
+  final bool viaInflection;
+
   /// Highest-ranked entry (the one the popup leads with).
   TermEntry get primary => entries.first;
 }
 
 class LookupEngine {
-  const LookupEngine(this.store);
+  const LookupEngine(
+    this.store, {
+    this.fuzzyThreshold = kDefaultFuzzyThreshold,
+    bool? fuzzyEnabled,
+  }) : _fuzzyEnabled = fuzzyEnabled;
+
   final DictionaryStore store;
 
   /// Resolves the term under [tapIndex] in [text]. Returns null when the tap is
@@ -63,6 +90,27 @@ class LookupEngine {
   /// engine serve any pair: the Japanese dictionary answers for kana and kanji,
   /// a Russian learner's English dictionary answers for Latin letters, and a pair
   /// with no dictionary installed answers for nothing at all.
+  /// Similarity at or above which a near match is shown. 1.0 disables the whole
+  /// mechanism, which is the behaviour this app had before it existed.
+  final double fuzzyThreshold;
+
+  /// Whether near matching runs at all.
+  ///
+  /// Left unset, it is decided **by the dictionary**, here rather than at the call
+  /// site. That placement is the point: with the decision made by the page that
+  /// opened the dictionary, every other caller silently got near matching whether
+  /// it wanted it or not, and a Japanese test fixture duly started answering kana
+  /// with a near neighbour. A default that depends on a caller remembering is not
+  /// a default.
+  ///
+  /// The test is [DictionaryStore.hasDelimitedWords] — whether the dictionary's own
+  /// headwords contain spaces. Jitendex has none in 435,448 expressions, so it
+  /// never qualifies, and no statement about any language appears here.
+  final bool? _fuzzyEnabled;
+
+  bool get fuzzyEnabled => _fuzzyEnabled ?? store.hasDelimitedWords;
+
+
   LookupResult? resolve(String text, int tapIndex) {
     if (text.isEmpty || tapIndex < 0 || tapIndex >= text.length) return null;
     // A space counts as tappable. Tapping the gap inside "ad hoc" should reach
@@ -158,6 +206,70 @@ class LookupEngine {
         final found = _match(text, tapIndex, tapIndex + len);
         if (found != null) return found;
       }
+    }
+
+    return _fuzzyMatch(text, start, runEnd, tapIndex);
+  }
+
+  /// The last resort: the nearest entry to the tapped word, if it is close enough.
+  ///
+  /// Run once per tap and only after EVERY exact and inflected candidate has
+  /// missed, because it is the only step whose cost scales with the size of the
+  /// dictionary. Per-span would be wrong: a run yields several candidate spans and
+  /// paying for each turns a 10ms search into 100ms.
+  ///
+  /// ## Why it does not compete with the inflection rules
+  ///
+  /// Letting a near match beat an inflection answer was tried, on the reasoning
+  /// that the closest word is the intended one. It is wrong, and "studies" is why:
+  /// the `-ies` rule finds "study", which is correct and two edits away; fuzzy
+  /// finds "studied", which is one edit away and wrong. Distance prefers it, and
+  /// distance is not what correctness means here.
+  ///
+  /// So the mechanisms do not compete. A suffix rule that produces a real entry
+  /// answers, and near matching only speaks when nothing else can. The cost is
+  /// that "begining" answers "begin" rather than "beginning" — three edits via the
+  /// `-ing` rule against one edit via fuzzy — which is a defensible answer since
+  /// "begin" is the word's root, and it is better than the alternative of letting
+  /// spelling distance decide which of two real words was meant.
+  ///
+  /// The word searched is the whole tapped word, not each span, so a phrase cannot
+  /// half-match: "adding machine" is looked up as itself and, failing that, "adding"
+  /// and "machine" are not separately guessed at.
+  LookupResult? _fuzzyMatch(String text, int start, int runEnd, int tapIndex) {
+    if (!fuzzyEnabled || fuzzyThreshold >= 1.0) return null;
+    final span = _tappedWord(text, start, runEnd, tapIndex);
+    if (span == null) return null;
+    final word = text.substring(span[0], span[1]);
+    final match = store.findFuzzy(word, threshold: fuzzyThreshold);
+    if (match == null) return null;
+    final entries = store.findBySurface(match.expression);
+    if (entries.isEmpty) return null;
+    // The anchor still covers what the learner touched, not the word that happened
+    // to match it, so the popup appears where they tapped.
+    return LookupResult(
+      source: text.substring(start, runEnd),
+      start: start,
+      end: runEnd,
+      entries: rank(entries, match.expression),
+      nearMatch: match,
+    );
+  }
+
+  /// The single word the tap landed in, or null when the tap is not in one.
+  List<int>? _tappedWord(String text, int start, int runEnd, int tapIndex) {
+    var i = start;
+    while (i < runEnd) {
+      if (text.codeUnitAt(i) == kSpaceCodeUnit) {
+        i++;
+        continue;
+      }
+      final ws = i;
+      while (i < runEnd && text.codeUnitAt(i) != kSpaceCodeUnit) {
+        i++;
+      }
+      if (tapIndex >= ws && tapIndex < i) return [ws, i];
+      if (tapIndex < ws) break;
     }
     return null;
   }
@@ -294,6 +406,7 @@ class LookupEngine {
         start: start,
         end: end,
         entries: rank(entries, candidate),
+        viaInflection: true,
       );
     }
     return null;
