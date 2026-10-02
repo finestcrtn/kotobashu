@@ -1,0 +1,132 @@
+// Where a pair's dictionary lives, and which one to use.
+//
+// This exists as its own file because the answer is a CONTRACT with the user —
+// "put a zip in your pair's folder and it is used" — and a contract that lives
+// inside a private method of a widget cannot be tested. The folder layout, the
+// precedence between a shipped and a personal dictionary, and the staleness rule
+// are all decided here, where a test can reach them.
+//
+// The layout is the same for shipped and discovered pairs, deliberately:
+//
+//     references/<pack id>/dictionaries/*.zip     the learner's own
+//     assets/packs/<pack id>/dictionaries/*.zip    shipped with a pack
+//     <support>/dictionaries/<pack id>/*.db        built from whichever wins
+//
+// A discovered pair IS the folder `references/<target>-<native>/`, so the folder a
+// user already edits for prompts is the folder the dictionary goes in. Nothing
+// about a custom pair needs registering anywhere: there is no per-language code to
+// skip, and the dictionary is found the same way a shipped one is.
+library;
+
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+/// The folder a learner drops their own dictionaries into for [packId].
+Directory userDictionaryDir(Directory referencesRoot, String packId) =>
+    Directory(p.join(referencesRoot.path, packId, 'dictionaries'));
+
+/// Where the database built from that pack's dictionary is kept.
+Directory databaseDir(Directory supportDir, String packId) =>
+    Directory(p.join(supportDir.path, 'dictionaries', packId));
+
+/// The asset folder a shipped pack's dictionaries come from.
+String bundledAssetPrefix(String packId) => 'assets/packs/$packId/dictionaries';
+
+/// What the locator decided, and why — logged so a missing dictionary is
+/// diagnosable from the log rather than guessed at.
+class DictionaryPlan {
+  const DictionaryPlan({
+    required this.packId,
+    this.zipPath,
+    this.source = DictionarySource.none,
+    this.candidates = const <String>[],
+    this.rebuild = false,
+    this.reason,
+  });
+
+  final String packId;
+
+  /// The archive to import, or null when the pair simply has no dictionary. That
+  /// is a supported state, not an error: lookup is inert and the tap does nothing.
+  final String? zipPath;
+
+  final DictionarySource source;
+
+  /// Every zip found, so a user who dropped two learns which one won instead of
+  /// wondering why the other is ignored.
+  final List<String> candidates;
+
+  /// True when the database on disk is older than the archive and must be rebuilt.
+  final bool rebuild;
+
+  /// Why this plan, in one line. Always set when there is no zip.
+  final String? reason;
+
+  bool get hasDictionary => zipPath != null;
+}
+
+enum DictionarySource { user, bundled, none }
+
+/// Chooses the archive for [packId].
+///
+/// [userZips] and [bundledZips] are gathered by the caller, which owns the IO;
+/// this decides. A learner's own dictionary wins over a shipped one, so a pack can
+/// be corrected without touching the install, and the first by filename wins
+/// within a folder, which is stable rather than filesystem-order dependent.
+DictionaryPlan planDictionary({
+  required String packId,
+  required List<String> userZips,
+  required List<String> bundledZips,
+  DatabaseDir? db,
+}) {
+  final user = _sorted(userZips);
+  final bundled = _sorted(bundledZips);
+
+  if (user.isEmpty && bundled.isEmpty) {
+    return DictionaryPlan(
+      packId: packId,
+      reason: 'no dictionary for pair $packId — lookup disabled',
+    );
+  }
+
+  final chosen = user.isNotEmpty ? user.first : bundled.first;
+  final source = user.isNotEmpty ? DictionarySource.user : DictionarySource.bundled;
+
+  // A replaced archive with the SAME filename must not keep serving the old
+  // database. That is not hypothetical: "drop a zip in the folder" is the whole
+  // workflow, so replacing one is what a user does when a dictionary is updated,
+  // and the name almost always stays the same. Comparing the database against the
+  // archive is the only way to notice.
+  var rebuild = false;
+  if (db != null && db.existsSync()) {
+    final archive = File(chosen);
+    if (archive.existsSync() &&
+        db.lastModifiedSync().isBefore(archive.lastModifiedSync())) {
+      rebuild = true;
+    }
+  } else if (db != null) {
+    rebuild = true;
+  }
+
+  return DictionaryPlan(
+    packId: packId,
+    zipPath: chosen,
+    source: source,
+    candidates: [...user, ...bundled],
+    rebuild: rebuild,
+    reason: user.length + bundled.length > 1
+        ? 'several dictionaries present; using $chosen '
+            '(${user.length + bundled.length} found)'
+        : null,
+  );
+}
+
+/// Lets a plan's `DatabaseDir` be passed as anything file-like, so tests can hand
+/// in a temporary path instead of the real support directory.
+typedef DatabaseDir = File;
+
+List<String> _sorted(List<String> paths) {
+  final out = [...paths]..sort();
+  return out;
+}

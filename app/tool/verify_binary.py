@@ -65,6 +65,7 @@ def main(argv):
         'findFuzzy',                  # near matching exists and is threshold-driven
         'contractionForms',           # contractions are not suffixes
         'parsePlainEntry',            # plain-text entries are laid out, not dumped
+        'planDictionary',             # a custom pair's dictionary is resolved, not assumed
         'lookupFuzzyThreshold',       # the threshold is persisted, not hardcoded
     ]
     # Strings that must be GONE, each one a language-specific branch we deleted.

@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../lookup/dictionary_data.dart';
 import '../lookup/dictionary_importer.dart';
+import '../lookup/dictionary_locator.dart';
 import '../lookup/dictionary_store.dart';
 import '../lookup/fuzzy.dart';
 import '../lookup/lookup_engine.dart';
@@ -457,24 +458,31 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       //
       // A pair with no dictionary is a supported state, not an error: lookup is
       // simply inert and the tap does nothing.
-      final dictDir = Directory('${support.path}/dictionaries/$packId');
+      final dictDir = databaseDir(support, packId);
       await dictDir.create(recursive: true);
 
-      // User-supplied first, so a learner can add or override a dictionary
-      // without touching the install. Both folders are per pair, and both hold
-      // Yomitan v3 zips -- one format, one importer, for shipped and personal
-      // dictionaries alike.
-      final userDir = Directory('${_referencesDirFor(packId)}/dictionaries');
-      final zip = await _firstDictionary(userDir, assetPrefix: null) ??
-          await _firstBundledDictionary(packId, dictDir);
+      // The decision -- which archive, and whether the database on disk is
+      // stale -- lives in dictionary_locator.dart, where it is tested. This method
+      // only gathers the candidates and does the IO.
+      final bundled = await _bundledDictionaries(packId, dictDir);
+      final plan = planDictionary(
+        packId: packId,
+        userZips: _zipsIn(userDictionaryDir(Directory(_referencesDir), packId)),
+        bundledZips: bundled,
+      );
+      final zip = plan.zipPath;
       if (zip == null) {
-        DebugLog.log('DICT', 'no dictionary for pair $packId — lookup disabled');
+        DebugLog.log('DICT', plan.reason!);
         return;
       }
+      if (plan.reason != null) DebugLog.log('DICT', plan.reason!);
+      DebugLog.log('DICT', 'pair $packId uses '
+          '${plan.source == DictionarySource.user ? "the learner's" : "a shipped"} '
+          'dictionary: ${p.basename(zip)}');
 
       final base = p.basenameWithoutExtension(zip);
       final dbPath = '${dictDir.path}/$base.db';
-      if (File(dbPath).existsSync()) {
+      if (!plan.rebuild && File(dbPath).existsSync()) {
         // Always open once in a background isolate first, even when nothing looks
         // like it needs doing. Two reasons, both invisible from the UI:
         //
@@ -531,43 +539,43 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
 
   /// The reference folder for [packId] — where a learner edits the pack's
   /// prompts, and therefore where they add their own dictionaries.
-  String _referencesDirFor(String packId) =>
-      p.join(p.dirname(_referencesDir), packId);
 
   /// First `*.zip` in [dir], or null.
-  Future<String?> _firstDictionary(Directory dir,
-      {String? assetPrefix}) async {
-    if (!dir.existsSync()) return null;
-    final zips = dir
-        .listSync()
-        .whereType<File>()
-        .where((f) => f.path.toLowerCase().endsWith('.zip'))
-        .toList()
-      ..sort((a, b) => a.path.compareTo(b.path));
-    return zips.isEmpty ? null : zips.first.path;
+  /// Every `*.zip` in [dir], sorted by filename.
+  List<String> _zipsIn(Directory dir) {
+    if (!dir.existsSync()) return const <String>[];
+    final out = <String>[];
+    for (final e in dir.listSync()) {
+      if (e is File && e.path.toLowerCase().endsWith('.zip')) {
+        out.add(e.path);
+      }
+    }
+    return out;
   }
 
-  /// A dictionary shipped inside the pack, copied out of the bundle on first use.
+  /// The shipped archives for [packId], copied out of the bundle on first use.
   ///
   /// Zips rather than the built SQLite: the database is an order of magnitude
   /// larger than the archive it is built from (38 MB in, 617 MB out for Jitendex),
-  /// so bundling the database would bloat every install to make one lookup fast.
-  Future<String?> _firstBundledDictionary(String packId, Directory dest) async {
-    final assetDir = 'assets/packs/$packId/dictionaries';
+  /// so bundling the database would tax every install to make one lookup fast.
+  Future<List<String>> _bundledDictionaries(String packId, Directory dest) async {
+    final prefix = bundledAssetPrefix(packId);
     final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
     final names = manifest
         .listAssets()
-        .where((a) => a.startsWith('$assetDir/') && a.endsWith('.zip'))
+        .where((a) => a.startsWith('$prefix/') && a.endsWith('.zip'))
         .toList()
       ..sort();
-    if (names.isEmpty) return null;
-    final name = names.first;
-    final out = File(p.join(dest.path, p.basename(name)));
-    if (!out.existsSync()) {
-      final data = await rootBundle.load(name);
-      await out.writeAsBytes(data.buffer.asUint8List(), flush: true);
+    final out = <String>[];
+    for (final name in names) {
+      final file = File(p.join(dest.path, p.basename(name)));
+      if (!file.existsSync()) {
+        final data = await rootBundle.load(name);
+        await file.writeAsBytes(data.buffer.asUint8List(), flush: true);
+      }
+      out.add(file.path);
     }
-    return out.path;
+    return out;
   }
 
   void _openLookupStore(String path) {
