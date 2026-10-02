@@ -744,6 +744,20 @@ focused areas are the source of truth:
 
 ## 13. Build traps on this project
 
+- **`strings`/`grep -F` on `libapp.so` gives FALSE NEGATIVES for log messages
+  containing any non-Latin-1 character** — an em-dash, a curly quote, an ellipsis.
+  Dart stores a string literal as one byte per character only when every character
+  fits in a byte; one em-dash and the whole literal becomes two bytes per character,
+  so `"has no alphabet — lookup inert"` lands in the binary with a null between
+  every letter and `grep -F "no alphabet"` cannot see it. This is the nastiest trap
+  here because the failure mode points at the wrong cause: a clean build gets
+  reported as a stale one, and the standing advice for this project is *"rm -rf
+  .dart_tool/flutter_build and rebuild"*, so you burn a build chasing a cache that
+  was never stale. **Use `python3 tool/verify_binary.py`** — it searches ASCII,
+  UTF-16LE and UTF-16BE, and also asserts the *absence* of strings we deleted
+  (`isJapanese`), so a resurrected language branch fails the check too.
+  Verified that it fails: blanking one required string's bytes makes it exit 1.
+
 - **A stale Flutter build cache will serve a half-applied change.** The symptom is
   code that provably cannot throw, throwing. `strings` on
   `build/linux/x64/release/bundle/lib/libapp.so` is the fastest way to check
