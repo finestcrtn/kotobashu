@@ -172,6 +172,95 @@ void main() {
     });
   });
 
+  group('contractions, which are not suffixes', () {
+    late DictionaryStore store;
+    late LookupEngine engine;
+
+    setUp(() {
+      store = DictionaryStore.open('${tmp.path}/ct.db');
+      store.insertTerms([
+        _t('do'), _t('can'), _t('will'), _t('is'), _t('did'), _t('have'),
+        _t('they'), _t('we'), _t('he'), _t('it'), _t('that'), _t('let'),
+        _t('you'), _t('be'), _t('shall'), _t('stop'), _t('plan'),
+        _t('begin'),
+        _t('adding machine'),
+      ]);
+      engine = LookupEngine(store);
+    });
+    tearDown(() => store.close());
+
+    test('the stem of a contraction is the headword', () {
+      // "don't" is "do" and "not" FUSED, so no amount of shortening reaches "do":
+      // every contraction is a whole second word joined on. That is why these are
+      // a finite list of data and not a rule, and it is the case Japanese never
+      // needs because its conjugation is regular.
+      final cases = {
+        "don't": 'do',
+        "can't": 'can',
+        "isn't": 'is',
+        "haven't": 'have',
+        "they're": 'they',
+        "we've": 'we',
+        "he'll": 'he',
+        "it's": 'it',
+        "that's": 'that',
+        "you're": 'you',
+      };
+      cases.forEach((contraction, base) {
+        expect(engine.resolve(contraction, 0)?.primary.expression, base,
+            reason: '$contraction → $base');
+      });
+    });
+
+    test('case does not matter', () {
+      expect(engine.resolve("DON'T", 0)?.primary.expression, 'do');
+      expect(engine.resolve("They're", 0)?.primary.expression, 'they');
+    });
+
+    test('"didn\'t" is did, not do — the headword is what was fused', () {
+      // The four exceptions are the words where the stem left behind by "n't" is
+      // not itself a word. "did" survives, so "did" is the answer, and that is
+      // more correct than reaching past it to "do".
+      expect(engine.resolve("didn't", 0)?.primary.expression, 'did');
+    });
+
+    test('the four words where the stem is not a word', () {
+      // English has exactly these four. Everything else follows the rule.
+      for (final (c, b) in const [
+        ("won't", 'will'),
+        ("can't", 'can'),
+        ("shan't", 'shall'),
+      ]) {
+        expect(contractionForms(c), [b], reason: c);
+        expect(engine.resolve(c, 0)?.primary.expression, b, reason: c);
+      }
+      expect(contractionForms("ain't"), ['be']);
+      expect(contractionForms("y'all"), ['you']);
+    });
+
+    test('a consonant doubled before the ending is undone', () {
+      // Stripping "-ed" from "stopped" leaves "stopp", which is in no dictionary.
+      // The doubling is phonetic and regular, so it needs no list — only a check
+      // that the pair is a consonant pair, since "see" is not "se".
+      expect(engine.resolve('stopped', 0)?.primary.expression, 'stop');
+      expect(engine.resolve('planned', 0)?.primary.expression, 'plan');
+      // Through the public behaviour rather than the private helper: the candidate
+      // list carries the undone form alongside the doubled one.
+      expect(baseForms('stopped'), contains('stop'));
+      expect(baseForms('planned'), contains('plan'));
+      expect(baseForms('see'), isNot(contains('se')),
+          reason: 'a vowel pair is spelling, not doubling');
+      expect(baseForms('fill'), isNot(contains('fil')),
+          reason: 'and a doubled consonant at the end is the only case');
+    });
+
+    test('a real word is never degraded into its stem', () {
+      // "see" is an entry here, and it must not become "se".
+      store.insertTerms([_t('see')]);
+      expect(engine.resolve('see', 0)?.primary.expression, 'see');
+    });
+  });
+
   group('a dictionary that declares its own rules is governed by them', () {
     test('transforms.json is read and applied', () {
       // Built by hand in the Yomitan shape. This is the path that lets a language

@@ -63,6 +63,7 @@ def main(argv):
         'no resolver yet',           # refuses to guess a pack
         '_inflectionsOf',             # inflection is universal, not per-language
         'findFuzzy',                  # near matching exists and is threshold-driven
+        'contractionForms',           # contractions are not suffixes
         'lookupFuzzyThreshold',       # the threshold is persisted, not hardcoded
     ]
     # Strings that must be GONE, each one a language-specific branch we deleted.

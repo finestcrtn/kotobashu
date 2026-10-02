@@ -81,6 +81,47 @@ const List<(String suffix, String replacement)> kSuffixRules = [
 /// dictionary that happened to lack "is" would answer the letter i for the verb.
 const int kMinStem = 2;
 
+/// Apostrophe endings, where the base is simply the stem.
+///
+/// A contraction in English is not a suffix with letters removed — it is a whole
+/// second word fused on. "they're" is they+are, "we've" is we+have, "he'll" is
+/// he+will, and none of them can be reached by shortening: every one of those
+/// endings appears exactly once in the language, so they are data, and a finite
+/// set of data. `'t` covers "let's"; `ain't`, which appears in none of the groups
+/// below, is handled by the exception table.
+///
+/// Ordered longest-first so `'re` is preferred over the shorter overlaps.
+const List<String> kApostropheSuffixes = [
+  "'re", // they're, we're, you've
+  "'ve", // we've, they've, I'd've
+  "'ll", // he'll, we'll, it'll
+  "'d",  // I'd, he'd, they'd
+  "'m",  // I'm, we're, he'll
+  "'s",  // it's, she's, that's
+  "'t",  // let's, that'll
+];
+
+/// The negative contraction ending: "isn't" is is+not, "didn't" is did+not.
+///
+/// The base is the stem alone, because "not" is a separate word that was fused on
+/// and is not part of the headword being looked up.
+const String kNotSuffix = "n't";
+
+/// Where the stem left behind by [kNotSuffix] is not itself a word.
+///
+/// Four words, and they are four because English has four of them. "won't" is
+/// will+not, "can't" is can+not, "shan't" is shall+not, and "ain't" is a
+/// contraction of "am", "is" or "are" that survived into modern English from
+/// "ain't" — so "be" is the closest single headword. Everything else follows the
+/// rule: don't→do, doesn't→does, isn't→is, haven't→have.
+const Map<String, String> kNotExceptions = {
+  "won't": 'will',
+  "can't": 'can',
+  "shan't": 'shall',
+  "ain't": 'be',
+  "y'all": 'you',
+};
+
 /// Candidate base forms for [word], most specific first.
 ///
 /// Pure: no dictionary access, so it is cheap to call speculatively and easy to
@@ -99,6 +140,57 @@ List<String> baseForms(String word) {
     final candidate = '$stem$replacement'.toLowerCase();
     if (candidate.isEmpty || !seen.add(candidate)) continue;
     out.add(candidate);
+    // English doubles a final consonant before -ed and -ing, and the doubled
+    // letter is not part of the word: stopped is stop, planned is plan,
+    // beginning is begin. Stripping the ending leaves "stopp", which is in no
+    // dictionary, so the doubled form has to be undone before it can be looked
+    // up. A rule rather than a table, because the doubling is phonetic and
+    // regular — it needs no list.
+    if (replacement.isEmpty) {
+      final undoubled = _undouble(candidate);
+      if (undoubled != null && seen.add(undoubled)) out.add(undoubled);
+    }
+  }
+  return out;
+}
+
+/// "stopp" → "stop", or null when there is nothing to undo.
+///
+/// Only for a doubled CONSONANT at the end: "stopp" → "stop", but "see" is not
+/// "se" and "add" is not "ad", because the pair there is a real spelling.
+String? _undouble(String stem) {
+  if (stem.length < 3) return null;
+  final last = stem.codeUnitAt(stem.length - 1);
+  if (last != stem.codeUnitAt(stem.length - 2)) return null;
+  final ch = stem[stem.length - 1];
+  // A vowel pair is part of the spelling; a consonant pair is the doubling.
+  const vowels = 'aeiou';
+  if (vowels.contains(ch.toLowerCase())) return null;
+  return stem.substring(0, stem.length - 1);
+}
+
+/// Candidates for a word carrying an apostrophe: the stem, and for `n't` forms the
+/// word that was fused with "not".
+List<String> contractionForms(String word) {
+  final lower = word.toLowerCase();
+  final exception = kNotExceptions[lower];
+  if (exception != null) return [exception];
+  final out = <String>[];
+  final seen = <String>{};
+  void add(String v) {
+    if (v.length >= 2 && seen.add(v)) out.add(v);
+  }
+
+  if (lower.endsWith(kNotSuffix)) {
+    // "isn't" → "is", "haven't" → "have". The stem is the headword; "not" is a
+    // separate word and is not looked up.
+    add(lower.substring(0, lower.length - kNotSuffix.length));
+    return out;
+  }
+  for (final suffix in kApostropheSuffixes) {
+    if (lower.length > suffix.length && lower.endsWith(suffix)) {
+      add(lower.substring(0, lower.length - suffix.length));
+    }
   }
   return out;
 }

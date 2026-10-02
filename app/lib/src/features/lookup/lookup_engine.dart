@@ -445,7 +445,18 @@ class LookupEngine {
       }
     }
 
-    // 3. The universal suffix table. Last, because it is the guess: it is the
+    // 3. Contractions, before the suffix table because they are not a suffix.
+    //
+    //    "don't" is "do" and "not" fused together, so no amount of shortening
+    //    reaches "do" — every contraction in English is a whole second word
+    //    joined on, and the endings appear exactly once each, which is why they
+    //    are data rather than a rule. This is the case Japanese never needs: its
+    //    conjugation is regular, English contraction is not.
+    for (final base in contractionForms(source)) {
+      if (seen.add(base)) out.add(base);
+    }
+
+    // 4. The universal suffix table. Last, because it is the guess: it is the
     //    right tool for a dictionary that delimits its words and inflects by
     //    suffix ("jobs" → "job"), and the wrong one to reach for first anywhere
     //    else.
