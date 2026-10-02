@@ -17,6 +17,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/brain/session/session_store.dart';
 import 'package:kotoba/src/core/storage/app_storage.dart';
+import 'package:kotoba/src/core/brain/correct_reply.dart';
 import 'package:kotoba/src/features/chat/message.dart';
 
 ChatMessage _user(String text, {int? turn}) =>
@@ -68,6 +69,55 @@ void main() {
       expect(canUndoMessage(m, -1), isFalse);
       expect(canUndoMessage(m, 7), isFalse);
       expect(canUndoMessage(m, 1), isFalse);
+    });
+  });
+
+  group('the transcript reference survives a rebuild', () {
+    // The reported bug: the undo button showed while the model was working and
+    // vanished the moment the reply arrived. It was not the button's condition
+    // -- it was that the reply REBUILDS the user's bubble, to attach the
+    // correction verdict, and the rebuild did not carry the transcript index
+    // across. So undo had nothing to cut exactly when you most wanted it.
+    test('a rebuilt copy of a user message is still undoable', () {
+      final original = _user('helo', turn: 7);
+      // What the correction pass does when the reply lands.
+      final rebuilt = ChatMessage(
+        role: MessageRole.user,
+        text: original.text,
+        correction: const UserCorrection(
+            corrected: 'helo', explanations: [], hasMistakes: false),
+        id: original.id,
+        turnIndex: original.turnIndex,
+      );
+      expect(rebuilt.turnIndex, 7);
+      expect(canUndoMessage([rebuilt, _bot('hello', turn: 8)], 0), isTrue);
+    });
+
+    test('a message loaded from the transcript carries its index', () {
+      // The same field is what makes undo work at all after a restart. Without
+      // it every bubble in a reopened session is un-undoable.
+      final loaded = ChatMessage(
+        role: MessageRole.user,
+        text: 'hi',
+        turnIndex: 0,
+      );
+      expect(canUndoMessage([loaded, _bot('hello', turn: 1)], 0), isTrue);
+    });
+
+    test('undo stays available once the app has replied', () {
+      // The full sequence: message sent, reply arrives, correction attached.
+      final sent = _user('helo', turn: 0);
+      final afterReply = ChatMessage(
+        role: MessageRole.user,
+        text: sent.text,
+        correction: const UserCorrection(
+            corrected: 'helo', explanations: [], hasMistakes: false),
+        id: sent.id,
+        turnIndex: sent.turnIndex,
+      );
+      final list = [afterReply, _bot('hello', turn: 1)];
+      expect(canUndoMessage(list, 0), isTrue,
+          reason: 'right after the reply is the moment undo matters most');
     });
   });
 

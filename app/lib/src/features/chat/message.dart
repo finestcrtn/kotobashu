@@ -18,6 +18,7 @@ class ChatMessage {
     this.sentences,
     this.mode,
     this.correction,
+    this.turnIndex,
     String? id,
   }) : timestamp = timestamp ?? DateTime.now(),
        id = id ?? DateTime.now().microsecondsSinceEpoch.toString();
@@ -33,15 +34,22 @@ class ChatMessage {
 
   /// Index of this message's turn in the persisted transcript, when it has one.
   ///
-  /// Mutable and assigned after the turn is appended, because the index only
-  /// exists once the store has taken the turn.
+  /// Null on the wire and settable after construction, because the index only
+  /// exists once the store has taken the turn -- but it is ALSO a constructor
+  /// argument, which is not redundancy.
   ///
-  /// Why this is needed at all: the UI list and the transcript are NOT in
-  /// lockstep. A roleplay initiation writes a turn that is never shown as a
-  /// bubble (`_sendText(hidden: true)`), so positional indexing between the two
-  /// silently drifts and an undo would cut the transcript in the wrong place --
-  /// resurrecting the very turn it was meant to remove. The reference is explicit
-  /// rather than counted.
+  /// It was a mutable field only, and two places rebuilt a message without
+  /// passing it: the correction pass that replaces the user's bubble when the
+  /// reply lands, and the loader that rebuilds bubbles from the transcript on
+  /// launch. Both silently produced messages with no undo available, which is
+  /// exactly the bug it was added to prevent. Making it part of the value means
+  /// a rebuild has to think about it, and the two call sites now do.
+  ///
+  /// Why it exists at all: the UI list and the transcript are NOT in lockstep. A
+  /// roleplay initiation writes a turn that is never shown as a bubble
+  /// (`_sendText(hidden: true)`), so positional indexing between the two drifts
+  /// and an undo would cut the transcript in the wrong place -- resurrecting the
+  /// very turn it was meant to remove. The reference is explicit, not counted.
   int? turnIndex;
 
   /// mode in effect for this message ("free"|"roleplay"|"learn").

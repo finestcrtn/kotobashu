@@ -582,8 +582,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       );
       if (!mounted) return;
       setState(() {
-        for (final turn in _sessionStore.turns) {
-          _messages.add(_messageFromTurn(turn));
+        // Indexed, because undo needs to know where each bubble's turn lives and
+        // the UI list is not in lockstep with the transcript.
+        for (var i = 0; i < _sessionStore.turns.length; i++) {
+          _messages.add(_messageFromTurn(_sessionStore.turns[i], i));
         }
       });
     } catch (e) {
@@ -1533,6 +1535,12 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
               structured: turnStructured,
               timestamp: userMsg.timestamp,
               correction: userMsg.correction,
+              // Carried over explicitly. Without this the user's bubble is
+              // rebuilt with no transcript reference the moment the reply lands,
+              // undo has nothing to cut, and the button disappears -- which is
+              // precisely backwards: the moment you most want to take a message
+              // back is right after the app has answered it.
+              turnIndex: userMsg.turnIndex,
               id: userMsg.id,
             );
           }
@@ -1951,7 +1959,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// Builds a UI message from a stored turn. Assistant turns are enriched with
   /// the parsed structured metadata (re-parsed from `raw`) when it matches the
   /// stored spoken text; otherwise they render as plain text (graceful degrade).
-  ChatMessage _messageFromTurn(StoredTurn t) {
+  ChatMessage _messageFromTurn(StoredTurn t, int turnIndex) {
     StructuredReply? structured;
     if (t.isAssistant && t.raw != null) {
       try {
@@ -1969,6 +1977,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       structured: structured,
       sentences: SentenceSplitter.split(t.text),
       timestamp: t.timestamp,
+      turnIndex: turnIndex,
     );
   }
 
@@ -2267,8 +2276,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         'context=${_brain.contextUsage.messageCount}');
 
     final msgs = <ChatMessage>[];
-    for (final t in _sessionStore.turns) {
-      msgs.add(_messageFromTurn(t));
+    // Indexed so a session opened from disk still knows where each bubble's turn
+    // lives -- otherwise undo is unavailable for the whole session until it is
+    // closed, which is the second half of the same bug.
+    for (var i = 0; i < _sessionStore.turns.length; i++) {
+      msgs.add(_messageFromTurn(_sessionStore.turns[i], i));
     }
     await _speech.clearReplayAudio();
     if (mounted) {
