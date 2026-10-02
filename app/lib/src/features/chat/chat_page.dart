@@ -1488,14 +1488,27 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       // discarded when it lands -- otherwise the reply they just cancelled
       // arrives afterwards and rebuilds the conversation they undid.
       final gen = _tools.generation;
-      final turn = await _brain.send(
-        trimmed,
-        onSpeak: _handleSpeak,
-      );
+      final AssistantTurn turn;
+      try {
+        turn = await _brain.send(
+          trimmed,
+          onSpeak: _handleSpeak,
+          // Checked inside `send`, so an undone turn is abandoned before it is
+          // spoken, shown, or written into the model's memory.
+          isStale: () => _tools.isStale(gen),
+        );
+      } on StaleTurnException catch (e) {
+        // Expected whenever the user undoes a message that was still generating.
+        // Not an error: the reply is discarded, the context was rolled back, and
+        // this turn contributes nothing to anything.
+        DebugLog.log('UNDO-LATE',
+            'discarded a reply for a turn the user had undone (${e.why})');
+        if (mounted) setState(() {});
+        return;
+      }
 
       if (!mounted || _tools.isStale(gen)) {
-        DebugLog.log('UNDO-LATE',
-            'a reply arrived for a turn the user had undone; discarded');
+        DebugLog.log('UNDO-LATE', 'the turn finished after being undone');
         return;
       }
 

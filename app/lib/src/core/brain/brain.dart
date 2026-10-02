@@ -46,6 +46,19 @@ class AssistantTurn {
 
 /// The brain: sends user message via non-streaming, gets JSON response, parses it.
 /// No tools, no retries, no streaming. Fast and simple.
+/// Thrown when a turn finishes after the user has moved on -- typically because
+/// they undid the message while it was still generating.
+///
+/// Distinct from every other failure on purpose: the reply exists and is
+/// perfectly good, it is simply for a conversation that no longer exists. It
+/// must be dropped without being recorded, spoken, or shown.
+class StaleTurnException implements Exception {
+  const StaleTurnException([this.why = '']);
+  final String why;
+  @override
+  String toString() => 'StaleTurnException($why)';
+}
+
 class Brain {
   Brain({
     LlmClient? client,
@@ -192,10 +205,18 @@ class Brain {
 
   /// Sends a user message and returns the parsed reply.
   /// Non-streaming only. No retries. No tool loop.
+  ///
+  /// [isStale] is polled while this is in flight. The undo button bumps the
+  /// generation, so a turn the user has taken back is abandoned mid-flight: it
+  /// never speaks, never reaches the UI, and -- the part that actually matters --
+  /// leaves nothing behind in the model's memory. Checked in here rather than by
+  /// the caller, because by the time `send` returns the reply has already been
+  /// recorded and streamed, so a caller-side check is too late to undo either.
   Future<AssistantTurn> send(
     String text, {
     String? preload,
     void Function(String partialSpeak)? onSpeak,
+    bool Function()? isStale,
   }) async {
     final before = _session.messageCount;
     final sendId = ++_sendSeq;
@@ -243,6 +264,12 @@ class Brain {
 
       if (rawReply.trim().isEmpty) {
         throw const SorryError('Sorry');
+      }
+      // Cheap first check, before the repeat-guard retries below: no point
+      // regenerating for a conversation the user has already taken back.
+      if (isStale?.call() == true) {
+        _session.truncateTo(before);
+        throw const StaleTurnException('reply arrived after the turn was undone');
       }
 
       // Pure-text pipeline (Phase 9): the raw model output IS the speech. No
@@ -298,6 +325,18 @@ class Brain {
             '#$sendId accepted after $guardAttempts retries «$reply»');
       }
 
+      // The authoritative check, immediately before the turn becomes visible to
+      // anyone: streamed to the UI, and written into the model's memory.
+      //
+      // Both of those used to happen and only THEN be checked by the caller, which
+      // meant an undone turn still polluted the context and its reply was still
+      // shown -- the user saw the answer to the message they had just deleted,
+      // then saw it replaced. The context box read one message higher than the
+      // screen for the same reason.
+      if (isStale?.call() == true) {
+        _session.truncateTo(before);
+        throw const StaleTurnException('discarded before publishing');
+      }
       onSpeak?.call(reply);
       _session.recordReply(rawReply);
       _recentSpeeches.add(reply);
