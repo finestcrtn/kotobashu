@@ -21,7 +21,35 @@ class LanguagePair {
   static String nameOf(String code) => languageNames[code] ?? code;
 
   /// The pair, as `id`, for the config and the log.
-  String get id => '$target-$native_';
+  /// The pair's id, in the canonical order: `<native>-<target>`.
+  ///
+  /// Native FIRST — what the learner already speaks, then what they are learning.
+  /// `eng-jp` is a speaker of English learning Japanese; `ru-en` is a speaker of
+  /// Russian learning English. Getting this backwards is not cosmetic: the id IS
+  /// the folder name, so an English speaker asking for Russian landed in the
+  /// existing `ru-en` pack and was handed a Russian-native pair without being told.
+  ///
+  /// Use [idFor] rather than writing the interpolation out. The const pack
+  /// constructors cannot call it, so `test/lang/pair_id_test.dart` asserts they
+  /// agree.
+  String get id => idFor(native: native_, target: target);
+
+  /// Builds a pair id from its two languages, in the canonical order.
+  static String idFor({required String native, required String target}) =>
+      '$native-$target';
+
+  /// Splits a canonical pair id back into its languages, native first.
+  ///
+  /// Returns null for anything that is not `<language>-<language>`, and for a
+  /// pair of the same language twice — there is nothing to learn from yourself.
+  static ({String native, String target})? parseId(String id) {
+    final i = id.indexOf('-');
+    if (i <= 0 || i == id.length - 1) return null;
+    final a = id.substring(0, i).toLowerCase();
+    final b = id.substring(i + 1).toLowerCase();
+    if (a == b) return null;
+    return (native: a, target: b);
+  }
 
   @override
   String toString() => 'LanguagePair($target, $native_)';

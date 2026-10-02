@@ -30,8 +30,11 @@ void main() {
       // rather than reconcile it, and the fix is what broke it.
       expect(LanguagePack.engJp.id, 'eng-jp',
           reason: 'a pack is named the way a person says the pair');
-      expect(const LanguagePair(target: 'ja', native_: 'en').id, 'ja-en',
-          reason: 'a pair is target-native, which is what config.json stores');
+      // Native FIRST: what the learner already speaks, then what they are learning.
+      // A speaker of English learning Japanese is 'en-ja'. This said 'ja-en', and
+      // the custom-pair feature was built on the reversal.
+      expect(const LanguagePair(target: 'ja', native_: 'en').id, 'en-ja',
+          reason: 'native first, then target — the order a person says it in');
     });
 
     test('the default pair id still resolves to the SHIPPED pack', () {
@@ -47,11 +50,11 @@ void main() {
     });
 
     test('and so does every other spelling of a shipped pair', () {
-      // `en-ja` is NOT in this list, and must not be: it parses as
-      // (target en, native ja), which is a different pair — an English learner
-      // with a Japanese speaker. Treating it as a spelling of the shipped pair
-      // would be the same class of bug as the one being fixed, just quieter.
-      for (final spelling in ['eng-jp', 'ja-en', 'JA-EN', 'Ja-En']) {
+      // 'ja-en' is NOT in this list and must not be: under this order it parses as
+      // native Japanese, target English — a different user with a different pack.
+      // Treating it as a spelling of eng-jp is the same bug as the one being fixed,
+      // only quieter.
+      for (final spelling in ['eng-jp', 'en-ja', 'EN-JA', 'En-Ja']) {
         final p = PairRegistry.resolve(spelling);
         expect(p.id, 'eng-jp', reason: 'spelling "$spelling"');
         expect(p.target, 'ja');
@@ -60,20 +63,22 @@ void main() {
     });
 
     test('and the reverse pair is a real, different pair', () {
-      // Pinned so nobody "fixes" the reversal later by swapping the fields.
-      // en-ja is the mirror of the shipped eng-jp, and is NOT it: someone
-      // learning English from Japanese is a different user with a different pack.
-      final p = PairRegistry.resolve('en-ja');
+      // Pinned so nobody "fixes" the order later by swapping the fields.
+      // ja-en is the mirror of the shipped eng-jp and is NOT it: a speaker of
+      // Japanese learning English is a different user with a different pack.
+      final p = PairRegistry.resolve('ja-en');
       expect(p.target, 'en');
       expect(p.native, 'ja');
       expect(p.shipped, isFalse);
-      expect(p.id, 'en-ja');
+      expect(p.id, 'ja-en');
     });
 
     test('a pair with no shipped pack still becomes a discovered one', () {
       // ru-en SHIPPED in Stage 8, so it is no longer this case. fr-ru is.
       final p = PairRegistry.resolve('fr-ru');
       expect(p.id, 'fr-ru');
+      expect(p.native, 'fr');
+      expect(p.target, 'ru');
       expect(p.shipped, isFalse,
           reason: "fr-ru is the user's own folder, not ours");
     });

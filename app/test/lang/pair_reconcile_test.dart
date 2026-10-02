@@ -54,12 +54,12 @@ void main() {
 
     test('a conflated PAIR id is still accepted, not treated as a mismatch',
         () async {
-      // `ja-en` is what `LanguagePair.id` builds, while the pack is `eng-jp`.
+      // `en-ja` is what `LanguagePair.id` builds, while the pack is `eng-jp`.
       // `PairRegistry.resolve` already maps one onto the other, so the two
       // resolve to the same pack and must be left as they are. If this ever
       // started reconciling, every config written before the key existed would
       // be rewritten on every launch.
-      expect(resolveConfigPackId(configuredId: 'ja-en', pair: jaEn), 'ja-en');
+      expect(resolveConfigPackId(configuredId: 'en-ja', pair: jaEn), 'en-ja');
     });
 
     test('a pair with no shipped pack yields no id, not the default one', () {

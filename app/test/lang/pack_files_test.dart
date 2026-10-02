@@ -148,7 +148,7 @@ void main() {
   group('creating a custom pair writes a placeholder for EVERY file', () {
     // The user's report, as a test.
     test('all eleven, not seven', () async {
-      final pack = await reg().createCustom(target: 'fr', native: 'ru');
+      final pack = await reg().createCustom(target: 'ru', native: 'fr');
       expect(pack, isNotNull);
       final dir = Directory('${tmp.path}/fr-ru');
       final present = dir
@@ -165,7 +165,7 @@ void main() {
     });
 
     test('each placeholder is recognised as unwritten', () async {
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       final dir = Directory('${tmp.path}/fr-ru');
       for (final f in LanguagePack.files) {
         final content = File('${dir.path}/${f.name}').readAsStringSync();
@@ -177,7 +177,7 @@ void main() {
     });
 
     test('no Japanese prompt text leaks into a new pack', () async {
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       for (final e in Directory('${tmp.path}/fr-ru').listSync()) {
         if (e is! File) continue;
         final s = e.readAsStringSync();
@@ -188,10 +188,10 @@ void main() {
     });
 
     test('creating twice does not reset work in progress', () async {
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       final f = File('${tmp.path}/fr-ru/master.md');
       await f.writeAsString('МОЙ ТЕКСТ');
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       expect(f.readAsStringSync(), 'МОЙ ТЕКСТ');
     });
   });
@@ -199,7 +199,7 @@ void main() {
   group('a new pack is NOT complete — and says which files are left', () {
     // The other half of the user's bug, and the one that was invisible.
     test('a fresh pack lists every required file as missing', () async {
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       final entry =
           (await reg().discover()).firstWhere((a) => a.id == 'fr-ru');
       expect(entry.isComplete, isFalse);
@@ -210,7 +210,7 @@ void main() {
     });
 
     test('and stays incomplete while ANY of them is a placeholder', () async {
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       final dir = Directory('${tmp.path}/fr-ru');
       for (final f in LanguagePack.files) {
         await File('${dir.path}/${f.name}').writeAsString('written: ${f.name}');
@@ -242,7 +242,7 @@ void main() {
         () async {
       // The subtle one: presence is not completion. Every one of these files is
       // on disk and non-empty.
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       final dir = Directory('${tmp.path}/fr-ru');
       for (final f in LanguagePack.files) {
         expect(File('${dir.path}/${f.name}').existsSync(), isTrue);
@@ -255,7 +255,7 @@ void main() {
     });
 
     test('levels.json being a placeholder does NOT block selection', () async {
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       final dir = Directory('${tmp.path}/fr-ru');
       for (final f in LanguagePack.files) {
         if (f.name == 'levels.json') continue;
@@ -274,10 +274,10 @@ void main() {
     // custom pair created in the app had its "TODO: this file has not been
     // written yet" text used as a real prompt.
     test('every file falls back rather than returning the placeholder', () async {
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       final c = PackContent(
         PackStore(tmp.path),
-        LanguagePack.discovered(target: 'fr', native: 'ru'),
+        LanguagePack.discovered(target: 'ru', native: 'fr'),
         isSkeleton: PairRegistry.isSkeleton,
       );
       await c.load();
@@ -304,12 +304,12 @@ void main() {
     });
 
     test('and a WRITTEN file in the same folder is used', () async {
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       await File('${tmp.path}/fr-ru/roleplay.json').writeAsString(
           '{"intro":"Давай в {setting}","initiator":"Сыграй в {setting}"}');
       final c = PackContent(
         PackStore(tmp.path),
-        LanguagePack.discovered(target: 'fr', native: 'ru'),
+        LanguagePack.discovered(target: 'ru', native: 'fr'),
         isSkeleton: PairRegistry.isSkeleton,
       );
       await c.load();

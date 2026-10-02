@@ -438,7 +438,8 @@ void main() {
         settingDescription: 'orders bread',
       );
 
-      final pack = LanguagePack.discovered(target: 'ru', native: 'en');
+      final pack = // Native Russian, learning English: id 'ru-en'.
+      LanguagePack.discovered(target: 'en', native: 'ru');
       await Directory('$refs/ru-en').create(recursive: true);
       await File('$refs/ru-en/roleplay.json').writeAsString(const JsonEncoder()
           .convert({
@@ -476,7 +477,8 @@ void main() {
       // still produces a working session instead of a blank character.
       final refs = '${tmp.path}/refs3';
       final c = PackContent(PackStore(refs),
-          LanguagePack.discovered(target: 'ru', native: 'en'));
+          // Native Russian, learning English: id 'ru-en'.
+      LanguagePack.discovered(target: 'en', native: 'ru'));
       await c.load();
       expect(c.introTemplate(), LanguagePack.engJp.roleplayIntroTemplate);
       expect(c.initiatorTemplate(), activeInitiatorTemplate);

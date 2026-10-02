@@ -65,7 +65,8 @@ void main() {
 
   group('the pair as a value', () {
     test('has an id and a readable name', () {
-      const p = LanguagePair(target: 'ru', native_: 'en');
+      // Native Russian, learning English — the pair the app ships as 'ru-en'.
+      const p = LanguagePair(target: 'en', native_: 'ru');
       expect(p.id, 'ru-en');
       expect(LanguagePair.nameOf('ru'), 'Russian');
       expect(LanguagePair.nameOf('zz'), 'zz',

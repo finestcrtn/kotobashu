@@ -186,7 +186,7 @@ void main() {
       expect(ids.where((i) => i == 'eng-jp'), hasLength(1));
       // And the same for the other shipped pack, which is the case that actually
       // happens once a user selects ru-en and its folder exists.
-      await Directory('${tmp.path}/ru-en').create();
+      await Directory('${tmp.path}/fr-ru').create();
       final again = (await reg().discover()).map((a) => a.id).toList();
       expect(again.where((i) => i == 'ru-en'), hasLength(1));
     });
@@ -194,7 +194,8 @@ void main() {
     test('the codes are lowercased so RU-EN and ru-en are the same pack',
         () async {
       await Directory('${tmp.path}/FR-RU').create();
-      final fr = (await reg().discover()).firstWhere((a) => a.target == 'fr');
+      // 'FR-RU' is native French, learning Russian.
+      final fr = (await reg().discover()).firstWhere((a) => a.native == 'fr');
       expect(fr.id, 'fr-ru',
           reason: 'the id is derived from the folder name, lowercased');
     });
@@ -205,11 +206,14 @@ void main() {
       // The user found this working but incomplete: the seeding list had grown to
       // eleven files and the placeholder list had stayed at seven. Both now come
       // from one list, so they cannot drift again.
-      final pack = await reg().createCustom(target: 'ru', native: 'en');
-      expect(pack, isNotNull);
-      expect(pack!.id, 'ru-en');
-      expect(pack.shipped, isFalse);
-      final dir = Directory('${tmp.path}/ru-en');
+      // Native French, learning Russian -> folder 'fr-ru'. Deliberately not a
+      // shipped pair: this test is about the files that get written, and the
+      // shipped one is answered by refusing (pinned separately below).
+      final result = await reg().createCustom(target: 'ru', native: 'fr');
+      expect(result.outcome, CustomPairOutcome.created);
+      expect(result.pack!.id, 'fr-ru');
+      expect(result.pack!.shipped, isFalse);
+      final dir = Directory('${tmp.path}/fr-ru');
       final files = dir
           .listSync()
           .whereType<File>()
@@ -228,8 +232,8 @@ void main() {
     test('NO Japanese prompt text is copied in', () async {
       // The obvious shortcut, and the one that produces a pack which is
       // installed, complete by every check, and behaves as Japanese.
-      await reg().createCustom(target: 'ru', native: 'en');
-      for (final e in Directory('${tmp.path}/ru-en').listSync()) {
+      await reg().createCustom(target: 'ru', native: 'fr');
+      for (final e in Directory('${tmp.path}/fr-ru').listSync()) {
         if (e is! File) continue;
         final s = e.readAsStringSync();
         expect(s, isNot(contains('NEVER add romaji')), reason: e.path);
@@ -240,7 +244,7 @@ void main() {
     test('the new pack is immediately offered, as unfinished', () async {
       // fr-ru, not ru-en: ru-en is shipped as of Stage 8, and a shipped pack is
       // never incomplete because its content lives in the bundle.
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       final ru = (await reg().discover()).firstWhere((a) => a.id == 'fr-ru');
       expect(ru.isComplete, isFalse,
           reason: 'a folder of placeholders must not look finished');
@@ -249,36 +253,45 @@ void main() {
     });
 
     test('refuses a pair it cannot run', () async {
-      expect(await reg().createCustom(target: 'klingon', native: 'en'), isNull);
-      expect(await reg().createCustom(target: 'ru', native: 'ru'), isNull);
+      final unknown =
+          await reg().createCustom(target: 'klingon', native: 'en');
+      expect(unknown.outcome, CustomPairOutcome.invalid);
+      expect(unknown.pack, isNull);
+      final same = await reg().createCustom(target: 'ru', native: 'ru');
+      expect(same.outcome, CustomPairOutcome.invalid);
+      expect(same.pack, isNull);
       expect(Directory('${tmp.path}/klingon-en').existsSync(), isFalse);
     });
 
     test('creating twice does not reset work in progress', () async {
       // "Add a custom pair…" is a button a user may press twice, and a pack is
       // somewhere they come back to. Resetting it would be unforgivable.
-      await reg().createCustom(target: 'ru', native: 'en');
-      final f = File('${tmp.path}/ru-en/master.md');
+      await reg().createCustom(target: 'ru', native: 'fr');
+      final f = File('${tmp.path}/fr-ru/master.md');
       await f.writeAsString('МОЙ ТЕКСТ');
-      await reg().createCustom(target: 'ru', native: 'en');
+      await reg().createCustom(target: 'ru', native: 'fr');
       expect(f.readAsStringSync(), 'МОЙ ТЕКСТ');
       // And meta.json is not reset either.
-      expect(File('${tmp.path}/ru-en/meta.json').readAsStringSync(),
+      expect(File('${tmp.path}/fr-ru/meta.json').readAsStringSync(),
           contains('"ready": false'));
     });
   });
 
   group('a pack title reads native → target', () {
     test('and the shipped pack follows the same convention', () {
-      // I got this backwards once while writing the test, which is exactly why
-      // it is pinned. "English → Japanese" is what the user speaks and what
-      // they are learning; the folder id is the other way round, because it is
-      // built from the pack's own fields.
+      // "English → Japanese" is what the user speaks and then what they are
+      // learning, and the id follows the SAME order: 'eng-jp'. This said the id
+      // was built from the pack's own fields "the other way round", and that
+      // sentence is what licensed every custom pair to come out reversed.
       expect(LanguagePack.engJp.title, 'English → Japanese');
       expect(LanguagePack.engJp.id, 'eng-jp');
+      // Target Russian, native English — so the title reads the way a person
+      // says it: what they speak, then what they are learning.
       final ru = LanguagePack.discovered(target: 'ru', native: 'en');
       expect(ru.title, 'English → Russian');
-      expect(ru.id, 'ru-en');
+      // Native first: this pair is 'en-ru', NOT the shipped 'ru-en', which is the
+      // mirror and serves a different user. Collapsing the two is the bug.
+      expect(ru.id, 'en-ru');
     });
 
     test('an unknown code renders as itself rather than blank', () {
@@ -307,14 +320,14 @@ void main() {
     test('attaching a discovered pack writes nothing over existing files',
         () async {
       for (final f in ['master.md', 'suggest.md', 'translate.md', 'correct.md']) {
-        await writePrompt('ru-en', f, 'MY RUSSIAN $f');
+        await writePrompt('fr-ru', f, 'MY TEXT $f');
       }
       // The store is what the app uses; go through it rather than the resolver
       // so the write path is the real one.
-      final resolver = _resolver(tmp.path, 'ru-en');
+      final resolver = _resolver(tmp.path, 'fr-ru');
       await resolver.attach(levelSeed: null);
-      expect(await File('${tmp.path}/ru-en/master.md').readAsString(),
-          'MY RUSSIAN master.md',
+      expect(await File('${tmp.path}/fr-ru/master.md').readAsString(),
+          'MY TEXT master.md',
           reason: 'a discovered pack must never write over a user file');
     });
   });
@@ -351,7 +364,8 @@ void main() {
           ],
           currentId: 'eng-jp',
           onSelected: (_) => selected++,
-          onCreateCustom: (_, _) async => null,
+          onCreateCustom: (_, _) async => const CustomPairResult(
+              outcome: CustomPairOutcome.invalid),
         ),
       ));
       await tester.pumpAndSettle();
@@ -379,7 +393,8 @@ void main() {
           pairs: [shipped()],
           currentId: 'eng-jp',
           onSelected: (_) => selected++,
-          onCreateCustom: (_, _) async => null,
+          onCreateCustom: (_, _) async => const CustomPairResult(
+              outcome: CustomPairOutcome.invalid),
         ),
       ));
       await tester.pumpAndSettle();
@@ -402,7 +417,8 @@ void main() {
           ],
           currentId: 'eng-jp',
           onSelected: (_) {},
-          onCreateCustom: (_, _) async => null,
+          onCreateCustom: (_, _) async => const CustomPairResult(
+              outcome: CustomPairOutcome.invalid),
         ),
       ));
       await tester.pumpAndSettle();
@@ -424,7 +440,8 @@ void main() {
           ],
           currentId: 'eng-jp',
           onSelected: (_) {},
-          onCreateCustom: (_, _) async => null,
+          onCreateCustom: (_, _) async => const CustomPairResult(
+              outcome: CustomPairOutcome.invalid),
         ),
       ));
       await tester.pumpAndSettle();

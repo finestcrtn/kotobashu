@@ -45,7 +45,7 @@ void main() {
       // Derived from the one list, so a file added to a pack later gets a
       // placeholder automatically. The user reported this working but with the
       // roleplay and tool-prompt placeholders missing.
-      final pack = await reg().createCustom(target: 'fr', native: 'ru');
+      final pack = await reg().createCustom(target: 'ru', native: 'fr');
       expect(pack, isNotNull);
       final dir = Directory('${tmp.path}/fr-ru');
       for (final f in LanguagePack.files) {
@@ -59,7 +59,7 @@ void main() {
     test('no Japanese prompt text was copied in', () async {
       // The obvious shortcut, and the one that produces a pack that is
       // installed, passes every completeness check, and behaves as Japanese.
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       for (final e in Directory('${tmp.path}/fr-ru').listSync()) {
         if (e is! File) continue;
         final s = e.readAsStringSync();
@@ -70,7 +70,7 @@ void main() {
     });
 
     test('meta.json is created with ready: false', () async {
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       final meta = File('${tmp.path}/fr-ru/meta.json');
       expect(meta.existsSync(), isTrue);
       expect(meta.readAsStringSync(), contains('"ready": false'));
@@ -79,10 +79,10 @@ void main() {
     test('creating twice does not overwrite work in progress', () async {
       // "Add a custom pair…" is a button a user may press twice, and a pack is
       // somewhere they come back to. Resetting it would be unforgivable.
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       final f = File('${tmp.path}/fr-ru/master.md');
       await f.writeAsString('МОЙ ТЕКСТ');
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       expect(f.readAsStringSync(), 'МОЙ ТЕКСТ');
     });
   });
@@ -106,7 +106,7 @@ void main() {
     test('an emptied file counts as unwritten, though', () async {
       // A user who clears the file to start again must not be told the pack is
       // finished. Verified through the registry, not the predicate.
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       for (final f in LanguagePack.files) {
         await File('${tmp.path}/fr-ru/${f.name}').writeAsString('written ${f.name}');
       }
@@ -144,7 +144,7 @@ void main() {
 
     test('and every required file must be written before a pack is finished',
         () async {
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       var a = (await reg().discover()).firstWhere((x) => x.id == 'fr-ru');
       expect(a.isComplete, isFalse);
       // Ten, not four. The four the old gate checked were the prompts, and a pack
@@ -166,10 +166,10 @@ void main() {
     late PackResolver resolver;
 
     setUp(() async {
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       resolver = PackResolver(
         tmp.path,
-        pack: LanguagePack.discovered(target: 'fr', native: 'ru'),
+        pack: LanguagePack.discovered(target: 'ru', native: 'fr'),
         fallbackPack: LanguagePack.fallback,
       );
       resolver.useSkeletonPredicate(PairRegistry.isSkeleton);
@@ -203,7 +203,7 @@ void main() {
       await seeder.writeShippedLevels();
       resolver = PackResolver(
         tmp.path,
-        pack: LanguagePack.discovered(target: 'fr', native: 'ru'),
+        pack: LanguagePack.discovered(target: 'ru', native: 'fr'),
         fallbackPack: LanguagePack.fallback,
       );
       resolver.useSkeletonPredicate(PairRegistry.isSkeleton);
@@ -242,7 +242,7 @@ void main() {
 
   group('the picker warns before the quiet failure', () {
     AvailablePair unfinished() => AvailablePair(
-          pack: LanguagePack.discovered(target: 'fr', native: 'ru'),
+          pack: LanguagePack.discovered(target: 'ru', native: 'fr'),
           dir: '/tmp/fr-ru',
           missing: const ['master.md', 'suggest.md', 'translate.md', 'correct.md'],
           shipped: false,
@@ -256,7 +256,8 @@ void main() {
           pairs: [unfinished()],
           currentId: 'eng-jp',
           onSelected: (_) => selected++,
-          onCreateCustom: (_, _) async => null,
+          onCreateCustom: (_, _) async => const CustomPairResult(
+              outcome: CustomPairOutcome.invalid),
         ),
       ));
       await tester.pumpAndSettle();
@@ -264,10 +265,10 @@ void main() {
       // The files are on the row, before anything is tapped.
       expect(find.textContaining('master.md'), findsOneWidget);
 
-      await tester.tap(find.text('Russian → French'));
+      await tester.tap(find.text('French → Russian'));
       await tester.pumpAndSettle();
       expect(selected, 0, reason: 'nothing happens without confirmation');
-      expect(find.text('Russian → French is not finished'), findsOneWidget);
+      expect(find.text('French → Russian is not finished'), findsOneWidget);
       // And the dialog names them, so the user knows what to write.
       expect(find.textContaining('suggest.md'), findsWidgets);
 
@@ -275,7 +276,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(selected, 0);
 
-      await tester.tap(find.text('Russian → French'));
+      await tester.tap(find.text('French → Russian'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Use it anyway'));
       await tester.pumpAndSettle();
@@ -296,7 +297,8 @@ void main() {
           ],
           currentId: 'eng-jp',
           onSelected: (_) => selected++,
-          onCreateCustom: (_, _) async => null,
+          onCreateCustom: (_, _) async => const CustomPairResult(
+              outcome: CustomPairOutcome.invalid),
         ),
       ));
       await tester.pumpAndSettle();
@@ -386,12 +388,12 @@ void main() {
     // The reason this whole phase uses folders. A user can break ru-en without
     // touching eng-jp, which is impossible when both pairs read the same consts.
     test('breaking one pack leaves the other working', () async {
-      await reg().createCustom(target: 'fr', native: 'ru');
+      await reg().createCustom(target: 'ru', native: 'fr');
       final shipped = PackResolver(tmp.path, pack: LanguagePack.engJp);
       await shipped.attach(levelSeed: '{"levels":[]}');
       final ru = PackResolver(
         tmp.path,
-        pack: LanguagePack.discovered(target: 'fr', native: 'ru'),
+        pack: LanguagePack.discovered(target: 'ru', native: 'fr'),
         fallbackPack: LanguagePack.fallback,
       );
       ru.useSkeletonPredicate(PairRegistry.isSkeleton);

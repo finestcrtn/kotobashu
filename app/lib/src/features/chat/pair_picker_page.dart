@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+
 import '../../core/lang/language_pack.dart';
 import '../../core/lang/pair_registry.dart';
 import '../../core/stt/language_pair.dart';
@@ -39,7 +40,7 @@ class PairPickerPage extends StatefulWidget {
   /// and can be tested with a fixed list. It also cannot be a `const` pair
   /// selector that fakes success: the caller owns the filesystem, so the caller
   /// owns the failure.
-  final Future<LanguagePack?> Function(String target, String native)
+  final Future<CustomPairResult> Function(String target, String native)
       onCreateCustom;
 
   @override
@@ -175,20 +176,34 @@ class _PairPickerPageState extends State<PairPickerPage> {
       builder: (_) => const _NewPairSheet(),
     );
     if (request == null || !mounted) return;
-    final created =
+    final result =
         await widget.onCreateCustom(request.target, request.native);
-    if (created == null || !mounted) return;
-    // The created pack is deliberately NOT selected: its folder is empty, so it
-    // is incomplete, and selecting an incomplete pack is exactly what this
-    // stage forbids. The parent re-discovers, and the new pack appears in the
-    // list marked incomplete with the files it still needs — which is the
-    // truthful state and the only useful thing to show.
+    if (!mounted) return;
+    // Say what actually happened. This used to say "Created <id>" unconditionally,
+    // which is how a request that had silently done nothing still reported success:
+    // the id was built target-first, so "I speak English, I want Russian" resolved
+    // to the existing ru-en pack, every file was already present, nothing was
+    // written, and the user was told a pair had been created.
+    //
+    // A pack that ships is SELECTED, because it is complete and it is what the
+    // user asked for. A new pack is deliberately not selected: its folder holds
+    // only placeholders, and selecting an incomplete pack is what this stage
+    // forbids. The parent re-discovers and it appears marked incomplete with the
+    // files it still needs.
+    if (result.outcome == CustomPairOutcome.alreadyShipped &&
+        result.pack != null) {
+      widget.onSelected(result.pack!);
+    }
+    final message = result.message ??
+        'Created ${result.pack?.id ?? ""}.';
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Created ${created.id}. It stays unselected until master.md, '
-          'suggest.md, translate.md and correct.md exist — see the README '
-          'in the folder.',
+          result.outcome == CustomPairOutcome.created
+              ? '$message It stays unselected until master.md, suggest.md, '
+                  'translate.md and correct.md exist — see the README in the '
+                  'folder.'
+              : message,
         ),
         duration: const Duration(seconds: 6),
       ),

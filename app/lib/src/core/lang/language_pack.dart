@@ -589,7 +589,12 @@ class LanguagePack {
     required String native,
   }) =>
       LanguagePack(
-        id: '$target-$native',
+        // Native first, then target — see LanguagePair.id. This was
+        // '$target-$native', which reversed every custom pair the app ever made:
+        // "I speak English, I want to learn Russian" produced 'ru-en', an existing
+        // pack for the OPPOSITE direction, so nothing was created and the user was
+        // told it had been.
+        id: '$native-$target',
         title: '${LanguagePair.nameOf(native)} → ${LanguagePair.nameOf(target)}',
         target: target,
         native: native,

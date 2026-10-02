@@ -66,6 +66,7 @@ def main(argv):
         'contractionForms',           # contractions are not suffixes
         'parsePlainEntry',            # plain-text entries are laid out, not dumped
         'planDictionary',             # a custom pair's dictionary is resolved, not assumed
+        'CustomPairOutcome',           # creation says what actually happened
         'lookupFuzzyThreshold',       # the threshold is persisted, not hardcoded
     ]
     # Strings that must be GONE, each one a language-specific branch we deleted.

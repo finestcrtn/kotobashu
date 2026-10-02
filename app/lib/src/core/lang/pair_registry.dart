@@ -54,6 +54,43 @@ class AvailablePair {
 }
 
 /// Finds the language pairs this install can run.
+/// What happened when the user asked for a custom pair.
+///
+/// The distinction matters because the failure being fixed reported success either
+/// way: the id was built the wrong way round, so the request landed on an existing
+/// pack, every file was already present, nothing was written — and the UI still
+/// said the pair had been created.
+enum CustomPairOutcome {
+  /// A new folder was made, seeded with placeholders.
+  created,
+
+  /// The folder was already there. Opened, not recreated, and not overwritten.
+  alreadyExisted,
+
+  /// The pair ships with the app, so there is nothing to build. The shipped pack is
+  /// returned so the picker can select it.
+  alreadyShipped,
+
+  /// Not a usable pair (unknown language, or the same one twice).
+  invalid,
+}
+
+class CustomPairResult {
+  const CustomPairResult({
+    required this.outcome,
+    this.pack,
+    this.message,
+  });
+
+  final CustomPairOutcome outcome;
+
+  /// The pack to select, when there is one.
+  final LanguagePack? pack;
+
+  /// Wording for the user. Says what happened, which is the part that was missing.
+  final String? message;
+}
+
 class PairRegistry {
   PairRegistry(this.refsDir);
 
@@ -93,8 +130,8 @@ class PairRegistry {
         final codes = _parseId(name);
         if (codes == null) continue;
         final pack = LanguagePack.discovered(
-          target: codes.$1,
-          native: codes.$2,
+          native: codes.native,
+          target: codes.target,
         );
         out.add(AvailablePair(
           pack: pack,
@@ -158,15 +195,23 @@ class PairRegistry {
 
   /// Splits `<target>-<native>`, or null when the name is not a pair this app
   /// knows how to run.
-  static (String, String)? _parseId(String name) {
-    final i = name.indexOf('-');
-    if (i <= 0 || i == name.length - 1) return null;
-    final t = name.substring(0, i).toLowerCase();
-    final n = name.substring(i + 1).toLowerCase();
-    if (!LanguagePair.supportedLanguages.contains(t)) return null;
-    if (!LanguagePair.supportedLanguages.contains(n)) return null;
-    if (t == n) return null; // nothing to learn from yourself
-    return (t, n);
+  /// Splits a folder name into its two languages.
+  ///
+  /// Native first, then target, matching [LanguagePair.parseId] — and the two must
+  /// agree, because a folder name IS a pair id. The names here used to say target
+  /// first while the shipped packs' ids were the other way round, so every
+  /// discovered pair was loaded with its two languages swapped.
+  /// Splits a folder name into its two languages: native first, then target.
+  ///
+  /// The names here used to say target first while the shipped packs' ids were
+  /// the other way round, so every discovered pair was loaded with its two
+  /// languages swapped.
+  static ({String native, String target})? _parseId(String name) {
+    final parts = LanguagePair.parseId(name);
+    if (parts == null) return null;
+    if (!LanguagePair.supportedLanguages.contains(parts.native)) return null;
+    if (!LanguagePair.supportedLanguages.contains(parts.target)) return null;
+    return parts;
   }
 
   /// The languages a new custom pack may use, given what is already installed.
@@ -197,16 +242,40 @@ class PairRegistry {
   ///
   /// Never overwrites an existing file: "Add a custom pair…" is a button a user
   /// may press twice, and a pack is somewhere they come back to.
-  Future<LanguagePack?> createCustom({
+  Future<CustomPairResult> createCustom({
     required String target,
     required String native,
   }) async {
-    if (_parseId('$target-$native') == null) {
-      DebugLog.log('LANGPACK', 'refusing to create $target-$native: not a pair');
-      return null;
+    // Canonical order: native first. Building the id the other way round is what
+    // made "I speak English, I want to learn Russian" land in `ru-en` — an
+    // existing pack for the OPPOSITE direction — and silently do nothing, because
+    // every file it wanted to write was already there.
+    final id = LanguagePair.idFor(native: native, target: target);
+    if (_parseId(id) == null) {
+      DebugLog.log('LANGPACK', 'refusing to create $id: not a usable pair');
+      return const CustomPairResult(
+        outcome: CustomPairOutcome.invalid,
+        message: 'That combination is not a language pair.',
+      );
     }
+
+    // A pair that already ships is not missing and must not be shadowed by an
+    // empty folder of placeholders. Return the shipped pack so the picker selects
+    // the real thing, and say so rather than claiming to have created something.
+    final shipped = LanguagePack.shippedFor(target, native);
+    if (shipped != null) {
+      DebugLog.log('LANGPACK', '$id already ships as ${shipped.id}');
+      return CustomPairResult(
+        outcome: CustomPairOutcome.alreadyShipped,
+        pack: shipped,
+        message: '${LanguagePair.nameOf(native)} → '
+            '${LanguagePair.nameOf(target)} already ships with the app.',
+      );
+    }
+
     final pack = LanguagePack.discovered(target: target, native: native);
     final dir = Directory(_store(refsDir).dirFor(pack.id));
+    final existed = dir.existsSync();
     await dir.create(recursive: true);
 
     var written = 0;
@@ -221,9 +290,17 @@ class PairRegistry {
       await meta.writeAsString('{\n  "ready": false\n}\n');
     }
     DebugLog.log('LANGPACK',
-        'created pack ${pack.id} with $written/${LanguagePack.files.length} '
-        'placeholders in ${dir.path}');
-    return pack;
+        '${existed ? "reopened" : "created"} pack ${pack.id} with '
+        '$written/${LanguagePack.files.length} placeholders in ${dir.path}');
+    return CustomPairResult(
+      outcome: existed
+          ? CustomPairOutcome.alreadyExisted
+          : CustomPairOutcome.created,
+      pack: pack,
+      message: existed
+          ? 'Opened your existing $id pair.'
+          : 'Created $id. Fill in its files to finish it.',
+    );
   }
 
   /// Whether [content] is still an unwritten placeholder.
@@ -263,12 +340,13 @@ class PairRegistry {
       DebugLog.log('LANGPACK', 'unknown pack id "$id" — using the shipped one');
       return LanguagePack.fallback;
     }
-    final shipped = LanguagePack.shippedFor(codes.$1, codes.$2);
+    final shipped = LanguagePack.shippedFor(codes.target, codes.native);
     if (shipped != null) {
       DebugLog.log('LANGPACK', '"$id" is a pair id, not a pack id — using the '
           'shipped pack ${shipped.id}');
       return shipped;
     }
-    return LanguagePack.discovered(target: codes.$1, native: codes.$2);
+    return LanguagePack.discovered(
+        native: codes.native, target: codes.target);
   }
 }
