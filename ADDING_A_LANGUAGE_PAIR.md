@@ -48,7 +48,157 @@ placeholders and completeness; everything else is derived from it.
 
 ---
 
-## Procedure
+## THE LANGUAGE RULE
+
+**Read this before writing a single file. It is the rule that gets broken.**
+
+Every string in a pack is read by exactly one of two audiences, and which one
+decides its language. There is no third case.
+
+| Audience | Who is reading it | Language |
+|---|---|---|
+| **The model** | the LLM, mid-conversation | **English, always** |
+| **The user** | the learner, looking at the screen or typing | **native** |
+| **The app, teaching** | text the app puts in front of the learner as the thing being learned | **target** |
+
+### Why instructions are always English
+
+The model reads them. Its working language is English, and it is the only
+language we can rely on being understood precisely. `master.md` says
+*"chatting with a friend who is Russian and is learning English"* — the pack's
+own languages are named **inside English instructions**. Writing
+`master.md` in Russian does not make it clearer; it makes it a translation of
+something that was already unambiguous.
+
+### Why user-side text is native
+
+The user reads it. A learner who does not yet speak the target language cannot be
+handed instructions in it. `roleplay.json.intiator` is an instruction to the
+model and stays English; `roleplay.json.intro` is the line the user reads when
+the app proposes a scene, and it is **native**. `approve_replies` are lines the
+*user types*, so they are native too — putting them in the target language means
+the learner is asked to approve in a language they cannot read yet.
+
+### The rule in one line
+
+> **If the model will read it, English. If the user will read it, native. If it
+> is the thing being taught, target.**
+
+### The failure, and why it is easy to commit
+
+Building `en-ru` (English speaker learning Russian) the `intro`, the `initiator`,
+the `approve_replies`, the `suggestion_phrases` and the `topics.jsonl` questions
+were all written **in Russian**. Every one of them was backwards, and every one
+looked fine in isolation — Russian is the target language, so Russian text in a
+Russian pack reads as obviously correct.
+
+It is only wrong when you ask who is reading it. A user who does not speak
+Russian cannot approve a roleplay from a line written in Russian, and cannot read
+the scene the app proposes. **The test is not "is this the target language?" It
+is "who is reading this line?"**
+
+`hallucinations` in `checks.json` is the one genuinely bilingual list, because it
+matches what the *model* emits — Whisper artefacts in any language.
+
+---
+
+## Two ways to add a pair
+
+Both paths produce the same folder and obey the same language rule. Pick by who
+is doing it, not by which is easier.
+
+| | **Path A — the user** | **Path B — shipping with the app** |
+|---|---|---|
+| Who | someone using the installed app | us, in the source tree |
+| Folder | `references/<id>/`, created by the app's own button | `assets/packs/<id>/`, committed |
+| Code changes | **none, ever** | `language_pair.dart`, `language_pack.dart`, `pubspec.yaml` |
+| New language codes | impossible — the picker only offers known codes | yes, that is step 1 |
+| Ships to everyone | no, that user's install only | yes |
+| Verification | `dart run tool/user_pair_check.dart` | the same tool, plus the test suite |
+
+**Path A is not a lesser version of Path B.** It reaches the same place, and the
+only thing it cannot do is introduce a language the app has never heard of. If you
+are adding a pair the app already has codes for, Path A is the whole job.
+
+---
+
+## Path A — a user creating a pair
+
+No code, no rebuild. The app's **Add a custom pair…** button makes
+`references/<id>/` and writes placeholders; the user replaces them.
+
+### A1. Create it
+
+Settings → language pair → **Add a custom pair…**. Pick the two languages. The
+folder is `references/<native>-<target>/` and the app refuses to create one that
+already ships — that pair is already in the picker.
+
+### A2. Fill in the 11 files
+
+The pair is unusable until the required files are written: an unwritten file
+falls back to the shipped English→Japanese text, which is worse than nothing.
+`PairRegistry.isSkeleton` treats a file as unwritten while the TODO marker is in
+it, so **replace the whole file** — appending below the marker does not count.
+
+Apply the language rule above without exception. For a user who is English and is
+learning Russian:
+
+| File | Write it in | Because |
+|---|---|---|
+| `master.md` | **English** | model instruction |
+| `correct.md`, `suggest.md`, `translate.md` | **English** | model instructions |
+| `levels.json` | **English** | model instruction |
+| `tool-prompts.json` | **English** | model instructions |
+| `roleplay.json` → `initiator` | **English** | model instruction |
+| `roleplay.json` → `intro` | **English** (native) | the user reads it |
+| `roleplay.json` → `approve_replies` | **English** (native) | the user types it |
+| `topics.jsonl` → `question` | **English** (native) | the user reads it |
+| `topics.jsonl` → `target` | **Russian** (target) | the phrase being taught |
+| `scenarios.jsonl` (all four fields) | **English** (native) | quoted in the intro |
+| `user-voice.json` (both pools) | **English** (native) | sample lines the user says |
+| `checks.json` → `approval_words`, `suggestion_phrases` | **English** (native) | matched against typed text |
+| `checks.json` → `hallucinations` | both languages | matched against model output |
+
+The whole content of `master.md` describes the app speaking **Russian** to an
+**English** speaker. `translate.md` is *"Translate each **English** portion … into
+**Russian**"* — source first, destination second.
+
+### A3. Add a dictionary
+
+Drop a Yomitan **v3** zip into `references/<id>/dictionaries/`. That is the
+whole procedure. No settings, no registration, no rebuild.
+
+```
+references/en-ru/dictionaries/wty-ru-en-gloss.zip
+```
+
+The direction matters and is not checked for you: for `en-ru` the learner reads
+Russian and needs English, so the zip needs **Russian headwords and English
+glosses**. The app will happily load the wrong one and then find nothing.
+
+It is used the moment the pair is selected. The first selection builds a SQLite
+database next to the install (tens of seconds); later selections open it. Replace
+the zip with a newer one and it rebuilds, because the database is older than the
+archive.
+
+Everything the lookup does is read from the dictionary, not from the pair: case
+insensitivity, plurals and other inflections, contractions, and near matching for
+typos are all decided by what the archive contains.
+
+### A4. Check it
+
+```
+dart run tool/user_pair_check.dart ~/.local/share/com.kotoba.kotoba/references <id>
+```
+
+Reports discovery, whether every prompt resolves from the folder without falling
+back, the levels and roleplay content, and then imports the dictionary and
+resolves real taps in the target language. Read it before telling anyone it
+works.
+
+---
+
+## Procedure (Path B — shipping inside the app)
 
 ### 1. Pick the codes and the id
 

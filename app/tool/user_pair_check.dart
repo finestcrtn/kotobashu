@@ -56,8 +56,9 @@ Future<void> main(List<String> args) async {
   final content = PackContent(
       PackStore(refs), pack, isSkeleton: PairRegistry.isSkeleton);
   await content.load();
-  print('  roleplay intro: ${content.introTemplate().length} chars');
-  print('  approve replies: ${content.approveReplies().length}');
+  print('  roleplay intro: ${content.introTemplate()}');
+  print('  initiator    : ${content.initiatorTemplate().substring(0, 90)}...');
+  print('  approve replies: ${content.approveReplies().take(3).toList()}');
   print('  approval prompt: ${content.approvalPrompt(
       _StubScenario(), '').length} chars');
   print('  create-setting prompt: '
