@@ -25,6 +25,30 @@ class LocalLlmService {
   String? _baseUrl;
   int? _gpuLayersUsed;
 
+  /// The GGUF the currently running server was spawned with.
+  ///
+  /// Without this, `start` could not tell "already running, nothing to do" from
+  /// "running the wrong model" and would return the existing URL for both. A
+  /// model selected while the app is on local AI would then appear to work and
+  /// change nothing, which is the worst possible outcome: the user selects a
+  /// model, sees no error, and carries on talking to the old one.
+  String? _modelPath;
+
+  /// The GGUF currently loaded, or null when nothing is running.
+  String? get runningModelPath => _modelPath;
+
+  /// PID of the running server, or null. Test seam: a model switch has to be
+  /// verified as a real process replacement, and "the URL changed" is not
+  /// evidence — a relabelled process would also satisfy that.
+  ///
+  /// Deliberately not annotated `@visibleForTesting`: that annotation comes from
+  /// `package:flutter/foundation.dart`, and importing it here would drag
+  /// `dart:ui` into this file and break every pure-Dart tool that touches it
+  /// (`dart run tool/…` cannot load `dart:ui`). The cost is that a lint cannot
+  /// catch a production caller; the benefit is that `tool/local_model_check.dart`
+  /// runs.
+  int? get debugProcessPid => _process?.pid;
+
   /// True once [start] has succeeded.
   bool get isRunning => _process != null;
 
@@ -46,7 +70,15 @@ class LocalLlmService {
     int? threads,
     String? serverBinary,
   }) async {
-    if (_process != null) return _baseUrl!;
+    // Already serving THIS model: nothing to do. A different model means the
+    // server has to be replaced, because a llama-server is bound to one GGUF
+    // for its lifetime — there is no reload.
+    if (_process != null) {
+      if (_modelPath == modelPath) return _baseUrl!;
+      DebugLog.log('LLM-ENGINE',
+          'model change ${_modelPath ?? '-'} -> $modelPath, restarting');
+      await _kill();
+    }
     if (!Platform.isLinux) {
       throw UnsupportedError('LocalLlmService currently supports Linux only.');
     }
@@ -77,6 +109,7 @@ class LocalLlmService {
           threads: threads,
         );
         _gpuLayersUsed = ngl;
+        _modelPath = modelPath;
         return _baseUrl!;
       } catch (e) {
         lastError = e;
@@ -242,6 +275,7 @@ class LocalLlmService {
     _process = null;
     _baseUrl = null;
     _gpuLayersUsed = null;
+    _modelPath = null;
     if (proc != null) {
       DebugLog.log('LLM-ENGINE', 'stopping llama-server…');
       try {

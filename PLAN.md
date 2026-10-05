@@ -1654,6 +1654,103 @@ subset of the tests, which is exactly why both sets exist.
 
 ---
 
+### Phase 26-prep — the local model becomes a choice, not a constant
+
+**This is the answer to the one question Phase 26 could not proceed without:**
+*who decides which model runs?* Today the answer is a hardcoded constant nobody
+can change. Everything downstream — which model gets downloaded at onboarding,
+what the recommended pick is, what the RAM requirement is — is meaningless until
+the app has a selection. So this goes **first**, and it deliberately contains no
+download, no onboarding and no cross-platform work: it is the base the rest of
+Phase 26 stands on.
+
+**What exists.** One `LlmClient` is created in the entire app
+(`chat_page.dart:327`); `RoleplayTools` holds that instance; the brain takes it
+by constructor argument (`brain.dart:67` falls back to `LlmClient()` for tests).
+So **there is nothing to thread through**: A, B, C, D and the reply all read the
+same client, which points at `baseUrl` — the local `llama-server`. Change which
+GGUF that server was spawned with and every tool follows, because there is only
+one place to change.
+
+**What is wrong today.** `chat_page.dart:280` is a `const` pointing at my home
+directory. It cannot be changed without a rebuild, it cannot be seen by the user,
+and it is the exact constant Phase 26 wants to delete.
+
+#### The base stage (this stage): selection only, no downloads
+
+Ship the whole switching mechanism with **no downloader at all**, against the
+three GGUFs already on this machine. Everything the later stages need is proved
+here; only the fetching is deferred.
+
+| id | file | size | blurb |
+|---|---|---|---|
+| `gemma-4-e4b` | `gemma-4-E4B-it-QUASAR-Q4_0.gguf` | 5234 MB | Best quality. Largest download, slowest on CPU. |
+| `gemma-4-e2b` | `google_gemma-4-E2B-it-Q4_K_M.gguf` | 3463 MB | Middle ground. A little slower than E4B's peers, noticeably smaller. |
+| `lfm2.5-1.2b` | `LFM2.5-1.2B-Instruct-Q4_K_M.gguf` | 731 MB | Smallest by far. Fastest replies, weakest at keeping a roleplay straight. |
+
+1. **`LocalModel` + `LocalModelCatalog`** (`core/llm/local_model.dart`). A model
+   is `id`, `fileName`, `displayName`, `sizeBytes`, `blurb`. Nothing else. The
+   catalogue is a `const` list — it is data, and the Phase 26 manifest later
+   adds `repo`/`commit`/`sha256` to the same record rather than introducing a
+   second concept.
+2. **Resolution is separate from selection.** `resolve(id)` finds the file by
+   searching a list of directories and reports `found`/`missing`. This split is
+   what lets the same record serve the later stages: selection asks *which*,
+   resolution asks *where*, and the downloader will later ask *get it*. Folding
+   resolution into selection is how the dev constant came to exist.
+3. **`LocalLlmService.start()` restarts on a changed model.** Today it
+   early-returns whenever a process exists, so a selection made while local is
+   running would be silently ignored — the switch would appear to work and change
+   nothing. Track the running model path; on a mismatch, kill and respawn. This
+   is the one genuinely dangerous line in the stage and it must be tested.
+4. **Selection persists** as `localModel` in `config.json` via the existing
+   `_writeConfig`, and is read at boot. Unset falls back to `gemma-4-e4b`, which
+   is exactly today's behaviour, so the default changes nothing.
+5. **`LocalModelSettingsPage`** — a list of cards, each showing name, size and
+   blurb, with the selected one marked and a missing one disabled with the file
+   it wants. Selecting calls back into the page which restarts the server only if
+   the app is currently local. A menu row shows the active model, the way the
+   existing Voice/Level rows do.
+6. **A missing model is a stated failure, not a silent fallback.** If the
+   selected file is absent, say which file and where it looked. Falling back to
+   another model would make the app answer in a model the user did not choose.
+
+**Done when:** choosing any of the three changes what every reply and every
+hidden tool uses, survives a relaunch, and the dev constant is gone from
+`lib/`.
+
+**STATUS: SHIPPED 2026-10-05.** `core/llm/local_model.dart` +
+`features/chat/local_model_settings.dart`; `LocalLlmService` tracks the running
+model and respawns on a change. Verified against real weights:
+`dart run tool/local_model_check.dart --model lfm2.5-1.2b` boots llama-server on
+the selected GGUF (1.2 s, replies), then switches to `gemma-4-e4b` and confirms
+the old server is stopped and the new one answers (7.0 s). Both guards proven by
+reverting them. `_devModelPath` deleted; the one remaining reference in
+`tool/chat_cli.dart` replaced by `--model <id>` resolving through the same
+catalogue. llm 22 (18 new). Still owed: `LlmModelManager` is now unreferenced and
+its download logic is superseded by `26d` — delete it rather than leave two.
+
+#### What the later stages then inherit
+
+- Onboarding can *recommend* a model because one can be **chosen**
+  (`26d`: recommended pre-selected, "smaller / faster / dumber" alternatives
+  with sizes, a Next button, then per-file progress).
+- Settings can list the full catalogue with per-model **download** buttons and
+  progress on the row, and the button disappears once present — because
+  `LocalModel` already knows `found`, and only the fetch is new.
+- The RAM/size preflight is free: `sizeBytes` is already on the record.
+- `26c` extends the same record with `repo`/`commit`/`sha256` and adds the
+  downloader. No second catalogue, no migration.
+
+#### Deliberately out of this stage
+
+No downloader, no onboarding, no `AppPaths`, no CI. All three models are already
+on this machine, so the entire mechanism is provable today without any of it —
+and a selection system that only ever worked on the author's machine would be
+worth exactly nothing.
+
+---
+
 ### Phase 26 — Cross-platform: installable and correct on five platforms
 
 Written after a full audit of the tree (every claim below is either a file:line
@@ -1892,7 +1989,7 @@ later.
 | LLM runtime | **Keep the `llama-server` subprocess.** Do the binary per platform-arch, downloaded and pinned. | no maintained binding exists; this is the only viable route |
 | STT | Keep whisper.cpp subprocess on Linux; add `SherpaSttEngine implements SttEngine` for Windows/macOS/mobile | `SttEngine` is already a clean one-method interface — a drop-in |
 | TTS | Move the 139 MB of ONNX out of the installer into the downloader | already cross-platform; also kills the duplicate 141 MB extraction |
-| Model catalogue | Commit-pinned const map: repo, commit, path, size, SHA256, licence | two independent hash sources agree; no server, no CI, no drift |
+| Model catalogue | The same `LocalModel` record from 26-prep, extended with repo, commit, sha256, licence | one concept from the first stage; two independent hash sources agree; no server, no CI, no drift |
 | Integrity | SHA256 from `lfs.oid`, cross-checked against in-repo `SHA256SUMS` | catches more than size, costs nothing |
 | Secrets | Remove all three keys; user-supplied in settings; ship nothing in the repo | `AGENTS.MD` already forbids it; non-negotiable for release |
 | Update streams | App version and model manifest are **separate**. Model manifest = a Dart const map versioned with the app; changing a model = a release. | GPT4All's `models3.json` (shipped in repo) is the right shape at our scale; Jan's daily-refreshed catalogue is not needed until we host one |
@@ -1901,7 +1998,14 @@ later.
 
 #### 26.4 Sub-phases
 
-**26a — Stop the bleeding (no new behaviour, blocks everything else)**
+**26a — DONE in Phase 26-prep: the local model is a choice.** A `LocalModel`
+record, a catalogue, resolution split from selection, a selection that persists,
+a settings page, and `LocalLlmService` restarting on a changed model so a switch
+is never silently ignored. No download yet — deliberately, because every later
+stage's design depends on selection existing first, and this stage is provable
+against files already on this machine.
+
+**26b — Stop the bleeding (no new behaviour, blocks everything else)**
 - Delete the three OpenRouter keys from `provider_store.dart`. Seed zero
   providers; the user adds their own key in settings. The app must work with no
   provider configured and say so, rather than shipping someone else's key.
@@ -1917,14 +2021,14 @@ later.
   fixed it" and "it stays fixed".
 - Reap abandoned `.part`/`.tmp` files on startup (older than the current attempt).
 
-**26b — `AppPaths`, the one path component**
+**26c — `AppPaths`, the one path component**
 - One component owning: data root, models root, dictionaries root, cache root,
   references root. `path_provider` underneath, plus the Flatpak/Snap detection
   and the Windows `%LOCALAPPDATA%` override for multi-GB files.
 - `AppStorage.systemDefaultRoot()` delegates to it and the XDG code is deleted.
 - Tests per platform by injection, not by running on that platform.
 
-**26c — `ModelCatalog` + a real downloader**
+**26d — `ModelCatalog` + a real downloader**
 - Const map: `{repo, commit, path, sizeBytes, sha256, licence, role,
   required, ramRequired}` — one entry per artifact.
 - The downloader from §26.2: commit-pinned URL, `.part` + `Range` + **mandatory
@@ -1935,7 +2039,7 @@ later.
 - Pause/resume persisted across process death — only *paused* jobs, as Jan does.
 - Replaces `llm_model_manager.dart`, which becomes a thin caller.
 
-**26d — Onboarding gate (always present on first launch)**
+**26e — Onboarding gate (always present on first launch)**
 - A first-run screen that always runs, before `ChatPage`, listing each artifact
   with **size and what it is for** in plain language, and a **disk-space and
   free-RAM preflight before the click**. Nobody in the surveyed set does a real
@@ -1954,7 +2058,7 @@ later.
   `tool/chat_cli.dart` roleplay script and pick the smallest that does not
   regress the prompts. **This decision needs the user and a real measurement.**
 
-**26e — Platform capability registry**
+**26f — Platform capability registry**
 - Each platform declares what it can do: `localLlm`, `localStt`, `localTts`,
   `dictionaries`, `recordAudio`.
 - The UI **offers only what the platform can do**, instead of
@@ -1963,7 +2067,7 @@ later.
 - This is also what makes the five platforms honest: Windows gets cloud LLM +
   sherpa STT + TTS; Linux gets everything.
 
-**26f — STT on the platforms without whisper.cpp**
+**26g — STT on the platforms without whisper.cpp**
 - `SherpaSttEngine implements SttEngine` using `sherpa_onnx`, which already
   resolves all five platforms. Models from the sherpa-onnx GitHub Releases
   `asr-models` tag, added to the same `ModelCatalog`.
@@ -1972,7 +2076,7 @@ later.
   the interface.
 - Fix `whisper_flutter_new`'s mirror lesson: give the downloader a mirror.
 
-**26g — CI for all five platforms**
+**26h — CI for all five platforms**
 - `subosito/flutter-action@v2` (SHA-pinned), one reusable workflow per artifact
   so a platform cannot silently stop building — LocalSend's dispatcher calls 11
   of them.
@@ -1991,7 +2095,7 @@ later.
 - **Mark the 23 tools and 6 tests that reference this machine as dev-only** so
   CI does not red on them. They are valuable; they are just not portable.
 
-**26h — Packaging and the release checklist**
+**26i — Packaging and the release checklist**
 - Linux: AppImage + deb (+ Flatpak with the `--filesystem` finish-arg).
 - Windows: signed zip + Inno exe, one long-lived cert for every version.
 - macOS: Developer-ID, notarized, stapled, `--enable-macos-arm64-only` once

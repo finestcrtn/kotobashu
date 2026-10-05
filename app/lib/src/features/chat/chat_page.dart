@@ -49,8 +49,8 @@ import '../../core/brain/translate_reply.dart';
 import '../../core/text/diff_words.dart';
 import '../../core/brain/warmup.dart';
 import '../../core/debug/debug_log.dart';
-import '../../core/llm/llm_model_manager.dart';
 import '../../core/llm/local_llm_service.dart';
+import '../../core/llm/local_model.dart';
 import '../../core/llm/provider_store.dart';
 import '../../core/speech/speech_service.dart';
 import '../../core/speech/voice_bank.dart';
@@ -58,6 +58,7 @@ import '../../core/speech/voice_catalog.dart';
 import '../../core/storage/app_storage.dart';
 import '../../core/text/wire_clean.dart';
 import 'app_toast.dart';
+import 'local_model_settings.dart';
 import 'level_picker_page.dart';
 import 'pair_picker_page.dart';
 import 'chat_history.dart';
@@ -116,7 +117,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   late final AppStorage _storage;
   UserProfileFile _profile = UserProfileFile('');
   late final LocalLlmService _localLlm;
-  LlmModelManager? _modelManager;
   late ProviderStore _providerStore;
 
   late String _sessionId;
@@ -272,12 +272,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// gone: a larger window costs nothing measurable, and the overflow it used
   /// to paper over is now handled properly by compaction (`context_budget.dart`).
 
-  /// Dev shortcut: a GGUF already downloaded on this machine, used directly
-  /// (no copy, no download) so development doesn't re-fetch the model.
-  /// Honored whenever the file exists; a fresh machine falls back to the
-  /// first-run download.
-  static const _devModelPath =
-      '/home/finestcrtn/.local/share/kotoba-models/gemma-4-E4B-it-QUASAR-Q4_0.gguf';
+  /// Which local GGUF is selected. Persisted in config.json as `localModel`;
+  /// null until boot reads it. Selection and location are separate questions —
+  /// this is the "which", `LocalModelCatalog.locate` is the "where".
+  String? _localModelId;
 
   SpeakMode _speakMode = SpeakMode.idle;
   String _statusText = 'Tap to speak';
@@ -689,6 +687,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                   cfg['provider'] == _providerOnline))
           ? cfg['provider'] as String
           : _providerOnline;
+      // Which local GGUF to run. An id that is no longer in the catalogue (an
+      // older build, a hand-edited config.json) falls back to the default
+      // rather than leaving the app unable to start local AI.
+      _localModelId =
+          LocalModelCatalog.resolveId(cfg?['localModel'] as String?).id;
       // Load provider store and configure brain with active provider.
       await _providerStore.load();
       final activeProv = _providerStore.activeProvider;
@@ -760,9 +763,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     LanguagePair? languagePair,
     String? packId,
     double? lookupFuzzyThreshold,
+    String? localModel,
   }) async {
     final cfg = (await _storage.readJson(_storage.configFile())) ?? {};
     if (provider != null) cfg['provider'] = provider;
+    if (localModel != null) cfg['localModel'] = localModel;
     if (voiceId != null) cfg['voiceId'] = voiceId;
     if (ttsSpeed != null) cfg['ttsSpeed'] = ttsSpeed;
     if (level != null) cfg['level'] = level;
@@ -1428,9 +1433,13 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     );
   }
 
-  /// Starts the local llama-server and points the brain at it. If an
-  /// already-downloaded GGUF exists at `_devModelPath` it is used directly; else
-  /// it is downloaded to the app-data dir (release path).
+  /// Starts the local llama-server on the SELECTED model and points the brain at
+  /// it.
+  ///
+  /// A selected model whose file is absent is a stated failure naming the file
+  /// and the directories searched, never a silent fall back to another model —
+  /// falling back would mean answering in a model the user did not choose, which
+  /// is worse than not answering.
   Future<void> _startLocalProvider() async {
     try {
       if (mounted) {
@@ -1439,26 +1448,24 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         });
       }
 
-      final devModel = File(_devModelPath).existsSync() ? _devModelPath : null;
+      final model = LocalModelCatalog.resolveId(_localModelId);
+      final modelPath = LocalModelCatalog.locate(model);
 
-      final String modelPath;
-      if (devModel != null) {
-        if (mounted) {
-          setState(() => _modelLoadStatus = 'Using local model…');
-        }
-        modelPath = devModel;
-      } else {
-        final supportDir = await getApplicationSupportDirectory();
-        _modelManager = LlmModelManager(directory: supportDir);
-        if (mounted) {
-          setState(() => _modelLoadStatus = 'Checking model…');
-        }
-        modelPath = await _modelManager!.ensure(onProgress: (p) {
-          if (mounted) {
-            setState(() => _modelLoadStatus = _fmtProgress(p));
-          }
-        });
+      if (modelPath == null) {
+        final where = LocalModelCatalog.searchedPaths().join('\n');
+        throw StateError(
+          'Model not found: ${model.fileName}\nLooked in:\n$where',
+        );
       }
+
+      if (mounted) {
+        setState(() => _modelLoadStatus = 'Starting ${model.displayName}…');
+      }
+
+      // Tell the user when the file they have is not the model they picked, so
+      // a stale selection is visible rather than mysterious.
+      DebugLog.log('LLM-ENGINE',
+          'local model=${model.id} (${model.displayName}) at $modelPath');
 
       if (mounted) {
         setState(() => _modelLoadStatus = 'Loading model into memory…');
@@ -1488,10 +1495,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     }
   }
 
-  String _fmtProgress(double p) {
-    final pct = (p * 100).clamp(0, 100).toStringAsFixed(0);
-    return 'Downloading model… $pct%';
-  }
+  
 
   @override
   void dispose() {
@@ -2327,6 +2331,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         if (activeProv != null && _provider == _providerOnline) {
           _brain.client.configureProvider(activeProv);
         }
+      case 'localModel':
+        await _openLocalModelSettings();
       case 'voice':
         await _openVoiceSettings();
       case 'level':
@@ -2400,6 +2406,35 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
 
   /// Switches the active provider without touching the conversation (shared).
   /// Stops the local server when going online; starts it when going local.
+  /// Lets the user pick which local GGUF runs.
+  ///
+  /// The restart lives here, not in the page, because only this file knows
+  /// whether the app is currently on local AI. Changing the selection while
+  /// online must NOT boot a 4.9 GB model behind the user's back — the choice is
+  /// stored and takes effect the next time local AI starts.
+  Future<void> _openLocalModelSettings() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LocalModelSettingsPage(
+          selected: _localModelId ?? LocalModelCatalog.fallback.id,
+          onSelect: (model) async {
+            await _writeConfig(localModel: model.id);
+            _localModelId = model.id;
+            if (_provider == _providerLocal) {
+              _brainReady = false;
+              if (mounted) setState(() {});
+              // `LocalLlmService.start` sees a different model path and
+              // respawns rather than returning the running server's URL.
+              await _startLocalProvider();
+            }
+          },
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
   Future<void> _switchProvider(String next) async {
     _provider = next;
     await _writeConfig(provider: next);
@@ -3043,6 +3078,19 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                       : 'Configure LLM provider'),
                 ),
               ),
+              // Only meaningful for local AI, so it appears only then — a row labelled
+              // "Local model" while the app is talking to a cloud provider is a
+              // question the user cannot act on.
+              if (_provider == _providerLocal)
+                PopupMenuItem(
+                  value: 'localModel',
+                  child: ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.memory_outlined, size: 20),
+                    title: Text(
+                        'Local model: ${LocalModelCatalog.resolveId(_localModelId).displayName}'),
+                  ),
+                ),
               PopupMenuItem(
                 value: 'voice',
                 child: ListTile(

@@ -22,12 +22,17 @@
 //   dart run tool/chat_cli.dart
 //   dart run tool/chat_cli.dart --script practice
 //   dart run tool/chat_cli.dart --msg "what's up" --n 2
-//   dart run tool/chat_cli.dart --model /path/to/model.gguf
+//   dart run tool/chat_cli.dart --model gemma-4-e4b
+//
+// --model takes a catalogue id (gemma-4-e4b | gemma-4-e2b | lfm2.5-1.2b),
+// not a path, so this tool and the app always agree on what a model is.
+// KOTOBA_MODEL does the same thing for a shell session.
 //   dart run tool/chat_cli.dart --refs /path/to/references   (master.md dir)
 //   dart run tool/chat_cli.dart --rp --rp-reply "yes, go"
 import 'dart:io';
 
 import 'package:kotoba/src/core/brain/brain.dart';
+import 'package:kotoba/src/core/llm/local_model.dart';
 import 'package:kotoba/src/core/brain/llm_client.dart';
 import 'package:kotoba/src/core/brain/prompts/prompts.dart';
 import 'package:kotoba/src/core/brain/roleplay/roleplay_mode.dart';
@@ -37,8 +42,29 @@ import 'package:kotoba/src/core/brain/suggest_reply.dart';
 import 'package:kotoba/src/core/llm/local_llm_service.dart';
 
 /// Same dev shortcut as chat_page.dart: the already-downloaded GGUF.
-const _devModelPath =
-    '/home/finestcrtn/.local/share/kotoba-models/gemma-4-E4B-it-QUASAR-Q4_0.gguf';
+/// Which model to run: `--model <id>` if given, else `KOTOBA_MODEL`, else the
+/// catalogue default. An unknown id is an error, not a silent fallback — this
+/// tool exists to measure prompts, and quietly running a different model than
+/// asked for would make every measurement a lie.
+String? _pickModelId(List<String> args) {
+  for (var i = 0; i < args.length; i++) {
+    if (args[i] == '--model' && i + 1 < args.length) return args[i + 1];
+  }
+  final env = Platform.environment['KOTOBA_MODEL'];
+  if (env != null && env.trim().isNotEmpty) return env.trim();
+  return LocalModelCatalog.fallback.id;
+}
+
+/// Absolute path of the selected model, or null when it is not on disk.
+String? _resolveModel(String? id) {
+  final known = LocalModelCatalog.byId(id);
+  if (known == null && id != null) {
+    print('Unknown model id "$id". Known: '
+        '${LocalModelCatalog.all.map((m) => m.id).join(', ')}');
+    exit(2);
+  }
+  return LocalModelCatalog.locate(LocalModelCatalog.resolveId(id));
+}
 
 /// Realistic, user-like conversation scripts. Each turn is a new user message;
 /// Brain keeps the full history (same as the app's session).
@@ -184,7 +210,20 @@ Future<void> main(List<String> args) async {
   var script = 'casual';
   String? msg; // overrides the script entirely (reused each turn if --n > 1)
   var turns = 0; // 0 = the whole script / one shot of --msg
-  var modelPath = _devModelPath;
+  // Resolution goes through the same catalogue the app uses, so this tool can
+  // exercise any of the three models and a broken selector fails HERE rather
+  // than silently defaulting. `--model <id>` or KOTOBA_MODEL picks one.
+  var modelPath = _resolveModel(_pickModelId(args));
+  if (modelPath == null) {
+    print('No local model available. Tried:');
+    for (final m in LocalModelCatalog.all) {
+      print('  ${m.id.padRight(14)} ${m.fileName}'
+          '${LocalModelCatalog.locate(m) == null ? '   (not on disk)' : ''}');
+    }
+    print('  in: ${LocalModelCatalog.searchedPaths().join(', ')}');
+    exit(2);
+  }
+  print('model: $modelPath');
   String? refsDir;
   var rpMode = false;
   var rpReply = 'yes, go';
@@ -201,9 +240,10 @@ Future<void> main(List<String> args) async {
       case '--n':
         if (i + 1 >= args.length) _usage();
         turns = int.tryParse(args[++i]) ?? 0;
-      case '--model':
-        if (i + 1 >= args.length) _usage();
-        modelPath = args[++i];
+      // `--model` is consumed by _pickModelId before this loop: it selects a
+      // catalogue id, which then has to be resolved to a path. Handling it here
+      // as well would let a raw path bypass the catalogue, and would reassign
+      // modelPath after its null check.
       case '--refs':
         if (i + 1 >= args.length) _usage();
         refsDir = args[++i];
