@@ -100,10 +100,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
             ),
             _footer(context, [
               FilledButton(
-                onPressed: () => setState(
-                    // Nothing to fetch means nothing to say, so skip the middle
-                    // screen rather than showing an empty one.
-                    () => _step = _manifest.pending.isEmpty ? 2 : 1),
+                // Always the middle screen, even when nothing is pending. It
+                // then says "nothing to download", which is information; an
+                // absent screen would leave the user unsure whether setup had
+                // been skipped.
+                onPressed: () => setState(() => _step = 1),
                 child: const Text('Next'),
               ),
               if (widget.onUseCloud != null)
@@ -225,8 +226,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
           // to know when it is ready.
           Text(
             running
-                ? 'Downloading — ${formatBytes(manifest.totalBytes)}'
-                : '${formatBytes(manifest.totalBytes)} to download',
+                ? 'Downloading — ${formatBytes(manifest.pendingBytes)}'
+                : pending.isEmpty
+                    // Nothing pending: say so, and do not ask for a download the
+                    // app would not perform. Every present file is reused.
+                    ? 'Nothing to download'
+                    : '${formatBytes(pending.fold<int>(0, (s, i) => s + i.bytes))}'
+                        ' to download',
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 6),
@@ -243,6 +249,14 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     .textTheme
                     .bodySmall
                     ?.copyWith(color: cs.error))
+          else if (pending.isEmpty)
+            Text(
+              'Every model is already on this machine.',
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: cs.onSurfaceVariant),
+            )
           else
             Text(
               [
@@ -305,12 +319,16 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       ?.copyWith(color: cs.error)),
             ),
           const SizedBox(height: 24),
-          FilledButton(
-            onPressed: running || pending.isEmpty || !preflight.ok
-                ? null
-                : () => _fetch(manifest),
-            child: const Text('Download'),
-          ),
+          if (pending.isEmpty && !running)
+            FilledButton(
+              onPressed: () => setState(() => _step = 2),
+              child: const Text('Continue'),
+            )
+          else
+            FilledButton(
+              onPressed: running || !preflight.ok ? null : () => _fetch(manifest),
+              child: const Text('Download'),
+            ),
           const SizedBox(height: 6),
           TextButton(
             onPressed: running ? null : () => setState(() => _step = 0),
@@ -410,11 +428,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
       _cancels[item.id] = token;
       try {
         final dl = item.downloaderFor(widget.paths);
-        // Renamed to the names the resolvers look for — see
-        // `ResourceItem.localArtifacts`. Downloading the repository's spelling
-        // produced a verified file the app could never find.
-        for (final a in item.localArtifacts(widget.paths)) {
-          if (ResourceItem.present(widget.paths, a, item.family)) continue;
+        // `remaining` both renames to the names the resolvers look for and drops
+        // what is already present. Downloading the repository's spelling
+        // produced a verified file the app could never find, and re-fetching a
+        // file that is already there is the other half of the same mistake.
+        for (final a in item.remaining(widget.paths)) {
           await dl.download(
             a,
             cancel: token,

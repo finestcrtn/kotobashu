@@ -93,6 +93,7 @@ class ChatPage extends StatefulWidget {
     this.storageRoot,
     this.bootLlm = true,
     this.paths,
+    this.settingsEpoch,
   });
 
   /// Data root. Null in the app (the real XDG dir); tests inject a temp dir so
@@ -103,6 +104,9 @@ class ChatPage extends StatefulWidget {
   /// Injected in tests so model downloads land in a temp directory rather than
   /// the developer's own `~/.local/share`. Null in the app.
   final AppPaths? paths;
+
+  /// Set by `Startup`. Bumped by Reset so the gate re-evaluates immediately.
+  final ValueNotifier<int>? settingsEpoch;
 
   /// Whether to start/warm the LLM on open. Only tests turn this off: booting
   /// spawns a real llama-server, which no unit test should do — and the boot
@@ -343,6 +347,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    _settingsEpoch = widget.settingsEpoch;
     _speech = SpeechService();
     _localLlm = LocalLlmService(runtime: _llmRuntime);
     _brain = Brain(
@@ -2265,6 +2270,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
 
   /// Flush the user: deletes all memory and session files, keeps config +
   /// master prompt + models, and starts fresh as if the app just launched.
+  /// Bumped when settings that the startup gate reads change, so `Startup`
+  /// re-runs its check instead of waiting for the next launch.
+  ValueNotifier<int>? _settingsEpoch;
+
   Future<void> _flushUser() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -2293,6 +2302,20 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       await _storage.flushUser();
       // Reset user.md to the fresh template. The master prompt is untouched.
       await _profile.reset();
+      // Clear the onboarding marker.
+      //
+      // The dialog above promises "returns the app to a fresh first-launch
+      // state", and it did not: `onboarded` stayed true, so the next launch went
+      // straight to the chat screen with no setup and no way to see it. The
+      // promise is now kept — and Reset is also how onboarding gets re-opened for
+      // testing, which is why it has to clear this and not just the chats.
+      final cfg = (await _storage.readJson(_storage.configFile())) ?? {};
+      cfg.remove('onboarded');
+      await _storage.writeJson(_storage.configFile(), cfg);
+      // Tell whoever owns the startup gate, so it re-evaluates NOW instead of at
+      // the next launch.
+      _settingsEpoch?.value++;
+
       // Phase 21 Stage 4: the pair now lives in config.json as well, and
       // _flushUser never touched config. Without this, Reset leaves user.md
       // saying "Target language: Japanese" while the app behaves as whatever

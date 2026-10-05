@@ -138,10 +138,27 @@ void main() {
       await tester.pumpWidget(host());
       await tester.tap(find.text('Next'));
       await tester.pump();
-      // Nothing pending, so the middle screen is skipped entirely — an empty
-      // "0 B to download" page is worse than no page.
+      // The middle screen IS shown -- an absent screen leaves the user unsure
+      // whether setup happened -- but it says plainly that there is nothing to do
+      // and offers no download.
+      expect(find.text('Nothing to download'), findsOneWidget);
+      expect(find.text('Continue'), findsOneWidget);
+      expect(find.text('Download'), findsNothing);
+      // No byte figure is claimed, because nothing will move. Asserting the
+      // absence of the string "to download" would fail here -- "Nothing to
+      // download" contains it -- so match the shape instead.
+      expect(
+        find.byWidgetPredicate((w) =>
+            w is Text &&
+            w.data != null &&
+            w.data!.contains('GB to download')),
+        findsNothing,
+      );
+
+      // And it still reaches Ready.
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
       expect(find.text('Ready'), findsOneWidget);
-      expect(find.textContaining('to download'), findsNothing);
     });
   });
 

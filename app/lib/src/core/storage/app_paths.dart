@@ -27,6 +27,7 @@ class AppPaths {
     required this.modelsRoot,
     required this.cacheRoot,
     this.linuxConfinement = LinuxConfinement.none,
+    this.adoptedModelDirs = const [],
   });
 
   /// Where `config.json`, `references/`, `sessions/` and the databases live.
@@ -39,6 +40,16 @@ class AppPaths {
   final String cacheRoot;
 
   final LinuxConfinement linuxConfinement;
+
+  /// Directories this install adopts models from instead of downloading.
+  ///
+  /// **Empty in tests, on purpose.** These are `$HOME`-derived, so leaving them
+  /// implicit made every manifest test depend on what happens to be on the
+  /// developer's machine: a suite asserting "nothing is present" failed on a
+  /// provisioned machine and passed on a clean one. Injecting the list makes
+  /// "would onboarding download anything?" a question about this object rather
+  /// than about the host.
+  final List<String> adoptedModelDirs;
 
   /// `$XDG_DATA_HOME/<app-id>` on Linux,
   /// `%APPDATA%\<Company>\<Product>` on Windows,
@@ -89,6 +100,7 @@ class AppPaths {
     String? osName,
     Map<String, String>? environment,
     String? home,
+    List<String> adoptedDirs = const [],
   }) {
     osName ??= Platform.operatingSystem;
     environment ??= Platform.environment;
@@ -111,6 +123,7 @@ class AppPaths {
             : p.join(supportDir, 'models');
 
     return AppPaths(
+      adoptedModelDirs: adoptedDirs,
       dataRoot: supportDir,
       modelsRoot: models,
       cacheRoot: cacheDir,
@@ -128,7 +141,11 @@ class AppPaths {
   /// is a method on `AppPaths` rather than something each caller does, so there
   /// is one call site and it cannot be forgotten by one of them.
   void registerModelLocations() {
-    LocalModelCatalog.additionalDirs = ['$llmDir/gguf'];
+    // One list, handed to both askers. The catalogue (does a file exist?) and
+    // the manifest (does it need downloading?) MUST see the same directories --
+    // when they disagreed, onboarding re-downloaded 5.23 GB that was already on
+    // the disk.
+    LocalModelCatalog.additionalDirs = ['$llmDir/gguf', ...adoptedModelDirs];
   }
 
   /// Creates every directory the app writes to.
@@ -241,4 +258,26 @@ enum LinuxConfinement {
         flatpak => 'Flatpak sandbox',
         snap => 'Snap sandbox',
       };
+}
+/// Conventional model directories, derived from the environment.
+///
+/// The one place that reads `$HOME`, because it is the one place that runs for a
+/// real user. Tests inject [AppPaths.adoptedModelDirs] instead, so they neither
+/// depend on nor are affected by what is on the machine.
+///
+/// Lives here rather than beside the `path_provider` caller so that pure-Dart
+/// tools can use it — a helper next to `path_provider` drags in `dart:ui` and
+/// every `dart run tool/...` that touches it fails, which has now happened twice.
+List<String> adoptedModelDirsFromEnvironment([Map<String, String>? env]) {
+  final e = env ?? Platform.environment;
+  final home = e['HOME'] ?? e['USERPROFILE'];
+  if (home == null || home.isEmpty) return const [];
+  final sep = Platform.pathSeparator;
+  return [
+    // The GGUF convention: one folder, every quantisation.
+    [home, '.local', 'share', 'kotoba-models'].join(sep),
+    // Where the voice used to be extracted to, so an existing install is adopted.
+    [home, '.local', 'share', 'kotoba-llama', 'whisper.cpp', 'build', 'bin']
+        .join(sep),
+  ];
 }

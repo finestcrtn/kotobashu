@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 
 import '../llm/local_model.dart';
@@ -47,18 +46,54 @@ class ResourceItem {
           if (!ResourceItem.present(paths, a, family)) a,
       ];
 
-  /// Whether one artifact is on disk at the right size.
+  /// Whether the app already has this artifact — **anywhere it looks**.
   ///
-  /// Size, not hash: hash-checking 4.87 GB on every launch is minutes of I/O. The
-  /// hash is checked once, by the downloader, at the moment the file is written.
-  static bool present(AppPaths paths, ModelArtifact a, ModelFamily family) {
-    final f = File(_pathFor(paths, a, family));
-    try {
-      return f.existsSync() && f.lengthSync() == a.sizeBytes;
-    } catch (_) {
-      return false;
+  /// This checks the download directory AND the directories the family adopts.
+  ///
+  /// **The third instance of one bug, and the one that actually bit.** The first
+  /// version checked only `paths.llmDir/gguf`, which is where a DOWNLOAD lands.
+  /// But a machine that has been developed on for months has its GGUF in the
+  /// conventional folder, which is where the *catalogue* looks. So the catalogue
+  /// said "present", the manifest said "absent", and **onboarding would have
+  /// re-downloaded 5.23 GB that was sitting on the disk** — the exact behaviour
+  /// the user asked not to happen, caused by two components asking "do you have
+  /// this file?" with different directories.
+  ///
+  /// `present` and the catalogue must now answer from the same list.
+  static bool present(AppPaths paths, ModelArtifact a, ModelFamily family) =>
+      locate(paths, a, family) != null;
+
+  /// Absolute path of an artifact if the app already has it, else null.
+  static String? locate(AppPaths paths, ModelArtifact a, ModelFamily family) {
+    final name = _localName(paths, a, family);
+    for (final dir in searchDirs(paths, family)) {
+      final f = File(p.join(dir, name));
+      try {
+        // Size, not hash: hashing 4.87 GB on every launch is minutes of I/O. The
+        // hash is checked once, by the downloader, as the file is written.
+        if (f.existsSync() && f.lengthSync() == a.sizeBytes) return f.path;
+      } catch (_) {
+        // An unreadable directory must not stop the search.
+      }
     }
+    return null;
   }
+
+  /// Where this family is looked for, download directory first.
+  ///
+  /// Order matters and is the whole rule: **adopt what exists, download what is
+  /// absent.** A file the app deliberately fetched beats one it merely found, and
+  /// a file found in a conventional folder beats an unnecessary download.
+  static List<String> searchDirs(AppPaths paths, ModelFamily family) => [
+        _dirFor(paths, family),
+        // Everything this install adopts, from ONE injected list, so the catalogue
+      // and the manifest cannot drift apart again.
+      ...paths.adoptedModelDirs,
+      // The voice used to be extracted from bundled assets into this folder, so
+      // an install that has already run has it here. Adopt it rather than asking
+      // a user with a working voice to download it again.
+      if (family == ModelFamily.tts) '${paths.modelsRoot}/supertonic',
+      ].where((d) => d.isNotEmpty).toList();
 
   /// Where a fetched artifact lands, per family.
   ///
@@ -66,14 +101,6 @@ class ResourceItem {
   /// app looks for". When the two disagreed the file would exist and be
   /// invisible, and the only symptom would be a row that still says "not
   /// downloaded".
-  /// Test seam for the filename join. Exposed because the regression this class
-  /// had — a download landing under a name nothing looks for — is invisible from
-  /// the UI: the bar fills, the hash verifies, and the row still says no.
-  @visibleForTesting
-  static String _pathForTest(
-          AppPaths paths, ModelArtifact a, ModelFamily family) =>
-      _pathFor(paths, a, family);
-
   static String _pathFor(AppPaths paths, ModelArtifact a, ModelFamily family) {
     switch (family) {
       case ModelFamily.tts:
@@ -86,6 +113,19 @@ class ResourceItem {
         return '${paths.llmDir}/gguf/${a.path.split('/').last}';
     }
   }
+
+  /// The artifacts of THIS item that still have to be fetched.
+  ///
+  /// Extracted from the fetch loop so the decision is a pure function and can be
+  /// tested. It was an `if (present) continue;` inside a private async loop,
+  /// which meant **nothing tested it** — deleting that line left all 54 tests
+  /// green, and a machine with every model already would have re-downloaded
+  /// 190 MB of dictation the first time someone opened setup. That was found by
+  /// mutation-testing my own claim rather than by any test failing.
+  List<ModelArtifact> remaining(AppPaths paths) => [
+        for (final a in localArtifacts(paths))
+          if (!present(paths, a, family)) a,
+      ];
 
   ModelDownloader downloaderFor(AppPaths paths) => ModelDownloader(
         destinationDir: Directory(_dirFor(paths, family)),
@@ -182,8 +222,17 @@ class ResourceManifest {
         ),
       ];
 
+  /// Size of every REQUIRED resource, present or not.
+  ///
+  /// This is a hardware figure — it is what the machine has to be able to hold —
+  /// and it is deliberately independent of what is already downloaded. For "how
+  /// much will be fetched", use [pendingBytes]. Conflating the two is how a
+  /// button ends up promising a 5 GB download on a machine that already has it.
   int get totalBytes =>
       items().where((i) => i.required).fold(0, (s, i) => s + i.bytes);
+
+  /// Bytes that will actually be transferred. Zero on a provisioned machine.
+  int get pendingBytes => pending.fold(0, (s, i) => s + i.bytes);
 
   List<ResourceItem> get pending =>
       items().where((i) => i.required && !i.isPresent(paths)).toList();

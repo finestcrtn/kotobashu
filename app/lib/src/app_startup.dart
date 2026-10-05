@@ -31,6 +31,12 @@ class _StartupState extends State<Startup> {
   AppPaths? _paths;
   Object? _error;
 
+  /// Bumped by Reset so the gate below re-evaluates immediately rather than at
+  /// the next launch. Without it, "Reset everything" cleared the chats and left
+  /// the user in the app with no way back to setup — which is the one thing they
+  /// would want after resetting.
+  final ValueNotifier<int> _epoch = ValueNotifier<int>(0);
+
   @override
   void initState() {
     super.initState();
@@ -84,7 +90,9 @@ class _StartupState extends State<Startup> {
       return const Scaffold(
           body: Center(child: CircularProgressIndicator()));
     }
-    return FutureBuilder<bool>(
+    return ValueListenableBuilder<int>(
+      valueListenable: _epoch,
+      builder: (context, _, __) => FutureBuilder<bool>(
       future: _onboarded(),
       builder: (context, snap) {
         if (!snap.hasData) {
@@ -124,7 +132,14 @@ class _StartupState extends State<Startup> {
           },
         );
       },
+      ),
     );
+  }
+
+  @override
+  void dispose() {
+    _epoch.dispose();
+    super.dispose();
   }
 }
 

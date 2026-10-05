@@ -14,6 +14,7 @@ import 'app_paths.dart';
 /// The real layout, with every directory created.
 Future<AppPaths> appPathsSystemDefault() async {
   final paths = AppPaths.fromProvider(
+    adoptedDirs: adoptedModelDirsFromEnvironment(),
     supportDir: (await getApplicationSupportDirectory()).path,
     // `getApplicationCacheDirectory()` is FOLDERID_LocalAppData on Windows —
     // mislabelled by the plugin, but exactly the non-roaming directory models
@@ -22,5 +23,6 @@ Future<AppPaths> appPathsSystemDefault() async {
     cacheDir: (await getTemporaryDirectory()).path,
   );
   await paths.ensureCreated();
+  paths.registerModelLocations();
   return paths;
 }

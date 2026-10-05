@@ -58,6 +58,23 @@ class ModelArtifact {
   /// knowing anything about Hugging Face.
   final String? urlOverride;
 
+  /// The same artifact, served from somewhere else.
+  ///
+  /// For a test that must prove "no request was made": point it at an
+  /// unroutable host, and any actual transfer fails loudly instead of quietly
+  /// re-downloading gigabytes on a machine that already has the file. Only the
+  /// base URL changes — the hash cannot be edited by accident.
+  ModelArtifact copyWithUrlOverride(String base) => ModelArtifact(
+        repo: repo,
+        commit: commit,
+        path: path,
+        sizeBytes: sizeBytes,
+        sha256: sha256,
+        licence: licence,
+        gated: gated,
+        urlOverride: base,
+      );
+
   String get url => urlOverride != null
       ? '$urlOverride/$path'
       : 'https://huggingface.co/$repo/resolve/$commit/$path';
