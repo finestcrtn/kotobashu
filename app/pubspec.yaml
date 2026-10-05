@@ -29,10 +29,15 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/models/supertonic/
-    # The five level descriptions injected into {level} in the master prompt.
-    # Read at boot, so editing it takes effect on the next launch without a
-    # rebuild.
+    # TTS weights are NOT bundled. 139 MB of ONNX that every install would
+    # carry and every user would rarely use — and the app then extracted a SECOND
+    # copy into its data directory on first launch, so the installer shipped
+    # 139 MB and the app wrote another 141 MB beside it. The seven files are
+    # fetched once from a pinned commit (`TtsModelCatalog`) and verified by
+    # SHA-256 before they are used. Supertonic upstream cannot supply them:
+    # two sub-models are int8-quantised locally and `voice.bin` has no upstream
+    # equivalent, which is why they are published at
+    # huggingface.co/finestcrtn/supertonic-3-int8.
     - assets/levels.json
     # Shipped language packs whose content is bundled FILES rather than Dart
     # consts. `ru-en` is the first: 16 KB of newly written prompts, kept in one

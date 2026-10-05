@@ -152,9 +152,22 @@ void main() {
 
   setUpAll(() {
     root = Directory.current.path;
-    ttsDir = '$root/assets/models/supertonic';
-    expect(Directory(ttsDir).existsSync(), isTrue,
-        reason: 'supertonic dir must exist');
+    // Where the Supertonic files are NOW. They used to be bundled under
+    // `assets/models/supertonic` and were extracted from there, so this test
+    // pointed at the bundle. It hard-failed with "supertonic dir must exist"
+    // the moment the weights were unbundled -- a live test that fails because it
+    // cannot find a model is a live test reporting the wrong thing, since every
+    // other test in this file skips when a model is absent.
+    final candidates = [
+      '${Platform.environment['HOME']}'
+          '/.local/share/com.kotoba.kotoba/models/tts',
+      '$root/assets/models/supertonic',
+    ];
+    ttsDir = candidates.firstWhere((d) => Directory(d).existsSync(),
+        orElse: () => candidates.last);
+    if (!Directory(ttsDir).existsSync()) {
+      markTestSkipped('supertonic models not present (run tts_pin_check.dart)');
+    }
   });
 
   test('whisper-cli transcribes English audio (multilingual V3 Turbo)', () async {

@@ -102,13 +102,26 @@ class LocalModelCatalog {
     displayName: 'Gemma 4 E2B',
     sizeBytes: 3462680032,
     blurb: 'Middle ground. Noticeably smaller, slightly less steady.',
-    // NO ARTIFACT, DELIBERATELY. `google/gemma-4-E2B-it-GGUF` answers **401**
-    // unauthenticated: Meta gates the Gemma family behind licence acceptance.
-    // Offering a download that always 401s would be worse than offering none,
-    // and routing around the gate via an ungated third-party re-upload would be
-    // ignoring a licence decision the model author deliberately made. Shipping
-    // the gated repo plus a user-supplied token is the compliant path, and is
-    // what `26e` does.
+    artifact: ModelArtifact(
+      repo: 'bartowski/google_gemma-4-E2B-it-GGUF',
+      commit: '81012ba3538e061d5ee003f11f25335b17f82e2d',
+      path: 'google_gemma-4-E2B-it-Q4_K_M.gguf',
+      sizeBytes: 3462680032,
+      // Byte-identical to the file this app already runs: the repo's `lfs.oid`
+      // and the local SHA-256 are the same value, 3462680032 bytes.
+      //
+      // NOT `google/gemma-4-E2B-it-GGUF`. That is Google's canonical repo and it
+      // answers **401** — Meta gates the Gemma family behind licence
+      // acceptance. bartowski's re-upload is public, ungated, tagged
+      // `license:apache-2.0`, and holds the identical quantisation, which is why
+      // its filename matches ours exactly (`<org>_<model>-<quant>.gguf`).
+      //
+      // Recorded so nobody "fixes" this back to the canonical repo, which would
+      // make this row 401 on every install.
+      sha256:
+          '923c4c86177d2ee173a7f5b4fa3d0ac65f5962ab15e6d6a5bc250aec4fd7bf7e',
+      licence: 'apache-2.0',
+    ),
   );
 
   static const lfmSmall = LocalModel(

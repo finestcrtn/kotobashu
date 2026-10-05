@@ -50,6 +50,7 @@ import '../../core/text/diff_words.dart';
 import '../../core/brain/warmup.dart';
 import '../../core/debug/debug_log.dart';
 import '../../core/storage/app_paths.dart';
+import '../../core/storage/app_paths_flutter.dart';
 import '../../core/llm/local_llm_service.dart';
 import '../../core/llm/local_model.dart';
 import '../../core/models/model_downloader.dart';
@@ -383,7 +384,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     // comes from `path_provider` — an async call. Everything that reads
     // `_storage` is downstream of this line.
     _storage = AppStorage(widget.storageRoot ?? await AppStorage.systemDefaultRoot());
-    _paths = widget.paths ?? await AppPaths.systemDefault();
+    _paths = widget.paths ?? await appPathsSystemDefault();
     // Where the downloader writes, and where `locate` must therefore look. Set
     // together, in one place, so a fetched model is always findable.
     LocalModelCatalog.additionalDirs = [_localModelsDir()];

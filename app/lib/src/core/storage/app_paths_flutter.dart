@@ -1,0 +1,26 @@
+import 'package:path_provider/path_provider.dart';
+
+import 'app_paths.dart';
+
+/// The one place `path_provider` is called.
+///
+/// Split from [AppPaths] deliberately. `AppPaths` answers "where", which is pure
+/// logic over a handful of platform rules and must stay testable without a
+/// plugin. The moment it imported `path_provider`, it transitively pulled in
+/// `dart:ui`, and **every `dart run tool/…` that touched it stopped working** —
+/// including the checks that verify model pins, which is exactly the code that
+/// most needs to run outside a test harness. That failure cost two round trips
+/// to diagnose and would have recurred for anything else written against it.
+/// The real layout, with every directory created.
+Future<AppPaths> appPathsSystemDefault() async {
+  final paths = AppPaths.fromProvider(
+    supportDir: (await getApplicationSupportDirectory()).path,
+    // `getApplicationCacheDirectory()` is FOLDERID_LocalAppData on Windows —
+    // mislabelled by the plugin, but exactly the non-roaming directory models
+    // belong in.
+    localAppData: (await getApplicationCacheDirectory()).path,
+    cacheDir: (await getTemporaryDirectory()).path,
+  );
+  await paths.ensureCreated();
+  return paths;
+}

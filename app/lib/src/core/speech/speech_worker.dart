@@ -333,8 +333,10 @@ double _speedOf(Map<dynamic, dynamic> msg) {
   return 1.0;
 }
 
-OfflineTts _buildTts(String modelDir) {
-  final dir = p.join(modelDir, 'supertonic');
+OfflineTts _buildTts(String dir) {
+  // [dir] IS the Supertonic directory, not a parent of it. It used to append
+  // 'supertonic' itself, which was only right while the files were extracted
+  // from bundled assets into a subdirectory.
   return OfflineTts(
     OfflineTtsConfig(
       model: OfflineTtsModelConfig(

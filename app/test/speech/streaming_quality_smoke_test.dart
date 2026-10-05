@@ -25,10 +25,21 @@ void main() {
       markTestSkipped('KOTOBA_TTS_LIVE != 1 (live TTS check skipped)');
       return;
     }
-    final cwd = Directory.current.path;
-    final modelsDir = '$cwd/assets/models';
-    if (!Directory('$modelsDir/supertonic').existsSync()) {
-      markTestSkipped('supertonic model not present');
+    // The weights are no longer bundled, so this cannot point at `assets/`.
+    // It uses whatever copy is already on the machine, which is the same
+    // "adopt what exists, download what is missing" rule the app follows.
+    final home = Platform.environment['HOME'] ?? '';
+    final candidates = [
+      '$home/.local/share/com.kotoba.kotoba/models/tts',
+      '${Directory.current.path}/assets/models/supertonic',
+    ];
+    final modelsDir = candidates.firstWhere(
+      (d) => Directory(d).existsSync(),
+      orElse: () => '',
+    );
+    if (modelsDir.isEmpty) {
+      markTestSkipped(
+          'supertonic models not present (run: dart run tool/tts_pin_check.dart)');
       return;
     }
 

@@ -12,6 +12,8 @@ import 'package:record/record.dart';
 
 import '../debug/debug_log.dart';
 import '../storage/app_paths.dart';
+import '../models/model_downloader.dart' show formatBytes;
+import '../models/tts_model_catalog.dart';
 import '../stt/language_pair.dart';
 import '../stt/stt_model_locator.dart';
 import '../stt/stt_service.dart';
@@ -64,6 +66,13 @@ class SpeechService {
   /// microphone button can explain itself instead of just being dead.
   String? _sttMissingReason;
   String? get sttUnavailableReason => _sttMissingReason;
+
+  /// Same idea for the voice: null when TTS loaded.
+  String? _ttsMissingReason;
+  String? get ttsUnavailableReason => _ttsMissingReason;
+
+  /// True once a voice is loaded and replies can be spoken.
+  bool get hasVoice => _worker != null;
 
   Future<AppPaths> _appPaths() async {
     final injected = _paths;
@@ -121,16 +130,6 @@ class SpeechService {
 
   /// STT engine — swappable. Default is Whisper subprocess.
   SttService? _stt;
-
-  static const _ttsAssets = {
-    'assets/models/supertonic/duration_predictor.int8.onnx',
-    'assets/models/supertonic/text_encoder.int8.onnx',
-    'assets/models/supertonic/vector_estimator.int8.onnx',
-    'assets/models/supertonic/vocoder.int8.onnx',
-    'assets/models/supertonic/tts.json',
-    'assets/models/supertonic/unicode_indexer.bin',
-    'assets/models/supertonic/voice.bin',
-  };
 
   /// Voice used for synthesis when a call site does not pass one explicitly.
   ///
@@ -236,17 +235,17 @@ class SpeechService {
   Future<bool> init() async {
     if (_initialized) return true;
     try {
-      final modelsDir = await _extractModels();
+      final ttsDir = await _resolveTtsDir();
+      if (ttsDir != null) {
+        // How many voices the bank we are about to load actually holds.
+        _voiceCount = voiceCountFromBank(p.join(ttsDir, 'voice.bin'));
+        _voiceId = clampVoiceId(_voiceId, _voiceCount);
+        DebugLog.log('TTS-VOICE', 'bank loaded: $_voiceCount voices, '
+            'current sid=$_voiceId');
 
-      // How many voices the bank we are about to load actually holds.
-      _voiceCount =
-          voiceCountFromBank(p.join(modelsDir.path, 'supertonic', 'voice.bin'));
-      _voiceId = clampVoiceId(_voiceId, _voiceCount);
-      DebugLog.log('TTS-VOICE', 'bank loaded: $_voiceCount voices, '
-          'current sid=$_voiceId');
-
-      _worker = SpeechWorker();
-      await _worker!.start(modelDir: modelsDir.path);
+        _worker = SpeechWorker();
+        await _worker!.start(modelDir: ttsDir);
+      }
 
       // STT engine — Whisper subprocess, artifacts resolved rather than hardcoded.
       //
@@ -308,27 +307,38 @@ class SpeechService {
     }
   }
 
-  Future<Directory> _extractModels() async {
+  /// Where the Supertonic files live, or null when they are not there yet.
+  ///
+  /// **This used to extract them from bundled assets.** That is why every install
+  /// was 313 MB and why the app carried a second 141 MB copy of the same models
+  /// in its data directory — the bundle shipped them *and* `rootBundle` wrote
+  /// them out again on first launch. Both are gone: the seven files are fetched
+  /// once from a pinned commit and verified by hash.
+  ///
+  /// A missing set is NOT fatal and is NOT silent: [ttsUnavailableReason] names
+  /// what is absent, so a user without a voice can be told why rather than
+  /// finding a mute app. Onboarding (`26e`) fetches the set; this only reports.
+  Future<String?> _resolveTtsDir() async {
     final override = _modelsDirOverride;
     if (override != null) {
-      return Directory(override);
+      // The live speech harness passes `assets/models` and the files sit in a
+      // `supertonic/` subdirectory. Preserved so that test is unchanged.
+      final sub = p.join(override, 'supertonic');
+      return Directory(sub).existsSync() ? sub : override;
     }
-    final supportDir = await getApplicationSupportDirectory();
-    final dest = Directory(p.join(supportDir.path, 'models'));
-    await dest.create(recursive: true);
-
-    for (final asset in _ttsAssets) {
-      final rel = asset.replaceFirst('assets/models/', '');
-      final target = File(p.join(dest.path, rel));
-      if (target.existsSync()) continue;
-
-      final data = await rootBundle.load(asset);
-      await target.parent.create(recursive: true);
-      await target.writeAsBytes(
-        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-      );
+    final paths = await _appPaths();
+    final dir = paths.ttsDir;
+    final missing = TtsModelCatalog.missing(paths);
+    if (missing.isNotEmpty) {
+      final reason =
+          'The voice models are not downloaded yet. Missing ${missing.length} of '
+          '${TtsModelCatalog.all.length} files '
+          '(${formatBytes(TtsModelCatalog.totalBytes)} total) in $dir';
+      _ttsMissingReason = reason;
+      DebugLog.log('TTS-LIFECYCLE', 'unavailable: $reason');
+      return null;
     }
-    return dest;
+    return dir;
   }
 
   bool get isRecording => _recording;

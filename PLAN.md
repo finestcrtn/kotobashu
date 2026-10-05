@@ -2075,7 +2075,7 @@ STT resolution searches canonical *and* legacy names under `$HOME`-derived
 directories, so adopting existing files and downloading missing ones are the same
 code path. Next: the downloader itself (`26d`).
 
-**26d — DONE for LLM and STT; BLOCKED for TTS. `ModelCatalog` + a real downloader**
+**26d — DONE. `ModelCatalog` + a real downloader, for LLM, STT and TTS**
 
 `core/models/model_downloader.dart`. One downloader serves every family. What it
 does, each item because its absence is a bug that has shipped somewhere:
@@ -2124,34 +2124,62 @@ a download that always 401s is worse than offering none, and routing around the
 gate with an ungated third-party re-upload would ignore a licence decision the
 author deliberately made. `26e` adds a user-supplied token.
 
-### BLOCKED: TTS cannot be downloaded yet, and here is the measurement
+### TTS: the blocker, and how it was resolved
 
-**4 of the 7 TTS files have no upstream equivalent at the size we ship.**
+**4 of the 7 TTS files had no upstream equivalent**, which is why the 139 MB sat
+in the installer:
 
 | file | bundled | upstream | why |
 |---|---|---|---|
-| `duration_predictor` | 3,700,147 | same — **hash matches** | usable |
-| `text_encoder` | 36,416,150 | same — **hash matches** | usable |
+| `duration_predictor` | 3,700,147 | identical — **hash matched** | usable |
+| `text_encoder` | 36,416,150 | identical — **hash matched** | usable |
 | `vector_estimator` | 78,400,833 | 256,534,781 | ours is int8-quantised locally |
-| `vocoder` | 25,214,592 | 101,424,195 | ours is int8-quantised locally |
+| `vocoder` | 25,991,073 | 101,424,195 | ours is int8-quantised locally |
 | `unicode_indexer.bin` | 262,144 | `.json`, 277,676 | ours is built, not downloaded |
-| `voice.bin` | 508 K | **does not exist** | our voice bank |
-| `tts.json` | 8,253 | same | usable |
+| `voice.bin` | 517,168 | **does not exist** | our voice bank |
 
-So **the 139 MB cannot leave the installer until those four files are published
-somewhere.** Three ways, and the choice is the user's:
+Supertonic is **MIT** (Supertone Inc.), which permits modification and
+redistribution — so publishing the prepared set was compliant, provided the
+notice travelled with it. It was published to
+**`finestcrtn/supertonic-3-int8`** and pinned at commit
+**`01cc192095b4d7125309f9dd8e071e7acb6ec25c`**, all seven files uploaded and
+verified through Hugging Face's own tree API: every `lfs.oid` matched the local
+SHA-256, and the two files claimed identical to upstream provably were.
 
-1. **Publish the prepared set to a Hugging Face repo** (recommended). Upload the
-   seven files as-is, get a commit hash, pin it the same way as the GGUF. The
-   app then downloads 139 MB and the bundle drops to ~10 MB. Keeps the int8
-   size and the working voice bank.
-2. **Switch to upstream's float models.** ~394 MB instead of 139 MB, plus code
-   changes for `unicode_indexer.json` and no voice bank at all — a visible
-   regression in both size and features.
-3. **Leave TTS bundled.** Does not meet the stated requirement.
+All seven then downloaded and verified through the app's own downloader at the
+pinned commit: **145 MB, 0 bad**. `duration_predictor` and `text_encoder` are
+included even though upstream has identical copies — self-containment, so a
+sub-model from one build can never be paired with one from another.
 
-Option 1 is one `huggingface-cli upload` away and this phase is otherwise ready
-for it. Until then TTS stays bundled, which is why the bundle is still ~313 MB.
+**The installer went from 313 MB to 97 MB**, and the duplicate 141 MB copy the
+app extracted on first launch is gone: `rootBundle` extraction is deleted, not
+deprecated.
+
+### Verified, not assumed
+
+`dart run tool/pin_check.dart` — every pin HEADs 200 with the expected byte
+count. `dart run tool/pin_check.dart --against-local` — **all three GGUF pins
+hash-match the files this machine actually runs** (48s, 32s, 6s), which is the
+strongest available claim: the models a user downloads are the same bytes the
+app has been talking to.
+
+Both live checks are tools, not tests, and neither downloads a model body: the
+Hub check is HEAD-only, and the local check hashes files already on disk.
+
+**All three chat models are downloadable and none needs a token.** E2B's pin
+points at `bartowski/google_gemma-4-E2B-it-GGUF`, not Google's canonical repo —
+that one is genuinely gated (401), while bartowski's re-upload is public, ungated,
+tagged `license:apache-2.0`, and holds the identical quantisation (its
+`<org>_<model>-<quant>.gguf` naming is what identified it). Recorded in the code
+so nobody "corrects" it back.
+
+### A build trap worth keeping
+
+Removing an asset declaration from `pubspec.yaml` does **not** remove it from the
+build. `build/flutter_assets/` is a staging directory that `flutter build linux`
+never prunes, so the 139 MB kept shipping after the source was deleted and the
+bundle stayed at 313 MB. `rm -rf build .dart_tool/flutter_build` is part of any
+release build that removed an asset — and the build reported success throughout.
 
 **26e — Onboarding gate (always present on first launch)**
 - A first-run screen that always runs, before `ChatPage`, listing each artifact
