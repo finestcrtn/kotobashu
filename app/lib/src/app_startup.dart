@@ -43,6 +43,10 @@ class _StartupState extends State<Startup> {
           AppStorage(widget.storageRoot ?? await AppStorage.systemDefaultRoot());
       await storage.init();
       final paths = await appPathsSystemDefault();
+      // BEFORE anything can look for a model, and notably before onboarding —
+      // onboarding is where models are downloaded, and a GGUF it fetched has to
+      // be findable the moment it lands.
+      paths.registerModelLocations();
       if (!mounted) return;
       setState(() {
         _storage = storage;
@@ -95,6 +99,18 @@ class _StartupState extends State<Startup> {
           selectedModelId: 'gemma-4-e4b',
           onComplete: (modelId, fetched) async {
             await _markOnboarded(modelId, fetched: fetched);
+            if (!mounted) return;
+            setState(() {});
+          },
+          onUseLocalFiles: () async {
+            // Developer escape hatch. This machine has a working engine,
+            // models and dictionaries, so there is nothing to fetch — and forcing
+            // a developer to download 5 GB to test a change is how a staging
+            // step gets skipped and a broken build gets tested instead.
+            //
+            // Removed before release: shipping it would let a real user walk
+            // past setup into an app that cannot start.
+            await _markOnboarded('local-files', fetched: false);
             if (!mounted) return;
             setState(() {});
           },

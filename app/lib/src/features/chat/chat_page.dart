@@ -125,6 +125,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   late AppStorage _storage;
   late AppPaths _paths;
   UserProfileFile _profile = UserProfileFile('');
+  /// Created in `initState` so it always exists — a provider switch or a dispose
+  /// can happen before boot finishes, and a `late` field read then throws.
   late final LocalLlmService _localLlm;
   late ProviderStore _providerStore;
 
@@ -286,6 +288,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// this is the "which", `LocalModelCatalog.locate` is the "where".
   String? _localModelId;
 
+  /// Where `llama-server` is looked for. Held as a field so `_boot` can update
+  /// the directory once the paths are known, without deferring construction.
+  final LlamaRuntimeLocator _llmRuntime = LlamaRuntimeLocator();
+
   /// Hugging Face token, for gated repositories. Empty by default, which is
   /// correct: two of the three chat models need no token at all, and a public
   /// download must not carry a credential.
@@ -338,7 +344,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _speech = SpeechService();
-    _localLlm = LocalLlmService();
+    _localLlm = LocalLlmService(runtime: _llmRuntime);
     _brain = Brain(
       client: LlmClient(online: true, streaming: false),
     );
@@ -385,9 +391,15 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     // `_storage` is downstream of this line.
     _storage = AppStorage(widget.storageRoot ?? await AppStorage.systemDefaultRoot());
     _paths = widget.paths ?? await appPathsSystemDefault();
-    // Where the downloader writes, and where `locate` must therefore look. Set
-    // together, in one place, so a fetched model is always findable.
-    LocalModelCatalog.additionalDirs = [_localModelsDir()];
+    // The runtime locator is what finds `llama-server`. It used to be absent
+    // entirely, which left the service with nothing to search but an
+    // environment variable the app never set -- so local AI reported "model
+    // failed to load" on the machine that had a working Vulkan build.
+    // Now that the paths are resolved, point the runtime at the app's own
+    // directory. Until this runs, the adopted build directories are still
+    // searched, so local AI works on a developer machine either way.
+    _llmRuntime.runtimeRoot = _paths.runtimeDir;
+    _paths.registerModelLocations();
     _providerStore = ProviderStore('${_storage.path}/config.json');
     await _readPairFromConfig();
     _initSpeech();

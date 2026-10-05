@@ -30,7 +30,7 @@ class TtsModelCatalog {
   /// Pinned, never `main`. A moved branch could replace `voice.bin` — the thing
   /// that decides what the app sounds like — under an unchanged URL, and the app
   /// would then serve a different voice under the name it verified.
-  static const String commit = '15f0b48f75fc00cbecee2d7a6bc4973f974c6067';
+  static const String commit = 'ac1c2df2e5567f2641e814de0439ca6477b1ab9f';
 
   /// Empty: the files live at the repository root, flat.
   ///

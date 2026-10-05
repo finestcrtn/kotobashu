@@ -1,5 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:path/path.dart' as p;
+
 import '../llm/local_model.dart';
 import '../storage/app_paths.dart';
 import 'model_downloader.dart';
@@ -63,6 +66,14 @@ class ResourceItem {
   /// app looks for". When the two disagreed the file would exist and be
   /// invisible, and the only symptom would be a row that still says "not
   /// downloaded".
+  /// Test seam for the filename join. Exposed because the regression this class
+  /// had — a download landing under a name nothing looks for — is invisible from
+  /// the UI: the bar fills, the hash verifies, and the row still says no.
+  @visibleForTesting
+  static String _pathForTest(
+          AppPaths paths, ModelArtifact a, ModelFamily family) =>
+      _pathFor(paths, a, family);
+
   static String _pathFor(AppPaths paths, ModelArtifact a, ModelFamily family) {
     switch (family) {
       case ModelFamily.tts:
@@ -79,6 +90,47 @@ class ResourceItem {
   ModelDownloader downloaderFor(AppPaths paths) => ModelDownloader(
         destinationDir: Directory(_dirFor(paths, family)),
       );
+
+  /// The artifacts **renamed to the names this app resolves**.
+  ///
+  /// **This method exists because of a bug that made onboarding unfinishable.**
+  /// `ModelDownloader` writes a file called `artifact.path`, and for STT that is
+  /// the upstream repository name — `ggml-silero-v6.2.0.bin`. But the resolver
+  /// looks for `silero_vad.onnx` first, because it knows several spellings. The
+  /// download therefore SUCCEEDED — 162 progress callbacks, correct size,
+  /// verified hash — and the screen still said "not downloaded", forever. Nothing
+  /// was broken and nothing was wrong; two components disagreed about a filename,
+  /// and the only symptom was a bar that finished and a screen that never did.
+  ///
+  /// Rather than paper over it with a copy-after-download, the artifact is
+  /// renamed at the boundary, so the thing that is written is by construction the
+  /// thing that is looked for.
+  List<ModelArtifact> localArtifacts(AppPaths paths) => [
+        for (final a in artifacts)
+          ModelArtifact(
+            repo: a.repo,
+            commit: a.commit,
+            path: _localName(paths, a, family),
+            sizeBytes: a.sizeBytes,
+            sha256: a.sha256,
+            licence: a.licence,
+            gated: a.gated,
+          ),
+      ];
+
+  /// The file name this app uses for [a] on disk.
+  ///
+  /// Takes [family] rather than reading the field, because `localArtifacts` is
+  /// static and cannot see an instance's members.
+  static String _localName(
+          AppPaths paths, ModelArtifact a, ModelFamily family) =>
+      switch (family) {
+        ModelFamily.stt =>
+          // `SttModelLocator` tries this name first; keep the two in step by
+          // asking it rather than restating it here.
+          p.basename(SttModelCatalog.localPath(paths, a)),
+        ModelFamily.llm || ModelFamily.tts => p.basename(a.path),
+      };
 
   static String _dirFor(AppPaths paths, ModelFamily f) => switch (f) {
         ModelFamily.llm => '${paths.llmDir}/gguf',

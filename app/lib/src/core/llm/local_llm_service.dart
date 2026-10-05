@@ -16,13 +16,45 @@ import '../debug/debug_log.dart';
 /// will download it. This only removes the hardcoded absolute path so the guard
 /// test passes and nothing can regress to it.
 class LlamaRuntimeLocator {
-  const LlamaRuntimeLocator({required this.runtimeRoot, this.devBinDir});
+  LlamaRuntimeLocator({this.runtimeRoot = '', this.devBinDir});
 
   /// `$AppPaths.modelsRoot/runtime`.
-  final String runtimeRoot;
+  ///
+  /// **Mutable and set after construction, on purpose.** The data root is
+  /// resolved asynchronously, so the app cannot build this locator in
+  /// `initState` with the final value. Deferring the whole service to `_boot`
+  /// was the first attempt and it threw `LateInitializationError` on
+  /// `_localLlm.stop()` — a user can switch provider, or the widget can be
+  /// disposed, before boot finishes. An empty string contributes one candidate
+  /// that does not exist, which costs nothing; the adopted directories are
+  /// searched either way.
+  String runtimeRoot;
 
   /// A local build tree, supplied by the dev environment. Null in the app.
   final String? devBinDir;
+
+  /// Conventional build directories, derived from `$HOME`.
+  ///
+  /// **This is what keeps the app working on a machine that built llama.cpp
+  /// itself.** The first version searched only `runtimeRoot` plus an explicitly
+  /// injected `devBinDir`, and the app injected neither — so replacing the
+  /// hardcoded constant with a locator silently removed the *only* thing that
+  /// found the engine. The result was "model failed to load" on the very machine
+  /// that had a working Vulkan build, with nothing in the message pointing at
+  /// the cause.
+  ///
+  /// Same rule the STT locator already follows: adopt what is already there,
+  /// download only what is absent.
+  static List<String> adoptedBinDirs() {
+    final home = Platform.environment['HOME'] ??
+        Platform.environment['USERPROFILE'];
+    if (home == null || home.isEmpty) return const [];
+    return [
+      p.join(home, '.local', 'share', 'kotoba-llama', 'llama.cpp', 'build',
+          'bin'),
+      p.join(home, 'llama.cpp', 'build', 'bin'),
+    ];
+  }
 
   String get _exeName =>
       Platform.isWindows ? 'llama-server.exe' : 'llama-server';
@@ -30,8 +62,11 @@ class LlamaRuntimeLocator {
   /// Ordered candidates: the app's own runtime directory first, then a
   /// development build tree if one was supplied.
   List<String> candidates() => [
+        // Downloaded runtime first — a binary the app deliberately fetched beats
+        // one it merely found lying around.
         p.join(runtimeRoot, _exeName),
         if (devBinDir != null) p.join(devBinDir!, _exeName),
+        for (final d in adoptedBinDirs()) p.join(d, _exeName),
       ];
 
   String? resolve() {

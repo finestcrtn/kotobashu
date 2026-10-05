@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../llm/local_model.dart';
+
 /// Every path the app writes to, in one place.
 ///
 /// This component exists because the app used to answer that question
@@ -114,6 +116,19 @@ class AppPaths {
       cacheRoot: cacheDir,
       linuxConfinement: confinement,
     );
+  }
+
+  /// Tell the model catalogue where downloads land.
+  ///
+  /// **Must run before anything looks for a model.** Without it the catalogue
+  /// searches only the conventional folder, so a GGUF the app itself downloaded
+  /// into `llm/gguf/` was invisible: the settings row still said "not
+  /// downloaded", and nothing explained why. Two components disagreed about one
+  /// directory — the same class of bug as the STT filename, and the reason this
+  /// is a method on `AppPaths` rather than something each caller does, so there
+  /// is one call site and it cannot be forgotten by one of them.
+  void registerModelLocations() {
+    LocalModelCatalog.additionalDirs = ['$llmDir/gguf'];
   }
 
   /// Creates every directory the app writes to.

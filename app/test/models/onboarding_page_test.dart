@@ -1,15 +1,19 @@
-// The onboarding screen is the first thing a new user sees and the last thing
-// anyone tests, so what is pinned here is the decisions it forces: the model
-// sizes are stated, the preflight is visible BEFORE the button is pressed, and
-// switching models changes what the button says it will download.
+// The onboarding flow is three screens with one question each. What is pinned
+// here is that separation, because the first version put a model list, three
+// resource rows, a disk/RAM preflight, an engine warning and two buttons on one
+// scrolling page — and with everything on one page nothing read as "the thing
+// you decide", so nothing did.
 //
-// It is a widget test because the failure mode is presentational: a screen that
-// computes the right answer and does not show it is still wrong.
+// Also pinned: the STT filename join. A download used to write
+// `ggml-silero-v6.2.0.bin` while the resolver looked for `silero_vad.onnx`, so
+// the download succeeded, verified, and the screen still said "not downloaded"
+// forever. That is the bug this file was written after.
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/llm/local_model.dart';
+import 'package:kotoba/src/core/models/resource_manifest.dart';
 import 'package:kotoba/src/core/models/stt_model_catalog.dart';
 import 'package:kotoba/src/core/models/tts_model_catalog.dart';
 import 'package:kotoba/src/core/storage/app_paths.dart';
@@ -21,6 +25,7 @@ void main() {
   late String chosen;
   late bool completed;
   late bool cloudUsed;
+  late bool localFilesUsed;
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('kotoba_onb');
@@ -32,6 +37,7 @@ void main() {
     chosen = '';
     completed = false;
     cloudUsed = false;
+    localFilesUsed = false;
   });
 
   tearDown(() {
@@ -44,118 +50,155 @@ void main() {
         home: OnboardingPage(
           paths: paths,
           selectedModelId: selected,
-          onComplete: (id, fetched) {
+          onComplete: (id, _) {
             chosen = id;
             completed = true;
           },
           onUseCloud: () => cloudUsed = true,
+          onUseLocalFiles: () => localFilesUsed = true,
         ),
       );
 
-  testWidgets('lists every model with its size', (tester) async {
-    await tester.pumpWidget(host());
-    for (final m in LocalModelCatalog.all) {
-      expect(find.text(m.displayName), findsOneWidget,
-          reason: '${m.id} must be offered');
-      expect(find.text(m.sizeLabel), findsWidgets,
-          reason: '${m.id} must state its size');
-    }
-    expect(find.text('5.23 GB'), findsOneWidget);
-    expect(find.text('731 MB'), findsOneWidget);
-  });
-
-  testWidgets('the preflight is visible before anything is downloaded',
-      (tester) async {
-    await tester.pumpWidget(host());
-    // The button states the cost up front. It sums ALL THREE families, so it is
-    // the chat model plus the voice plus dictation -- 5.23 + 0.15 + 0.19 GB.
-    await tester.scrollUntilVisible(find.textContaining('Download '), 300);
-    expect(find.textContaining('Download 5.57 GB'), findsOneWidget,
-        reason: 'the button must say what will be downloaded and how much');
-    // And the disk/RAM line is present, not computed later behind the click.
-    expect(find.textContaining('free on disk'), findsOneWidget);
-  });
-
-  testWidgets('switching models changes the stated download size',
-      (tester) async {
-    await tester.pumpWidget(host());
-    await tester.scrollUntilVisible(find.textContaining('Download '), 300);
-    expect(find.textContaining('Download 5.57 GB'), findsOneWidget);
-
-    await tester.tap(find.text('LFM2.5 1.2B'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('731 MB'), findsWidgets);
-    expect(find.textContaining('Download 5.57 GB'), findsNothing,
-        reason: 'the button must reflect the newly chosen model');
-    await tester.scrollUntilVisible(find.textContaining('Download '), 300);
-    expect(find.textContaining('Download 1.07 GB'), findsOneWidget);
-  });
-
-  testWidgets('the voice and dictation rows explain themselves',
-      (tester) async {
-    await tester.pumpWidget(host());
-    expect(find.text('Voice'), findsOneWidget);
-    expect(find.text('Speaks the replies aloud.'), findsOneWidget);
-    expect(find.text('Dictation'), findsOneWidget);
-    expect(find.text('Turns what you say into text.'), findsOneWidget);
-  });
-
-  testWidgets('the native-engine gap is stated rather than discovered later',
-      (tester) async {
-    await tester.pumpWidget(host());
-    // On a machine with no llama-server, the user must learn that HERE. Finding
-    // out at the first reply looks like a broken app. Scrolled to, because a
-    // ListView only builds what is visible.
-    await tester.scrollUntilVisible(
-        find.textContaining('not yet available for this platform'), 300);
-    expect(find.textContaining('not yet available for this platform'),
-        findsOneWidget);
-  });
-
-  testWidgets('offers a cloud path that is not a dead end', (tester) async {
-    await tester.pumpWidget(host());
-    const cloud = 'Skip for now and use a cloud provider';
-    // `scrollUntilVisible` stops the moment the widget EXISTS, which can leave
-    // it below the fold of a 600px test viewport — and `tap` then derives an
-    // offset outside the render tree. Keep scrolling until it is genuinely
-    // hittable.
-    for (var i = 0; i < 12; i++) {
-      if (tester.any(find.text(cloud)) &&
-          tester.getBottomLeft(find.text(cloud)).dy < 600) {
-        break;
-      }
-      await tester.drag(find.byType(ListView), const Offset(0, -220));
-      await tester.pumpAndSettle();
-    }
-    await tester.tap(find.text(cloud));
-    await tester.pumpAndSettle();
-    expect(cloudUsed, isTrue);
-  });
-
-  testWidgets('a fully-present install shows Start, not Download',
-      (tester) async {
-    // Everything already on disk: the button must stop asking for 5 GB.
+  void provision() {
     for (final a in TtsModelCatalog.all) {
-      final f = File('${paths.ttsDir}/${a.path}')
-        ..createSync(recursive: true);
-      f.openSync(mode: FileMode.write).truncateSync(a.sizeBytes);
+      _write(TtsModelCatalog.localPath(paths, a), a.sizeBytes);
     }
-    final gguf = File('${paths.llmDir}/gguf/${LocalModelCatalog.gemmaE4B.fileName}')
-      ..createSync(recursive: true);
+    for (final a in SttModelCatalog.all) {
+      _write(SttModelCatalog.localPath(paths, a), a.sizeBytes);
+    }
+    final gguf =
+        File('${paths.llmDir}/gguf/${LocalModelCatalog.gemmaE4B.fileName}')
+          ..createSync(recursive: true);
     gguf.openSync(mode: FileMode.write).truncateSync(
         LocalModelCatalog.gemmaE4B.sizeBytes);
-    // Dictation too. Leaving it out made the button correctly read
-    // "Download 190 MB and start", which is the point: every family counts.
-    for (final a in SttModelCatalog.all) {
-      final f = File(SttModelCatalog.localPath(paths, a))..createSync(recursive: true);
-      f.openSync(mode: FileMode.write).truncateSync(a.sizeBytes);
-    }
+  }
 
-    await tester.pumpWidget(host());
-    await tester.scrollUntilVisible(find.text('Start'), 300);
-    await tester.pumpAndSettle();
-    expect(find.text('Start'), findsOneWidget);
-    expect(find.textContaining('Download '), findsNothing);
+  group('screen 1: which model', () {
+    testWidgets('offers exactly the three models, with sizes', (tester) async {
+      await tester.pumpWidget(host());
+      expect(find.text('Which model?'), findsOneWidget);
+      for (final m in LocalModelCatalog.all) {
+        expect(find.text(m.displayName), findsOneWidget);
+        expect(find.text(m.sizeLabel), findsWidgets);
+      }
+      // No per-family detail here. The voice and dictation have no choices, so
+      // listing them on the decision screen is noise.
+      expect(find.text('Voice'), findsNothing);
+      expect(find.text('Dictation'), findsNothing);
+      // And no preflight prose yet.
+      expect(find.textContaining('free on disk'), findsNothing);
+    });
+
+    testWidgets('the recommendation is preselected', (tester) async {
+      await tester.pumpWidget(host(selected: 'gemma-4-e4b'));
+      final row = tester.widget<Card>(find
+          .ancestor(
+              of: find.text('Gemma 4 E4B'), matching: find.byType(Card))
+          .first);
+      expect(row.color, isNotNull);
+      // Tapping a different one moves the selection.
+      await tester.tap(find.text('LFM2.5 1.2B'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('1.07 GB'), findsWidgets);
+    });
+
+    testWidgets('offers cloud and the developer skip as real choices',
+        (tester) async {
+      await tester.pumpWidget(host());
+      await tester.tap(find.text('Use an online model instead'));
+      await tester.pumpAndSettle();
+      expect(cloudUsed, isTrue);
+
+      await tester.pumpWidget(host());
+      await tester.tap(find.text('Developer: use files already on this machine'));
+      await tester.pumpAndSettle();
+      expect(localFilesUsed, isTrue,
+          reason: 'a developer must be able to skip 5 GB of downloading');
+    });
   });
+
+  group('screen 2: get the files', () {
+    testWidgets('states the total and nothing else up front', (tester) async {
+      await tester.pumpWidget(host());
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('5.57 GB to download'), findsOneWidget);
+      expect(find.text('Download'), findsOneWidget);
+      // Still no per-family rows.
+      expect(find.text('Dictation'), findsNothing);
+      expect(find.textContaining('Speaks the replies aloud.'), findsNothing);
+    });
+
+    testWidgets('a fully-provisioned machine has nothing to download',
+        (tester) async {
+      provision();
+      await tester.pumpWidget(host());
+      await tester.tap(find.text('Next'));
+      await tester.pump();
+      // Nothing pending, so the middle screen is skipped entirely — an empty
+      // "0 B to download" page is worse than no page.
+      expect(find.text('Ready'), findsOneWidget);
+      expect(find.textContaining('to download'), findsNothing);
+    });
+  });
+
+  group('the filename join that broke onboarding', () {
+    test('localArtifacts write the name the resolver reads', () {
+      // The regression this file exists for.
+      final item = ResourceItem(
+        id: 'stt',
+        family: ModelFamily.stt,
+        label: 'Dictation',
+        why: '',
+        artifacts: SttModelCatalog.all,
+        bytes: SttModelCatalog.totalBytes,
+      );
+      final dl = item.downloaderFor(paths);
+      for (final a in item.localArtifacts(paths)) {
+        expect(ResourceItem.present(paths, a, ModelFamily.stt), isFalse);
+        // Write it exactly where the downloader would put it: the artifact's own
+        // `path` inside the destination directory.
+        final f = File('${dl.destinationDir.path}/${a.path}')
+          ..createSync(recursive: true);
+        f.openSync(mode: FileMode.write).truncateSync(a.sizeBytes);
+        expect(ResourceItem.present(paths, a, ModelFamily.stt), isTrue,
+            reason: 'a downloaded ${a.path} must satisfy its own check');
+      }
+      // Specifically: the repository spelling must NOT be what is looked for.
+      expect(
+        item.localArtifacts(paths).map((a) => a.path).toList(),
+        isNot(contains('ggml-silero-v6.2.0.bin')),
+      );
+      expect(item.localArtifacts(paths).map((a) => a.path),
+          contains('silero_vad.onnx'));
+    });
+
+    test('and for TTS and LLM the name is unchanged', () {
+      final tts = ResourceItem(
+        id: 'tts',
+        family: ModelFamily.tts,
+        label: 'Voice',
+        why: '',
+        artifacts: TtsModelCatalog.all,
+        bytes: TtsModelCatalog.totalBytes,
+      );
+      expect(tts.localArtifacts(paths).map((a) => a.path).toList(),
+          TtsModelCatalog.all.map((a) => a.path).toList());
+    });
+  });
+
+  testWidgets('a model already on the machine is marked', (tester) async {
+    provision();
+    await tester.pumpWidget(host());
+    expect(find.byIcon(Icons.offline_pin_outlined), findsWidgets,
+        reason: 'the user should see which choice needs no download');
+  });
+}
+
+void _write(String path, int bytes) {
+  final f = File(path)..createSync(recursive: true);
+  f.openSync(mode: FileMode.write).truncateSync(bytes);
 }
