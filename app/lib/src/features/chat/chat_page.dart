@@ -114,7 +114,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
 
   late final Brain _brain;
   late final SpeechService _speech;
-  late final AppStorage _storage;
+  late AppStorage _storage;
   UserProfileFile _profile = UserProfileFile('');
   late final LocalLlmService _localLlm;
   late ProviderStore _providerStore;
@@ -318,14 +318,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _speech = SpeechService();
-    _storage = AppStorage(widget.storageRoot ?? AppStorage.systemDefaultRoot());
     _localLlm = LocalLlmService();
-    _providerStore = ProviderStore('${_storage.path}/config.json');
     _brain = Brain(
       client: LlmClient(online: true, streaming: false),
     );
     _sessionId = 'main';
-    _sessionStore = SessionStore(_storage, _sessionId);
     // Roleplay controller, built HERE rather than at the end of the boot chain.
     // It used to be constructed in _initReferences, which left it `late final`
     // and uninitialised for the whole boot — so opening the Chats drawer and
@@ -363,6 +360,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
 
   /// Boot order that matters: config, then speech, then the rest.
   Future<void> _boot() async {
+    // Storage is resolved HERE, not in initState, because the data root now
+    // comes from `path_provider` — an async call. Everything that reads
+    // `_storage` is downstream of this line.
+    _storage = AppStorage(widget.storageRoot ?? await AppStorage.systemDefaultRoot());
+    _providerStore = ProviderStore('${_storage.path}/config.json');
     await _readPairFromConfig();
     _initSpeech();
     _initPersistence();

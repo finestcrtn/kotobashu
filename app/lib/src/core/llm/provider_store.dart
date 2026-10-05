@@ -16,41 +16,21 @@ class ProviderStore {
   /// The currently active provider (or null).
   LlmProvider? get activeProvider => _providers.where((p) => p.isActive).firstOrNull;
 
-  /// Default providers pre-configured on first launch (3 OpenRouter keys).
-  static List<LlmProvider> get _defaultProviders => [
-    LlmProvider(
-      id: 'openrouter_1',
-      name: 'OpenRouter #1',
-      baseUrl: 'https://openrouter.ai/api/v1',
-      apiKey: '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',
-      apiFormat: ApiFormat.chatCompletions,
-      models: ['poolside/laguna-s-2.1:free'],
-      activeModel: 'poolside/laguna-s-2.1:free',
-      isActive: true,
-    ),
-    LlmProvider(
-      id: 'openrouter_2',
-      name: 'OpenRouter #2',
-      baseUrl: 'https://openrouter.ai/api/v1',
-      apiKey: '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',
-      apiFormat: ApiFormat.chatCompletions,
-      models: ['poolside/laguna-s-2.1:free'],
-      activeModel: 'poolside/laguna-s-2.1:free',
-      isActive: false,
-    ),
-    LlmProvider(
-      id: 'openrouter_3',
-      name: 'OpenRouter #3',
-      baseUrl: 'https://openrouter.ai/api/v1',
-      apiKey: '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',
-      apiFormat: ApiFormat.chatCompletions,
-      models: ['poolside/laguna-s-2.1:free'],
-      activeModel: 'poolside/laguna-s-2.1:free',
-      isActive: false,
-    ),
-  ];
+  /// Seeded on first launch: **none**.
+  ///
+  /// This used to be three OpenRouter accounts with live keys baked into the
+  /// source. That is a release blocker, not a style problem: anyone who clones
+  /// the repository has the keys, and the first person to abuse one has them
+  /// revoked for everyone. `AGENTS.MD` already said no secrets in the repo, and
+  /// it was true of the tree and false of this file.
+  ///
+  /// Shipping zero providers is also the honest default. A user who wants cloud
+  /// AI pastes their own key; a user who does not is served perfectly well by
+  /// the local model, which is the point of this app. The alternative — seeding
+  /// a key we paid for — hands every downloader free access to it.
+  static List<LlmProvider> get _defaultProviders => const [];
 
-  /// Load providers from config.json. Seeds with default OpenRouter providers on first run.
+  /// Load providers from config.json. Seeds with none on first run.
   Future<void> load() async {
     try {
       final file = File(_configPath);
@@ -63,10 +43,10 @@ class ProviderStore {
       final list = raw['providers'] as List<dynamic>?;
       if (list != null && list.isNotEmpty) {
         _providers = list.map((e) => LlmProvider.fromJson(e as Map<String, dynamic>)).toList();
-      } else {
-        _providers = _defaultProviders;
-        await save();
       }
+      // An absent or empty `providers` key leaves the list empty on purpose. It
+      // used to re-seed the hardcoded keys here, which meant deleting them from
+      // the picker did nothing: they came straight back on the next launch.
     } catch (e) {
       DebugLog.log('PROVIDER-STORE', 'load error: $e');
       _providers = _defaultProviders;

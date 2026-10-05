@@ -11,7 +11,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
 import '../debug/debug_log.dart';
+import '../storage/app_paths.dart';
 import '../stt/language_pair.dart';
+import '../stt/stt_model_locator.dart';
 import '../stt/stt_service.dart';
 import '../stt/whisper_engine.dart';
 import '../text/wire_clean.dart';
@@ -49,7 +51,32 @@ class _OggSegment {
 }
 
 class SpeechService {
-  SpeechService({this._modelsDirOverride});
+  SpeechService({this._modelsDirOverride, this._sttLocator, this._paths});
+
+  /// Injected in tests and by the STT harness. When null, resolved from
+  /// [AppPaths] at init.
+  final SttModelLocator? _sttLocator;
+
+  /// Pre-resolved paths. Null in tests that never touch STT.
+  final AppPaths? _paths;
+
+  /// Why STT is unavailable, or null when it is. Read by the UI so a dead
+  /// microphone button can explain itself instead of just being dead.
+  String? _sttMissingReason;
+  String? get sttUnavailableReason => _sttMissingReason;
+
+  Future<AppPaths> _appPaths() async {
+    final injected = _paths;
+    if (injected != null) return injected;
+    return AppPaths.fromProvider(
+      supportDir: (await getApplicationSupportDirectory()).path,
+      // `getApplicationCacheDirectory()` is FOLDERID_LocalAppData on Windows —
+      // mislabelled by the plugin, but exactly the non-roaming directory models
+      // belong in.
+      localAppData: (await getApplicationCacheDirectory()).path,
+      cacheDir: (await getTemporaryDirectory()).path,
+    );
+  }
 
   /// When set (test/dev harness), models come from this directory instead of
   /// being extracted from the bundled assets via rootBundle — lets the service
@@ -221,17 +248,28 @@ class SpeechService {
       _worker = SpeechWorker();
       await _worker!.start(modelDir: modelsDir.path);
 
-      // STT engine — Whisper subprocess.
-      final whisperEngine = WhisperEngine(
-        binary: WhisperEngine.defaultBinary,
-        model: WhisperEngine.defaultModel,
-        vadBinary: WhisperEngine.defaultVadBinary,
-        sileroModel: WhisperEngine.defaultSileroModel,
-      );
-      _stt = SttService(
-          engine: whisperEngine,
-          languagePair: _pendingPair,
-          checks: _pendingChecks);
+      // STT engine — Whisper subprocess, artifacts resolved rather than hardcoded.
+      //
+      // A missing artifact is NOT fatal. Speech output is the app's main
+      // channel, but the app must still open, and the user must be able to see
+      // WHY speech is unavailable rather than find a dead button. The reason is
+      // recorded and surfaced by the caller.
+      final sttLoc = _sttLocator ?? SttModelLocator.forApp(await _appPaths());
+      final stt = sttLoc.resolve();
+      if (stt == null) {
+        DebugLog.log('STT-LIFECYCLE', 'unavailable: ${sttLoc.explain()}');
+        _sttMissingReason = sttLoc.explain();
+      } else {
+        _stt = SttService(
+            engine: WhisperEngine(
+              binary: stt.whisperBin,
+              model: stt.whisperModel,
+              vadBinary: stt.vadBin,
+              sileroModel: stt.sileroModel,
+            ),
+            languagePair: _pendingPair,
+            checks: _pendingChecks);
+      }
 
       _player = AudioPlayer();
       _durSub = _player!.onDurationChanged.listen((d) {

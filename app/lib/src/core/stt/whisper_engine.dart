@@ -27,15 +27,15 @@ class WhisperEngine implements SttEngine {
   final int silenceMinMs;
   final int threads;
 
-  // Dev defaults.
-  static const defaultBinary =
-      '/home/finestcrtn/.local/share/kotoba-llama/whisper.cpp/build/bin/whisper-cli';
-  static const defaultVadBinary =
-      '/home/finestcrtn/.local/share/kotoba-llama/whisper.cpp/build/bin/whisper-vad-speech-segments';
-  static const defaultSileroModel =
-      '/home/finestcrtn/.local/share/kotoba-models/ggml-silero-v6.2.0.bin';
-  static const defaultModel =
-      '/home/finestcrtn/.local/share/kotoba-models/ggml-small-q5_1.bin';
+  // Development overrides. These are paths on the machine that built the app
+  // and were hardcoded, which is the single reason STT could not run anywhere
+  // else. Production resolution is Phase 26g: `SttModelLocator` finds the
+  // downloaded artifacts, and these remain only so the dev loop and the STT
+  // harness can point at a build without a rebuild.
+  static const String? envBinary = String.fromEnvironment('KOTOBA_WHISPER_BIN');
+  static const String? envModel = String.fromEnvironment('KOTOBA_WHISPER_MODEL');
+  static const String? envVad = String.fromEnvironment('KOTOBA_WHISPER_VAD');
+  static const String? envSilero = String.fromEnvironment('KOTOBA_WHISPER_SILERO');
 
   @override
   bool get isLoaded => true; // Subprocess per call — no persistent state.

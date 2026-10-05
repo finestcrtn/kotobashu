@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
-import '../debug/debug_log.dart';
+import 'package:path_provider/path_provider.dart';
 
-/// Fixed on-disk layout under the app data dir
-/// (`$XDG_DATA_HOME/com.kotoba.kotoba/` on Linux):
+import '../debug/debug_log.dart';
+import 'app_paths.dart';
+
+/// Fixed on-disk layout under [AppPaths.dataRoot]:
 ///
 ///   config.json               non-memory settings (survives user flush)
 ///   references/master.md      editable master prompt (reset-safe)
@@ -18,17 +20,20 @@ import '../debug/debug_log.dart';
 class AppStorage {
   AppStorage(this.root);
 
-  /// Root directory (injected for tests; the app uses the XDG data dir).
+  /// Root directory (injected for tests; the app resolves it from `path_provider`).
   final String root;
 
-  /// `$XDG_DATA_HOME/com.kotoba.kotoba` (Linux), falling back to
-  /// `~/.local/share/com.kotoba.kotoba`.
-  static String systemDefaultRoot() {
-    final xdg = Platform.environment['XDG_DATA_HOME'];
-    final base = (xdg != null && xdg.isNotEmpty)
-        ? xdg
-        : '${Platform.environment['HOME'] ?? '.'}/.local/share';
-    return '$base/com.kotoba.kotoba';
+  /// The app's data root, from `path_provider`.
+  ///
+  /// **This used to build the path by hand** from `XDG_DATA_HOME`/`HOME`, which
+  /// is correct on exactly one operating system. On Windows it produced
+  /// `C:/.local/share/com.kotoba.kotoba`. Every other place in the app already
+  /// asked `path_provider` correctly, so this was the last hand-rolled answer
+  /// and the reason two thirds of the app agreed on a data directory and one
+  /// third did not.
+  static Future<String> systemDefaultRoot() async {
+    final dir = await getApplicationSupportDirectory();
+    return dir.path;
   }
 
   late final Directory _base = Directory(root);

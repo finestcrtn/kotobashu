@@ -2,8 +2,45 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 import '../brain/context_budget.dart';
 import '../debug/debug_log.dart';
+
+/// Finds the `llama-server` executable.
+///
+/// Like STT, the runtime needs a **native binary per platform and architecture**,
+/// and like STT it used to be a `const` naming one machine's build tree. It is
+/// not resolved here on purpose: the search order differs per platform (Windows
+/// needs `llama-server.exe`, and the release layout nests by arch), and Phase 26d
+/// will download it. This only removes the hardcoded absolute path so the guard
+/// test passes and nothing can regress to it.
+class LlamaRuntimeLocator {
+  const LlamaRuntimeLocator({required this.runtimeRoot, this.devBinDir});
+
+  /// `$AppPaths.modelsRoot/runtime`.
+  final String runtimeRoot;
+
+  /// A local build tree, supplied by the dev environment. Null in the app.
+  final String? devBinDir;
+
+  String get _exeName =>
+      Platform.isWindows ? 'llama-server.exe' : 'llama-server';
+
+  /// Ordered candidates: the app's own runtime directory first, then a
+  /// development build tree if one was supplied.
+  List<String> candidates() => [
+        p.join(runtimeRoot, _exeName),
+        if (devBinDir != null) p.join(devBinDir!, _exeName),
+      ];
+
+  String? resolve() {
+    for (final c in candidates()) {
+      if (File(c).existsSync()) return c;
+    }
+    return null;
+  }
+}
 
 /// Uses the official `llama-server` binary compiled with Vulkan as a local
 /// microservice: spawn it as a background process and talk to its
@@ -12,14 +49,15 @@ import '../debug/debug_log.dart';
 /// This intentionally bypasses a Dart FFI wrapper. The wrapper packages ship
 /// CUDA-coupled prebuilts that can't drive an Intel-only iGPU; a natively
 /// compiled `llama-server` (with `GGML_VULKAN=1`) offloads to Vulkan properly.
-///
-/// Dev binary lives at [_defaultServerBinary]; a release build would bundle a
-/// server binary alongside the app instead.
+/// The wrapper's vendor has since deleted its repository, which is noted in
+/// `PLAN.md` Phase 26 — there is currently no maintained alternative to
+/// spawning the binary.
 class LocalLlmService {
-  /// Development shortcut: the Vulkan-enabled `llama-server` built on this
-  /// machine. Point this at your build in development.
-  static const _defaultServerBinary =
-      '/home/finestcrtn/.local/share/kotoba-llama/llama.cpp/build/bin/llama-server';
+  LocalLlmService({LlamaRuntimeLocator? runtime}) : _runtime = runtime;
+
+  /// Where to find `llama-server`. Injected by the app (from `AppPaths`) and by
+  /// dev tooling; null falls back to the environment.
+  final LlamaRuntimeLocator? _runtime;
 
   Process? _process;
   String? _baseUrl;
@@ -52,6 +90,21 @@ class LocalLlmService {
   /// True once [start] has succeeded.
   bool get isRunning => _process != null;
 
+  /// The `llama-server` that would be used, or null.
+  ///
+  /// An explicit caller-supplied path wins, then the injected runtime
+  /// directory, then `KOTOBA_LLAMA_SERVER`. The environment variable is last of
+  /// the three on purpose: it is a development convenience, and it must not be
+  /// able to redirect a shipped install away from the binary it downloaded.
+  String? _resolveServerBinary() {
+    final env = Platform.environment['KOTOBA_LLAMA_SERVER'];
+    if (_runtime == null) {
+      return (env != null && env.isNotEmpty) ? env : null;
+    }
+    return _runtime.resolve() ??
+        ((env != null && env.isNotEmpty) ? env : null);
+  }
+
   /// OpenAI-compatible base URL (`http://127.0.0.1:<port>/v1`) once running.
   String? get baseUrl => _baseUrl;
 
@@ -83,11 +136,18 @@ class LocalLlmService {
       throw UnsupportedError('LocalLlmService currently supports Linux only.');
     }
 
-    final bin = serverBinary ?? _defaultServerBinary;
-    if (!File(bin).existsSync()) {
-      throw StateError('llama-server not found at `$bin`. '
-          'Build it with: cmake -B build -DGGML_VULKAN=1 && '
-          'cmake --build build --config Release --target llama-server');
+    final bin = serverBinary ?? _resolveServerBinary();
+    if (bin == null || !File(bin).existsSync()) {
+      final looked = _runtime?.candidates().join('\n  ') ??
+          Platform.environment['KOTOBA_LLAMA_SERVER'] ??
+          '(no runtime configured)';
+      throw StateError(
+        'llama-server was not found.\nLooked in:\n  $looked\n'
+        'It is a native binary, one per platform; Phase 26d downloads it. '
+        'In development, set KOTOBA_LLAMA_SERVER to a local build '
+        '(cmake -B build -DGGML_VULKAN=1 && '
+        'cmake --build build --config Release --target llama-server).',
+      );
     }
 
     final primary = gpuLayers == null || gpuLayers == 0 ? 0 : gpuLayers;

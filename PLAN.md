@@ -1751,7 +1751,34 @@ worth exactly nothing.
 
 ---
 
-### Phase 26 — Cross-platform: installable and correct on five platforms
+### Phase 26 — Cross-platform: installable and correct on three desktop platforms
+
+**SCOPE NARROWED 2026-10-05, by the user: THREE platforms, not five.**
+Linux, Windows, macOS. **No Android or iOS.** Everything below that concerns a
+mobile platform, a mobile store limit, or a mobile toolchain is out of scope and
+should be deleted rather than left to rot. Concretely, this drops: Play Asset
+Delivery and the AAB, the 500 MB base-module cap, Background Assets and the
+deprecated On-Demand Resources, `sqlite3_flutter_libs`, `getExternalFilesDir`
+and the "deleted on uninstall" problem, iOS backup exclusion, and the
+`SherpaSttEngine` mobile leg.
+
+**What that makes easier, concretely:** a downloaded 4.87 GiB model is unremarkable
+on a desktop and impossible on a phone, so the recommended default no longer has
+to be the small one. `AppImage`/`zip`/`dmg` are unsigned-friendly side-load
+artifacts. The whole `PlatformCapabilities` registry shrinks to "Linux/Windows/
+macOS, all three capable".
+
+**And the headline requirement, stated once: a small installer that downloads
+every model from the internet — LLM, STT and TTS.** No weights ship in the
+bundle. That is already true of the LLM by accident; the work is making it true
+on purpose for STT and TTS too, and making the downloader's absence obvious
+rather than fatal.
+
+**What the mobile research is still good for:** everything about desktop
+packaging, confinement, notarization, SmartScreen, CI, `path_provider`'s Windows
+behaviour, and the llama.cpp binding situation. Those sections were never
+mobile-specific and are retained.
+
 
 Written after a full audit of the tree (every claim below is either a file:line
 you can open or a live HTTP response I captured). No new features until this
@@ -2005,7 +2032,7 @@ is never silently ignored. No download yet — deliberately, because every later
 stage's design depends on selection existing first, and this stage is provable
 against files already on this machine.
 
-**26b — Stop the bleeding (no new behaviour, blocks everything else)**
+**26b — DONE. Stop the bleeding.**
 - Delete the three OpenRouter keys from `provider_store.dart`. Seed zero
   providers; the user adds their own key in settings. The app must work with no
   provider configured and say so, rather than shipping someone else's key.
@@ -2021,12 +2048,32 @@ against files already on this machine.
   fixed it" and "it stays fixed".
 - Reap abandoned `.part`/`.tmp` files on startup (older than the current attempt).
 
-**26c — `AppPaths`, the one path component**
+**SHIPPED 2026-10-05.** All five done: the three OpenRouter keys are deleted
+(including the re-seed in `load()` that resurrected them — `libapp.so` now has 0
+occurrences of `sk-or-v1-`); `_devModelPath` and the four `whisper_engine.dart`
+constants are gone; and `test/storage/no_machine_paths_test.dart` fails if
+`/home/…`, `/Users/…`, `C:\`, `.local/share` or `sk-…` reappears anywhere in
+`lib/`. Its first run found three real problems including a hole in its own key
+regex. storage 19 (5 new).
+
+**26c — DONE. `AppPaths`, the one path component**
 - One component owning: data root, models root, dictionaries root, cache root,
   references root. `path_provider` underneath, plus the Flatpak/Snap detection
   and the Windows `%LOCALAPPDATA%` override for multi-GB files.
 - `AppStorage.systemDefaultRoot()` delegates to it and the XDG code is deleted.
 - Tests per platform by injection, not by running on that platform.
+
+**SHIPPED 2026-10-05.** `core/storage/app_paths.dart` + `core/stt/stt_model_locator.dart`
++ `LlamaRuntimeLocator` inside `local_llm_service.dart`. Windows models to
+`%LOCALAPPDATA%`; Flatpak/Snap detected and their writable roots used;
+`AppStorage.systemDefaultRoot()` now async from `path_provider`, which moved
+`_storage` from `initState` into `_boot`. `LinuxConfinement.writableRoot` takes
+the environment as an argument rather than storing it — a mutable field on an
+enum is a singleton, so it would have leaked the first machine's ids into every
+later call, which is the kind of bug that only shows on someone else's computer.
+STT resolution searches canonical *and* legacy names under `$HOME`-derived
+directories, so adopting existing files and downloading missing ones are the same
+code path. Next: the downloader itself (`26d`).
 
 **26d — `ModelCatalog` + a real downloader**
 - Const map: `{repo, commit, path, sizeBytes, sha256, licence, role,
@@ -2058,7 +2105,9 @@ against files already on this machine.
   `tool/chat_cli.dart` roleplay script and pick the smallest that does not
   regress the prompts. **This decision needs the user and a real measurement.**
 
-**26f — Platform capability registry**
+**26f — Platform capability registry** (desktop-only: all three platforms are
+capable, so this shrinks to "is this model downloaded?" rather than "is this
+platform supported?")
 - Each platform declares what it can do: `localLlm`, `localStt`, `localTts`,
   `dictionaries`, `recordAudio`.
 - The UI **offers only what the platform can do**, instead of
@@ -2067,7 +2116,7 @@ against files already on this machine.
 - This is also what makes the five platforms honest: Windows gets cloud LLM +
   sherpa STT + TTS; Linux gets everything.
 
-**26g — STT on the platforms without whisper.cpp**
+**26g — STT: sherpa-onnx everywhere, whisper.cpp retired**
 - `SherpaSttEngine implements SttEngine` using `sherpa_onnx`, which already
   resolves all five platforms. Models from the sherpa-onnx GitHub Releases
   `asr-models` tag, added to the same `ModelCatalog`.
@@ -2076,7 +2125,7 @@ against files already on this machine.
   the interface.
 - Fix `whisper_flutter_new`'s mirror lesson: give the downloader a mirror.
 
-**26h — CI for all five platforms**
+**26h — CI for the three desktop platforms**
 - `subosito/flutter-action@v2` (SHA-pinned), one reusable workflow per artifact
   so a platform cannot silently stop building — LocalSend's dispatcher calls 11
   of them.
