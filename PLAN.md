@@ -2075,16 +2075,83 @@ STT resolution searches canonical *and* legacy names under `$HOME`-derived
 directories, so adopting existing files and downloading missing ones are the same
 code path. Next: the downloader itself (`26d`).
 
-**26d — `ModelCatalog` + a real downloader**
-- Const map: `{repo, commit, path, sizeBytes, sha256, licence, role,
-  required, ramRequired}` — one entry per artifact.
-- The downloader from §26.2: commit-pinned URL, `.part` + `Range` + **mandatory
-  206 check**, SHA256 before rename, atomic rename, mirror rotation, 3 retries
-  at 2s/4s with a 30s stall timeout, 429-aware sleep from the `RateLimit` header,
-  progress with **bytes + speed + ETA** (`flutter_whisper` is the only precedent
-  that computes ETA; copy that).
-- Pause/resume persisted across process death — only *paused* jobs, as Jan does.
-- Replaces `llm_model_manager.dart`, which becomes a thin caller.
+**26d — DONE for LLM and STT; BLOCKED for TTS. `ModelCatalog` + a real downloader**
+
+`core/models/model_downloader.dart`. One downloader serves every family. What it
+does, each item because its absence is a bug that has shipped somewhere:
+
+- **Pins a commit, never a branch.** `resolve/main` is a moving target; a moved
+  branch can replace a 5 GB file under an unchanged URL and the app would serve
+  different weights under the name it verified. llama.cpp freezes `main` to a
+  commit and downloads from it forever; we decide the pin at build time.
+- **`.part` whose length is the resume offset**, so a retry continues.
+- **Requires HTTP 206 when a `Range` is sent.** A **200** means the server
+  ignored the range, and appending anyway produces a file of exactly the right
+  length that is entirely wrong — which passes a size check. **This is now
+  handled inside the attempt, not by throwing**: the first version threw, which
+  consumed one of the user's retries for something that is not a failure, and a
+  test caught it making a resumable download fail outright the moment a CDN
+  answered 200.
+- **SHA-256 verified BEFORE the rename.** The rename is what makes a file
+  visible, so it is what makes "exists and non-empty" mean "complete".
+- **401 / 403 / 429 stay distinct** — token, licence, wait. Jan models exactly
+  these three; collapsing them into "download failed" is what makes a model
+  manager feel broken rather than fixable.
+- **Honours `RateLimit: t=`** rather than guessing a backoff.
+- **No credential on an ungated download**, so a redirect to a CDN cannot leak
+  one.
+- **Rotates to `hf-mirror.com`** on failure — a real, documented need.
+- **Reaps abandoned `.part` files.** The old code left a 1.3 MB orphan that sat
+  here for two months with nothing to reap it.
+- **Progress carries bytes, speed and ETA** (`flutter_whisper` is the only
+  surveyed precedent that computes ETA).
+
+**Pinned sources, verified against real HTTP, not assumed:**
+
+| model | repo | sha256 |
+|---|---|---|
+| `gemma-4-e4b` | `QUASAR-QAT/gemma-4-E4B-it-QUASAR-Q4_0-GGUF@9498205` | matches the repo's own `SHA256SUMS` **and** `lfs.oid` **and** the file on this machine — three sources, one value |
+| `lfm2.5-1.2b` | `LiquidAI/LFM2.5-1.2B-Instruct-GGUF@8ed28802` | matches `lfs.oid` and the local file |
+| `gemma-4-e2b` | **none — gated** | see below |
+
+Live: both URLs HEAD 200 with `Accept-Ranges: bytes`; a seeded 400 kB partial
+resumed and completed at **730,895,168 bytes exact with the hash verified**, and
+all **424** progress reports were flagged as resumed.
+
+**`gemma-4-e2b` deliberately has NO source.** `google/gemma-4-E2B-it-GGUF`
+answers **401**: Meta gates the Gemma family behind licence acceptance. Offering
+a download that always 401s is worse than offering none, and routing around the
+gate with an ungated third-party re-upload would ignore a licence decision the
+author deliberately made. `26e` adds a user-supplied token.
+
+### BLOCKED: TTS cannot be downloaded yet, and here is the measurement
+
+**4 of the 7 TTS files have no upstream equivalent at the size we ship.**
+
+| file | bundled | upstream | why |
+|---|---|---|---|
+| `duration_predictor` | 3,700,147 | same — **hash matches** | usable |
+| `text_encoder` | 36,416,150 | same — **hash matches** | usable |
+| `vector_estimator` | 78,400,833 | 256,534,781 | ours is int8-quantised locally |
+| `vocoder` | 25,214,592 | 101,424,195 | ours is int8-quantised locally |
+| `unicode_indexer.bin` | 262,144 | `.json`, 277,676 | ours is built, not downloaded |
+| `voice.bin` | 508 K | **does not exist** | our voice bank |
+| `tts.json` | 8,253 | same | usable |
+
+So **the 139 MB cannot leave the installer until those four files are published
+somewhere.** Three ways, and the choice is the user's:
+
+1. **Publish the prepared set to a Hugging Face repo** (recommended). Upload the
+   seven files as-is, get a commit hash, pin it the same way as the GGUF. The
+   app then downloads 139 MB and the bundle drops to ~10 MB. Keeps the int8
+   size and the working voice bank.
+2. **Switch to upstream's float models.** ~394 MB instead of 139 MB, plus code
+   changes for `unicode_indexer.json` and no voice bank at all — a visible
+   regression in both size and features.
+3. **Leave TTS bundled.** Does not meet the stated requirement.
+
+Option 1 is one `huggingface-cli upload` away and this phase is otherwise ready
+for it. Until then TTS stays bundled, which is why the bundle is still ~313 MB.
 
 **26e — Onboarding gate (always present on first launch)**
 - A first-run screen that always runs, before `ChatPage`, listing each artifact

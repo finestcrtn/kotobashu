@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/llm/local_model.dart';
+import '../../core/models/model_downloader.dart';
 import 'app_toast.dart';
 
 /// Settings page for choosing which local GGUF runs.
@@ -19,7 +20,19 @@ class LocalModelSettingsPage extends StatefulWidget {
     super.key,
     required this.selected,
     required this.onSelect,
+    this.downloader,
+    this.hfToken,
   });
+
+  /// When supplied, a model with no file on disk gets a download button.
+  ///
+  /// Optional so the page is still useful with nothing to download into — the
+  /// selection mechanism does not depend on the network, which is why the two
+  /// are separate arguments rather than one.
+  final ModelDownloader? downloader;
+
+  /// Sent only for a gated artifact. See [ModelArtifact.gated].
+  final String? hfToken;
 
   /// Currently active model id.
   final String selected;
@@ -43,6 +56,17 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
   /// a switch that is still in progress.
   late String _selected = widget.selected;
   String? _busy;
+
+  /// Live download state per model id, so two downloads can run at once and the
+  /// list still rebuilds.
+  final Map<String, DownloadProgress> _progress = {};
+  final Map<String, String> _failures = {};
+  /// Live cancellation tokens, so Cancel actually cancels.
+  ///
+  /// The first version kept a `Set<String>` of "models being cancelled", which
+  /// cancelled nothing at all — the download carried on to 5 GB and the button
+  /// did nothing visible. The token has to be the thing stored.
+  final Map<String, CancellationToken> _cancels = {};
 
   @override
   void initState() {
@@ -85,11 +109,19 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
     );
   }
 
+  bool get _canDownload => widget.downloader != null;
+
   Widget _card(BuildContext context, LocalModel m, ColorScheme cs) {
-    final path = _paths[m.id];
+    // Re-read presence on each build: after a download the row must flip from
+    // "not downloaded" to selectable without the user leaving the page.
+    final path = _paths[m.id] ?? LocalModelCatalog.locate(m);
     final available = path != null;
     final isSelected = m.id == _selected;
     final busy = _busy == m.id;
+    final prog = _progress[m.id];
+    final failure = _failures[m.id];
+    final artifact = m.artifact;
+    final downloading = prog != null;
 
     return Card(
       margin: EdgeInsets.zero,
@@ -169,24 +201,9 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
                           .bodyMedium
                           ?.copyWith(color: cs.onSurfaceVariant),
                     ),
-                    if (!available) ...[
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: cs.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          'Not downloaded — ${m.fileName}',
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(color: cs.onSurfaceVariant),
-                        ),
-                      ),
-                    ],
+                    if (!available || downloading || failure != null)
+                      ..._availability(context, m, cs, available, artifact,
+                          downloading, prog, failure),
                   ],
                 ),
               ),
@@ -195,6 +212,170 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
         ),
       ),
     );
+  }
+
+  /// The strip under a model that cannot be used yet: a download button, a live
+  /// progress bar, or the reason it could not be fetched.
+  List<Widget> _availability(
+    BuildContext context,
+    LocalModel m,
+    ColorScheme cs,
+    bool available,
+    ModelArtifact? artifact,
+    bool downloading,
+    DownloadProgress? prog,
+    String? failure,
+  ) {
+    if (downloading) {
+      final pct = (prog!.fraction * 100).clamp(0.0, 100.0);
+      final mbps = prog.bytesPerSecond / 1000000;
+      return [
+        const SizedBox(height: 10),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(
+            value: prog.total > 0 ? prog.fraction : null,
+            minHeight: 6,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${pct.toStringAsFixed(0)}%  ·  '
+                '${_humanBytes(prog.received)} of ${_humanBytes(prog.total)}  ·  '
+                '${mbps.toStringAsFixed(1)} MB/s'
+                '${prog.eta != null ? '  ·  ${_humanDuration(prog.eta!)} left' : ''}'
+                '${prog.resumed ? '  ·  resumed' : ''}',
+                style: Theme.of(context)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ),
+            TextButton(
+              onPressed: () => _cancel(m),
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
+      ];
+    }
+
+    if (available) return const [];
+
+    return [
+      const SizedBox(height: 10),
+      if (failure != null)
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          margin: const EdgeInsets.only(bottom: 8),
+          decoration: BoxDecoration(
+            color: cs.errorContainer.withValues(alpha: 0.35),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            failure,
+            style: Theme.of(context)
+                .textTheme
+                .bodySmall
+                ?.copyWith(color: cs.onErrorContainer),
+          ),
+        ),
+      if (artifact == null)
+        Text(
+          'Not downloaded. There is no verified download source for this model'
+          '\n(${m.fileName}). Put the file in the models folder, or pick a '
+          'different model.',
+          style:
+              Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.outline),
+        )
+      else if (_canDownload)
+        Row(
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: () => _download(m, artifact),
+              icon: const Icon(Icons.download_rounded, size: 18),
+              label: Text('Download ${m.sizeLabel}'),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                artifact.gated
+                    ? 'Requires a Hugging Face token and licence acceptance.'
+                    : 'Free to download. ${artifact.licence} licence.',
+                style: Theme.of(context)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(color: cs.outline),
+              ),
+            ),
+          ],
+        )
+      else
+        Text('Not downloaded — ${m.fileName}',
+            style: Theme.of(context)
+                .textTheme
+                .bodySmall
+                ?.copyWith(color: cs.outline)),
+    ];
+  }
+
+  String _humanBytes(int b) {
+    if (b >= 1000000000) return '${(b / 1e9).toStringAsFixed(2)} GB';
+    if (b >= 1000000) return '${(b / 1e6).toStringAsFixed(0)} MB';
+    if (b >= 1000) return '${(b / 1e3).toStringAsFixed(0)} kB';
+    return '$b B';
+  }
+
+  String _humanDuration(Duration d) {
+    if (d.inHours >= 1) return '${d.inHours}h ${d.inMinutes.remainder(60)}m';
+    if (d.inMinutes >= 1) return '${d.inMinutes}m';
+    return '${d.inSeconds}s';
+  }
+
+  Future<void> _download(LocalModel m, ModelArtifact a) async {
+    final dl = widget.downloader;
+    if (dl == null) return;
+    _failures.remove(m.id);
+    // Reaped up front: an abandoned `.part` from a previous session is dead
+    // weight, and the one on this machine sat there for two months.
+    await dl.reapAbandonedParts();
+    final token = CancellationToken();
+    _cancels[m.id] = token;
+    try {
+      await dl.download(
+        a,
+        hfTokenOverride: widget.hfToken,
+        cancel: token,
+        onProgress: (p) {
+          if (mounted) setState(() => _progress[m.id] = p);
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _progress.remove(m.id);
+        _paths[m.id] = LocalModelCatalog.locate(m);
+      });
+      showAppToast(context, 'Downloaded ${m.displayName}.',
+          icon: Icons.check_circle_outline_rounded);
+    } on DownloadException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _progress.remove(m.id);
+        _failures[m.id] = e.message;
+      });
+    } finally {
+      _cancels.remove(m.id);
+    }
+  }
+
+  void _cancel(LocalModel m) {
+    // The token is polled between chunks, so cancelling takes effect within one
+    // chunk rather than after a 5 GB transfer finishes.
+    _cancels[m.id]?.cancel();
   }
 
   Future<void> _select(LocalModel m) async {

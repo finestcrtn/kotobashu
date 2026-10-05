@@ -49,8 +49,10 @@ import '../../core/brain/translate_reply.dart';
 import '../../core/text/diff_words.dart';
 import '../../core/brain/warmup.dart';
 import '../../core/debug/debug_log.dart';
+import '../../core/storage/app_paths.dart';
 import '../../core/llm/local_llm_service.dart';
 import '../../core/llm/local_model.dart';
+import '../../core/models/model_downloader.dart';
 import '../../core/llm/provider_store.dart';
 import '../../core/speech/speech_service.dart';
 import '../../core/speech/voice_bank.dart';
@@ -89,12 +91,17 @@ class ChatPage extends StatefulWidget {
     super.key,
     this.storageRoot,
     this.bootLlm = true,
+    this.paths,
   });
 
   /// Data root. Null in the app (the real XDG dir); tests inject a temp dir so
   /// boot — which now *opens the latest session* — is exercised against fixture
   /// data instead of the user's own chats.
   final String? storageRoot;
+
+  /// Injected in tests so model downloads land in a temp directory rather than
+  /// the developer's own `~/.local/share`. Null in the app.
+  final AppPaths? paths;
 
   /// Whether to start/warm the LLM on open. Only tests turn this off: booting
   /// spawns a real llama-server, which no unit test should do — and the boot
@@ -115,6 +122,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   late final Brain _brain;
   late final SpeechService _speech;
   late AppStorage _storage;
+  late AppPaths _paths;
   UserProfileFile _profile = UserProfileFile('');
   late final LocalLlmService _localLlm;
   late ProviderStore _providerStore;
@@ -277,6 +285,17 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   /// this is the "which", `LocalModelCatalog.locate` is the "where".
   String? _localModelId;
 
+  /// Hugging Face token, for gated repositories. Empty by default, which is
+  /// correct: two of the three chat models need no token at all, and a public
+  /// download must not carry a credential.
+  String _hfToken = '';
+
+  /// Where a fetched model is written.
+  ///
+  /// `$AppPaths.modelsRoot/llm` — the same place a future downloader for STT and
+  /// TTS will use, so "which directory holds the models" has one answer.
+  String _localModelsDir() => p.join(_paths.llmDir, 'gguf');
+
   SpeakMode _speakMode = SpeakMode.idle;
   String _statusText = 'Tap to speak';
   bool _showHistory = false;
@@ -364,6 +383,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     // comes from `path_provider` — an async call. Everything that reads
     // `_storage` is downstream of this line.
     _storage = AppStorage(widget.storageRoot ?? await AppStorage.systemDefaultRoot());
+    _paths = widget.paths ?? await AppPaths.systemDefault();
+    // Where the downloader writes, and where `locate` must therefore look. Set
+    // together, in one place, so a fetched model is always findable.
+    LocalModelCatalog.additionalDirs = [_localModelsDir()];
     _providerStore = ProviderStore('${_storage.path}/config.json');
     await _readPairFromConfig();
     _initSpeech();
@@ -2420,6 +2443,15 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       MaterialPageRoute(
         builder: (_) => LocalModelSettingsPage(
           selected: _localModelId ?? LocalModelCatalog.fallback.id,
+          // A downloader rooted at the app's own models directory, so a fetched
+          // GGUF lands where `LocalModelCatalog.locate` will find it. Falls
+          // back to the conventional folder so a download on a fresh machine and
+          // an adopted file on an old one end up in the same place conceptually.
+          downloader: ModelDownloader(
+            destinationDir: Directory(_localModelsDir()),
+            hfToken: _hfToken,
+          ),
+          hfToken: _hfToken,
           onSelect: (model) async {
             await _writeConfig(localModel: model.id);
             _localModelId = model.id;

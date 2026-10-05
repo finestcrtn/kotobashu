@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../models/model_downloader.dart';
+
 /// One local GGUF the app can run.
 ///
 /// This is deliberately the smallest record that can be useful. It knows what
@@ -25,7 +27,19 @@ class LocalModel {
     required this.displayName,
     required this.sizeBytes,
     required this.blurb,
+    this.artifact,
   });
+
+  /// Where to download it from, or null when there is no verified public
+  /// source.
+  ///
+  /// Null is a real state and not an oversight: Gemma E2B's canonical
+  /// Hugging Face repo returns **401** because Meta gates it behind licence
+  /// acceptance. The app must not silently offer a download that will always
+  /// fail, and it must not quietly route around a licence gate by using an
+  /// ungated mirror of someone else's re-upload. `26e` turns this into a
+  /// settings field for a user-supplied token.
+  final ModelArtifact? artifact;
 
   /// Stable identity, written to `config.json`. Never the file name: the file
   /// name is an upstream artefact that gets renamed between quantisations, and
@@ -68,6 +82,18 @@ class LocalModelCatalog {
     displayName: 'Gemma 4 E4B',
     sizeBytes: 5234075552,
     blurb: 'Best quality. Largest download and slowest on CPU.',
+    // Verified: this SHA-256 is byte-identical to the repository's own
+    // `lfs.oid` AND to the hash in its `SHA256SUMS` at that commit. Three
+    // sources, one value.
+    artifact: ModelArtifact(
+      repo: 'QUASAR-QAT/gemma-4-E4B-it-QUASAR-Q4_0-GGUF',
+      commit: '94982055429c57a72a77079df0df4aec6804d6d0',
+      path: 'gemma-4-E4B-it-QUASAR-Q4_0.gguf',
+      sizeBytes: 5234075552,
+      sha256:
+          '7d6269096c9acbce4422fd1aa3a249436b01288868961e48ca9bb2541997f669',
+      licence: 'gemma',
+    ),
   );
 
   static const gemmaE2B = LocalModel(
@@ -76,6 +102,13 @@ class LocalModelCatalog {
     displayName: 'Gemma 4 E2B',
     sizeBytes: 3462680032,
     blurb: 'Middle ground. Noticeably smaller, slightly less steady.',
+    // NO ARTIFACT, DELIBERATELY. `google/gemma-4-E2B-it-GGUF` answers **401**
+    // unauthenticated: Meta gates the Gemma family behind licence acceptance.
+    // Offering a download that always 401s would be worse than offering none,
+    // and routing around the gate via an ungated third-party re-upload would be
+    // ignoring a licence decision the model author deliberately made. Shipping
+    // the gated repo plus a user-supplied token is the compliant path, and is
+    // what `26e` does.
   );
 
   static const lfmSmall = LocalModel(
@@ -84,9 +117,27 @@ class LocalModelCatalog {
     displayName: 'LFM2.5 1.2B',
     sizeBytes: 730895168,
     blurb: 'Smallest by far. Fastest replies, weakest at holding a roleplay.',
+    artifact: ModelArtifact(
+      repo: 'LiquidAI/LFM2.5-1.2B-Instruct-GGUF',
+      commit: '8ed288026e23958ad9dfa92d53ed773a8eee7125',
+      path: 'LFM2.5-1.2B-Instruct-Q4_K_M.gguf',
+      sizeBytes: 730895168,
+      // Verified against the repository's `lfs.oid`, and against the copy
+      // already on this machine — the two hashes are identical, so the pin
+      // describes the file the app has actually been talking to.
+      sha256:
+          'b1b3de114215d9507409a662a501a631095a479a419584e8a2ded6304b19b4f5',
+      licence: 'license:apache-2.0',
+    ),
   );
 
   static const List<LocalModel> all = [gemmaE4B, gemmaE2B, lfmSmall];
+
+  /// Models the app can download, in catalogue order. Models without an
+  /// artifact are still selectable if their file is already on disk — being
+  /// unable to fetch a model is not a reason to refuse to run it.
+  static List<LocalModel> get downloadable =>
+      all.where((m) => m.artifact != null).toList();
 
   /// The model used when `config.json` names none, or names one that no longer
   /// exists in the catalogue. Gemma E4B, because that is what the hardcoded
@@ -107,20 +158,30 @@ class LocalModelCatalog {
   /// reason the app will not start.
   static LocalModel resolveId(String? id) => byId(id) ?? fallback;
 
+  /// Directories searched in addition to the derived ones.
+  ///
+  /// Set once at boot to the app's own models directory (`AppPaths.llmDir`),
+  /// because that is where the downloader writes. Without this a downloaded
+  /// model would land on disk and be invisible to `locate` — the file would
+  /// exist, the row would still say "not downloaded", and nothing would explain
+  /// why. Selection, location and fetching have to agree on one place.
+  static List<String> additionalDirs = const [];
+
   /// Directories searched for a GGUF, in priority order.
   ///
-  /// `KOTOBA_MODELS_DIR` first so development can point somewhere else without
-  /// a rebuild — this is what replaces the deleted hardcoded constant. The
-  /// remaining entries are the conventional places a model is found, including
-  /// the app's own support directory, which is where Phase 26d will download
-  /// to. Today only the first is used on this machine, and that is the point:
-  /// selection and location are separate questions and this is the answer to the
-  /// second one.
+  /// The app's own models directory first, because a file the app deliberately
+  /// fetched beats one it merely found lying around. Then
+  /// `KOTOBA_MODELS_DIR` for development, then the conventional folder.
+  ///
+  /// Every entry is derived from the environment or from `AppPaths` — nothing is
+  /// hardcoded, which is the entire reason this exists.
   static List<String> searchDirs() {
     final dirs = <String>[];
+    dirs.addAll(additionalDirs);
     final override = Platform.environment['KOTOBA_MODELS_DIR'];
     if (override != null && override.trim().isNotEmpty) {
-      dirs.addAll(override.split(':').map((e) => e.trim()).where((e) => e.isNotEmpty));
+      dirs.addAll(
+          override.split(':').map((e) => e.trim()).where((e) => e.isNotEmpty));
     }
     dirs.add(p.join(_home(), '.local', 'share', 'kotoba-models'));
     return dirs;

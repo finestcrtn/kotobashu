@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 /// Every path the app writes to, in one place.
 ///
@@ -114,6 +115,20 @@ class AppPaths {
       cacheRoot: cacheDir,
       linuxConfinement: confinement,
     );
+  }
+
+  /// The real layout, from `path_provider`, with directories created.
+  ///
+  /// A single call so callers cannot get a half-built tree: `modelsRoot` on
+  /// Windows is `%LOCALAPPDATA%`, which does not exist until something makes it.
+  static Future<AppPaths> systemDefault() async {
+    final paths = fromProvider(
+      supportDir: (await getApplicationSupportDirectory()).path,
+      localAppData: (await getApplicationCacheDirectory()).path,
+      cacheDir: (await getTemporaryDirectory()).path,
+    );
+    await paths.ensureCreated();
+    return paths;
   }
 
   /// Creates every directory the app writes to.
