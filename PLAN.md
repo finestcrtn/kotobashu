@@ -2181,24 +2181,74 @@ never prunes, so the 139 MB kept shipping after the source was deleted and the
 bundle stayed at 313 MB. `rm -rf build .dart_tool/flutter_build` is part of any
 release build that removed an asset — and the build reported success throughout.
 
-**26e — Onboarding gate (always present on first launch)**
-- A first-run screen that always runs, before `ChatPage`, listing each artifact
-  with **size and what it is for** in plain language, and a **disk-space and
-  free-RAM preflight before the click**. Nobody in the surveyed set does a real
-  preflight — Ollama only treats `ENOSPC` as fatal mid-write. Being the one that
-  checks up front is a genuine advantage and cheap.
-- Per-file progress bar, explanation of what is happening, pause / resume /
-  cancel, and **"skip and use a cloud provider"** as a first-class choice. Jan
-  stopped auto-downloading in v0.8.3 precisely so the user gets "a moment to
-  review the selection" — with a 4.9 GB default, auto-downloading is not
-  defensible.
-- Resume an interrupted onboarding from the previous session rather than
-  restarting.
-- Decide the **model tier** with a quality bar, not a preference: a required
-  small default (the `LFM2.5-1.2B` already on this machine is 698 MB) plus the
-  4.87 GiB Gemma as an optional upgrade. Measure both against the existing
-  `tool/chat_cli.dart` roleplay script and pick the smallest that does not
-  regress the prompts. **This decision needs the user and a real measurement.**
+**26e — DONE. Onboarding gate (always present on first launch)**
+
+`src/app_startup.dart` + `features/onboarding/onboarding_page.dart` +
+`core/models/resource_manifest.dart`.
+
+**The gate is `onboarded` in `config.json`, not the presence of model files.**
+Those are different questions. A file-based gate reappears whenever anything is
+missing — a user who deletes a model, or a machine that loses one, would be
+dropped back into a welcome screen mid-use with no way past it. A marker set
+once and cleared only by an explicit reset means setup is something the user
+*did*, not something the app re-litigates on every launch.
+
+What the screen does, in order:
+
+- **Lists all three chat models with their real sizes**, the recommended one
+  pre-selected. Choosing is one tap.
+- **States the download total on the button** — `Download 5.57 GB and start` for
+  Gemma E4B, `Download 1.07 GB and start` for LFM2.5 — summing all three
+  families. A button that says "OK" and then takes an hour is the complaint this
+  stage exists to prevent.
+- **Preflights disk and RAM BEFORE the click**, with 15% headroom. **Nothing in
+  the surveyed set does this**: Ollama discovers `ENOSPC` mid-write, LM Studio
+  shows a size but never checks free space. With a 4.87 GB default that means the
+  commonest real failure is an hour of download ending at 99%.
+- **RAM too**, because a model that does not fit starts and is then OOM-killed,
+  which reads as "the app is broken" rather than "this machine is too small".
+- **Never auto-downloads.** Jan stopped auto-downloading in v0.8.3 so the user
+  gets "a moment to review the selection", and with this default size, starting
+  unasked is not defensible.
+- **Per-family progress** with percentage, ETA and cancel; sequential, because
+  three concurrent multi-hundred-MB downloads on a fresh connection is how you
+  get three slow ones instead of one fast one.
+- **"Skip for now and use a cloud provider"** as a first-class choice that
+  records itself, so the user is not asked again.
+- **Says plainly that the local inference engine is not yet available per
+  platform**, so it is not discovered at the first reply.
+
+STT weights are now pinned too (`SttModelCatalog`), both verified by download
+rather than assumed — whisper.cpp ships no `SHA256SUMS`, so the recorded hash
+came from the repo's own `lfs.oid` cross-checked against a real fetch of the
+file. **The native `llama-server`/`whisper-cli` binaries are deliberately NOT
+invented**: those are llama.cpp release assets whose names carry platform,
+architecture and build id, and guessing them would produce a catalogue that looks
+complete and 404s on every install. `SttRuntime.unavailableReason` states the
+gap instead. That is the honest state, and the one remaining blocker to a fully
+self-provisioning app — see `26h`.
+
+### Two bugs the preflight tests caught, both of which would have shipped
+
+**The free-disk measurement never worked.** The first version parsed
+`/proc/self/mounts` field 3, which is the mount **options** string
+(`rw,noatime,compress=zstd:1,…`) — free space is not in that file at all, so it
+always returned 0.
+
+**And 0 meant "disk full".** The comparison was unconditional, so a measurement
+failure — Windows, macOS, a container, an unexpected `df` — meant **every
+download was refused on every machine**. A check that blocks the app when it
+cannot see is worse than no check: the user is told their disk is full when
+nothing is known about their disk. Now measured with `df -k` (which GNU and BSD
+agree on) and `0` explicitly means **unknown**, which does not block. Both fixes
+are proven by reverting them.
+
+Also: `AppPaths` had to be split again — importing `path_provider` into it drags
+in `dart:ui` and silently breaks every `dart run tool/…`, including the pin
+checks. `app_paths.dart` is pure Dart; `app_paths_flutter.dart` is the only
+`path_provider` caller.
+
+models **47** (20 new).
 
 **26f — Platform capability registry** (desktop-only: all three platforms are
 capable, so this shrinks to "is this model downloaded?" rather than "is this

@@ -30,7 +30,7 @@ class TtsModelCatalog {
   /// Pinned, never `main`. A moved branch could replace `voice.bin` — the thing
   /// that decides what the app sounds like — under an unchanged URL, and the app
   /// would then serve a different voice under the name it verified.
-  static const String commit = '01cc192095b4d7125309f9dd8e071e7acb6ec25c';
+  static const String commit = '15f0b48f75fc00cbecee2d7a6bc4973f974c6067';
 
   /// Empty: the files live at the repository root, flat.
   ///
@@ -129,7 +129,7 @@ class TtsModelCatalog {
       ModelDownloader(destinationDir: Directory(paths.ttsDir));
 
   /// Present-and-correct check for every artifact.
-  static Future<bool> isComplete(AppPaths paths) async {
+  static bool isComplete(AppPaths paths) {
     for (final a in all) {
       final f = File(localPath(paths, a));
       if (!f.existsSync() || f.lengthSync() != a.sizeBytes) return false;

@@ -1,0 +1,274 @@
+import 'dart:io';
+
+import '../llm/local_model.dart';
+import '../storage/app_paths.dart';
+import 'model_downloader.dart';
+import 'stt_model_catalog.dart';
+import 'tts_model_catalog.dart';
+
+/// One thing onboarding fetches, with enough context to explain it.
+///
+/// Every field exists because the screen has to answer "why do I need this, and
+/// what happens if I skip it". A manifest that only carried a URL would produce
+/// a list of opaque rows, and a user who cannot tell what a 4.87 GB download is
+/// for will either refuse it or accept it and cancel an hour later.
+class ResourceItem {
+  const ResourceItem({
+    required this.id,
+    required this.family,
+    required this.label,
+    required this.why,
+    required this.artifacts,
+    required this.bytes,
+    this.required = true,
+  });
+
+  final String id;
+  final ModelFamily family;
+  final String label;
+
+  /// One line, in the user's terms. Not a filename.
+  final String why;
+
+  final List<ModelArtifact> artifacts;
+  final int bytes;
+
+  /// False means the app runs without it, degraded. True means the app cannot do
+  /// this at all.
+  final bool required;
+
+  bool isPresent(AppPaths paths) => missing(paths).isEmpty;
+
+  List<ModelArtifact> missing(AppPaths paths) => [
+        for (final a in artifacts)
+          if (!ResourceItem.present(paths, a, family)) a,
+      ];
+
+  /// Whether one artifact is on disk at the right size.
+  ///
+  /// Size, not hash: hash-checking 4.87 GB on every launch is minutes of I/O. The
+  /// hash is checked once, by the downloader, at the moment the file is written.
+  static bool present(AppPaths paths, ModelArtifact a, ModelFamily family) {
+    final f = File(_pathFor(paths, a, family));
+    try {
+      return f.existsSync() && f.lengthSync() == a.sizeBytes;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Where a fetched artifact lands, per family.
+  ///
+  /// This is the join between "what gets downloaded" and "what the rest of the
+  /// app looks for". When the two disagreed the file would exist and be
+  /// invisible, and the only symptom would be a row that still says "not
+  /// downloaded".
+  static String _pathFor(AppPaths paths, ModelArtifact a, ModelFamily family) {
+    switch (family) {
+      case ModelFamily.tts:
+        return '${paths.ttsDir}/${a.path.split('/').last}';
+      case ModelFamily.stt:
+        // `SttModelCatalog` decides the name for STT because the locator knows
+        // several spellings and a download has to land on the one it tries first.
+        return SttModelCatalog.localPath(paths, a);
+      case ModelFamily.llm:
+        return '${paths.llmDir}/gguf/${a.path.split('/').last}';
+    }
+  }
+
+  ModelDownloader downloaderFor(AppPaths paths) => ModelDownloader(
+        destinationDir: Directory(_dirFor(paths, family)),
+      );
+
+  static String _dirFor(AppPaths paths, ModelFamily f) => switch (f) {
+        ModelFamily.llm => '${paths.llmDir}/gguf',
+        ModelFamily.stt => paths.sttDir,
+        ModelFamily.tts => paths.ttsDir,
+      };
+}
+
+/// Everything a first launch needs, for one chosen chat model.
+class ResourceManifest {
+  ResourceManifest({required this.paths, required this.chatModel});
+
+  final AppPaths paths;
+  final LocalModel chatModel;
+
+  /// The three families, in the order they should be fetched.
+  ///
+  /// Chat model first because it is the biggest and the one the user just chose;
+  /// voice second because without it the app is silent, which is worse than a
+  /// slow first reply; speech recognition last because it is small (183 MB) and
+  /// the app degrades most gracefully without it.
+  List<ResourceItem> items() => [
+        ResourceItem(
+          id: 'llm',
+          family: ModelFamily.llm,
+          label: 'Chat model',
+          why: 'The model that writes the replies. Runs on this machine, offline.',
+          artifacts: chatModel.artifact == null
+              ? const []
+              : [chatModel.artifact!],
+          bytes: chatModel.artifact?.sizeBytes ?? 0,
+          required: chatModel.artifact != null,
+        ),
+        ResourceItem(
+          id: 'tts',
+          family: ModelFamily.tts,
+          label: 'Voice',
+          why: 'Speaks the replies aloud.',
+          artifacts: TtsModelCatalog.all,
+          bytes: TtsModelCatalog.totalBytes,
+        ),
+        ResourceItem(
+          id: 'stt',
+          family: ModelFamily.stt,
+          label: 'Dictation',
+          why: 'Turns what you say into text.',
+          artifacts: SttModelCatalog.all,
+          bytes: SttModelCatalog.totalBytes,
+        ),
+      ];
+
+  int get totalBytes =>
+      items().where((i) => i.required).fold(0, (s, i) => s + i.bytes);
+
+  List<ResourceItem> get pending =>
+      items().where((i) => i.required && !i.isPresent(paths)).toList();
+
+  List<ResourceItem> get pendingOptional =>
+      items().where((i) => !i.required && !i.isPresent(paths)).toList();
+}
+
+/// Whether this machine can actually do the download, decided BEFORE the click.
+///
+/// **Nobody in the surveyed set does this.** Ollama treats `ENOSPC` as fatal
+/// mid-write; LM Studio shows a size before you click but never checks free
+/// space. With a 4.87 GB default that means the most common real failure is a
+/// download that runs for an hour and dies at 99%.
+///
+/// RAM is checked too, because a model that does not fit is a model that starts
+/// and then gets OOM-killed, which reads as "the app is broken" rather than "this
+/// machine is too small".
+class ResourcePreflight {
+  const ResourcePreflight({
+    required this.needBytes,
+    required this.freeBytes,
+    required this.ramRequiredBytes,
+    required this.ramTotalBytes,
+  });
+
+  final int needBytes;
+  final int freeBytes;
+
+  /// Working set the chat model needs, roughly its file size.
+  final int ramRequiredBytes;
+  final int ramTotalBytes;
+
+  /// Headroom multiplier. A download that exactly fills the disk leaves no room
+  /// for the rename, the temp file, or the user's own files.
+  static const double _headroom = 1.15;
+
+  /// `freeBytes == 0` means **unknown**, not "full".
+  ///
+  /// The first version compared unconditionally, so on any machine where the
+  /// measurement failed — Windows, macOS, a container, a `df` that is not where
+  /// it was expected — the preflight refused every download. A check that blocks
+  /// the app when it cannot see is worse than no check: the user is told their
+  /// disk is full when nothing is known about their disk.
+  bool get hasDisk => freeBytes == 0 || freeBytes >= (needBytes * _headroom).ceil();
+
+  bool get hasRam => ramRequiredBytes == 0 || ramTotalBytes == 0 ||
+      ramTotalBytes >= ramRequiredBytes;
+
+  bool get ok => hasDisk && hasRam;
+
+  /// What is wrong, phrased so it can be acted on. Empty when [ok].
+  List<String> get problems => [
+        if (!hasDisk)
+          'Not enough disk space. Needs '
+              '${formatBytes((needBytes * _headroom).ceil())} '
+              '(including ${_percent(headroom: true)} headroom), '
+              'has ${formatBytes(freeBytes)}.',
+        if (!hasRam)
+          'Not enough memory for the chat model. Needs about '
+              '${formatBytes(ramRequiredBytes)}, has ${formatBytes(ramTotalBytes)}.',
+      ];
+
+  String _percent({required bool headroom}) => headroom ? '15%' : '0%';
+
+  /// Measures the machine.
+  static ResourcePreflight measure({
+    required int needBytes,
+    required int ramRequiredBytes,
+  }) {
+    return ResourcePreflight(
+      needBytes: needBytes,
+      freeBytes: _freeDisk(),
+      ramRequiredBytes: ramRequiredBytes,
+      ramTotalBytes: _totalRam(),
+    );
+  }
+
+  /// Free bytes on the volume holding the app's data directory.
+  ///
+  /// **Via `df -k`, not `/proc/self/mounts`.** The first version parsed
+  /// `/proc/self/mounts` field 3, which is the mount *options* string
+  /// (`rw,noatime,compress=zstd:1,…`) — free space is not in that file at all.
+  /// It therefore always returned 0, which combined with the unconditional
+  /// comparison above meant **the preflight refused every download on every
+  /// machine**. A test caught it by asserting the measurement is non-zero; that
+  /// assertion is now in the suite for exactly this reason.
+  ///
+  /// `df -k` is used because GNU and BSD agree on both the `-k` flag and the
+  /// layout: the fourth column of the last line is available blocks in
+  /// kibibytes. Returns 0 when it cannot be determined, which [hasDisk] treats
+  /// as unknown.
+  static int _freeDisk() {
+    try {
+      final r = Process.runSync('df', ['-k', _dataProbeDir()]);
+      if (r.exitCode != 0) return 0;
+      final lines = (r.stdout as String)
+          .trim()
+          .split('\n')
+          .where((l) => l.trim().isNotEmpty)
+          .toList();
+      if (lines.length < 2) return 0; // header + at least one filesystem
+      final cols = lines.last.trim().split(RegExp(r'\s+'));
+      if (cols.length < 4) return 0;
+      final blocks = int.tryParse(cols[3]);
+      if (blocks == null || blocks <= 0) return 0;
+      return blocks * 1024;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// The directory to measure: where the models will actually be written.
+  ///
+  /// The home directory is the practical stand-in — on Windows models go to
+  /// `%LOCALAPPDATA%` and on Linux under a Flatpak to `~/.var/app/$ID`, both of
+  /// which are under `$HOME`. A temporary directory would be measured by mistake
+  /// and could report a small tmpfs as the available space.
+  static String _dataProbeDir() {
+    final h = Platform.environment['HOME'] ??
+        Platform.environment['USERPROFILE'];
+    return (h != null && h.isNotEmpty) ? h : '.';
+  }
+
+  static int _totalRam() {
+    try {
+      final info = File('/proc/meminfo');
+      if (Platform.isLinux && info.existsSync()) {
+        for (final line in info.readAsLinesSync()) {
+          if (line.startsWith('MemTotal:')) {
+            final kb = int.tryParse(
+                line.split(RegExp(r'\s+')).firstWhere((e) => int.tryParse(e) != null));
+            if (kb != null) return kb * 1024;
+          }
+        }
+      }
+    } catch (_) {}
+    return 0;
+  }
+}

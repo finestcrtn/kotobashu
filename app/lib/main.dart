@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import 'src/features/chat/chat_page.dart';
+import 'src/app_startup.dart';
 
 void main() {
   runApp(const KotobaApp());
@@ -82,7 +82,10 @@ class KotobaApp extends StatelessWidget {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
       ),
-      home: const ChatPage(),
+      // Not `ChatPage` directly any more: first launch has to pass through
+      // onboarding, and the decision needs a resolved storage root before it can
+      // be made. `Startup` owns that gate.
+      home: const Startup(),
     );
   }
 }

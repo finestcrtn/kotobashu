@@ -1,0 +1,144 @@
+import 'package:flutter/material.dart';
+
+import 'core/debug/debug_log.dart';
+import 'core/storage/app_paths.dart';
+import 'core/storage/app_paths_flutter.dart';
+import 'core/storage/app_storage.dart';
+import 'features/chat/chat_page.dart';
+import 'features/onboarding/onboarding_page.dart';
+
+/// Decides between onboarding and the app, and owns the switch between them.
+///
+/// **The gate is `onboarded` in `config.json`, not the presence of model files.**
+/// Those are different questions. A file-based gate reappears whenever anything
+/// is missing — a user who deletes a model, or a machine that loses one, would
+/// be dropped back into a welcome screen mid-use with no way past it. A marker
+/// set once, and cleared only by an explicit reset, means setup is something the
+/// user *did*, not something the app re-litigates on every launch.
+class Startup extends StatefulWidget {
+  const Startup({super.key, this.storageRoot});
+
+  /// Tests inject a temp data root so onboarding decisions do not read — or
+  /// write — the developer's own config.
+  final String? storageRoot;
+
+  @override
+  State<Startup> createState() => _StartupState();
+}
+
+class _StartupState extends State<Startup> {
+  AppStorage? _storage;
+  AppPaths? _paths;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _boot();
+  }
+
+  Future<void> _boot() async {
+    try {
+      final storage =
+          AppStorage(widget.storageRoot ?? await AppStorage.systemDefaultRoot());
+      await storage.init();
+      final paths = await appPathsSystemDefault();
+      if (!mounted) return;
+      setState(() {
+        _storage = storage;
+        _paths = paths;
+      });
+    } catch (e, st) {
+      DebugLog.log('STARTUP-ERR', 'boot failed: $e\n$st');
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  Future<bool> _onboarded() async {
+    final cfg = await _storage!.readJson(_storage!.configFile());
+    return cfg?['onboarded'] == true;
+  }
+
+  Future<void> _markOnboarded(String modelId, {required bool fetched}) async {
+    await _storage!.writeJson(_storage!.configFile(), {
+      'onboarded': true,
+      'localModel': modelId,
+      // Recorded rather than inferred: a later "why is it downloading 5 GB" can
+      // be answered from the config, and a reinstall that skips the fetch is
+      // visible instead of silent.
+      'onboardedFetchedModels': fetched,
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final err = _error;
+    if (err != null) return _StartupError(error: err, retry: _boot);
+    final storage = _storage;
+    final paths = _paths;
+    if (storage == null || paths == null) {
+      return const Scaffold(
+          body: Center(child: CircularProgressIndicator()));
+    }
+    return FutureBuilder<bool>(
+      future: _onboarded(),
+      builder: (context, snap) {
+        if (!snap.hasData) {
+          return const Scaffold(
+              body: Center(child: CircularProgressIndicator()));
+        }
+        if (snap.data == true) {
+          return ChatPage(storageRoot: storage.path, paths: paths);
+        }
+        return OnboardingPage(
+          paths: paths,
+          selectedModelId: 'gemma-4-e4b',
+          onComplete: (modelId, fetched) async {
+            await _markOnboarded(modelId, fetched: fetched);
+            if (!mounted) return;
+            setState(() {});
+          },
+          onUseCloud: () async {
+            // A real choice, not a dead end: cloud AI needs no models at all, so
+            // the app is fully usable after this. Recording it means the user is
+            // not asked again on every launch.
+            await _markOnboarded('cloud', fetched: false);
+            if (!mounted) return;
+            setState(() {});
+          },
+        );
+      },
+    );
+  }
+}
+
+class _StartupError extends StatelessWidget {
+  const _StartupError({required this.error, required this.retry});
+  final Object error;
+  final Future<void> Function() retry;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline_rounded, size: 42),
+                const SizedBox(height: 14),
+                Text('Kotoba could not start',
+                    style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 8),
+                Text('$error',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall),
+                const SizedBox(height: 18),
+                FilledButton(
+                    onPressed: () => retry(), child: const Text('Try again')),
+              ],
+            ),
+          ),
+                ),
+      );
+}
