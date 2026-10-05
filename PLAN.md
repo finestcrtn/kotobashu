@@ -1651,3 +1651,391 @@ solve different problems and both are load-bearing: the first is the only thing
 that resolves a Japanese compound, the second is the only thing that reaches a
 Latin phrase in the middle of a sentence. Deleting either passes a different
 subset of the tests, which is exactly why both sets exist.
+
+---
+
+### Phase 26 — Cross-platform: installable and correct on five platforms
+
+Written after a full audit of the tree (every claim below is either a file:line
+you can open or a live HTTP response I captured). No new features until this
+lands: shipping to a user who is not this machine is a feature.
+
+#### 26.0 What is true today
+
+**Eight hardcoded paths to my home directory, in six files.** These are the
+whole reason the app cannot leave this machine:
+
+| File:line | Constant |
+|---|---|
+| `core/llm/local_llm_service.dart:22` | `…/kotoba-llama/llama.cpp/build/bin/llama-server` |
+| `core/stt/whisper_engine.dart:32` | `…/whisper.cpp/build/bin/whisper-cli` |
+| `core/stt/whisper_engine.dart:34` | `…/whisper.cpp/build/bin/whisper-vad-speech-segments` |
+| `core/stt/whisper_engine.dart:36` | `…/kotoba-models/ggml-silero-v6.2.0.bin` |
+| `core/stt/whisper_engine.dart:38` | `…/kotoba-models/ggml-small-q5_1.bin` |
+| `features/chat/chat_page.dart:280` | `…/kotoba-models/gemma-4-E4B-it-QUASAR-Q4_0.gguf` |
+
+Plus `AppStorage.systemDefaultRoot()` (`core/storage/app_storage.dart:27`)
+resolving the data root by hand from `XDG_DATA_HOME`/`HOME`. On Windows that
+yields `C:/.local/share/com.kotoba.kotoba`; on macOS and mobile, nonsense.
+
+**The good news, which changes the shape of the fix.** `path_provider` is
+already a dependency and the app already calls
+`getApplicationSupportDirectory()` correctly in **five** places — model,
+dictionaries, TTS, lookup store. Only the *main data root* went hand-rolled.
+So the path work is one component, not a rewrite.
+
+**What already works on every platform, needing nothing:** `sherpa_onnx 1.13.6`
+resolves `sherpa_onnx_linux`, `_macos`, `_windows`, `_android_*`, `_ios` and
+`_web` sub-packages. **TTS is already cross-platform.** The 139 MB of ONNX is
+the only reason a TTS install is big, not the code.
+
+**Sizes, measured:**
+
+| Thing | Size | Currently |
+|---|---|---|
+| `gemma-4-E4B-it-QUASAR-Q4_0.gguf` | **5,234,075,552 B** (4.87 GiB) | dev path only; **release path never executed** |
+| Supertonic TTS (5 ONNX + bank) | 139 MB | bundled in installer **and** re-extracted to a 141 MB copy on first launch |
+| Dictionaries | 41 MB of zips → **711 MB** of SQLite | bundled + built on device |
+| whisper small + silero VAD | 183 MB | my home directory |
+| Linux release bundle | **313 MB** | |
+| Post-install total | **~5.9 GB** | |
+
+**The release path has never run.** `_devModelPath` always exists here, so
+`LlmModelManager.ensure()` is never reached — `find ~/.local/share/com.kotoba.kotoba
+-name '*.gguf'` returns **0 files**. The only code that would serve a real user
+has never executed against the real URL. Worse, there is an orphaned
+`models/qwen3/Qwen_Qwen3-1.7B-Q4_K_M.gguf.tmp`, 1.3 MB, from 2 August: no
+resume, and nothing reaps abandoned `.tmp` files. `FileMode.writeOnly`
+truncates, so every retry restarts from zero.
+
+**Three live OpenRouter API keys are hardcoded** in
+`core/llm/provider_store.dart:20-49` and are in git history (commit `1290256`).
+This contradicts `AGENTS.MD` ("No secrets or API keys are stored in the repo").
+For a public release: anyone who clones has the keys, and the first abuser gets
+them revoked.
+
+**No CI exists.** No `.github/` anywhere. `git remote -v` is empty. Only Linux
+is ever built; `flutter build linux` is the sole verification. 23 of 39
+`tool/*.dart` scripts and 6 test files reference my home directory.
+
+**Mobile would not compile today.** No `platforms:` key in `pubspec.yaml`;
+`sqlite3_flutter_libs` is absent from `pubspec.lock`, so `dictionary_store` and
+`srs_store` have no SQLite on Android/iOS; and `speech_service`,
+`local_llm_service` and `whisper_engine` all use `dart:io` `Process`.
+
+**Two Linux-only branches beyond the paths:** `LocalLlmService.start()` throws
+`UnsupportedError('LocalLlmService currently supports Linux only')`, and
+`_sweepOrphans` shells out to `pgrep`/`kill`.
+
+#### 26.1 Verified facts about the target platforms
+
+Researched against live sources; the load-bearing ones re-verified by me.
+
+**The flagship llama.cpp Flutter binding is gone.** `flutter_llama` 1.1.2
+(Oct 2025) covers Android/iOS/macOS only — not Linux or Windows — and
+`github.com/nativemind/flutter_llama` returns **404**. `mybigday/llama` is also
+404. There is no maintained, well-supported llama.cpp binding for Flutter on
+Linux or Windows today.
+
+**This means the subprocess design already in the tree is the right one.**
+`local_llm_service.dart` spawns `llama-server` and speaks OpenAI-compatible
+HTTP to `127.0.0.1`. That is the only viable route today (llama.cpp's own docs
+tell you to run the binary). Do not "fix" this by reaching for a Dart FFI
+wrapper — the file comment already explains why it was avoided (CUDA-coupled
+prebuilts that cannot drive an Intel iGPU), and the ecosystem has since
+deleted the wrapper anyway.
+
+**`path_provider`'s "support" directory is `%APPDATA%` on Windows — which is
+roaming.** `path_provider_windows` maps `getApplicationSupportPath()` to
+`FOLDERID_RoamingAppData` and `getApplicationCachePath()` to
+`FOLDERID_LocalAppData`. A multi-GB model in a roaming profile syncs over AD and
+lands in backups. **Models must go to `%LOCALAPPDATA%` on Windows**, reached via
+the cache directory or `SHGetKnownFolderPath`.
+
+**Confinement is the biggest Linux trap, and it is silent.**
+- Flatpak: *"No access to any host files except the runtime, the app,
+  `~/.var/app/$FLATPAK_ID`, and `$XDG_RUNTIME_DIR/app/$FLATPAK_ID`. Only the
+  latter two being writable."* So `~/.local/share/<app-id>` — what
+  `path_provider` returns — **is not writable** unless the finish-arg
+  `--filesystem=xdg-data/<app-id>:create` is added.
+- Snap with Flutter's own documented `confinement: strict`: `$XDG_DATA_HOME` is
+  not writable; data lives at `$SNAP_USER_DATA`.
+- Neither failure throws. The app just fails to save.
+
+**Packaging limits (all verified):**
+
+| Platform | Ship as | Size ceiling for the model |
+|---|---|---|
+| Linux | AppImage + deb (+ Flatpak for Flathub) | none; write dir is the trap above |
+| Windows | signed `.zip` + Inno Setup `.exe` (MSIX cap is 25 GB but needs Partner Center) | 25 GB MSIX, else unbounded |
+| macOS | `.app` in `.dmg`, Developer-ID signed + **notarized + stapled** | 200 GB |
+| Android | AAB; base module ≤500 MB, asset packs ≤1.5 GB each | 4 GB install-time, 30 GB on-demand |
+| iOS | IPA ≤4 GB uncompressed | 4 GB bundle; `__TEXT` ≤500 MB |
+
+**On-Demand Resources are deprecated as of iOS 27** and replaced by Background
+Assets (200 GB). Do not build against ODR.
+
+**Distribution warnings that are not size limits:**
+- Unsigned Windows binaries get "Windows protected your PC"; reputation cannot
+  transfer across versions unless every version is signed with the same
+  publisher identity. Sign every DLL + EXE with one long-lived cert.
+- macOS will not launch an un-notarized build at all since 10.15.
+- Play shows a *non-blocking* dialog above 200 MB, not a block. (The widely
+  repeated "200 MB cellular rule" for **Apple** could not be verified in any
+  Apple document — do not architect around it. The 200 MB figure is real on
+  **Google Play** only.)
+
+**CI: `subosito/flutter-action@v2`, and stock macOS runners are enough.**
+`verygoodventures/flutter-action` is 404 — it was folded in. GitHub-hosted
+macOS labels (`macos-15-intel`, `macos-14`) are sufficient for both Apple
+platforms; Blacksmith/Circular is not required. Actions minutes are free on
+public repos. **But `macos-latest` is now arm64** — pin `macos-15-intel` if you
+want an Intel slice, and note Flutter is deprecating macOS x86_64 anyway
+(release builds are universal by default; `--enable-macos-arm64-only` opts out).
+
+**Three Linux CI packages that break real builds and are in nobody's list:**
+`libsecret-1-dev` (only if secure storage is added), **`libayatana-appindicator3-dev`**
+(the default template's `my_application.cc` links `libappindicator`, and we will
+want a tray icon), and pinning **`ubuntu-22.04`** for AppImage jobs because
+`libfuse2` was renamed `libfuse2t64` on 24.04, so `apt install libfuse2` fails on
+`ubuntu-latest`.
+
+**Flutter silently disables the macOS App Sandbox in CI**, so a CI macOS build
+cannot validate entitlements. Entitlements break only in a locally-built
+release build. Note it and test it locally.
+
+**On iOS, a downloaded model must be excluded from backup.** Apple's rule:
+*"Any file that can be re-created or downloaded must be excluded from the
+backup."* Without it, a 5 GB GGUF goes into iCloud backups and the user's data
+quota.
+
+#### 26.2 The download design (verified against live HTTP)
+
+The existing `llm_model_manager.dart` is a good skeleton — stream, size-check,
+atomic rename, progress callback — but it is missing the parts that matter at
+4.9 GB, and it has never run. The design, confirmed live:
+
+**1. Pin to a commit. `resolve/main` is a moving target.** llama.cpp resolves
+`main` to a commit once, persists it, and downloads from the commit forever.
+Verified here:
+
+```
+GET https://huggingface.co/api/models/QUASAR-QAT/gemma-4-E4B-it-QUASAR-Q4_0-GGUF/refs
+  → branches: [{name: main, targetCommit: 94982055429c57a72a77079df0df4aec6804d6d0}]
+
+GET …/tree/94982055429c57a72a77079df0df4aec6804d6d0?recursive=true
+  → path: gemma-4-E4B-it-QUASAR-Q4_0.gguf
+    size: 5234075552
+    lfs.oid: 7d6269096c9acbce4422fd1aa3a249436b01288868961e48ca9bb2541997f669   ← SHA256
+
+GET …/resolve/94982055429c57a72a77079df0df4aec6804d6d0/SHA256SUMS
+  → 7d6269096c9acbce4422fd1aa3a249436b01288868961e48ca9bb2541997f669  gemma-4-E4B-it-QUASAR-Q4_0.gguf
+```
+
+The hash from the tree API and the hash in the repo's own `SHA256SUMS` are
+**identical**. So integrity needs no manifest server and no CI: two independent
+sources agree, and we can pin them as Dart consts.
+
+**2. `Range` resume, and the check everyone forgets.** Keep a `.part` whose
+*length* is the offset, send `Range: bytes=<len>-`, and **require HTTP 206**. If
+the server answers 200 it ignored the range; appending anyway silently corrupts
+the file. Every real implementation does this check (llama.cpp, GPT4All,
+`flutter_whisper`, `huggingface_hub`) and it is the single most commonly
+skipped correctness step. Confirmed live that HF returns 206 with a correct
+`Content-Range` on a range request.
+
+**3. Verify SHA256 before the rename, not the size.** Size catches truncation;
+SHA256 catches a swapped file and bit rot. Rename only after the hash matches —
+that is what makes "file exists and is non-empty" mean "fully downloaded", which
+is the check everything else relies on.
+
+**4. Report 429 properly.** HF documents three buckets: **anonymous is 500
+Hub-API / 3,000 Resolver requests per 5 minutes per IP**, and the response
+carries `RateLimit: "resolvers";r=2996;t=198`. Sleep `t` seconds. Fetching a
+handful of files per install is nowhere near this limit; sharing one token
+behind a NAT is what breaks it. 3,000 resolver requests per 5 min means **no
+token is needed** for public repos — do not ship one.
+
+**5. Never forward `Authorization` cross-host, and never allowlist CDN
+hostnames.** `huggingface_hub` deliberately stops following redirects to any
+host that is not the Hub, precisely so the auth header cannot leak. The CDN
+hostnames (`cdn-lfs.hf.co`, `cas-bridge.xethub.hf.co`) **have changed without
+notice**. Follow redirects; carry no credentials. (My own requests returned 200
+directly with no redirect, which is consistent with the SDK treating a redirect
+as the exception, not the rule.)
+
+**6. Do not start with parallel chunks.** Ollama's 16-part scheme is ~500 lines
+of careful Go and buys throughput we have not measured needing. Start with one
+connection; add 4–8 `Range` parts only if telemetry shows it is the bottleneck.
+This is the "easiest option that fully satisfies our needs".
+
+**7. Rotate a mirror on retry.** `hf-mirror.com` is a real, documented need for
+users in China (`whisper_flutter_new` ships exactly this). One extra URL per
+file, a few lines.
+
+**8. Ship an explicit licence gate for gated repos.** Meta's repos are gated and
+"can revoke access at any time". Jan models this as three distinct messages:
+401 → token required, 403 → licence must be accepted, 429 → rate limited. Our
+current Gemma repo is **not** gated, which is why this can be deferred — but a
+manifest with a `gated` flag costs three lines and prevents a confusing 403
+later.
+
+#### 26.3 Decisions
+
+| Question | Decision | Why |
+|---|---|---|
+| Paths | One `AppPaths` component on `path_provider`. Never hand-roll XDG. | 5 call sites already correct; hand-rolled root is the only wrong one |
+| Big files on Windows | `%LOCALAPPDATA%`, **not** `%APPDATA%` | roaming syncs 5 GB over AD |
+| Big files on iOS | Application Support + `isExcludedFromBackup` | Apple's explicit rule for re-downloadable files |
+| Big files on Android | `getExternalFilesDir()` | scoped-storage-clean; accept it is deleted on uninstall |
+| Linux confinement | Detect Flatpak/Snap; write under `~/.var/app/$ID` or `$SNAP_USER_DATA`, and add `--filesystem=xdg-data/<id>:create` to the Flatpak finish-arg | otherwise data silently vanishes |
+| LLM runtime | **Keep the `llama-server` subprocess.** Do the binary per platform-arch, downloaded and pinned. | no maintained binding exists; this is the only viable route |
+| STT | Keep whisper.cpp subprocess on Linux; add `SherpaSttEngine implements SttEngine` for Windows/macOS/mobile | `SttEngine` is already a clean one-method interface — a drop-in |
+| TTS | Move the 139 MB of ONNX out of the installer into the downloader | already cross-platform; also kills the duplicate 141 MB extraction |
+| Model catalogue | Commit-pinned const map: repo, commit, path, size, SHA256, licence | two independent hash sources agree; no server, no CI, no drift |
+| Integrity | SHA256 from `lfs.oid`, cross-checked against in-repo `SHA256SUMS` | catches more than size, costs nothing |
+| Secrets | Remove all three keys; user-supplied in settings; ship nothing in the repo | `AGENTS.MD` already forbids it; non-negotiable for release |
+| Update streams | App version and model manifest are **separate**. Model manifest = a Dart const map versioned with the app; changing a model = a release. | GPT4All's `models3.json` (shipped in repo) is the right shape at our scale; Jan's daily-refreshed catalogue is not needed until we host one |
+| Parallel chunks | Not yet | measure first |
+| CI | `subosito/flutter-action@v2`, matrix over 4 runners, one reusable workflow per artifact | `verygoodventures/flutter-action` is 404 |
+
+#### 26.4 Sub-phases
+
+**26a — Stop the bleeding (no new behaviour, blocks everything else)**
+- Delete the three OpenRouter keys from `provider_store.dart`. Seed zero
+  providers; the user adds their own key in settings. The app must work with no
+  provider configured and say so, rather than shipping someone else's key.
+- Remove `_devModelPath` from `chat_page.dart` and the mirrored copy in
+  `tool/chat_cli.dart`. Replace with an env override (`KOTOBA_MODEL_PATH`) used
+  **only** by dev tooling, so the dev loop keeps working without the constant
+  living in app code.
+- Remove the four `whisper_engine.dart` path constants; they become parameters
+  supplied by the new locator.
+- Add a test that **fails if `/home/`, `C:\`, or a `.local/share` literal
+  appears anywhere under `lib/`**. This is the guardrail that stops the whole
+  class of bug returning. It is cheap, and it is the difference between "we
+  fixed it" and "it stays fixed".
+- Reap abandoned `.part`/`.tmp` files on startup (older than the current attempt).
+
+**26b — `AppPaths`, the one path component**
+- One component owning: data root, models root, dictionaries root, cache root,
+  references root. `path_provider` underneath, plus the Flatpak/Snap detection
+  and the Windows `%LOCALAPPDATA%` override for multi-GB files.
+- `AppStorage.systemDefaultRoot()` delegates to it and the XDG code is deleted.
+- Tests per platform by injection, not by running on that platform.
+
+**26c — `ModelCatalog` + a real downloader**
+- Const map: `{repo, commit, path, sizeBytes, sha256, licence, role,
+  required, ramRequired}` — one entry per artifact.
+- The downloader from §26.2: commit-pinned URL, `.part` + `Range` + **mandatory
+  206 check**, SHA256 before rename, atomic rename, mirror rotation, 3 retries
+  at 2s/4s with a 30s stall timeout, 429-aware sleep from the `RateLimit` header,
+  progress with **bytes + speed + ETA** (`flutter_whisper` is the only precedent
+  that computes ETA; copy that).
+- Pause/resume persisted across process death — only *paused* jobs, as Jan does.
+- Replaces `llm_model_manager.dart`, which becomes a thin caller.
+
+**26d — Onboarding gate (always present on first launch)**
+- A first-run screen that always runs, before `ChatPage`, listing each artifact
+  with **size and what it is for** in plain language, and a **disk-space and
+  free-RAM preflight before the click**. Nobody in the surveyed set does a real
+  preflight — Ollama only treats `ENOSPC` as fatal mid-write. Being the one that
+  checks up front is a genuine advantage and cheap.
+- Per-file progress bar, explanation of what is happening, pause / resume /
+  cancel, and **"skip and use a cloud provider"** as a first-class choice. Jan
+  stopped auto-downloading in v0.8.3 precisely so the user gets "a moment to
+  review the selection" — with a 4.9 GB default, auto-downloading is not
+  defensible.
+- Resume an interrupted onboarding from the previous session rather than
+  restarting.
+- Decide the **model tier** with a quality bar, not a preference: a required
+  small default (the `LFM2.5-1.2B` already on this machine is 698 MB) plus the
+  4.87 GiB Gemma as an optional upgrade. Measure both against the existing
+  `tool/chat_cli.dart` roleplay script and pick the smallest that does not
+  regress the prompts. **This decision needs the user and a real measurement.**
+
+**26e — Platform capability registry**
+- Each platform declares what it can do: `localLlm`, `localStt`, `localTts`,
+  `dictionaries`, `recordAudio`.
+- The UI **offers only what the platform can do**, instead of
+  `LocalLlmService` throwing `UnsupportedError` after the user has already
+  chosen "local". Today the throw happens deep in a call the user cannot see.
+- This is also what makes the five platforms honest: Windows gets cloud LLM +
+  sherpa STT + TTS; Linux gets everything.
+
+**26f — STT on the platforms without whisper.cpp**
+- `SherpaSttEngine implements SttEngine` using `sherpa_onnx`, which already
+  resolves all five platforms. Models from the sherpa-onnx GitHub Releases
+  `asr-models` tag, added to the same `ModelCatalog`.
+- Keep the whisper.cpp subprocess on Linux: it is proven here, has VAD
+  segmentation, and is faster. Two engines behind one interface is the point of
+  the interface.
+- Fix `whisper_flutter_new`'s mirror lesson: give the downloader a mirror.
+
+**26g — CI for all five platforms**
+- `subosito/flutter-action@v2` (SHA-pinned), one reusable workflow per artifact
+  so a platform cannot silently stop building — LocalSend's dispatcher calls 11
+  of them.
+- `ubuntu-latest`: Android AAB + APK. `ubuntu-22.04` (**not** `-latest`):
+  Linux AppImage (needs `libfuse2`, renamed on 24.04) + deb via
+  `flutter_distributor`.
+  `windows-latest`: Windows zip + Inno Setup exe, with
+  `git config --system core.longpaths true` first.
+  `macos-15-intel` + `macos-latest`: macOS `.dmg`, and `macos-latest` for the
+  IPA.
+- Linux apt line adds `clang cmake ninja-build pkg-config libgtk-3-dev
+  libstdc++-12-dev` **plus `libayatana-appindicator3-dev`** (tray icon, in
+  nobody's list, breaks the build) and `libsecret-1-dev` if secure storage is
+  added.
+- A `git remote` has to exist first — there is none.
+- **Mark the 23 tools and 6 tests that reference this machine as dev-only** so
+  CI does not red on them. They are valuable; they are just not portable.
+
+**26h — Packaging and the release checklist**
+- Linux: AppImage + deb (+ Flatpak with the `--filesystem` finish-arg).
+- Windows: signed zip + Inno exe, one long-lived cert for every version.
+- macOS: Developer-ID, notarized, stapled, `--enable-macos-arm64-only` once
+  x86_64 is dropped; **verify entitlements locally because CI disables the
+  sandbox**.
+- Android: AAB, base module ≤500 MB with the TTS as an asset pack or downloaded.
+- iOS: runtime download only; **set `isExcludedFromBackup`** or the GGUF goes
+  into iCloud backups.
+- Also: untrack `stripped/` (33 files, dead `chat_page.old.dart`) and stop
+  shipping 3,564 KB `.git` of history that contains the keys if the repo goes
+  public. Decide whether to publish at all before the first push, because after
+  that the keys need rotating.
+
+#### 26.5 What we deliberately are not doing
+
+- **Not a Dart FFI llama.cpp binding.** The ecosystem deleted its own flagship
+  binding and the wrapper was already rejected here for shipping CUDA-coupled
+  prebuilts. The subprocess is the answer until that changes, and it is already
+  written.
+- **Not parallel chunked downloads.** Measure first. Ollama's version is ~500
+  lines of Go for a benefit we have not shown we need.
+- **Not an Ollama-style content-addressed registry.** Excellent design,
+  ~5k lines plus a server to operate, and its real payoff is dedup across many
+  models and multi-user sharing. We have neither problem.
+- **Not signed model manifests** (LocalAI's Sigstore/Fulcio). Justified for a
+  private gallery. For a short list of open-weight models with published SHA256s
+  we own, it is ceremony.
+- **Not in-app browsing of all of Hugging Face.** That is LM Studio/Jan's Hub
+  and it is an enormous surface: search, quant filtering, hardware fit. Not our
+  product.
+- **Not iOS on-demand resources.** Deprecated as of iOS 27.
+- **Not Xet-aware downloading.** Python-only client; the LFS bridge serves the
+  same files over plain HTTP.
+
+#### 26.6 Done when
+
+- `lib/` contains no machine path, enforced by a test that fails if one appears.
+- No secret is in the tree or the history; the app starts and explains itself
+  with zero providers configured.
+- A clean checkout on a machine that has never seen this project reaches a
+  working chat: onboarding runs, downloads, verifies, and the model loads.
+- All five platforms build green in CI on every push, and a release artifact
+  exists for each.
+- An interrupted 4.9 GB download resumes from its offset rather than restarting,
+  and a corrupted file is rejected by hash instead of being used.
+- Linux under Flatpak and under Snap writes its data where it can actually
+  read it back.
