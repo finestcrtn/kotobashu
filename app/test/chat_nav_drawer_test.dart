@@ -4,7 +4,7 @@
 //   * one hamburger opens a LEFT drawer holding Cards / Mistakes / Chats
 //     (labelled); the app bar no longer carries those three icons
 //   * Chats is a left sidebar (not the old bottom sheet) with "New chat" and
-//     "Reset everything", plus a back chevron
+//     "Clear all chats", plus a back chevron
 //
 // Scope note: the bottom controls (talk / type / new chat), the centred
 // "Tap to see messages" hint and the replay button only exist once the brain has
@@ -72,7 +72,12 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('New chat'), findsOneWidget);
-    expect(find.text('Reset everything'), findsOneWidget);
+    // Chats only. "Reset everything" is deliberately NOT here: the same
+    // destructive action sitting in two places meant someone could clear their
+    // review schedule by accident from a chat list.
+    expect(find.text('Clear all chats'), findsOneWidget);
+    expect(find.text('Reset everything'), findsNothing,
+        reason: 'the full reset belongs in the settings menu, not a chat list');
   });
 
   testWidgets('drawer lists Cards, Mistakes and Chats with labels',
@@ -96,7 +101,7 @@ void main() {
     expect(find.byType(BottomSheet), findsNothing);
   });
 
-  testWidgets('Chats page in the sidebar has New chat + Reset everything',
+  testWidgets('Chats page in the sidebar has New chat + Clear all chats',
       (tester) async {
     await pumpPage(tester);
     await openDrawer(tester);
@@ -106,7 +111,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('New chat'), findsOneWidget);
-    expect(find.text('Reset everything'), findsOneWidget);
+    // Chats only. "Reset everything" is deliberately NOT here: the same
+    // destructive action sitting in two places meant someone could clear their
+    // review schedule by accident from a chat list.
+    expect(find.text('Clear all chats'), findsOneWidget);
+    expect(find.text('Reset everything'), findsNothing,
+        reason: 'the full reset belongs in the settings menu, not a chat list');
     expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
     // The nav labels are gone on this page.
     expect(find.text('Cards'), findsNothing);

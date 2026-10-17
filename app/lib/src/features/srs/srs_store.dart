@@ -164,6 +164,13 @@ class SrsStore {
     _db.execute('DELETE FROM cards WHERE id=?', [id]);
   }
 
+  /// Removes every card. Used by "Reset everything", so a reset leaves no
+  /// review schedule behind — a deck surviving a "start fresh" is the kind of
+  /// thing that makes the user think the reset did not work.
+  void clearAll() {
+    _db.execute('DELETE FROM cards');
+  }
+
   int get totalCount {
     final rs = _db.select('SELECT COUNT(*) as n FROM cards');
     return rs.first['n'] as int;

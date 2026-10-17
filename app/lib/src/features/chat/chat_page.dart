@@ -2280,8 +2280,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       builder: (ctx) => AlertDialog(
         title: const Text('Reset everything?'),
         content: const Text(
-          'This deletes all saved chats and returns the app to a '
-          'fresh first-launch state. This cannot be undone.',
+          'Deletes all chats, your mistakes and your review cards, and '
+          'returns the app to first-launch setup.\n\n'
+          'Downloaded models are kept, so you will not have to fetch them '
+          'again.',
         ),
         actions: [
           TextButton(
@@ -2302,6 +2304,22 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       await _storage.flushUser();
       // Reset user.md to the fresh template. The master prompt is untouched.
       await _profile.reset();
+      // Mistakes and review cards.
+      //
+      // A reset that leaves a full deck behind is a reset the user does not
+      // believe: they press it, see the same cards due, and conclude it did
+      // nothing. Both stores are optional — they are null in some test setups —
+      // so both are guarded.
+      await _mistakeStore?.clear();
+      const mistakesCleared = true;
+      final srs = _srsStore;
+      var cardsCleared = 0;
+      if (srs != null) {
+        cardsCleared = srs.totalCount;
+        srs.clearAll();
+      }
+      DebugLog.log('FLUSH-RESET',
+          'mistakes cleared=$mistakesCleared  cards cleared=$cardsCleared');
       // Clear the onboarding marker.
       //
       // The dialog above promises "returns the app to a fresh first-launch
@@ -2917,20 +2935,64 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                 ),
         ),
         const Divider(height: 1),
+        // Chats only. "Reset everything" lives in the settings menu, where the
+        // whole app is already in view; having it here too meant the same
+        // destructive action sat in two places with different surroundings, and
+        // someone cleared their review schedule by accident from a chat list.
         ListTile(
           leading: Icon(Icons.delete_sweep_outlined, color: cs.error),
           title: Text(
-            'Reset everything',
+            'Clear all chats',
             style: TextStyle(
                 fontWeight: FontWeight.w600, fontSize: 15, color: cs.error),
           ),
           onTap: () {
             _closeDrawer();
-            _flushUser();
+            _clearChats();
           },
         ),
       ],
     );
+  }
+
+  /// Deletes every conversation and nothing else.
+  ///
+  /// Deliberately narrower than `_flushUser`: no profile reset, no mistakes, no
+  /// review cards, no return to first-launch setup. Someone clearing a chat list
+  /// wants a clean list, not a clean app.
+  Future<void> _clearChats() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Clear all chats?'),
+        content: const Text(
+          'This deletes every conversation. Your mistakes, review cards and '
+          'settings are kept.',
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Clear')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await _storage.flushUser();
+      if (mounted) {
+        showAppToast(context, 'All chats cleared.',
+            icon: Icons.delete_sweep_outlined,
+            duration: const Duration(seconds: 3));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      showAppToast(context, 'Could not clear chats: $e',
+          icon: Icons.error_outline_rounded,
+          duration: const Duration(seconds: 5));
+    }
   }
 
   void _openDrawer() => _scaffoldKey.currentState?.openDrawer();

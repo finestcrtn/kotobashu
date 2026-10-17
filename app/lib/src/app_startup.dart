@@ -100,7 +100,13 @@ class _StartupState extends State<Startup> {
               body: Center(child: CircularProgressIndicator()));
         }
         if (snap.data == true) {
-          return ChatPage(storageRoot: storage.path, paths: paths);
+          return ChatPage(
+              storageRoot: storage.path,
+              paths: paths,
+              // Without this the notifier exists but nothing listens to it, and
+              // Reset clears the marker without the gate noticing until the next
+              // launch -- which is exactly what was reported.
+              settingsEpoch: _epoch);
         }
         return OnboardingPage(
           paths: paths,
