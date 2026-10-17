@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../models/download_mode.dart';
+
 import '../llm/local_model.dart';
 
 /// Every path the app writes to, in one place.
@@ -121,6 +123,12 @@ class AppPaths {
             ? (confinement.writableRoot(env, h) ??
                 p.join(supportDir, 'models'))
             : p.join(supportDir, 'models');
+
+    // The developer's force-download switch is read here because this is the
+    // only place the data folder is decided. Deciding it anywhere else means
+    // two components can disagree about where the marker lives -- the same
+    // class of bug as the STT filename and the adopted-model directory.
+    DownloadMode.adoptMarker(supportDir);
 
     return AppPaths(
       adoptedModelDirs: adoptedDirs,

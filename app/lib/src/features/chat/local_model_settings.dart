@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/llm/local_model.dart';
+import '../../core/models/download_mode.dart';
 import '../../core/models/model_downloader.dart';
 import 'app_toast.dart';
 
@@ -77,6 +78,29 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
   }
 
   @override
+  Widget _forcedBanner(BuildContext context, ColorScheme cs) => Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: cs.errorContainer.withValues(alpha: 0.35),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.science_outlined, size: 18, color: cs.onErrorContainer),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Re-download mode is on: files already on disk will be fetched '
+                'again. Delete the "force-download" file to switch it off.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: cs.onErrorContainer),
+              ),
+            ),
+          ],
+        ),
+      );
+
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
@@ -84,6 +108,13 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
+          // Forcing applies here too, not just in onboarding — so the switch
+          // has to announce itself here as well, or switching models on this
+          // screen silently re-fetches a gigabyte.
+          if (DownloadMode.force) ...[
+            _forcedBanner(context, cs),
+            const SizedBox(height: 12),
+          ],
           for (final m in LocalModelCatalog.all) ...[
             _card(context, m, cs),
             const SizedBox(height: 12),

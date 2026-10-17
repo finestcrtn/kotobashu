@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 
 import '../llm/local_model.dart';
 import '../storage/app_paths.dart';
+import 'download_mode.dart';
 import 'model_downloader.dart';
 import 'stt_model_catalog.dart';
 import 'tts_model_catalog.dart';
@@ -65,6 +66,11 @@ class ResourceItem {
 
   /// Absolute path of an artifact if the app already has it, else null.
   static String? locate(AppPaths paths, ModelArtifact a, ModelFamily family) {
+    // Developer switch: with `KOTOBA_FORCE_DOWNLOAD=1` nothing is considered
+    // present. See `download_mode.dart` for why BOTH this and the downloader's
+    // own check have to be forced -- forcing only this would offer the download
+    // and then short-circuit inside it.
+    if (DownloadMode.force) return null;
     final name = _localName(paths, a, family);
     for (final dir in searchDirs(paths, family)) {
       final f = File(p.join(dir, name));

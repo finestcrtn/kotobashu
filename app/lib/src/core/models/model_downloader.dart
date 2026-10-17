@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import 'download_mode.dart';
+
 /// Where one downloadable file lives, and how to prove it arrived intact.
 ///
 /// **Every field is pinned to a commit, never a branch.** `resolve/main` is a
@@ -244,7 +246,15 @@ class ModelDownloader {
   /// file of the right length is exactly the case size checks miss. That costs a
   /// full read of up to 5 GB on every launch, so callers should prefer
   /// [isPresentBySize] for a cheap pre-check and this for the decision.
+  ///
+  /// **Returns false for everything while `KOTOBA_FORCE_DOWNLOAD` is set**, which
+  /// is what makes the download path actually executable on a machine that
+  /// already has the models. Without this the downloader would hash the existing
+  /// file, find it correct, and return without transferring a byte -- so a forced
+  /// manifest would show a completed bar and prove nothing. See
+  /// `download_mode.dart`.
   Future<bool> isVerified(ModelArtifact a) async {
+    if (DownloadMode.force) return false;
     final f = File(pathFor(a));
     if (!f.existsSync()) return false;
     if (f.lengthSync() != a.sizeBytes) return false;
@@ -253,6 +263,7 @@ class ModelDownloader {
 
   /// Cheap presence check: exists and the byte count matches.
   bool isPresentBySize(ModelArtifact a) {
+    if (DownloadMode.force) return false;
     final f = File(pathFor(a));
     try {
       return f.existsSync() && f.lengthSync() == a.sizeBytes;
@@ -276,7 +287,12 @@ class ModelDownloader {
     final token = hfTokenOverride ?? hfToken;
     final notify = onProgress ?? this.onProgress;
     final target = File(pathFor(a));
-    if (target.existsSync() && await isVerified(a)) return target.path;
+    // Forced: skip the early return, so the bytes really move. The `.part` is
+    // written with `FileMode.write`, which truncates, so an existing file is
+    // replaced rather than appended to.
+    if (!DownloadMode.force && target.existsSync() && await isVerified(a)) {
+      return target.path;
+    }
 
     await destinationDir.create(recursive: true);
     final part = _partFile(a);

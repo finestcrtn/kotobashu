@@ -2181,6 +2181,46 @@ never prunes, so the 139 MB kept shipping after the source was deleted and the
 bundle stayed at 313 MB. `rm -rf build .dart_tool/flutter_build` is part of any
 release build that removed an asset — and the build reported success throughout.
 
+**26e-bis — DONE. Developer switch: force a re-download (`download_mode.dart`)**
+
+The download path had **never actually executed**. This machine has every model,
+so every download was correctly skipped — and "correctly skipped" looks exactly
+like "broken" until something makes the bytes move. The screen where skipping
+happens is invisible by design, so the absence of a bug and the presence of one
+were the same screen.
+
+Turning it on, three ways, all no-rebuild:
+
+- `KOTOBA_FORCE_DOWNLOAD=1 ./kotoba` — works only from a shell.
+- `touch ~/.local/share/com.kotoba.kotoba/force-download` — **works however the
+  app is launched**, which is why it exists. The env var is silently ignored by a
+  desktop entry, and a switch whose whole job is to make downloads happen must not
+  be the thing that quietly does not.
+- `DownloadMode.override` — the test seam, because `Platform.environment` is an
+  unmodifiable map on this SDK and the codebase reads the environment read-only
+  everywhere.
+
+Turning it off: `rm ~/.local/share/com.kotoba.kotoba/force-download`. That is the
+entire revert. To remove the feature: delete `download_mode.dart` and the four
+named call sites.
+
+**Both call sites are required, and forcing only the manifest is a trap.** The
+manifest would offer the download, and the downloader would then hash the
+existing file, find it correct, and return without transferring a byte: a progress
+bar that fills instantly and proves nothing. So `ResourceItem.locate` *and*
+`ModelDownloader.isVerified`/`isPresentBySize`/the early return in `download` are
+all forced. Each is pinned by the test that names it, and each was proved
+load-bearing by reverting it.
+
+The marker is adopted in `AppPaths.fromProvider` — the one place the data root is
+decided — rather than by recomputing the path, because two components disagreeing
+about one path is the bug class that has cost this project twice.
+
+`tool/download_probe.dart` runs the whole path for real against Hugging Face in a
+throwaway folder: bytes move, the file lands at the pinned size, no `.part`
+survives, the result is trusted once the switch is off, and a killed download's
+`.part` resumes byte-identically. If the switch stops forcing, the probe fails.
+
 **26e — DONE. Onboarding gate (always present on first launch)**
 
 `src/app_startup.dart` + `features/onboarding/onboarding_page.dart` +

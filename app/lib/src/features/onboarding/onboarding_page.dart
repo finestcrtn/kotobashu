@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/llm/local_model.dart';
+import '../../core/models/download_mode.dart';
 import '../../core/models/model_downloader.dart';
 import '../../core/models/resource_manifest.dart';
 import '../../core/storage/app_paths.dart';
@@ -270,6 +271,21 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   .bodySmall
                   ?.copyWith(color: cs.onSurfaceVariant),
             ),
+          // Say so, loudly, when the developer switch is on. Without this the
+          // screen looks like a bug: it is offering to download 5 GB that is
+          // demonstrably already on the machine, and the obvious conclusion is
+          // "the app does not know what it has".
+          if (DownloadMode.force) ...[
+            const SizedBox(height: 16),
+            _banner(
+              context,
+              'Re-downloading everything, even files already on this machine. '
+              'Delete the "force-download" file to switch this off.',
+              cs,
+              icon: Icons.science_outlined,
+              isError: true,
+            ),
+          ],
           const SizedBox(height: 22),
           // One bar for one decision. Shown only when there is something to say:
           // an indeterminate bar means "working", so putting one up with nothing
@@ -463,6 +479,32 @@ class _OnboardingPageState extends State<OnboardingPage> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (_failures.isEmpty) setState(() => _step = 2);
+  }
+
+  Widget _banner(BuildContext context, String text, ColorScheme cs,
+      {IconData icon = Icons.info_outline_rounded, bool isError = false}) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isError
+            ? cs.errorContainer.withValues(alpha: 0.35)
+            : cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18,
+              color: isError ? cs.onErrorContainer : cs.outline),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(text,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: isError ? cs.onErrorContainer : cs.onSurfaceVariant)),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _footer(BuildContext context, List<Widget> children) => Padding(

@@ -1,5 +1,7 @@
 import 'package:path_provider/path_provider.dart';
 
+import '../debug/debug_log.dart';
+import '../models/download_mode.dart';
 import 'app_paths.dart';
 
 /// The one place `path_provider` is called.
@@ -24,5 +26,10 @@ Future<AppPaths> appPathsSystemDefault() async {
   );
   await paths.ensureCreated();
   paths.registerModelLocations();
+  // Logged on every launch, not only when onboarding is reached. A developer
+  // switch that is invisible when it is on produces a very confusing test: the
+  // app insists on re-downloading five gigabytes and there is no explanation
+  // anywhere except the code.
+  DebugLog.log('DOWNLOAD-MODE', DownloadMode.describe());
   return paths;
 }
