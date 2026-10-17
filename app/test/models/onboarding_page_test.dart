@@ -34,6 +34,11 @@ void main() {
       modelsRoot: '${tmp.path}/models',
       cacheRoot: '${tmp.path}/cache',
     );
+    // The catalogue must search the same directory the test provisions into.
+    // Without this it falls back to the developer's conventional folder, which
+    // makes the test pass or fail depending on what happens to be on disk —
+    // the same class of bug as the onboarding filename join.
+    paths.registerModelLocations();
     chosen = '';
     completed = false;
     cloudUsed = false;

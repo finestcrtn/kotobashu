@@ -80,6 +80,30 @@ class SttModelLocator {
     ];
   }
 
+  /// Directories bundled with the app, relative to the executable.
+  ///
+  /// **This is how a shipped app finds its STT engine without a download.**
+  /// The bundle carries `engines/whisper-bin/` next to the executable. Per-
+  /// platform builds ship only their own engines.
+  static List<String> bundledBinDirs() {
+    final override = Platform.environment['KOTOBA_WHISPER_BIN_DIR'];
+    if (override != null && override.trim().isNotEmpty) {
+      return override.split(':').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    }
+    // AppImage sets APPDIR to its mount point.
+    final appDir = Platform.environment['APPDIR'];
+    if (appDir != null && appDir.trim().isNotEmpty) {
+      return [p.join(appDir.trim(), 'usr', 'bin', 'engines', 'whisper-bin')];
+    }
+    try {
+      final exe = File(Platform.resolvedExecutable);
+      final dir = exe.parent.path;
+      return [p.join(dir, 'engines', 'whisper-bin')];
+    } catch (_) {
+      return const [];
+    }
+  }
+
   static List<String> adoptedModelDirs() {
     final home = Platform.environment['HOME'] ??
         Platform.environment['USERPROFILE'];
@@ -109,7 +133,7 @@ class SttModelLocator {
   /// not searched for.
   List<String> _candidates(List<String> names, {required bool binary}) {
     final extra = binary
-        ? [if (devBinDir != null) devBinDir!, ...adoptedBinDirs()]
+        ? [if (devBinDir != null) devBinDir!, ...bundledBinDirs(), ...adoptedBinDirs()]
         : [if (devModelDir != null) devModelDir!, ...adoptedModelDirs()];
     return [
       // Downloaded artifacts win. A file the app put there deliberately beats

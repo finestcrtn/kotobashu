@@ -56,14 +56,43 @@ class LlamaRuntimeLocator {
     ];
   }
 
+  /// Directories bundled with the app, relative to the executable.
+  ///
+  /// **This is how a shipped app finds its engine without a download.** The
+  /// bundle carries `engines/llama-bin/` next to the executable, and this is
+  /// the first place looked — bundled beats adopted, same rule as downloaded
+  /// beats found. Per-platform builds ship only their own engines, so a macOS
+  /// user never carries a Linux binary.
+  static List<String> bundledBinDirs() {
+    final override = Platform.environment['KOTOBA_LLAMA_BIN_DIR'];
+    if (override != null && override.trim().isNotEmpty) {
+      return override.split(':').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    }
+    // AppImage sets APPDIR to its mount point; use it first because
+    // Platform.resolvedExecutable may point at the AppImage file itself.
+    final appDir = Platform.environment['APPDIR'];
+    if (appDir != null && appDir.trim().isNotEmpty) {
+      return [p.join(appDir.trim(), 'usr', 'bin', 'engines', 'llama-bin')];
+    }
+    try {
+      final exe = File(Platform.resolvedExecutable);
+      final dir = exe.parent.path;
+      return [p.join(dir, 'engines', 'llama-bin')];
+    } catch (_) {
+      return const [];
+    }
+  }
+
   String get _exeName =>
       Platform.isWindows ? 'llama-server.exe' : 'llama-server';
 
   /// Ordered candidates: the app's own runtime directory first, then a
   /// development build tree if one was supplied.
   List<String> candidates() => [
-        // Downloaded runtime first — a binary the app deliberately fetched beats
-        // one it merely found lying around.
+        // Bundled engine first — a binary the app ships beats one it merely
+        // found lying around. Then the app's own runtime directory (downloads),
+        // then a development build tree, then adopted (conventional) locations.
+        for (final d in bundledBinDirs()) p.join(d, _exeName),
         p.join(runtimeRoot, _exeName),
         if (devBinDir != null) p.join(devBinDir!, _exeName),
         for (final d in adoptedBinDirs()) p.join(d, _exeName),

@@ -163,9 +163,12 @@ void main() {
           '/.local/share/com.kotoba.kotoba/models/tts',
       '$root/assets/models/supertonic',
     ];
-    ttsDir = candidates.firstWhere((d) => Directory(d).existsSync(),
+    ttsDir = candidates.firstWhere(
+        (d) => Directory(d).existsSync() &&
+            File('$d/duration_predictor.int8.onnx').existsSync(),
         orElse: () => candidates.last);
-    if (!Directory(ttsDir).existsSync()) {
+    if (!Directory(ttsDir).existsSync() ||
+        !File('$ttsDir/duration_predictor.int8.onnx').existsSync()) {
       markTestSkipped('supertonic models not present (run tts_pin_check.dart)');
     }
   });
@@ -241,6 +244,10 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 6)));
 
   test('TTS synthesizes Japanese speech to a playable wav (multilingual)', () {
+    if (!File('$ttsDir/duration_predictor.int8.onnx').existsSync()) {
+      markTestSkipped('supertonic models not present (run tts_pin_check.dart)');
+      return;
+    }
     final libDir = findNativeLibDir();
     expect(libDir, isNotNull, reason: 'sherpa_onnx_linux .so not found');
     initBindings(libDir);
