@@ -537,6 +537,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
       final token = CancellationToken();
       _cancels[item.id] = token;
       try {
+        // Drop any stale error from a previous attempt. The row used to keep
+        // showing "Failed — …" while the retry was running, which read as
+        // "the retry is broken too" even when it was succeeding.
+        if (mounted) setState(() => _failures.remove(item.id));
         final dl = item.downloaderFor(widget.paths);
         // `remaining` both renames to the names the resolvers look for and drops
         // what is already present. Downloading the repository's spelling

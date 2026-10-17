@@ -156,7 +156,14 @@ class ResourceItem {
           ModelArtifact(
             repo: a.repo,
             commit: a.commit,
-            path: _localName(paths, a, family),
+            // **The path in the repository is unchanged.** It is what the URL
+            // is built from, and renaming it here is what produced a 404 on a
+            // file that "downloads successfully": `silero_vad.onnx` does not
+            // exist at that commit, only `ggml-silero-v6.2.0.bin` does.
+            path: a.path,
+            // The name on disk is the one the resolver looks for first. Kept
+            // separate from [path] so the two can never disagree again.
+            localName: _localName(paths, a, family),
             sizeBytes: a.sizeBytes,
             sha256: a.sha256,
             licence: a.licence,

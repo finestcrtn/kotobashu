@@ -181,8 +181,15 @@ void main() {
   });
 
   group('the filename join that broke onboarding', () {
-    test('localArtifacts write the name the resolver reads', () {
-      // The regression this file exists for.
+    test('localArtifacts keep the URL name and the disk name separate', () {
+      // The regression this file exists for, in its corrected form.
+      //
+      // **The previous version of this test pinned the bug.** It asserted that
+      // `path` (the field the downloader uses for the URL) was the *renamed*
+      // name `silero_vad.onnx`, which is exactly why the download 404'd on a
+      // file that "succeeds": `silero_vad.onnx` does not exist in the
+      // repository, only `ggml-silero-v6.2.0.bin` does. The rename has to live
+      // in a *separate* field so the two components can never disagree again.
       final item = ResourceItem(
         id: 'stt',
         family: ModelFamily.stt,
@@ -194,21 +201,25 @@ void main() {
       final dl = item.downloaderFor(paths);
       for (final a in item.localArtifacts(paths)) {
         expect(ResourceItem.present(paths, a, ModelFamily.stt), isFalse);
-        // Write it exactly where the downloader would put it: the artifact's own
-        // `path` inside the destination directory.
-        final f = File('${dl.destinationDir.path}/${a.path}')
+        // The downloader writes to `localName`, not `path`. `path` is the URL
+        // and must never be written to disk under that name.
+        final onDisk = a.localName ?? a.path;
+        final f = File('${dl.destinationDir.path}/$onDisk')
           ..createSync(recursive: true);
         f.openSync(mode: FileMode.write).truncateSync(a.sizeBytes);
         expect(ResourceItem.present(paths, a, ModelFamily.stt), isTrue,
-            reason: 'a downloaded ${a.path} must satisfy its own check');
+            reason: 'a downloaded $onDisk must satisfy its own check');
       }
-      // Specifically: the repository spelling must NOT be what is looked for.
+      // The URL keeps the repository spelling...
       expect(
         item.localArtifacts(paths).map((a) => a.path).toList(),
-        isNot(contains('ggml-silero-v6.2.0.bin')),
+        contains('ggml-silero-v6.2.0.bin'),
       );
-      expect(item.localArtifacts(paths).map((a) => a.path),
-          contains('silero_vad.onnx'));
+      // ...and the disk keeps the canonical spelling the resolver looks for.
+      expect(
+        item.localArtifacts(paths).map((a) => a.localName).toList(),
+        contains('silero_vad.onnx'),
+      );
     });
 
     test('and for TTS and LLM the name is unchanged', () {

@@ -20,6 +20,7 @@ class ModelArtifact {
     required this.repo,
     required this.commit,
     required this.path,
+    this.localName,
     required this.sizeBytes,
     required this.sha256,
     this.licence = 'unknown',
@@ -33,8 +34,23 @@ class ModelArtifact {
   /// Full 40-character commit hash. Never a branch name.
   final String commit;
 
-  /// Path within the repo.
+  /// Path within the repo. **This is the name in the repository, and it is
+  /// what the URL is built from.**
   final String path;
+
+  /// The name the app uses for this file **on disk**, which may differ from
+  /// [path] (the name in the repository).
+  ///
+  /// **Two components must agree about one filename, and this is how they do.**
+  /// The URL is built from [path], because that is what exists in the
+  /// repository. The file on disk is written under [localName], because that
+  /// is what the resolver looks for. Conflating the two is the bug that
+  /// produced a 404 on a file that "downloads successfully": the repo name
+  /// `ggml-silero-v6.2.0.bin` was renamed to `silero_vad.onnx` so the
+  /// downloader would write the canonical name -- and the rename leaked into
+  /// the URL, where no such file exists. Defaults to [path], so the common
+  /// case (one name for both) needs nothing.
+  final String? localName;
 
   /// Exact byte count. A truncation check as well as a display value.
   final int sizeBytes;
@@ -70,6 +86,7 @@ class ModelArtifact {
         repo: repo,
         commit: commit,
         path: path,
+        localName: localName,
         sizeBytes: sizeBytes,
         sha256: sha256,
         licence: licence,
@@ -250,7 +267,8 @@ class ModelDownloader {
   /// Injected so retry backoff is instant in tests.
   final Future<void> Function(Duration) sleep;
 
-  String pathFor(ModelArtifact a) => p.join(destinationDir.path, a.path);
+  String pathFor(ModelArtifact a) =>
+      p.join(destinationDir.path, a.localName ?? a.path);
 
   File _partFile(ModelArtifact a) => File('${pathFor(a)}.part');
 
