@@ -127,9 +127,27 @@ void main() {
 
       expect(find.textContaining('5.57 GB to download'), findsOneWidget);
       expect(find.text('Download'), findsOneWidget);
-      // Still no per-family rows.
-      expect(find.text('Dictation'), findsNothing);
-      expect(find.textContaining('Speaks the replies aloud.'), findsNothing);
+    });
+
+    testWidgets('names every family, because it fetches all three',
+        (tester) async {
+      await tester.pumpWidget(host());
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+
+      // **This inverts an earlier decision in this very file**, which asserted
+      // there were "no per-family rows". That was right about choices -- the
+      // user picks one chat model -- and wrong about everything else. The app
+      // fetches three families on the user's behalf, and a 145 MB voice model
+      // queued behind a 5.2 GB chat model looks exactly like an app that forgot
+      // to download it at all. That is not a hypothetical misreading: it is how
+      // the forced-download test was misread, twice. Information, not choice.
+      expect(find.text('Chat model'), findsOneWidget);
+      expect(find.text('Dictation'), findsOneWidget);
+      expect(find.textContaining('Speaks the replies aloud.'), findsOneWidget);
+      expect(find.textContaining('Turns what you say'), findsOneWidget);
+      // Still no controls: there is nothing to choose about these two.
+      expect(find.byType(RadioListTile), findsNothing);
     });
 
     testWidgets('a fully-provisioned machine has nothing to download',

@@ -18,6 +18,41 @@ import '../../core/storage/app_paths.dart';
 /// Nothing auto-downloads. With a 4.9 GB default, starting unasked is not
 /// defensible, and Jan stopped auto-downloading in v0.8.3 for the same reason.
 class OnboardingPage extends StatefulWidget {
+
+  /// The wording for one family row.
+  ///
+  /// Extracted from the widget because this is the part worth testing, and the
+  /// states that matter most -- "downloading", and "downloaded" -- are the two a
+  /// widget test cannot reach without actually fetching gigabytes over a
+  /// network. Public so the tests can pin every branch.
+  static String itemStateText({
+    required OnboardingItemKind kind,
+    required int bytes,
+    required int remainingCount,
+    required int artifactCount,
+    required int remainingBytes,
+    required bool justDownloaded,
+    String? failure,
+    DownloadProgress? progress,
+    String? etaText,
+  }) =>
+      switch (kind) {
+        OnboardingItemKind.failed => 'Failed — $failure',
+        OnboardingItemKind.downloading =>
+          'Downloading ${(progress!.fraction * 100).toStringAsFixed(0)}%'
+              '  ·  ${formatBytes(progress.received)}'
+              '${progress.total > 0 ? ' of ${formatBytes(progress.total)}' : ''}'
+              '${etaText != null ? '  ·  ~$etaText left' : ''}',
+        OnboardingItemKind.ready => justDownloaded
+            ? 'Downloaded  ·  ${formatBytes(bytes)}'
+            : 'Ready on this machine  ·  ${formatBytes(bytes)}',
+        OnboardingItemKind.queued => 'Waiting',
+        OnboardingItemKind.pending => remainingCount == artifactCount
+            ? '${formatBytes(bytes)} to download'
+            : '$remainingCount of $artifactCount files'
+                '  ·  ${formatBytes(remainingBytes)} to download',
+      };
+
   const OnboardingPage({
     super.key,
     required this.paths,
@@ -50,6 +85,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
   late String _modelId = widget.selectedModelId;
 
   final Map<String, DownloadProgress> _progress = {};
+
+  /// Families this run has already finished.
+  ///
+  /// Not derivable from the filesystem while a forced download is on: there,
+  /// nothing is ever "present", so a completed item is indistinguishable from an
+  /// untouched one until you leave the screen.
+  final Set<String> _completed = {};
   final Map<String, String> _failures = {};
   final Map<String, CancellationToken> _cancels = {};
   bool _busy = false;
@@ -271,6 +313,19 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   .bodySmall
                   ?.copyWith(color: cs.onSurfaceVariant),
             ),
+          const SizedBox(height: 18),
+          // One row per family, with its real state.
+          //
+          // This deliberately overrules the "one thing to read" rule above. That
+          // rule was right about *choices* and wrong about *information*: the
+          // user picks one chat model, but the app silently fetches three
+          // families on their behalf. With only a headline and one bar, a
+          // 145 MB voice model queued behind a 5.2 GB chat model is
+          // indistinguishable from an app that forgot to download it at all —
+          // which is exactly how it read during testing. No controls here: these
+          // are not choices, they are facts about this machine.
+          for (final item in manifest.items())
+            _familyRow(context, cs, item, running),
           // Say so, loudly, when the developer switch is on. Without this the
           // screen looks like a bug: it is offering to download 5 GB that is
           // demonstrably already on the machine, and the obvious conclusion is
@@ -382,10 +437,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   String? _currentEta() {
     for (final p in _progress.values) {
-      if (p.eta != null) {
-        final d = p.eta!;
-        return d.inMinutes >= 1 ? '${d.inMinutes}m' : '${d.inSeconds}s';
-      }
+      if (p.eta != null) return _etaText(p.eta!);
     }
     return null;
   }
@@ -438,7 +490,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
   // ---------- fetching ----------
 
   Future<void> _fetch(ResourceManifest manifest) async {
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _completed.clear();
+    });
     for (final item in manifest.pending) {
       final token = CancellationToken();
       _cancels[item.id] = token;
@@ -461,6 +516,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
           setState(() {
             _progress.remove(item.id);
             _failures.remove(item.id);
+            // Remembered explicitly because under a forced re-download
+            // `isPresent` can never become true -- by design -- so the row would
+            // keep insisting the file is still missing, seconds after it
+            // finished. Progress lives in the filesystem; "we did this" does not.
+            _completed.add(item.id);
             _fetched = true;
           });
         }
@@ -480,6 +540,126 @@ class _OnboardingPageState extends State<OnboardingPage> {
     setState(() => _busy = false);
     if (_failures.isEmpty) setState(() => _step = 2);
   }
+
+  /// What one family is doing right now.
+  ///
+  /// Three states, and the distinction between them is the whole point: a file
+  /// **already on disk**, a file **being fetched**, and a file **still to fetch**
+  /// look identical behind one anonymous progress bar.
+  Widget _familyRow(BuildContext context, ColorScheme cs, ResourceItem item,
+      bool running) {
+    final progress = _progress[item.id];
+    final failure = _failures[item.id];
+    final present =
+        _completed.contains(item.id) || item.isPresent(widget.paths);
+    final remaining = item.remaining(widget.paths);
+
+    // During a forced run nothing ever reads as present, so the row has to fall
+    // back to "this is queued behind something else" rather than claiming the
+    // file is ready.
+    final kind = switch ((_failures[item.id], _progress[item.id], present,
+        running)) {
+      (final String f, _, _, _) => OnboardingItemKind.failed,
+      (_, final DownloadProgress pr, _, _) => OnboardingItemKind.downloading,
+      (_, _, true, _) => OnboardingItemKind.ready,
+      (_, _, _, true) => OnboardingItemKind.queued,
+      _ => OnboardingItemKind.pending,
+    };
+    final icon = switch (kind) {
+      OnboardingItemKind.failed => Icons.error_outline_rounded,
+      OnboardingItemKind.downloading => Icons.downloading_rounded,
+      OnboardingItemKind.ready => Icons.check_circle_outline_rounded,
+      OnboardingItemKind.queued => Icons.schedule_rounded,
+      OnboardingItemKind.pending => Icons.cloud_download_outlined,
+    };
+    final color = switch (kind) {
+      OnboardingItemKind.failed => cs.error,
+      OnboardingItemKind.downloading => cs.primary,
+      OnboardingItemKind.ready => cs.primary,
+      OnboardingItemKind.queued => cs.outline,
+      OnboardingItemKind.pending => cs.onSurfaceVariant,
+    };
+    final state = OnboardingPage.itemStateText(
+      kind: kind,
+      failure: _failures[item.id],
+      progress: _progress[item.id],
+      etaText: _progress[item.id]?.eta == null
+          ? null
+          : _etaText(_progress[item.id]!.eta!),
+      bytes: item.bytes,
+      remainingCount: remaining.length,
+      artifactCount: item.artifacts.length,
+      remainingBytes: remaining.fold<int>(0, (a, x) => a + x.sizeBytes),
+      justDownloaded: _completed.contains(item.id),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 18, color: color),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          item.label,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodyMedium
+                              ?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                        const Spacer(),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    // What it is FOR. A user who did not choose these should be
+                    // able to tell why five gigabytes are moving.
+                    Text(
+                      item.why,
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      state,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: failure != null ? cs.error : color,
+                          fontFeatures: const [FontFeature.tabularFigures()]),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          // Per-family bar, so a stalled item is visibly stalled rather than
+          // hidden inside a total that barely moves.
+          if (progress != null && progress.fraction > 0) ...[
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: progress.fraction == 0 ? null : progress.fraction,
+                minHeight: 4,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _etaText(Duration d) =>
+      d.inMinutes >= 1 ? '${d.inMinutes}m' : '${d.inSeconds}s';
 
   Widget _banner(BuildContext context, String text, ColorScheme cs,
       {IconData icon = Icons.info_outline_rounded, bool isError = false}) {
@@ -515,3 +695,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
         ),
       );
 }
+
+/// Which of the five things a family row can be saying.
+enum OnboardingItemKind { pending, queued, downloading, ready, failed }
