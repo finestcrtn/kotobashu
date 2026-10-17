@@ -3175,6 +3175,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
           // The hamburger lives in the left rail now, so the app bar carries
           // only the title and the overflow menu.
           Flexible(
+            flex: 0,
             child: Text(
               'Kotobashu',
               overflow: TextOverflow.ellipsis,
