@@ -194,6 +194,71 @@ void main() {
     expect(File(p.join(tmp.path, 'model.gguf.part')).existsSync(), isTrue);
   });
 
+  test('a dropped connection is retried automatically and completes', () async {
+    // **This is the failure that was actually reported**: STT died with
+    // "Connection lost downloading silero_vad.onnx" and the app had no way to
+    // recover except pressing Download again -- which restarted everything.
+    // Nothing tested that the retry loop inside a single `download` call
+    // survives a transfer that dies halfway.
+    var served = 0;
+    server.responder = (req) {
+      final range = req.headers.value(HttpHeaders.rangeHeader);
+      if (range == null || range.isEmpty) {
+        served++;
+        // Die halfway through, like a dropped socket: a short body with no
+        // error, which is the nastiest kind because nothing complains.
+        return _Reply(200, _bodyCodeUnits.sublist(0, _body.length ~/ 2));
+      }
+      final start = int.parse(range.replaceAll('bytes=', '').split('-').first);
+      return _Reply(206, _bodyCodeUnits, start: start);
+    };
+
+    final path = await build(maxAttempts: 5).download(local());
+    expect(served, 1, reason: 'the second attempt must resume, not restart');
+    expect(File(path).readAsStringSync(), _body,
+        reason: 'resumed bytes must reassemble into the exact original');
+    expect(File('$path.part').existsSync(), isFalse);
+  });
+
+  test('a dropped connection gives up only after every attempt', () async {
+    // And it must actually give up rather than spin forever.
+    server.responder = (_) => const _Reply(200, [104, 97, 108, 102]);
+    await expectLater(
+      build(maxAttempts: 5).download(local()),
+      throwsA(isA<DownloadException>().having((e) => e.reason, 'reason',
+          DownloadFailure.network)),
+    );
+    // 9 requests for 5 attempts, not 10 and not 5: every retry after the first
+    // sends a `Range`, this server answers 200 instead of 206, and the
+    // downloader restarts cleanly *inside* that attempt rather than burning a
+    // retry on a server that ignored the request. Two requests per attempt --
+    // and the loop still terminates.
+    expect(server.hits, lessThanOrEqualTo(2 * 5));
+    expect(slept, [const Duration(seconds: 2), const Duration(seconds: 4),
+      const Duration(seconds: 8), const Duration(seconds: 16)],
+      reason: 'the backoff must lengthen, and total ~30s of patience');
+  });
+
+  test('a network failure says what actually went wrong', () async {
+    // The reported failure was undiagnosable: "Connection lost downloading
+    // silero_vad.onnx." with no indication whether it was a 503, a stall, or a
+    // transfer that stopped at 400 KB of 885 KB.
+    server.responder = (_) => const _Reply(200, [104, 97, 108, 102]);
+    try {
+      await build().download(local());
+      fail('should have thrown');
+    } on DownloadException catch (e) {
+      expect(e.reason, DownloadFailure.network);
+      expect(e.message, contains('model.gguf'));
+      expect(e.message, isNot(contains('(null)')),
+          reason: 'a missing detail must not be printed as one');
+      expect(e.detail, isNotNull,
+          reason: 'a truncation has to report how far it got');
+      expect(e.message, contains(e.detail!),
+          reason: 'the detail must be visible, or the next failure is a mystery');
+    }
+  });
+
   test('401, 403 and 429 stay distinct, each with the right remedy', () async {
     // Collapsing these into "download failed" is what makes a model manager
     // feel broken rather than fixable.

@@ -173,7 +173,14 @@ void main() {
       final target = File('${paths.ttsDir}/${a.path}')
         ..createSync(recursive: true)
         ..writeAsStringSync(content);
-      final dl = ModelDownloader(destinationDir: Directory(paths.ttsDir));
+      // No-op sleep: this test is about *whether a transfer is attempted*, and
+      // the real backoff (2s + 4s + 8s + 16s) would otherwise blow the 30s test
+      // timeout while the point-less connection to a dead port is retried.
+      final dl = ModelDownloader(
+        destinationDir: Directory(paths.ttsDir),
+        maxAttempts: 2,
+        sleep: (_) async {},
+      );
 
       expect(await dl.isVerified(a), isFalse,
           reason: 'the file IS correct; forcing must say it is not');

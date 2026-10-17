@@ -19,6 +19,43 @@ import '../../core/storage/app_paths.dart';
 /// defensible, and Jan stopped auto-downloading in v0.8.3 for the same reason.
 class OnboardingPage extends StatefulWidget {
 
+  /// The one big progress bar, as a fraction of everything being fetched.
+  ///
+  /// Extracted because the property that matters is a *sequence* property —
+  /// "this must never go backwards" — and a getter over live widget state cannot
+  /// be stepped through in a test. It is also the bug it now documents.
+  ///
+  /// `completed` is not optional. `isPresent` is **false for every completed
+  /// family while a forced download is running**, because forcing makes `locate`
+  /// return null on purpose. Counting only what the filesystem still reports
+  /// meant the finished 5.23 GB chat model became zero bytes the instant it
+  /// finished, and the bar climbed to 94% and then fell to ~2% when the 145 MB
+  /// voice model began. A progress bar that moves backwards is worse than none,
+  /// because it reads as "something has gone wrong" — and during testing it did.
+  ///
+  /// Returns null when nothing is running, so an idle screen shows no bar rather
+  /// than a misleading 0% or a pointless 100%.
+  static double? aggregateProgress({
+    required List<ResourceItem> items,
+    required Map<String, DownloadProgress> progress,
+    required Set<String> completed,
+    required bool Function(ResourceItem item) isPresent,
+  }) {
+    if (progress.isEmpty) return null;
+    final totalNeeded = items.fold<int>(0, (s, i) => s + i.bytes);
+    if (totalNeeded == 0) return null;
+    var done = 0;
+    for (final i in items) {
+      final p = progress[i.id];
+      if (p != null) {
+        done += p.received;
+      } else if (completed.contains(i.id) || isPresent(i)) {
+        done += i.bytes;
+      }
+    }
+    return (done / totalNeeded).clamp(0.0, 1.0);
+  }
+
   /// The wording for one family row.
   ///
   /// Extracted from the widget because this is the part worth testing, and the
@@ -398,7 +435,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
           else
             FilledButton(
               onPressed: running || !preflight.ok ? null : () => _fetch(manifest),
-              child: const Text('Download'),
+              // Says what pressing it will actually do. On a retry it re-fetches
+              // only what failed -- which is true, and worth showing, because the
+              // alternative is a button that used to restart 5.57 GB of completed
+              // work and gave the user no way to know that had changed.
+              child: Text(_failures.isEmpty ? 'Download' : 'Retry'),
             ),
           const SizedBox(height: 6),
           TextButton(
@@ -410,23 +451,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
     );
   }
 
-  /// Weighted across everything being fetched, so one bar is honest.
-  double? get _aggregate {
-    if (_progress.isEmpty) return null;
-    final items = _manifest.items();
-    final totalNeeded = items.fold<int>(0, (s, i) => s + i.bytes);
-    if (totalNeeded == 0) return null;
-    var done = 0;
-    for (final i in items) {
-      final p = _progress[i.id];
-      if (p != null) {
-        done += p.received;
-      } else if (i.isPresent(widget.paths)) {
-        done += i.bytes;
-      }
-    }
-    return (done / totalNeeded).clamp(0.0, 1.0);
-  }
+    double? get _aggregate => OnboardingPage.aggregateProgress(
+        items: _manifest.items(),
+        progress: _progress,
+        completed: _completed,
+        isPresent: (i) => i.isPresent(widget.paths),
+      );
 
   String _currentName() {
     for (final i in _manifest.items()) {
@@ -490,11 +520,20 @@ class _OnboardingPageState extends State<OnboardingPage> {
   // ---------- fetching ----------
 
   Future<void> _fetch(ResourceManifest manifest) async {
-    setState(() {
-      _busy = true;
-      _completed.clear();
-    });
-    for (final item in manifest.pending) {
+    setState(() => _busy = true);
+    // Skip whatever this screen already finished, rather than re-deriving the
+    // work list from `manifest.pending`.
+    //
+    // **Pressing Download again after a failure restarted the entire run** --
+    // chat model, voice, dictation, the lot -- because under a forced download
+    // `pending` still lists every family, since forcing makes nothing look
+    // present. `_completed` is the record of what this run actually did, and it
+    // is deliberately NOT cleared here: this is the retry path.
+    for (final item in manifest.items()) {
+      if (_completed.contains(item.id)) continue;
+      if (item.isPresent(widget.paths)) continue;
+      final remaining = item.remaining(widget.paths);
+      if (remaining.isEmpty) continue;
       final token = CancellationToken();
       _cancels[item.id] = token;
       try {
@@ -503,7 +542,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
         // what is already present. Downloading the repository's spelling
         // produced a verified file the app could never find, and re-fetching a
         // file that is already there is the other half of the same mistake.
-        for (final a in item.remaining(widget.paths)) {
+        for (final a in remaining) {
           await dl.download(
             a,
             cancel: token,

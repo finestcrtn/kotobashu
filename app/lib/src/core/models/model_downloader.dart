@@ -175,7 +175,14 @@ class DownloadException implements Exception {
         DownloadFailure.rateLimited =>
           'Hugging Face is rate limiting this network'
               '${retryAfterSeconds != null ? ' — retry in ${retryAfterSeconds}s' : ''}.',
-        DownloadFailure.network => 'Connection lost downloading ${artifact.path}.',
+        // **The detail is not optional.** Every network failure used to collapse
+        // into these four words: an HTTP 503, a 30-second stall and a transfer
+        // that died at 400 KB of 885 KB were indistinguishable. A real failure
+        // in testing ("Connection lost downloading silero_vad.onnx.") could not
+        // be diagnosed from the app, which is exactly the situation where the
+        // detail is the only thing that would have answered the question.
+        DownloadFailure.network => 'Connection lost downloading ${artifact.path}'
+            '${detail != null ? ' ($detail)' : ''}.',
         DownloadFailure.checksumMismatch =>
           '${artifact.path} did not match its expected checksum. The download '
               'was discarded rather than used — a file that fails its hash is '
@@ -213,7 +220,7 @@ class ModelDownloader {
     this.userAgent = 'kotoba/1.0',
     this.hfToken,
     this.stallTimeout = const Duration(seconds: 30),
-    this.maxAttempts = 3,
+    this.maxAttempts = 5,
     this.onProgress,
     this.clientFactory = HttpClient.new,
     this.sleep = Future<void>.delayed,
@@ -227,6 +234,13 @@ class ModelDownloader {
   final String? hfToken;
 
   final Duration stallTimeout;
+
+  /// **Five, not three, and the reason is arithmetic rather than optimism.**
+  /// The backoff is 2s, 4s, 8s, 16s, so three attempts gave the network about
+  /// six seconds of patience. A real failure during a 5.57 GB transfer — the
+  /// connection dropping between two files — is gone in well under a minute of
+  /// real life and was reported as a hard failure. Each attempt resumes from
+  /// the last one's bytes, so a retry is nearly free.
   final int maxAttempts;
   final void Function(DownloadProgress)? onProgress;
 
