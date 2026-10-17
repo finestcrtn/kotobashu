@@ -42,7 +42,7 @@ void main() {
         streaming: true,
       );
       const system =
-          'You are Kotoba, a language partner. Reply in Japanese. '
+          'You are Kotobashu, a language partner. Reply in Japanese. '
           'Keep it short and natural.';
       var sw = Stopwatch()..start();
       final warmed = await warmupBrain(client, system);

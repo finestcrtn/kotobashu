@@ -48,7 +48,7 @@ void main() {
 
     test('estimateServedTokens measures system + messages + pending user', () {
       final tokens = estimateServedTokens(
-        systemPrompt: 'You are Kotoba' * 100,
+        systemPrompt: 'You are Kotobashu' * 100,
         messages: [
           {'role': 'user', 'content': 'おはよう'},
           {'role': 'assistant', 'content': 'こんにちは！' * 40},
@@ -56,7 +56,7 @@ void main() {
         pendingText: '何をしているの？',
       );
       final noPending = estimateServedTokens(
-        systemPrompt: 'You are Kotoba' * 100,
+        systemPrompt: 'You are Kotobashu' * 100,
         messages: [
           {'role': 'user', 'content': 'おはよう'},
           {'role': 'assistant', 'content': 'こんにちは！' * 40},

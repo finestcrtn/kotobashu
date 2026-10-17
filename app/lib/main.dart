@@ -46,7 +46,7 @@ class KotobaApp extends StatelessWidget {
     );
 
     return MaterialApp(
-      title: 'Kotoba',
+      title: 'Kotobashu',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,

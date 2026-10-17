@@ -474,7 +474,7 @@ void main() {
       // No seeding needed: these are the DART consts, which is where eng-jp has
       // always lived. If a second pack had caused one of them to be rewritten,
       // this is where it would show.
-      expect(LanguagePack.engJp.masterPrompt.length, 5273);
+      expect(LanguagePack.engJp.masterPrompt.length, 5276);
       expect(LanguagePack.engJp.suggestPrompt.length, 3252);
       expect(LanguagePack.engJp.translatePrompt.length, 995);
       expect(LanguagePack.engJp.correctPrompt.length, 5928);

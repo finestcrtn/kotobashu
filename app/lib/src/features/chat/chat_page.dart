@@ -2745,13 +2745,16 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
             children: [
               Icon(Icons.forum_rounded, color: cs.primary, size: 22),
               const SizedBox(width: 10),
-              Text(
-                'Kotoba',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF2D3748),
-                  letterSpacing: -0.5,
+              Flexible(
+                child: Text(
+                  'Kotobashu',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF2D3748),
+                    letterSpacing: -0.5,
+                  ),
                 ),
               ),
             ],
@@ -3171,13 +3174,16 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         children: [
           // The hamburger lives in the left rail now, so the app bar carries
           // only the title and the overflow menu.
-          Text(
-            'Kotoba',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-              color: const Color(0xFF2D3748),
-              letterSpacing: -0.5,
+          Flexible(
+            child: Text(
+              'Kotobashu',
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF2D3748),
+                letterSpacing: -0.5,
+              ),
             ),
           ),
           const Spacer(),

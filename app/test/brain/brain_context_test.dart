@@ -15,7 +15,7 @@ void main() {
             'use when zebra.\n</available-references>',
       );
 
-      expect(prompt, contains('You are Kotoba'));
+      expect(prompt, contains('You are Kotobashu'));
       expect(prompt, contains('Today: 2026-08-26'));
       expect(prompt, contains('Model: big-pickle'));
       expect(prompt, contains('<user-info>'));

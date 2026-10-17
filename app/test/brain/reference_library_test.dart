@@ -96,7 +96,7 @@ void main() {
     test('excludes master.md (it is the prompt source, not a reference)',
         () async {
       final dir = await _tmp('krl_master');
-      await _writeSkill(dir, 'master.md', 'You are Kotoba...');
+      await _writeSkill(dir, 'master.md', 'You are Kotobashu...');
       await _writeSkill(dir, 'skills/test_skill.md', _skillMd);
       final lib = ReferenceLibrary();
       await lib.discover(dir.path);

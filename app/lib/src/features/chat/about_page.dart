@@ -29,7 +29,7 @@ class AboutPage extends StatelessWidget {
         padding: const EdgeInsets.all(20),
         children: [
           Text(
-            'Kotoba',
+            'Kotobashu',
             style: TextStyle(
               fontSize: 22,
               fontWeight: FontWeight.w700,

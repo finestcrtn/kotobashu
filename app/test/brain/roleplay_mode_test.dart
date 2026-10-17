@@ -232,7 +232,7 @@ void main() {
       expect(msgs[0]['role'], 'system');
       expect(msgs[1]['role'], 'user');
       expect(msgs[1]['content'], 'yes, go');
-      expect(msgs[0]['content'], isNot(contains('Kotoba')));
+      expect(msgs[0]['content'], isNot(contains('Kotobashu')));
     });
 
     test('suggest path: tool #2 extracts the user scenario', () async {

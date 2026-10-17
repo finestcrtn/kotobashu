@@ -137,7 +137,7 @@ void main() {
       final sent = client.calls.single;
       expect(sent.first['role'], 'system');
       final content = sent.first['content'] as String;
-      expect(content, contains('You are Kotoba'));
+      expect(content, contains('You are Kotobashu'));
       expect(content, contains('OUTPUT CONTRACT'));
       expect(content, contains('"reply"'));
       // Tool rules are imperative, not discouraging.

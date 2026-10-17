@@ -103,7 +103,7 @@ class _PairPickerPageState extends State<PairPickerPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: Text(
-              'Kotoba reads its prompts, level rules and topics from a folder '
+              'Kotobashu reads its prompts, level rules and topics from a folder '
               'named after the pair. Changing this changes what the model is '
               'told to be, not just the words it uses.',
               style: TextStyle(color: cs.outline, fontSize: 13),
@@ -239,7 +239,7 @@ class _NewPairSheetState extends State<_NewPairSheet> {
             const SizedBox(height: 4),
             Text(
               'This creates an empty folder. You then write its four prompt '
-              'files yourself — Kotoba will not fill them in for you, because '
+              'files yourself — Kotobashu will not fill them in for you, because '
               'copying the Japanese prompts into a Russian pack produces a pack '
               'that is installed and behaves as Japanese.',
               style: TextStyle(color: cs.outline, fontSize: 12),

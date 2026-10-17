@@ -59,7 +59,7 @@ void main() {
     // edit, which needs its own review, or an accidental one, which is exactly
     // what this catches.
     test('the four prompt consts', () {
-      expect(LanguagePack.engJp.masterPrompt.length, 5273);
+      expect(LanguagePack.engJp.masterPrompt.length, 5276);
       expect(LanguagePack.engJp.suggestPrompt.length, 3252);
       expect(LanguagePack.engJp.translatePrompt.length, 995);
       expect(LanguagePack.engJp.correctPrompt.length, 5928);
@@ -68,7 +68,7 @@ void main() {
             LanguagePack.engJp.suggestPrompt.length +
             LanguagePack.engJp.translatePrompt.length +
             LanguagePack.engJp.correctPrompt.length,
-        15448,
+        15451,
         reason: 'total prompt characters shipped',
       );
     });

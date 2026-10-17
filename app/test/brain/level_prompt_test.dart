@@ -54,7 +54,7 @@ void main() {
       // The removed text sat in the middle of a line, not on its own. Assert
       // both halves survived so a future edit cannot quietly take the goal
       // statement with it.
-      expect(masterPrompt, startsWith('You are Kotoba, a real bilingual person '
+      expect(masterPrompt, startsWith('You are Kotobashu, a real bilingual person '
           'chatting with a friend who is learning Japanese.'));
       expect(masterPrompt, contains('Your goal is to make them fluent'));
     });

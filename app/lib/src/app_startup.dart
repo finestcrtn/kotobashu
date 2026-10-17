@@ -164,7 +164,7 @@ class _StartupError extends StatelessWidget {
               children: [
                 const Icon(Icons.error_outline_rounded, size: 42),
                 const SizedBox(height: 14),
-                Text('Kotoba could not start',
+                Text('Kotobashu could not start',
                     style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 8),
                 Text('$error',
