@@ -1,18 +1,22 @@
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
-
 /// The one place that decides whether onboarding may trust files already on disk.
 ///
-/// **This is a temporary developer switch, and reverting it is deleting this
-/// file plus the two call sites named below.** It exists because the download path
-/// has never actually executed: this machine has every model, so every download
-/// was correctly skipped, and "correctly skipped" is indistinguishable from
-/// "broken" until something forces the bytes to move.
+/// **The environment variable is the ONLY switch, and it is the only one for a
+/// reason: it is how the developer says "this launch".** A marker file was
+/// tried before, and it broke the rule that matters — *launched with the flag,
+/// launched without the flag, and nothing in between*. A file on disk does not
+/// know how the next launch happens, so a machine that was tested once forced a
+/// re-download forever after, and the user had no way to tell. Environment
+/// variables are per-process by definition, which is exactly the property that
+/// was wanted.
 ///
-/// Set `KOTOBA_FORCE_DOWNLOAD=1` in the environment to turn it on — no rebuild,
-/// no code change, no commit. Unset it and the app is back to trusting what it
-/// finds, which is the behaviour that ships.
+/// **To force:** `KOTOBA_FORCE_DOWNLOAD=1 ./kotoba`
+/// **To stop:** launch it any other way. There is nothing to undo and nothing
+/// that survives a relaunch.
+///
+/// `override` is the test seam, kept because `Platform.environment` is an
+/// unmodifiable map on this SDK.
 ///
 /// Two call sites, both named here so they are easy to find:
 ///   * `ResourceItem.present`  — reports every file as absent
@@ -38,42 +42,17 @@ class DownloadMode {
   static bool? override;
 
   /// True when downloads must happen regardless of what is on disk.
+  ///
+  /// **Only ever the environment variable, or the test seam.** Nothing else,
+  /// ever — see the class comment for why a marker file was removed.
   static bool get force =>
       override ??
       (Platform.environment[forceEnvVar] == '1' ||
           Platform.environment[forceEnvVar] == 'true');
 
-  /// Create this file inside the app's data folder to force a re-download.
-  ///
-  /// The environment variable is the primary switch, but an env var only
-  /// reaches the app if the app is started from a shell — the moment someone
-  /// launches it from a desktop entry or a file manager, `KOTOBA_FORCE_DOWNLOAD=1
-  /// ./kotoba` is silently ignored and the test appears to do nothing, which is
-  /// the most confusing possible failure for a switch whose entire job is to
-  /// make downloads happen.
-  ///
-  /// Reverting is `rm <data folder>/$markerName` — one file, no rebuild, and
-  /// impossible to leave switched on by accident somewhere in a menu.
-  static const String markerName = 'force-download';
-
-  /// Whether [dataRoot] contains the marker file.
-  static bool markedIn(String dataRoot) =>
-      File(p.join(dataRoot, markerName)).existsSync();
-
-  /// Adopt the marker file as the current mode.
-  ///
-  /// Called from `AppPaths.fromProvider` — the one place the data root is
-  /// decided — so the path logic lives in exactly one component. Deliberately
-  /// only ever *raises* the switch: it never clears [override], so a test that
-  /// set it keeps it.
-  static void adoptMarker(String dataRoot) {
-    if (override == true) return;
-    if (markedIn(dataRoot)) override = true;
-  }
-
   /// What the switch is set to right now, for the log and the settings screen.
   static String describe() => force
-      ? 'FORCED — every model will be re-downloaded ($forceEnvVar is set '
-          'or a "$markerName" marker exists)'
+      ? 'FORCED — every model will be re-downloaded '
+          '($forceEnvVar=1 is set in this process)'
       : 'normal — files already on disk are used as-is';
 }

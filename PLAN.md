@@ -2189,20 +2189,20 @@ like "broken" until something makes the bytes move. The screen where skipping
 happens is invisible by design, so the absence of a bug and the presence of one
 were the same screen.
 
-Turning it on, three ways, all no-rebuild:
+**The environment variable is the ONLY switch, and it is the only one because
+it is the only thing that knows how this launch happened.** A marker file in the
+data folder was tried first and removed: a file on disk cannot tell a test launch
+from a normal one, so a machine that was tested once re-downloaded 5.57 GB
+forever after, and nothing on the screen explained why. An environment variable
+is per-process by definition, which is exactly the property wanted.
 
-- `KOTOBA_FORCE_DOWNLOAD=1 ./kotoba` — works only from a shell.
-- `touch ~/.local/share/com.kotoba.kotoba/force-download` — **works however the
-  app is launched**, which is why it exists. The env var is silently ignored by a
-  desktop entry, and a switch whose whole job is to make downloads happen must not
-  be the thing that quietly does not.
+- **Force:** `KOTOBA_FORCE_DOWNLOAD=1 ./kotoba`
+- **Stop:** launch it any other way. Nothing to undo, nothing that survives a
+  relaunch.
 - `DownloadMode.override` — the test seam, because `Platform.environment` is an
-  unmodifiable map on this SDK and the codebase reads the environment read-only
-  everywhere.
+  unmodifiable map on this SDK.
 
-Turning it off: `rm ~/.local/share/com.kotoba.kotoba/force-download`. That is the
-entire revert. To remove the feature: delete `download_mode.dart` and the four
-named call sites.
+To remove the feature: delete `download_mode.dart` and the four named call sites.
 
 **Both call sites are required, and forcing only the manifest is a trap.** The
 manifest would offer the download, and the downloader would then hash the

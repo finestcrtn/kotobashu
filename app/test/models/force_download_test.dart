@@ -61,41 +61,28 @@ void main() {
         LocalModelCatalog.gemmaE4B.sizeBytes);
   }
 
-  group('the marker file', () {
-    // The env var alone is not enough: it only reaches the app when the app is
-    // started from a shell, so a launcher silently ignored the switch.
-    test('it forces downloads', () {
-      expect(DownloadMode.force, isFalse);
+  group('the env var is the only switch', () {
+    // **This inverts an earlier decision in this very file.** A marker file in
+    // the data folder used to force a re-download, and it was removed because
+    // a file on disk does not know how the next launch happens. A machine
+    // tested once re-downloaded 5.57 GB forever after, and nothing on the
+    // screen explained why. An environment variable is per-process by
+    // definition, which is exactly the property that was wanted.
+    //
+    // So the rule these tests pin is: **only the environment decides.** Nothing
+    // else, ever, and nothing survives a relaunch.
+
+    test('a stray marker file in the data folder does NOT force anything', () {
+      // The scenario that used to be a feature. It must now be a no-op.
       Directory('${tmp.path}/data').createSync(recursive: true);
-      File('${tmp.path}/data/${DownloadMode.markerName}').createSync();
-      DownloadMode.adoptMarker('${tmp.path}/data');
-      expect(DownloadMode.force, isTrue,
-          reason: 'the marker exists, so downloads must happen');
-      expect(DownloadMode.describe(), contains('FORCED'));
+      File('${tmp.path}/data/force-download').createSync();
+      expect(DownloadMode.force, isFalse,
+          reason: 'a file on disk must not override how this launch was made');
     });
 
-    test('deleting it reverts, with no rebuild and no other change', () {
-      Directory('${tmp.path}/data').createSync(recursive: true);
-      File('${tmp.path}/data/${DownloadMode.markerName}').createSync();
-      DownloadMode.adoptMarker('${tmp.path}/data');
-      expect(DownloadMode.force, isTrue);
-      File('${tmp.path}/data/${DownloadMode.markerName}').deleteSync();
-      // `adoptMarker` never lowers the switch, so revert explicitly -- this is
-      // exactly what a fresh process does, and the next launch is the test.
-      DownloadMode.override = false;
-      expect(DownloadMode.force, isFalse);
-      expect(DownloadMode.markedIn('${tmp.path}/data'), isFalse);
-      provisionEverything();
-      final m =
-          ResourceManifest(paths: paths, chatModel: LocalModelCatalog.gemmaE4B);
-      expect(m.pending, isEmpty,
-          reason: 'after the marker is gone the app trusts what it finds');
-    });
-
-    test('adopting the marker never lowers an already-forced switch', () {
-      DownloadMode.override = true;
-      DownloadMode.adoptMarker('${tmp.path}/nonexistent');
-      expect(DownloadMode.force, isTrue);
+    test('the switch says how it was decided', () {
+      expect(DownloadMode.describe(), startsWith('normal'),
+          reason: 'describe() must not claim a marker that no longer exists');
     });
   });
 
