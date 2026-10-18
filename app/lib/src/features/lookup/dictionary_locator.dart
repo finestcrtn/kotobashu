@@ -127,6 +127,15 @@ DictionaryPlan planDictionary({
 typedef DatabaseDir = File;
 
 List<String> _sorted(List<String> paths) {
-  final out = [...paths]..sort();
+  // Sort by basename, not full path: a full path includes directory separators,
+  // and on Windows those are backslashes (ASCII 92) which sort differently
+  // from forward slashes (ASCII 47). Two paths in the same directory with
+  // different separators would sort by separator, not by filename — which is
+  // how "a-first.zip" ended up after "b-second.zip" on Windows.
+  final out = [...paths]..sort((a, b) {
+    final na = a.split(RegExp(r'[/\\]')).last;
+    final nb = b.split(RegExp(r'[/\\]')).last;
+    return na.compareTo(nb);
+  });
   return out;
 }
