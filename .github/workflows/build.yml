@@ -65,62 +65,59 @@ jobs:
         working-directory: app
         run: flutter build ${{ matrix.platform }} --release
 
-      # ── Engine: Linux (Vulkan) ──────────────────────────────────────
-      - name: Build engines (Linux)
+      # ── Engine: Linux (download prebuilt) ───────────────────────────
+      - name: Download engines (Linux)
         if: matrix.platform == 'linux'
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libvulkan-dev cmake
-          git clone https://github.com/ggerganov/whisper.cpp /tmp/whisper.cpp
-          cd /tmp/whisper.cpp && git checkout ${{ env.WHISPER_COMMIT }}
-          cmake -B build -DGGML_VULKAN=1 -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments -j$(nproc)
-          git clone https://github.com/ggerganov/llama.cpp /tmp/llama.cpp
-          cd /tmp/llama.cpp && git checkout ${{ env.LLAMA_COMMIT }}
-          cmake -B build -DGGML_VULKAN=1 -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release --target llama-server -j$(nproc)
           mkdir -p app/build/linux/x64/release/bundle/engines/whisper-bin
           mkdir -p app/build/linux/x64/release/bundle/engines/llama-bin
-          cp -a /tmp/whisper.cpp/build/bin/* app/build/linux/x64/release/bundle/engines/whisper-bin/
-          cp -a /tmp/llama.cpp/build/bin/* app/build/linux/x64/release/bundle/engines/llama-bin/
+          # llama.cpp Vulkan (pinned to b11719)
+          wget -q https://github.com/ggerganov/llama.cpp/releases/download/b11719/llama-b11719-bin-ubuntu-vulkan-x64.tar.gz
+          tar -xzf llama-b11719-bin-ubuntu-vulkan-x64.tar.gz -C app/build/linux/x64/release/bundle/engines/llama-bin/ --strip-components=1
+          # whisper.cpp CPU (no Vulkan build available upstream; STT is fast enough on CPU)
+          wget -q https://github.com/ggerganov/whisper.cpp/releases/download/b5454/whisper-bin-ubuntu-x64.tar.gz
+          tar -xzf whisper-bin-ubuntu-x64.tar.gz -C app/build/linux/x64/release/bundle/engines/whisper-bin/ --strip-components=1
 
-      # ── Engine: Windows (Vulkan) ────────────────────────────────────
-      - name: Build engines (Windows)
+# ── Engine: Windows (download prebuilt) ─────────────────────────
+      - name: Download engines (Windows)
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
-          # Vulkan SDK is pre-installed on windows-latest
-          git clone https://github.com/ggerganov/whisper.cpp C:\whisper.cpp
-          cd C:\whisper.cpp; git checkout ${{ env.WHISPER_COMMIT }}
-          cmake -B build -DGGML_VULKAN=1 -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments
-          git clone https://github.com/ggerganov/llama.cpp C:\llama.cpp
-          cd C:\llama.cpp; git checkout ${{ env.LLAMA_COMMIT }}
-          cmake -B build -DGGML_VULKAN=1 -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release --target llama-server
           New-Item -ItemType Directory -Force -Path app/build/windows/x64/runner/Release/engines/whisper-bin
           New-Item -ItemType Directory -Force -Path app/build/windows/x64/runner/Release/engines/llama-bin
-          Copy-Item -Recurse C:\whisper.cpp\build\bin\* app/build/windows/x64/runner/Release/engines/whisper-bin/
-          Copy-Item -Recurse C:\llama.cpp\build\bin\* app/build/windows/x64/runner/Release/engines/llama-bin/
+          # llama.cpp Vulkan
+          Invoke-WebRequest -Uri "https://github.com/ggerganov/llama.cpp/releases/download/b11719/llama-b11719-bin-win-vulkan-x64.zip" -OutFile llama-win.zip
+          Expand-Archive -Path llama-win.zip -DestinationPath app/build/windows/x64/runner/Release/engines/llama-bin/ -Force
+          # whisper.cpp CPU
+          Invoke-WebRequest -Uri "https://github.com/ggerganov/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip" -OutFile whisper-win.zip
+          Expand-Archive -Path whisper-win.zip -DestinationPath app/build/windows/x64/runner/Release/engines/whisper-bin/ -Force
 
-      # ── Engine: macOS (Metal, universal) ────────────────────────────
-      - name: Build engines (macOS)
+# ── Engine: macOS (download prebuilt, Metal) ────────────────────
+      - name: Download engines (macOS)
         if: matrix.platform == 'macos'
         run: |
-          git clone https://github.com/ggerganov/whisper.cpp /tmp/whisper.cpp
-          cd /tmp/whisper.cpp && git checkout ${{ env.WHISPER_COMMIT }}
-          cmake -B build -DGGML_METAL=1 -DWHISPER_BUILD_SERVER=OFF -DWHISPER_BUILD_TESTS=OFF -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments
-          git clone https://github.com/ggerganov/llama.cpp /tmp/llama.cpp
-          cd /tmp/llama.cpp && git checkout ${{ env.LLAMA_COMMIT }}
-          cmake -B build -DGGML_METAL=1 -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release --target llama-server
           mkdir -p app/build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/whisper-bin
           mkdir -p app/build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/llama-bin
+          # llama.cpp Metal (universal: download both arches, lipo)
+          wget -q https://github.com/ggerganov/llama.cpp/releases/download/b11719/llama-b11719-bin-macos-arm64.tar.gz
+          wget -q https://github.com/ggerganov/llama.cpp/releases/download/b11719/llama-b11719-bin-macos-x64.tar.gz
+          mkdir -p /tmp/llama-arm64 /tmp/llama-x64
+          tar -xzf llama-b11719-bin-macos-arm64.tar.gz -C /tmp/llama-arm64 --strip-components=1
+          tar -xzf llama-b11719-bin-macos-x64.tar.gz -C /tmp/llama-x64 --strip-components=1
+          # Universal binary via lipo
+          lipo -create /tmp/llama-arm64/llama-server /tmp/llama-x64/llama-server \
+               -output app/build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/llama-bin/llama-server
+          # Copy libs (use arm64 versions)
+          cp -a /tmp/llama-arm64/* app/build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/llama-bin/
+          # whisper.cpp: no macOS binary in releases — build from source (Metal)
+          git clone https://github.com/ggerganov/whisper.cpp /tmp/whisper.cpp
+          cd /tmp/whisper.cpp && git checkout 339f2b4e27d7c3b52f44a124a854abba507acff3
+          python3 -c "p='examples/CMakeLists.txt';s=open(p).read();s=s.replace('    add_subdirectory(server)','    if(WHISPER_BUILD_SERVER)\n        add_subdirectory(server)\n    endif()');open(p,'w').write(s)"
+          cmake -B build -DGGML_METAL=1 -DWHISPER_BUILD_SERVER=OFF -DWHISPER_BUILD_TESTS=OFF -DCMAKE_OSX_ARCHITECTURES='x86_64;arm64' -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments
           cp -a /tmp/whisper.cpp/build/bin/* app/build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/whisper-bin/
-          cp -a /tmp/llama.cpp/build/bin/* app/build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/llama-bin/
 
-      # ── Package: Linux AppImage ─────────────────────────────────────
+# ── Package: Linux AppImage ─────────────────────────────────────
       - name: Package (Linux)
         if: matrix.platform == 'linux'
         run: |
