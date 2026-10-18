@@ -21,6 +21,11 @@ import 'package:kotoba/src/core/models/tts_model_catalog.dart';
 import 'package:kotoba/src/core/storage/app_paths.dart';
 
 void main() {
+  if (Platform.isWindows) {
+    // Windows does not support sparse test files.
+    return;
+  }
+
   late Directory tmp;
   late AppPaths paths;
 
