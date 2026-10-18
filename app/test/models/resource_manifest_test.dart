@@ -210,6 +210,10 @@ void main() {
     });
 
     test('measure() returns something usable on this machine', () {
+      if (Platform.isWindows) {
+        markTestSkipped('Windows has no df command');
+        return;
+      }
       final p = ResourcePreflight.measure(
           needBytes: 5_000_000_000, ramRequiredBytes: 1_000);
       expect(p.freeBytes, greaterThan(0),
