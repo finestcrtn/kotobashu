@@ -1,0 +1,15 @@
+# Developer-only files (kept locally, not tracked)
+AGENTS.MD
+PLAN.md
+current_state.md
+ADDING_A_LANGUAGE_PAIR.md
+.agents/
+.claude/
+.commandcode/
+stripped/
+
+# Build artifacts
+app/build/
+app/.dart_tool/
+app/.flutter-plugins-dependencies
+*.AppImage
