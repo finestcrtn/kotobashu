@@ -45,14 +45,21 @@ jobs:
 
       - name: Run tests
         working-directory: app
-        # Brain tests have 35 pre-existing failures (compilation errors in
-        # live_memory_smoke_test.dart and tools_test.dart, plus 33 runtime
-        # failures). These are tracked separately and must not block the build.
-        # Run the directories that are expected to pass.
         run: |
-          flutter test test/models/ test/chat/ test/lang/ test/lookup/ \
-            test/stt/ test/speech/ test/storage/ test/llm/ test/srs/ \
-            test/*.dart
+          flutter test test/models/
+          flutter test test/chat/
+          flutter test test/lang/
+          flutter test test/lookup/
+          flutter test test/stt/
+          flutter test test/speech/
+          flutter test test/storage/
+          flutter test test/llm/
+          flutter test test/srs/
+          for f in test/*.dart; do flutter test "$f"; done
+
+      - name: Install system dependencies (Linux)
+        if: matrix.platform == 'linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-3-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev clang cmake ninja-build pkg-config libvulkan-dev
 
       - name: Build
         working-directory: app
@@ -102,7 +109,7 @@ jobs:
         run: |
           git clone https://github.com/ggerganov/whisper.cpp /tmp/whisper.cpp
           cd /tmp/whisper.cpp && git checkout ${{ env.WHISPER_COMMIT }}
-          cmake -B build -DGGML_METAL=1 -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -DGGML_METAL=1 -DWHISPER_BUILD_SERVER=OFF -DWHISPER_BUILD_TESTS=OFF -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_BUILD_TYPE=Release
           cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments
           git clone https://github.com/ggerganov/llama.cpp /tmp/llama.cpp
           cd /tmp/llama.cpp && git checkout ${{ env.LLAMA_COMMIT }}
