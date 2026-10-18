@@ -113,7 +113,12 @@ jobs:
           # whisper.cpp: no macOS binary in releases — build from source (Metal)
           git clone https://github.com/ggerganov/whisper.cpp /tmp/whisper.cpp
           cd /tmp/whisper.cpp && git checkout 339f2b4e27d7c3b52f44a124a854abba507acff3
-          sed -i 's/^    add_subdirectory(server)$/    if(WHISPER_BUILD_SERVER)\n        add_subdirectory(server)\n    endif()/' examples/CMakeLists.txt
+          python3 - <<'PYEOF'
+          p = 'examples/CMakeLists.txt'
+          s = open(p).read()
+          s = s.replace('    add_subdirectory(server)', '    if(WHISPER_BUILD_SERVER)\n        add_subdirectory(server)\n    endif()')
+          open(p, 'w').write(s)
+          PYEOF
           cmake -B build -DGGML_METAL=1 -DWHISPER_BUILD_SERVER=OFF -DWHISPER_BUILD_TESTS=OFF -DCMAKE_OSX_ARCHITECTURES='x86_64;arm64' -DCMAKE_BUILD_TYPE=Release
           cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments
           cp -a /tmp/whisper.cpp/build/bin/* app/build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/whisper-bin/

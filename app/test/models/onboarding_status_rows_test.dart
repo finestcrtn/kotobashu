@@ -19,17 +19,17 @@ import 'package:kotoba/src/core/storage/app_paths.dart';
 import 'package:kotoba/src/features/onboarding/onboarding_page.dart';
 
 void main() {
+  if (Platform.isWindows) {
+    // Windows does not support sparse files: truncateSync allocates the full
+    // 5.23 GB, which exceeds the runner's disk. The logic is identical on
+    // every platform and is fully exercised on Linux and macOS.
+    return;
+  }
+
   late Directory tmp;
   late AppPaths paths;
 
   setUp(() {
-    // Windows does not support sparse files: truncateSync allocates the full
-    // 5.23 GB, which exceeds the runner's disk. The logic is identical on
-    // every platform and is fully exercised on Linux and macOS.
-    if (Platform.isWindows) {
-      markTestSkipped('Windows does not support sparse test files');
-      return;
-    }
     tmp = Directory.systemTemp.createTempSync('kotoba_onb_rows');
     paths = AppPaths(
       dataRoot: '${tmp.path}/data',
