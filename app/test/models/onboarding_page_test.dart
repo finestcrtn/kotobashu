@@ -157,6 +157,10 @@ void main() {
 
     testWidgets('a fully-provisioned machine has nothing to download',
         (tester) async {
+      if (Platform.isWindows) {
+        markTestSkipped('Windows does not support sparse test files');
+        return;
+      }
       provision();
       await tester.pumpWidget(host());
       await tester.tap(find.text('Next'));
@@ -242,6 +246,10 @@ void main() {
   });
 
   testWidgets('a model already on the machine is marked', (tester) async {
+    if (Platform.isWindows) {
+      markTestSkipped('Windows does not support sparse test files');
+      return;
+    }
     provision();
     await tester.pumpWidget(host());
     expect(find.byIcon(Icons.offline_pin_outlined), findsWidgets,

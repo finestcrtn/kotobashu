@@ -97,8 +97,8 @@ jobs:
       - name: Download engines (macOS)
         if: matrix.platform == 'macos'
         run: |
-          mkdir -p app/build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/whisper-bin
-          mkdir -p app/build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/llama-bin
+          mkdir -p app/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/engines/whisper-bin
+          mkdir -p app/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/engines/llama-bin
           # llama.cpp Metal (universal: download both arches, lipo)
           wget -q https://github.com/ggerganov/llama.cpp/releases/download/b11719/llama-b11719-bin-macos-arm64.tar.gz
           wget -q https://github.com/ggerganov/llama.cpp/releases/download/b11719/llama-b11719-bin-macos-x64.tar.gz
@@ -107,9 +107,9 @@ jobs:
           tar -xzf llama-b11719-bin-macos-x64.tar.gz -C /tmp/llama-x64 --strip-components=1
           # Universal binary via lipo
           lipo -create /tmp/llama-arm64/llama-server /tmp/llama-x64/llama-server \
-               -output app/build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/llama-bin/llama-server
+               -output app/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/engines/llama-bin/llama-server
           # Copy libs (use arm64 versions)
-          cp -a /tmp/llama-arm64/* app/build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/llama-bin/
+          cp -a /tmp/llama-arm64/* app/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/engines/llama-bin/
           # whisper.cpp: no macOS binary in releases — build from source (Metal)
           git clone https://github.com/ggerganov/whisper.cpp /tmp/whisper.cpp
           cd /tmp/whisper.cpp && git checkout 339f2b4e27d7c3b52f44a124a854abba507acff3
@@ -121,7 +121,7 @@ jobs:
           PYEOF
           cmake -B build -DGGML_METAL=1 -DWHISPER_BUILD_SERVER=OFF -DWHISPER_BUILD_TESTS=OFF -DCMAKE_OSX_ARCHITECTURES='x86_64;arm64' -DCMAKE_BUILD_TYPE=Release
           cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments
-          cp -a /tmp/whisper.cpp/build/bin/* app/build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/whisper-bin/
+          cp -a /tmp/whisper.cpp/build/bin/* app/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/engines/whisper-bin/
 
 # ── Package: Linux AppImage ─────────────────────────────────────
       - name: Package (Linux)
@@ -173,9 +173,9 @@ jobs:
         if: matrix.platform == 'macos'
         run: |
           # Sign and notarize (optional, for release)
-          # codesign --deep --force --verify --verbose --sign "Developer ID" app/build/macos/Build/Products/Release/Kotobashu.app
+          # codesign --deep --force --verify --verbose --sign "Developer ID" app/build/macos/Build/Products/Release/kotoba.app
           # Create dmg
-          hdiutil create -volname "Kotobashu" -srcfolder app/build/macos/Build/Products/Release/Kotobashu.app -ov -format UDZO app/build/macos/Kotobashu-macos.dmg
+          hdiutil create -volname "Kotobashu" -srcfolder app/build/macos/Build/Products/Release/kotoba.app -ov -format UDZO app/build/macos/Kotobashu-macos.dmg
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
