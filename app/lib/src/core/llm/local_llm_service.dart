@@ -68,8 +68,7 @@ class LlamaRuntimeLocator {
     if (override != null && override.trim().isNotEmpty) {
       return override.split(':').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
     }
-    // AppImage sets APPDIR to its mount point; use it first because
-    // Platform.resolvedExecutable may point at the AppImage file itself.
+    // AppImage sets APPDIR to its mount point.
     final appDir = Platform.environment['APPDIR'];
     if (appDir != null && appDir.trim().isNotEmpty) {
       return [p.join(appDir.trim(), 'usr', 'bin', 'engines', 'llama-bin')];
@@ -77,7 +76,13 @@ class LlamaRuntimeLocator {
     try {
       final exe = File(Platform.resolvedExecutable);
       final dir = exe.parent.path;
-      return [p.join(dir, 'engines', 'llama-bin')];
+      final dirs = <String>[p.join(dir, 'engines', 'llama-bin')];
+      // macOS: .app bundle nests engines in Contents/MacOS/ or Contents/Resources/
+      if (Platform.isMacOS) {
+        dirs.add(p.join(dir, '..', 'Resources', 'engines', 'llama-bin'));
+        dirs.add(p.join(dir, 'engines', 'llama-bin'));
+      }
+      return dirs;
     } catch (_) {
       return const [];
     }
@@ -196,8 +201,11 @@ class LocalLlmService {
           'model change ${_modelPath ?? '-'} -> $modelPath, restarting');
       await _kill();
     }
-    if (!Platform.isLinux) {
-      throw UnsupportedError('LocalLlmService currently supports Linux only.');
+    // Supported platforms: Linux, Windows, macOS. The subprocess logic is
+    // identical; only the binary name and search paths differ (handled by
+    // LlamaRuntimeLocator). Phase 26i covers packaging for each.
+    if (!Platform.isLinux && !Platform.isWindows && !Platform.isMacOS) {
+      throw UnsupportedError('LocalLlmService does not support this platform.');
     }
 
     final bin = serverBinary ?? _resolveServerBinary();
@@ -247,7 +255,10 @@ class LocalLlmService {
   /// its command line) that isn't ours — leftovers from crashes or tests. This
   /// guarantees the app never leaves orphan servers behind across restarts.
   Future<void> _sweepOrphans(String modelPath) async {
-    if (!Platform.isLinux) return;
+    // Orphan sweep uses pgrep/kill, which are Unix-specific. On Windows,
+    // process management uses taskkill. For now, skip on non-Unix.
+    if (Platform.isWindows) return;
+    if (!Platform.isLinux && !Platform.isMacOS) return;
     try {
       final res = await Process.run('pgrep', ['-f', modelPath]);
       if (res.exitCode != 0) return;

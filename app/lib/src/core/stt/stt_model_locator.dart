@@ -98,7 +98,12 @@ class SttModelLocator {
     try {
       final exe = File(Platform.resolvedExecutable);
       final dir = exe.parent.path;
-      return [p.join(dir, 'engines', 'whisper-bin')];
+      final dirs = <String>[p.join(dir, 'engines', 'whisper-bin')];
+      // macOS: .app bundle nests engines in Contents/MacOS/ or Contents/Resources/
+      if (Platform.isMacOS) {
+        dirs.add(p.join(dir, '..', 'Resources', 'engines', 'whisper-bin'));
+      }
+      return dirs;
     } catch (_) {
       return const [];
     }
