@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:kotoba/src/core/llm/llm_model_manager.dart';
 
 void main() {
@@ -42,7 +43,7 @@ void main() {
 
   test('reuses an existing model without downloading', () async {
     final target = LlmModelManager(directory: root).path;
-    final dir = Directory(target.substring(0, target.lastIndexOf('/')));
+    final dir = Directory(p.dirname(target));
     await dir.create(recursive: true);
     await File(target).writeAsBytes(List.filled(100, 1));
 

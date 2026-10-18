@@ -44,6 +44,10 @@ sleep 120
 }
 
 void main() {
+  if (Platform.isWindows) {
+    // The fake server is a bash script; Windows cannot execute it.
+    return;
+  }
   late Directory tmp;
   late String server;
   late String modelA;

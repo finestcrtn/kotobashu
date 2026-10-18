@@ -9,6 +9,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:kotoba/src/core/llm/local_llm_service.dart';
 import 'package:kotoba/src/core/llm/local_model.dart';
 
@@ -73,7 +74,7 @@ void main() {
       File('${tmp.path}/${m.fileName}')
           .writeAsBytesSync(List<int>.filled(2048, 0));
       final found = LocalModelCatalog.locateIn([tmp.path], m);
-      expect(found, '${tmp.path}/${m.fileName}');
+      expect(found, p.join(tmp.path, m.fileName));
       expect(File(found!).lengthSync(), 2048);
     });
 
