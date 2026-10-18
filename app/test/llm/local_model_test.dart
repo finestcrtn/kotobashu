@@ -95,7 +95,7 @@ void main() {
       File('${tmp.path}/${m.fileName}').writeAsBytesSync([1, 2, 3]);
       File('${other.path}/${m.fileName}').writeAsBytesSync([4, 5]);
       expect(LocalModelCatalog.locateIn([tmp.path, other.path], m),
-          '${tmp.path}/${m.fileName}');
+          p.join(tmp.path, m.fileName));
     });
 
     test('an unreadable directory does not hide a good one later', () {
@@ -105,7 +105,7 @@ void main() {
       File('${tmp.path}/${m.fileName}').writeAsBytesSync([1, 2, 3]);
       expect(
         LocalModelCatalog.locateIn(['/nonexistent-kotoba-dir', tmp.path], m),
-        '${tmp.path}/${m.fileName}',
+        p.join(tmp.path, m.fileName),
       );
     });
 
