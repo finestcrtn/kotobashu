@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/llm/local_model.dart';
 import '../../core/models/download_mode.dart';
+import '../../core/debug/debug_log.dart';
 import '../../core/models/model_downloader.dart';
 import '../../core/models/resource_manifest.dart';
 import '../../core/storage/app_paths.dart';
@@ -523,12 +524,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
     setState(() => _busy = true);
     // Skip whatever this screen already finished, rather than re-deriving the
     // work list from `manifest.pending`.
-    //
-    // **Pressing Download again after a failure restarted the entire run** --
-    // chat model, voice, dictation, the lot -- because under a forced download
-    // `pending` still lists every family, since forcing makes nothing look
-    // present. `_completed` is the record of what this run actually did, and it
-    // is deliberately NOT cleared here: this is the retry path.
+    try {
     for (final item in manifest.items()) {
       if (_completed.contains(item.id)) continue;
       if (item.isPresent(widget.paths)) continue;
@@ -577,6 +573,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
         break;
       } finally {
         _cancels.remove(item.id);
+      }
+    }
+    } catch (e, st) {
+      DebugLog.log('ONBOARD', 'unexpected in _fetch: $e\n$st');
+      if (mounted) {
+        setState(() => _failures['llm'] = '$e');
       }
     }
     if (!mounted) return;

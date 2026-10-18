@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/llm/local_model.dart';
 import '../../core/models/download_mode.dart';
+import '../../core/debug/debug_log.dart';
 import '../../core/models/model_downloader.dart';
 import 'app_toast.dart';
 
@@ -397,6 +398,16 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
       setState(() {
         _progress.remove(m.id);
         _failures[m.id] = e.message;
+      });
+    } catch (e, st) {
+      // Not a DownloadException — network, filesystem, SSL. Show it rather
+      // than swallowing it: a button that does nothing is worse than a button
+      // that says what went wrong.
+      DebugLog.log('MODEL-DL', 'unexpected: $e\n$st');
+      if (!mounted) return;
+      setState(() {
+        _progress.remove(m.id);
+        _failures[m.id] = '$e';
       });
     } finally {
       _cancels.remove(m.id);

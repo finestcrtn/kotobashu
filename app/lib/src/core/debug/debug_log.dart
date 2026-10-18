@@ -24,8 +24,18 @@ class DebugLog {
   /// Set this in CLI/test-harness mode so stdout stays clean for JSON output.
   static bool useStderr = false;
 
-  static const String _dir = '/tmp/kotoba-debug';
-  static const String _file = '$_dir/console.log';
+  /// Platform-appropriate debug directory. `/tmp` does not exist on Windows,
+  /// so on Windows we use `%TEMP%` (or `%LOCALAPPDATA%` as fallback).
+  static String get _dir {
+    if (Platform.isWindows) {
+      final temp = Platform.environment['TEMP'] ??
+          Platform.environment['TMP'] ??
+          Platform.environment['LOCALAPPDATA'];
+      return '${temp ?? '.'}\kotoba-debug';
+    }
+    return '/tmp/kotoba-debug';
+  }
+  static String get _file => '$_dir/console.log';
 
   static void log(String category, String message) {
     if (!enabled) return;

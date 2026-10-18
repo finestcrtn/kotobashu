@@ -176,10 +176,42 @@ jobs:
       - name: Package (macOS)
         if: matrix.platform == 'macos'
         run: |
-          # Sign and notarize (optional, for release)
-          # codesign --deep --force --verify --verbose --sign "Developer ID" app/build/macos/Build/Products/Release/kotoba.app
-          # Create dmg
-          hdiutil create -volname "Kotobashu" -srcfolder app/build/macos/Build/Products/Release/kotoba.app -ov -format UDZO app/build/macos/Kotobashu-macos.dmg
+          APP="app/build/macos/Build/Products/Release/kotoba.app"
+          DMG_STAGING="/tmp/kotobashu-dmg"
+          rm -rf "$DMG_STAGING"
+          mkdir -p "$DMG_STAGING/.kotobashu-global"
+          # The app lives in a hidden folder so there is exactly one way to install.
+          ditto "$APP" "$DMG_STAGING/.kotobashu-global/Kotobashu.app"
+          # Install script at the root of the DMG.
+          cat > "$DMG_STAGING/Install Kotobashu.command" <<'SCRIPT'
+          #!/bin/bash
+          set -e
+          HERE="$(cd "$(dirname "$0")" && pwd)"
+          APP="$HERE/.kotobashu-global/Kotobashu.app"
+          DEST="/Applications/Kotobashu.app"
+          echo "==============================================="
+          echo "  Kotobashu — installing to /Applications"
+          echo "==============================================="
+          echo
+          if [ ! -d "$APP" ]; then
+            echo "error: Kotobashu.app not found next to this script."
+            read -n 1 -s -r -p "Press any key to close..."
+            exit 1
+          fi
+          echo "Copying Kotobashu.app ..."
+          rm -rf "$DEST"
+          ditto "$APP" "$DEST"
+          echo "Clearing quarantine ..."
+          xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
+          echo "Done. Launching Kotobashu ..."
+          open "$DEST"
+          echo
+          echo "You can now eject the disk image."
+          sleep 2
+          SCRIPT
+          chmod +x "$DMG_STAGING/Install Kotobashu.command"
+          # Create DMG
+          hdiutil create -volname "Kotobashu" -srcfolder "$DMG_STAGING" -ov -format UDZO app/build/macos/Kotobashu-macos.dmg
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
