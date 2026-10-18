@@ -44,7 +44,7 @@ void main() {
       // register: the folder the user already edits for prompts is the one read
       // here.
       final dir = userDictionaryDir(refs, 'de-en');
-      expect(dir.path, endsWith('references/de-en/dictionaries'));
+      expect(dir.path.replaceAll(r'\', '/'), endsWith('references/de-en/dictionaries'));
     });
 
     test('a zip dropped there is found, for a pair that shipped with nothing', () {
@@ -168,10 +168,10 @@ void main() {
 
     test('the database lives under its own pair', () {
       // Two pairs must not share one database — that is the original bug.
-      expect(databaseDir(support, 'ru-en').path,
-          endsWith('dictionaries/ru-en'));
-      expect(databaseDir(support, 'eng-jp').path,
-          endsWith('dictionaries/eng-jp'));
+      expect(databaseDir(support, 'ru-en').path.replaceAll(r'\', '/'),
+          endsWith('dictionaries/ru-en'.replaceAll(r'\', '/')));
+      expect(databaseDir(support, 'eng-jp').path.replaceAll(r'\', '/'),
+          endsWith('dictionaries/eng-jp'.replaceAll(r'\', '/')));
     });
   });
 
