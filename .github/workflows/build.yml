@@ -7,6 +7,11 @@ on:
   release:
     types: [created]
 
+env:
+  # Pinned engine commits — same rule as models: full 40-char hash, never main.
+  WHISPER_COMMIT: 339f2b4e27d7c3b52f44a124a854abba507acff3
+  LLAMA_COMMIT: d59d455fd8ea09e5a2e87ce2a9d668267ffb5ccd
+
 jobs:
   build:
     strategy:
@@ -45,48 +50,112 @@ jobs:
         working-directory: app
         run: flutter build ${{ matrix.platform }} --release
 
-      - name: Bundle engines (Linux)
+      # ── Engine: Linux (Vulkan) ──────────────────────────────────────
+      - name: Build engines (Linux)
         if: matrix.platform == 'linux'
-        working-directory: app
         run: |
-          # Build whisper.cpp + llama.cpp with Vulkan
-          # (or download prebuilt from HF / upstream releases)
-          echo "Engine bundling for Linux — see BUILD.md"
-          # cp -a engines/ build/linux/x64/release/bundle/engines/
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libvulkan-dev cmake
+          git clone https://github.com/ggerganov/whisper.cpp /tmp/whisper.cpp
+          cd /tmp/whisper.cpp && git checkout ${{ env.WHISPER_COMMIT }}
+          cmake -B build -DGGML_VULKAN=1 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments -j$(nproc)
+          git clone https://github.com/ggerganov/llama.cpp /tmp/llama.cpp
+          cd /tmp/llama.cpp && git checkout ${{ env.LLAMA_COMMIT }}
+          cmake -B build -DGGML_VULKAN=1 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --target llama-server -j$(nproc)
+          mkdir -p app/build/linux/x64/release/bundle/engines/whisper-bin
+          mkdir -p app/build/linux/x64/release/bundle/engines/llama-bin
+          cp -a /tmp/whisper.cpp/build/bin/* app/build/linux/x64/release/bundle/engines/whisper-bin/
+          cp -a /tmp/llama.cpp/build/bin/* app/build/linux/x64/release/bundle/engines/llama-bin/
 
-      - name: Bundle engines (Windows)
+      # ── Engine: Windows (Vulkan) ────────────────────────────────────
+      - name: Build engines (Windows)
         if: matrix.platform == 'windows'
-        working-directory: app
+        shell: pwsh
         run: |
-          echo "Engine bundling for Windows — see BUILD.md"
+          # Vulkan SDK is pre-installed on windows-latest
+          git clone https://github.com/ggerganov/whisper.cpp C:\whisper.cpp
+          cd C:\whisper.cpp; git checkout ${{ env.WHISPER_COMMIT }}
+          cmake -B build -DGGML_VULKAN=1 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments
+          git clone https://github.com/ggerganov/llama.cpp C:\llama.cpp
+          cd C:\llama.cpp; git checkout ${{ env.LLAMA_COMMIT }}
+          cmake -B build -DGGML_VULKAN=1 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --target llama-server
+          New-Item -ItemType Directory -Force -Path app/build/windows/x64/runner/Release/engines/whisper-bin
+          New-Item -ItemType Directory -Force -Path app/build/windows/x64/runner/Release/engines/llama-bin
+          Copy-Item -Recurse C:\whisper.cpp\build\bin\* app/build/windows/x64/runner/Release/engines/whisper-bin/
+          Copy-Item -Recurse C:\llama.cpp\build\bin\* app/build/windows/x64/runner/Release/engines/llama-bin/
 
-      - name: Bundle engines (macOS)
+      # ── Engine: macOS (Metal, universal) ────────────────────────────
+      - name: Build engines (macOS)
         if: matrix.platform == 'macos'
-        working-directory: app
         run: |
-          echo "Engine bundling for macOS — see BUILD.md"
+          git clone https://github.com/ggerganov/whisper.cpp /tmp/whisper.cpp
+          cd /tmp/whisper.cpp && git checkout ${{ env.WHISPER_COMMIT }}
+          cmake -B build -DGGML_METAL=1 -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments
+          git clone https://github.com/ggerganov/llama.cpp /tmp/llama.cpp
+          cd /tmp/llama.cpp && git checkout ${{ env.LLAMA_COMMIT }}
+          cmake -B build -DGGML_METAL=1 -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --target llama-server
+          mkdir -p app/build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/whisper-bin
+          mkdir -p app/build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/llama-bin
+          cp -a /tmp/whisper.cpp/build/bin/* app/build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/whisper-bin/
+          cp -a /tmp/llama.cpp/build/bin/* app/build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/llama-bin/
 
-      - name: Package (Linux AppImage)
+      # ── Package: Linux AppImage ─────────────────────────────────────
+      - name: Package (Linux)
         if: matrix.platform == 'linux'
-        working-directory: app
         run: |
-          # Create AppImage from bundle
-          # appimagetool --runtime-file runtime AppDir output.AppImage
-          echo "AppImage creation — see BUILD.md"
+          # Create AppDir
+          APPDIR=/tmp/Kotoba.AppDir
+          rm -rf $APPDIR
+          mkdir -p $APPDIR/usr/bin $APPDIR/usr/share/applications $APPDIR/usr/share/icons/hicolor/512x512/apps
+          cp -a app/build/linux/x64/release/bundle/* $APPDIR/usr/bin/
+          # Desktop entry
+          cat > $APPDIR/usr/share/applications/kotobashu.desktop <<'EOF'
+          [Desktop Entry]
+          Name=Kotobashu
+          Exec=kotobashu
+          Icon=kotobashu
+          Type=Application
+          Categories=Education;Languages;
+          EOF
+          cp $APPDIR/usr/share/applications/kotobashu.desktop $APPDIR/kotobashu.desktop
+          cp app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png $APPDIR/kotobashu.png
+          cp app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png $APPDIR/usr/share/icons/hicolor/512x512/apps/kotobashu.png
+          # AppRun
+          cat > $APPDIR/AppRun <<'EOF'
+          #!/bin/bash
+          HERE="$(dirname "$(readlink -f "${0}")")"
+          export LD_LIBRARY_PATH="${HERE}/usr/bin/lib:${LD_LIBRARY_PATH}"
+          export PATH="${HERE}/usr/bin:${PATH}"
+          exec "${HERE}/usr/bin/kotoba" "$@"
+          EOF
+          chmod +x $APPDIR/AppRun
+          # Build AppImage
+          wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage -O /tmp/appimagetool
+          chmod +x /tmp/appimagetool
+          /tmp/appimagetool $APPDIR app/build/linux/x64/release/Kotobashu-x86_64.AppImage
 
-      - name: Package (Windows zip)
+      # ── Package: Windows zip ────────────────────────────────────────
+      - name: Package (Windows)
         if: matrix.platform == 'windows'
-        working-directory: app
+        shell: pwsh
         run: |
-          cd build/windows/x64/runner/Release
+          cd app/build/windows/x64/runner/Release
           7z a ../../../Kotobashu-windows-x64.zip *
 
-      - name: Package (macOS dmg)
+      # ── Package: macOS dmg ──────────────────────────────────────────
+      - name: Package (macOS)
         if: matrix.platform == 'macos'
-        working-directory: app
         run: |
-          # Create dmg from app bundle
-          echo "DMG creation — see BUILD.md"
+          # Sign and notarize (optional, for release)
+          # codesign --deep --force --verify --verbose --sign "Developer ID" app/build/macos/Build/Products/Release/Kotobashu.app
+          # Create dmg
+          hdiutil create -volname "Kotobashu" -srcfolder app/build/macos/Build/Products/Release/Kotobashu.app -ov -format UDZO app/build/macos/Kotobashu-macos.dmg
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

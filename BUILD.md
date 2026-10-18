@@ -1,63 +1,154 @@
 # Building Kotobashu from source
 
-## Prerequisites
+## Prerequisites (all platforms)
 
 - Flutter SDK (stable channel, 3.24+)
 - Dart SDK (bundled with Flutter)
 - Git
+- CMake 3.16+
 
 ## Linux (Arch/CachyOS)
 
+### 1. Clone
 ```bash
-# 1. Clone
 git clone https://github.com/finestcrtn/kotobashu.git
 cd kotobashu/app
+```
 
-# 2. Dependencies
+### 2. Dependencies
+```bash
 flutter pub get
+```
 
-# 3. Build
+### 3. Build engines (Vulkan)
+```bash
+# whisper.cpp
+git clone https://github.com/ggerganov/whisper.cpp /tmp/whisper.cpp
+cd /tmp/whisper.cpp && git checkout 339f2b4e27d7c3b52f44a124a854abba507acff3
+cmake -B build -DGGML_VULKAN=1 -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments
+
+# llama.cpp
+git clone https://github.com/ggerganov/llama.cpp /tmp/llama.cpp
+cd /tmp/llama.cpp && git checkout d59d455fd8ea09e5a2e87ce2a9d668267ffb5ccd
+cmake -B build -DGGML_VULKAN=1 -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --target llama-server
+```
+
+### 4. Build app
+```bash
+cd kotobashu/app
 flutter build linux --release
+```
 
-# 4. Bundle engines (Vulkan-enabled, one-time setup)
-#    Option A: use your own build
-cp -a ~/.local/share/kotoba-llama/whisper.cpp/build/bin \
-      build/linux/x64/release/bundle/engines/whisper-bin
-cp -a ~/.local/share/kotoba-llama/llama.cpp/build/bin \
-      build/linux/x64/release/bundle/engines/llama-bin
+### 5. Bundle engines
+```bash
+mkdir -p build/linux/x64/release/bundle/engines
+cp -a /tmp/whisper.cpp/build/bin build/linux/x64/release/bundle/engines/whisper-bin
+cp -a /tmp/llama.cpp/build/bin build/linux/x64/release/bundle/engines/llama-bin
+```
 
-#    Option B: download from Hugging Face (coming soon)
-
-# 5. Run
+### 6. Run
+```bash
 ./build/linux/x64/release/bundle/kotoba
+```
 
-# 6. (Optional) Create AppImage
+### 7. (Optional) Create AppImage
+```bash
 # Requires: appimagetool + runtime-type2-x86_64
-mkdir -p /tmp/Kotoba.AppDir/usr/bin
-cp -a build/linux/x64/release/bundle/* /tmp/Kotoba.AppDir/usr/bin/
-# ... (see scripts/build_appimage.sh)
+# See scripts/build_appimage.sh
 ```
 
 ## Windows
 
+### 1. Clone
 ```bash
 git clone https://github.com/finestcrtn/kotobashu.git
 cd kotobashu/app
-flutter pub get
-flutter build windows --release
-# Bundle engines (download from Hugging Face or build with Vulkan)
-# Run: build/windows/x64/runner/Release/kotoba.exe
 ```
 
-## macOS
+### 2. Dependencies
+```bash
+flutter pub get
+```
 
+### 3. Build engines (Vulkan)
+```powershell
+# Requires: Vulkan SDK, CMake, Visual Studio
+git clone https://github.com/ggerganov/whisper.cpp C:\whisper.cpp
+cd C:\whisper.cpp; git checkout 339f2b4e27d7c3b52f44a124a854abba507acff3
+cmake -B build -DGGML_VULKAN=1 -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments
+
+git clone https://github.com/ggerganov/llama.cpp C:\llama.cpp
+cd C:\llama.cpp; git checkout d59d455fd8ea09e5a2e87ce2a9d668267ffb5ccd
+cmake -B build -DGGML_VULKAN=1 -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --target llama-server
+```
+
+### 4. Build app
+```bash
+flutter build windows --release
+```
+
+### 5. Bundle engines
+```powershell
+New-Item -ItemType Directory -Force -Path build/windows/x64/runner/Release/engines/whisper-bin
+New-Item -ItemType Directory -Force -Path build/windows/x64/runner/Release/engines/llama-bin
+Copy-Item -Recurse C:\whisper.cpp\build\bin\* build/windows/x64/runner/Release/engines/whisper-bin/
+Copy-Item -Recurse C:\llama.cpp\build\bin\* build/windows/x64/runner/Release/engines/llama-bin/
+```
+
+### 6. Run
+```bash
+build\windows\x64\runner\Release\kotoba.exe
+```
+
+## macOS (universal: Intel + Apple Silicon)
+
+### 1. Clone
 ```bash
 git clone https://github.com/finestcrtn/kotobashu.git
 cd kotobashu/app
+```
+
+### 2. Dependencies
+```bash
 flutter pub get
+```
+
+### 3. Build engines (Metal, universal)
+```bash
+# whisper.cpp
+git clone https://github.com/ggerganov/whisper.cpp /tmp/whisper.cpp
+cd /tmp/whisper.cpp && git checkout 339f2b4e27d7c3b52f44a124a854abba507acff3
+cmake -B build -DGGML_METAL=1 -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments
+
+# llama.cpp
+git clone https://github.com/ggerganov/llama.cpp /tmp/llama.cpp
+cd /tmp/llama.cpp && git checkout d59d455fd8ea09e5a2e87ce2a9d668267ffb5ccd
+cmake -B build -DGGML_METAL=1 -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --target llama-server
+```
+
+### 4. Build app
+```bash
 flutter build macos --release
-# Bundle engines (Metal build)
-# Run: build/macos/Build/Products/Release/kotobashu.app
+```
+
+### 5. Bundle engines
+```bash
+mkdir -p build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines
+cp -a /tmp/whisper.cpp/build/bin \
+      build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/whisper-bin
+cp -a /tmp/llama.cpp/build/bin \
+      build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/llama-bin
+```
+
+### 6. Run
+```bash
+open build/macos/Build/Products/Release/Kotobashu.app
 ```
 
 ## Tests
@@ -73,23 +164,9 @@ The app needs two native binaries per platform:
 - `llama-server` (LLM inference, Vulkan/Metal)
 - `whisper-cli` + `whisper-vad-speech-segments` (STT, Vulkan/Metal)
 
-On a developer machine, build them from source:
-```bash
-# whisper.cpp
-git clone https://github.com/ggerganov/whisper.cpp ~/.local/share/kotoba-llama/whisper.cpp
-cd ~/.local/share/kotoba-llama/whisper.cpp
-cmake -B build -DGGML_VULKAN=1
-cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments
-
-# llama.cpp
-git clone https://github.com/ggerganov/llama.cpp ~/.local/share/kotoba-llama/llama.cpp
-cd ~/.local/share/kotoba-llama/llama.cpp
-cmake -B build -DGGML_VULKAN=1
-cmake --build build --config Release --target llama-server
-```
-
-The app finds them via adopted directories. For a shipped app, they are
-bundled in the app directory (see `engines/` in the bundle).
+On a developer machine, build them from source (see above). The app finds
+them via adopted directories. For a shipped app, they are bundled in the
+app directory (see `engines/` in the bundle).
 
 ## Notes
 
@@ -97,3 +174,8 @@ bundled in the app directory (see `engines/` in the bundle).
 - The app works offline after the first download.
 - GPU is used when available (Vulkan on Linux/Windows, Metal on macOS).
   Falls back to CPU automatically.
+- Code signing is optional for testing. Required for distribution
+  (SmartScreen on Windows, Gatekeeper on macOS).
+- Intel Macs: Metal works with discrete GPU (AMD Radeon). Integrated-only
+  Intel Macs fall back to CPU. Universal binary works on both Intel and
+  Apple Silicon.
