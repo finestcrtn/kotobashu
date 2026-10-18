@@ -339,6 +339,12 @@ class ResourcePreflight {
   /// kibibytes. Returns 0 when it cannot be determined, which [hasDisk] treats
   /// as unknown.
   static int _freeDisk() {
+    // `df` exists on Linux and macOS. On Windows it may come from Git Bash /
+    // MSYS and report a misleading number (or none at all). Treating "I cannot
+    // see" as "full" is the bug that disabled every download on Windows: a
+    // machine with 5 GB free was told it had no space because `df` reported
+    // the wrong filesystem.
+    if (Platform.isWindows) return 0;
     try {
       final r = Process.runSync('df', ['-k', _dataProbeDir()]);
       if (r.exitCode != 0) return 0;
@@ -347,7 +353,7 @@ class ResourcePreflight {
           .split('\n')
           .where((l) => l.trim().isNotEmpty)
           .toList();
-      if (lines.length < 2) return 0; // header + at least one filesystem
+      if (lines.length < 2) return 0;
       final cols = lines.last.trim().split(RegExp(r'\s+'));
       if (cols.length < 4) return 0;
       final blocks = int.tryParse(cols[3]);

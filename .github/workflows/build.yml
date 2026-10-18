@@ -179,10 +179,14 @@ jobs:
           APP="app/build/macos/Build/Products/Release/kotoba.app"
           DMG_STAGING="/tmp/kotobashu-dmg"
           rm -rf "$DMG_STAGING"
+          mkdir -p "$DMG_STAGING"
+          # Traditional drag-to-Applications layout.
+          ditto "$APP" "$DMG_STAGING/Kotobashu.app"
+          ln -s /Applications "$DMG_STAGING/Applications"
+          # Also keep a copy in a hidden folder for the auto-install script.
           mkdir -p "$DMG_STAGING/.kotobashu-global"
-          # The app lives in a hidden folder so there is exactly one way to install.
           ditto "$APP" "$DMG_STAGING/.kotobashu-global/Kotobashu.app"
-          # Install script at the root of the DMG.
+          # Install script at the root of the DMG (auto-install + quarantine clear).
           cat > "$DMG_STAGING/Install Kotobashu.command" <<'SCRIPT'
           #!/bin/bash
           set -e
