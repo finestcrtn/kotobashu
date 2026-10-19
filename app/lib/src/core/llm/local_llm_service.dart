@@ -417,6 +417,16 @@ class LocalLlmService {
     _modelPath = null;
     if (proc != null) {
       DebugLog.log('LLM-ENGINE', 'stopping llama-server…');
+      // On Windows, SIGTERM is not supported — proc.kill(sigterm) silently
+      // does nothing and the process lives on. Use SIGKILL (TerminateProcess
+      // on Windows) directly. On Unix, try SIGTERM first for a graceful
+      // shutdown, then SIGKILL as fallback.
+      if (Platform.isWindows) {
+        try {
+          proc.kill(ProcessSignal.sigkill);
+        } catch (_) {}
+        return;
+      }
       try {
         proc.kill(ProcessSignal.sigterm);
         await proc.exitCode.timeout(const Duration(seconds: 3));

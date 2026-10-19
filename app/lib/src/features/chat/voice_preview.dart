@@ -60,6 +60,12 @@ class VoicePreviewPlayer {
   static String assetFor(int voiceId) {
     final v = voiceById(voiceId);
     final name = v?.name.toLowerCase() ?? 'voice_$voiceId';
+    // Ogg Vorbis works on Linux (gst-plugins-base). WAV works on Windows
+    // (Media Foundation) and macOS (AVFoundation). Use the right one per
+    // platform so previews work everywhere without extra codecs.
+    if (Platform.isWindows || Platform.isMacOS) {
+      return 'assets/voice_previews/$name.wav';
+    }
     return 'assets/voice_previews/$name.ogg';
   }
 
@@ -99,14 +105,17 @@ class VoicePreviewPlayer {
     if (cached != null && cached.existsSync()) return cached;
     final dir = await getTemporaryDirectory();
     final name = voiceById(voiceId)?.name.toLowerCase() ?? 'voice_$voiceId';
-    final file = File(p.join(dir.path, 'kotoba_preview_$name.ogg'));
+    final ext = (Platform.isWindows || Platform.isMacOS) ? 'wav' : 'ogg';
+    final file = File(p.join(dir.path, 'kotoba_preview_$name.$ext'));
     final data = await rootBundle.load(assetFor(voiceId));
     final bytes = bytesOf(data);
     if (bytes.isEmpty) {
       throw StateError('${assetFor(voiceId)} loaded but was empty');
     }
-    if (bytes.length < 4 ||
-        String.fromCharCodes(bytes.sublist(0, 4)) != 'OggS') {
+    final header = String.fromCharCodes(bytes.sublist(0, 4));
+    final isOgg = header == 'OggS';
+    final isWav = header == 'RIFF';
+    if (bytes.length < 4 || (!isOgg && !isWav)) {
       // Guards the ByteData-view bug: a clip whose header is not at byte 0 is
       // exactly the file that fails to play.
       throw StateError('${assetFor(voiceId)} is not an Ogg stream');

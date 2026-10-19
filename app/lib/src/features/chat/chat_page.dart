@@ -119,7 +119,7 @@ class ChatPage extends StatefulWidget {
   State<ChatPage> createState() => _ChatPageState();
 }
 
-class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
+class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, WidgetsBindingObserver {
   final _messages = <ChatMessage>[];
   final _inputController = TextEditingController();
   final _inputFocus = FocusNode();
@@ -347,6 +347,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _settingsEpoch = widget.settingsEpoch;
     _speech = SpeechService();
     _localLlm = LocalLlmService(runtime: _llmRuntime);
@@ -1542,6 +1543,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // Kill the LLM server synchronously on close. On Windows, SIGTERM is not
+    // supported and the async _kill() may not complete before the process exits,
+    // leaving orphan llama-server instances consuming RAM.
+    _localLlm.stop();
     // Abort any in-flight hidden tool before the client/socket goes away.
     _tools.cancelAll();
     _lookupOverlay?.remove();
@@ -1550,11 +1556,20 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     _disposeRenameEditor();
     _brain.client.dispose();
     _speech.dispose();
-    _localLlm.stop();
     _lookupStore?.close();
     _srsStore?.close();
     _historyAnimCtrl.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached ||
+        state == AppLifecycleState.paused) {
+      // Kill the LLM server when the app is backgrounded or closed. On
+      // Windows, orphan processes accumulate otherwise.
+      _localLlm.stop();
+    }
   }
 
   Future<void> _handleTap() async {

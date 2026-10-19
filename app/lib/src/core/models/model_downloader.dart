@@ -335,8 +335,10 @@ class ModelDownloader {
         throw DownloadException(a, DownloadFailure.cancelled);
       }
       if (attempt > 0) {
-        // 2s then 4s. Attempt N resumes from attempt N-1's bytes, so a
-        // long transfer survives a flaky network without starting over.
+        // 2s then 4s then 8s then 16s. Attempt N resumes from attempt N-1's
+        // bytes, so a long transfer survives a flaky network without starting
+        // over. DNS failures (zapret/byedpi, macOS resolver) get the same
+        // backoff — the resolver may need a moment to pick up the config.
         await sleep(Duration(seconds: 1 << attempt));
       }
       try {
@@ -417,6 +419,13 @@ class ModelDownloader {
   }) async {
     final client = clientFactory();
     try {
+      // Bypass any system proxy. On macOS (and on machines running DNS-bypass
+      // tools like zapret/byedpi), the system proxy settings can point at a
+      // resolver that Dart's HttpClient does not handle correctly, producing
+      // "Failed host lookup" even when the machine has perfect connectivity.
+      // Direct connections use the OS resolver, which is what every other app
+      // uses.
+      client.findProxy = (uri) => 'DIRECT';
       client.userAgent = userAgent;
       final have = part.existsSync() ? part.lengthSync() : 0;
       // An oversized `.part` means a previous run appended wrongly or the file
@@ -424,6 +433,15 @@ class ModelDownloader {
       final resumeFrom =
           allowResume && have > 0 && have < a.sizeBytes ? have : 0;
 
+      // Resolve the hostname first. On macOS (and on machines running
+      // DNS-bypass tools like zapret/byedpi), Dart's HttpClient may fail to
+      // resolve even when the system resolver works. Resolving explicitly and
+      // retrying gives the resolver a moment to settle.
+      try {
+        await InternetAddress.lookup(url.host).timeout(const Duration(seconds: 5));
+      } catch (_) {
+        // Resolution failed — let getUrl throw the real error.
+      }
       final req = await client.getUrl(url);
       if (resumeFrom > 0) {
         req.headers.set(HttpHeaders.rangeHeader, 'bytes=$resumeFrom-');
