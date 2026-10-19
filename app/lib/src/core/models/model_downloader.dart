@@ -426,6 +426,13 @@ class ModelDownloader {
       // Direct connections use the OS resolver, which is what every other app
       // uses.
       client.findProxy = (uri) => 'DIRECT';
+      // 30-second connection timeout: on machines running DNS-bypass tools
+      // (zapret, byedpi), the system resolver may be slow to respond. A
+      // short timeout would give up before the resolver settles.
+      client.connectionTimeout = const Duration(seconds: 30);
+      // Disable auto-uncompress: some proxies (zapret) modify the response
+      // body, and auto-uncompress can corrupt the data.
+      client.autoUncompress = false;
       client.userAgent = userAgent;
       final have = part.existsSync() ? part.lengthSync() : 0;
       // An oversized `.part` means a previous run appended wrongly or the file
