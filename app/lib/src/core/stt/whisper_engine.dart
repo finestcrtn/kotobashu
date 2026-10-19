@@ -110,21 +110,26 @@ class WhisperEngine implements SttEngine {
       }
 
       final parts = <String>[];
-      for (var i = 0; i < segments.length; i++) {
-        final seg = File('${dir.path}/seg$i.wav');
-        final cut = await Process.run('ffmpeg', [
-          '-y', '-i', wav.path,
-          '-ss', (segments[i].start / 1000).toStringAsFixed(3),
-          '-to', (segments[i].end / 1000).toStringAsFixed(3),
-          seg.path,
-        ]);
-        if (cut.exitCode != 0 || !seg.existsSync()) continue;
-        final res = await _transcribeOnce(seg.path);
-        final text = res.text;
-        if (text != null && text.isNotEmpty) {
-          parts.add(text);
-        }
-      }
+       for (var i = 0; i < segments.length; i++) {
+         final seg = File('${dir.path}/seg$i.wav');
+         try {
+           final cut = await Process.run('ffmpeg', [
+             '-y', '-i', wav.path,
+             '-ss', (segments[i].start / 1000).toStringAsFixed(3),
+             '-to', (segments[i].end / 1000).toStringAsFixed(3),
+             seg.path,
+           ]);
+           if (cut.exitCode != 0 || !seg.existsSync()) continue;
+         } catch (_) {
+           // ffmpeg unavailable (e.g. stock Windows): skip segmentation.
+           continue;
+         }
+         final res = await _transcribeOnce(seg.path);
+         final text = res.text;
+         if (text != null && text.isNotEmpty) {
+           parts.add(text);
+         }
+       }
 
       if (parts.isEmpty) {
         final text = await _transcribeWholeClip(wav);

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 /// Always-on debug logging for the whole app: STT → LLM → tools → TTS and the
 /// background work (memory writes, compaction, session lifecycle).
 ///
@@ -31,7 +33,7 @@ class DebugLog {
       final temp = Platform.environment['TEMP'] ??
           Platform.environment['TMP'] ??
           Platform.environment['LOCALAPPDATA'];
-      return '${temp ?? '.'}\kotoba-debug';
+       return p.join(temp ?? '.', 'kotoba-debug');
     }
     return '/tmp/kotoba-debug';
   }

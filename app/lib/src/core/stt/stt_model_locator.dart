@@ -99,6 +99,10 @@ class SttModelLocator {
       final exe = File(Platform.resolvedExecutable);
       final dir = exe.parent.path;
       final dirs = <String>[p.join(dir, 'engines', 'whisper-bin')];
+      // Windows CMake (multi-config) places binaries under a Release/ subdir.
+      if (Platform.isWindows) {
+        dirs.add(p.join(dir, 'engines', 'whisper-bin', 'Release'));
+      }
       // macOS: .app bundle nests engines in Contents/MacOS/ or Contents/Resources/
       if (Platform.isMacOS) {
         dirs.add(p.join(dir, '..', 'Resources', 'engines', 'whisper-bin'));
@@ -116,8 +120,11 @@ class SttModelLocator {
     return [p.join(home, '.local', 'share', 'kotoba-models')];
   }
 
-  static const _whisperBin = 'whisper-cli';
-  static const _vadBin = 'whisper-vad-speech-segments';
+  static String get _whisperBin =>
+      Platform.isWindows ? 'whisper-cli.exe' : 'whisper-cli';
+  static String get _vadBin => Platform.isWindows
+      ? 'whisper-vad-speech-segments.exe'
+      : 'whisper-vad-speech-segments';
 
   /// Canonical name the downloader writes, then the name already on the build
   /// machine. Same weights, different spelling.

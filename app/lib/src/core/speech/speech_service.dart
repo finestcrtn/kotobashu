@@ -21,6 +21,7 @@ import '../text/wire_clean.dart';
 import 'play_gap.dart';
 import 'voice_bank.dart';
 import 'voice_catalog.dart';
+import 'wav.dart';
 import '../lang/pack_checks.dart';
 import 'for_speech.dart';
 import 'ordered_segment_queue.dart';
@@ -352,13 +353,13 @@ class SpeechService {
     }
 
     final tempDir = await getTemporaryDirectory();
-    _recordingPath = p.join(tempDir.path, 'kotoba_recording.m4a');
+    _recordingPath = p.join(tempDir.path, 'kotoba_recording.wav');
 
     await _recorder!.start(
       const RecordConfig(
         sampleRate: 16000,
         numChannels: 1,
-        encoder: AudioEncoder.aacLc,
+        encoder: AudioEncoder.wav,
       ),
       path: _recordingPath!,
     );
@@ -429,11 +430,40 @@ class SpeechService {
 
   /// Decodes AAC/M4A bytes to 16 kHz mono float32 PCM via ffmpeg.
   static Future<Float32List> _decodeToPcm(Uint8List audioBytes) async {
+    // Fast path: a WAV recorded at 16 kHz mono needs no ffmpeg. This is what
+    // Windows uses (no ffmpeg on a stock install); Linux/macOS may also hit it.
+    if (audioBytes.length > 44 &&
+        audioBytes[0] == 0x52 && // 'R'
+        audioBytes[1] == 0x49 && // 'I'
+        audioBytes[2] == 0x46 && // 'F'
+        audioBytes[3] == 0x46) { // 'F'
+      // Find the 'data' chunk.
+      var i = 12;
+      while (i + 8 <= audioBytes.length) {
+        final id = String.fromCharCodes(audioBytes.sublist(i, i + 4));
+        final size = ByteData.sublistView(audioBytes, i + 4, i + 8)
+            .getUint32(0, Endian.little);
+        if (id == 'data') {
+          final start = i + 8;
+          final end = (start + size).clamp(0, audioBytes.length);
+          final raw = audioBytes.sublist(start, end);
+          final samples = Float32List(raw.length ~/ 2);
+          final bd = ByteData.sublistView(raw);
+          for (var j = 0; j < samples.length; j++) {
+            samples[j] = bd.getInt16(j * 2, Endian.little) / 32768.0;
+          }
+          return samples;
+        }
+        i += 8 + size;
+        if (size.isOdd) i++; // pad
+      }
+    }
+
+    // Fallback for compressed containers (m4a, etc.) via ffmpeg.
     final dir = await Directory.systemTemp.createTemp('kotoba_decode');
     try {
       final src = File('${dir.path}/in.m4a')..writeAsBytesSync(audioBytes);
       final rawWav = File('${dir.path}/out_s16le.raw');
-      // Output signed 16-bit little-endian mono 16 kHz.
       final ff = await Process.run('ffmpeg', [
         '-y', '-i', src.path,
         '-ar', '16000', '-ac', '1',
@@ -502,9 +532,11 @@ class SpeechService {
     debugPrint('[TTS] Wrote WAV: $wavPath (${result.wavData.length} bytes)');
 
     final playablePath = await _convertToOgg(wavPath, oggPath);
-    try {
-      await File(wavPath).delete();
-    } catch (_) {}
+    if (playablePath != wavPath) {
+      try {
+        await File(wavPath).delete();
+      } catch (_) {}
+    }
 
     debugPrint('[TTS] Playing: $playablePath (${duration.inMilliseconds}ms)');
     await _playFile(playablePath, totalMs: result.durationMs);
@@ -1512,37 +1544,46 @@ class SpeechService {
     // the first word of a part simply not there.
     final oggPath =
         p.join(tempDir.path, 'kotoba_${_encodeSerial++}_$tag.ogg');
-    try {
-      // f32le, not s16le: the buffer holds the model's own floats and ffmpeg
-      // narrows them to int16 itself while encoding. Converting here instead
-      // meant a per-sample loop on the interface isolate, which is a freeze for
-      // a long reply. Both formats are little-endian on the platforms this runs
-      // on, which is also what the previous s16le pipe assumed.
-      final process = await Process.start('ffmpeg', [
-        '-y',
-        '-f', 'f32le',
-        '-ar', sampleRate.toString(),
-        '-ac', '1',
-        '-i', 'pipe:0',
-        '-c:a', 'libvorbis',
-        '-q:a', '4',
-        oggPath,
-      ]);
-      process.stdin.add(pcm);
-      await process.stdin.close();
-      final exitCode = await process.exitCode;
-      if (exitCode == 0 && File(oggPath).existsSync()) {
-        return oggPath;
-      }
-      // LOUD, because the next line drops this segment's audio entirely and the
-      // result is indistinguishable from "the model did not say it".
-      DebugLog.log('TTS-OGG', 'ffmpeg failed (exit=$exitCode) for segment $tag '
-          '(${pcm.length ~/ 4} samples) — this segment will NOT be played');
-    } catch (e) {
-      DebugLog.log('TTS-OGG', 'error on segment $tag: $e '
-          '(${pcm.length ~/ 4} samples) — this segment will NOT be played');
-    }
-    return null;
+     try {
+       // f32le, not s16le: the buffer holds the model's own floats and ffmpeg
+       // narrows them to int16 itself while encoding. Converting here instead
+       // meant a per-sample loop on the interface isolate, which is a freeze for
+       // a long reply. Both formats are little-endian on the platforms this runs
+       // on, which is also what the previous s16le pipe assumed.
+       final process = await Process.start('ffmpeg', [
+         '-y',
+         '-f', 'f32le',
+         '-ar', sampleRate.toString(),
+         '-ac', '1',
+         '-i', 'pipe:0',
+         '-c:a', 'libvorbis',
+         '-q:a', '4',
+         oggPath,
+       ]);
+       process.stdin.add(pcm);
+       await process.stdin.close();
+       final exitCode = await process.exitCode;
+       if (exitCode == 0 && File(oggPath).existsSync()) {
+         return oggPath;
+       }
+       DebugLog.log('TTS-OGG', 'ffmpeg failed (exit=$exitCode) for segment $tag '
+           '(${pcm.length ~/ 4} samples) — falling back to WAV');
+     } catch (e) {
+       DebugLog.log('TTS-OGG', 'ffmpeg unavailable for segment $tag: $e '
+           '(${pcm.length ~/ 4} samples) — falling back to WAV');
+     }
+     // Fallback: write a WAV directly so playback works without ffmpeg
+     // (e.g. on a stock Windows install). audioplayers plays WAV natively.
+     try {
+       final wavPath = p.join(tempDir.path, 'kotoba_${_encodeSerial++}_$tag.wav');
+       final aligned = pcm.length - (pcm.length % 4);
+       final samples = Float32List.sublistView(pcm, 0, aligned);
+       await File(wavPath).writeAsBytes(encodeWav(samples, sampleRate));
+       if (File(wavPath).existsSync()) return wavPath;
+     } catch (e) {
+       DebugLog.log('TTS-OGG', 'WAV fallback failed for segment $tag: $e');
+     }
+     return null;
   }
 
   /// Assembles accumulated float32 chunks into a single PCM16 LE byte buffer.
@@ -1596,7 +1637,7 @@ class SpeechService {
     }
     final totalSamples = aligned ~/ 4;
     if (totalSamples <= hopSamples) return pcm;
-    final samples = Float32List.sublistView(pcm, 0, totalSamples);
+     final samples = Float32List.sublistView(pcm, 0, aligned);
 
     // Find the last 20ms hop that still contains real audio.
     var lastHot = -1;

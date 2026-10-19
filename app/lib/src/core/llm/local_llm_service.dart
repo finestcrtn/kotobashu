@@ -76,9 +76,13 @@ class LlamaRuntimeLocator {
     try {
       final exe = File(Platform.resolvedExecutable);
       final dir = exe.parent.path;
-      final dirs = <String>[p.join(dir, 'engines', 'llama-bin')];
-      // macOS: .app bundle nests engines in Contents/MacOS/ or Contents/Resources/
-      if (Platform.isMacOS) {
+       final dirs = <String>[p.join(dir, 'engines', 'llama-bin')];
+       // Windows CMake (multi-config) places binaries under a Release/ subdir.
+       if (Platform.isWindows) {
+         dirs.add(p.join(dir, 'engines', 'llama-bin', 'Release'));
+       }
+       // macOS: .app bundle nests engines in Contents/MacOS/ or Contents/Resources/
+       if (Platform.isMacOS) {
         dirs.add(p.join(dir, '..', 'Resources', 'engines', 'llama-bin'));
         dirs.add(p.join(dir, 'engines', 'llama-bin'));
       }
