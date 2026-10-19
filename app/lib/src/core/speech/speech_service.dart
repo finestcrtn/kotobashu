@@ -96,6 +96,7 @@ class SpeechService {
   AudioPlayer? _player;
   AudioRecorder? _recorder;
   bool _initialized = false;
+  bool get initialized => _initialized;
   bool _recording = false;
 
   // One player, one segment at a time. The two-player crossfade that used to be
@@ -542,6 +543,49 @@ class SpeechService {
     await _playFile(playablePath, totalMs: result.durationMs);
     return SpeakResult(playablePath, duration);
   }
+
+  /// Synthesizes a preview clip for [voiceId] saying [text] at [speed],
+  /// saves it to [path], and returns true on success.
+  ///
+  /// Used by [VoicePreviewPlayer] to generate previews on first launch
+  /// instead of bundling them. The format is platform-appropriate: OGG on
+  /// Linux (via ffmpeg), WAV on Windows/macOS (native playback).
+  Future<bool> synthesizePreview(int voiceId, String text, String path,
+      {double speed = 0.8}) async {
+    if (!_initialized || _worker == null) return false;
+    try {
+      final result = await _worker!.synthesize(text, sid: voiceId, speed: speed);
+      if (result.wavData.isEmpty || result.durationMs == 0) return false;
+
+      final tempDir = await getTemporaryDirectory();
+      final wavPath = p.join(tempDir.path, 'kotoba_preview_$voiceId.wav');
+      await File(wavPath).writeAsBytes(result.wavData);
+
+      // Convert to OGG on Linux (ffmpeg available); keep WAV on Windows/macOS.
+      if (Platform.isLinux) {
+        final oggPath = path.endsWith('.ogg') ? path : '$path.ogg';
+        final converted = await _convertToOgg(wavPath, oggPath);
+        if (converted != wavPath) {
+          try {
+            await File(wavPath).delete();
+          } catch (_) {}
+          return true;
+        }
+      }
+
+      // WAV fallback (Windows, macOS, or ffmpeg failure on Linux).
+      final wavDest = path.endsWith('.wav') ? path : '$path.wav';
+      await File(wavDest).writeAsBytes(result.wavData);
+      try {
+        await File(wavPath).delete();
+      } catch (_) {}
+      return true;
+    } catch (e) {
+      DebugLog.log('TTS-PREVIEW', 'synthesize failed for voice $voiceId: $e');
+      return false;
+    }
+  }
+
 
   StreamSubscription<Map<String, dynamic>>? _ttsStreamSub;
 

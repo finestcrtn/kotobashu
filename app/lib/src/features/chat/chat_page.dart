@@ -1198,6 +1198,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       // choice can be clamped into range.
       _voiceId = _speech.setVoice(_voiceId);
       _speechSpeed = _speech.setSpeed(_speechSpeed);
+      // Generate voice preview clips if missing. This runs on every launch
+      // but only synthesizes clips that don't already exist. The first launch
+      // (right after onboarding) generates all of them.
+      unawaited(_generateVoicePreviews());
     } catch (e) {
       if (mounted) {
         setState(() => _statusText = 'Speech init failed');
@@ -1569,6 +1573,17 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       // Kill the LLM server when the app is backgrounded or closed. On
       // Windows, orphan processes accumulate otherwise.
       _localLlm.stop();
+    }
+  }
+
+  Future<void> _generateVoicePreviews() async {
+    if (!_speech.initialized) return;
+    try {
+      final present = await voicePreviewsPresent(_speech.voiceCount);
+      if (present) return;
+      await generateVoicePreviews(_speech, _speech.voiceCount);
+    } catch (e) {
+      DebugLog.log('TTS-PREVIEW', 'generation failed: $e');
     }
   }
 
