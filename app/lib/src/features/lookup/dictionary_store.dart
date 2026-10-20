@@ -8,6 +8,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:sqlite3/sqlite3.dart';
 
@@ -622,6 +623,21 @@ class DictionaryStore {
 
   void close() {
     _db.dispose();
+  }
+
+  /// Deletes a database file and its SQLite sidecars.
+  ///
+  /// Used to swap an imported dictionary in atomically: the new database is
+  /// built beside the old one and takes its place only once it is complete,
+  /// so an interrupted import can never leave a half-imported database where a
+  /// complete one used to be.
+  static void removeDatabaseFiles(String path) {
+    for (final p in [path, '$path-wal', '$path-shm', '$path-journal']) {
+      try {
+        final f = File(p);
+        if (f.existsSync()) f.deleteSync();
+      } catch (_) {}
+    }
   }
 }
 

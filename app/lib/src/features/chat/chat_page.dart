@@ -544,6 +544,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
             return (
               rebuilt: store.ensureLookupIndexes(),
               chars: store.hasAlphabet ? 0 : store.repairAlphabet(),
+              complete: store.hasDictionary,
             );
           } finally {
             store.close();
@@ -555,13 +556,34 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         if (report.rebuilt) {
           DebugLog.log('DICT', 'created case-insensitive indexes for $base');
         }
-        if (!mounted) return;
-        _openLookupStore(dbPath);
-        return;
+        if (report.complete) {
+          if (!mounted) return;
+          _openLookupStore(dbPath);
+          return;
+        }
+        // The database exists but the import never finished: `dictionary_info`
+        // is written LAST, so its absence means the import was interrupted (the
+        // app was closed, or the process died, part-way through).
+        //
+        // **This is what made word lookup quietly wrong.** A half-imported
+        // Jitendex held 24,000 of its 435,448 terms, and the staleness check
+        // below only compares file timestamps, so the partial database was
+        // accepted as the finished one, forever. The missing terms were the
+        // COMPOUND words: "日本" was absent while "日" was present, so tapping a
+        // character in "日本" answered "日 / nichi" instead of the word.
+        DebugLog.log('DICT',
+            'dictionary import for $base was interrupted — re-importing');
+        // Fall through to the import, which replaces it atomically.
       }
       DebugLog.log('DICT', 'first run for $packId: importing $base');
+      // **The import is atomic.** It is written to a side file and only takes
+      // the place of the real database once every term bank is in, so an
+      // interrupted import leaves the previous database untouched instead of a
+      // partial one that looks complete.
+      final partialDb = '$dbPath.partial';
       final result = await Isolate.run(() {
-        final store = DictionaryStore.open(dbPath);
+        DictionaryStore.removeDatabaseFiles(partialDb);
+        final store = DictionaryStore.open(partialDb);
         try {
           return importDictionaryZip(zip, store,
               onProgress: (done, total) {
@@ -571,6 +593,12 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
           store.close();
         }
       });
+      // The isolate is done with the file: swap it in. The sidecars of BOTH
+      // databases go, or a stale `-wal`/`-shm` beside the new database would
+      // be read as if it belonged to it.
+      DictionaryStore.removeDatabaseFiles(dbPath);
+      DictionaryStore.removeDatabaseFiles(partialDb);
+      File(partialDb).renameSync(dbPath);
       DebugLog.log('DICT', 'import complete: ${result.info}');
       if (!mounted) return;
       _openLookupStore(dbPath);
