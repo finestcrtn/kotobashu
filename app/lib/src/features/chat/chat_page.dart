@@ -1408,12 +1408,17 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   /// REAL assembled system prompt so llama-server can reuse that prefill on
   /// the first actual turn. Goes straight through the client — never touches
   /// the conversation session; the reply is discarded.
-  Future<bool> _warmupBrain() async {
+  Future<bool> _warmupBrain({bool local = false}) async {
     DebugLog.log('WARMUP', '«$_provider» start');
-    // The probe is the pack's, so the first synthesis exercises the TARGET
-    // script. It was a hardcoded Japanese '今日は。' in `warmup.dart` while the
-    // pack held a `warmupProbe` nothing read — so a Russian session warmed up by
-    // speaking Japanese, and the field was decoration.
+    // The local model is CPU/Metal-bound and the reply is discarded, so the
+    // warmup uses a tiny prompt and a short cap: on a slow machine the full
+    // system prompt could take minutes to prefill, which the user sees as
+    // "warming up" forever. Online keeps the real prompt and the full token
+    // budget — a reasoning model needs it to finish its thinking.
+    if (local) {
+      return warmupBrain(_brain.client, 'You are a helpful assistant.',
+          probe: 'Hello.', maxTokens: 64);
+    }
     return warmupBrain(_brain.client, _buildSystemPrompt(),
         probe: _content?.warmupProbe() ?? '今日は。');
   }
@@ -1453,7 +1458,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         _modelLoadStatus = isLocal ? 'Warming up local model…' : 'Connecting to AI…';
       });
     }
-    final warmed = await _warmupBrain();
+    final warmed = await _warmupBrain(local: isLocal);
     if (!mounted) return;
     final ready = warmed || !isLocal;
     setState(() {

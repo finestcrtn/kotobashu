@@ -430,9 +430,15 @@ class ModelDownloader {
       // (zapret, byedpi), the system resolver may be slow to respond. A
       // short timeout would give up before the resolver settles.
       client.connectionTimeout = const Duration(seconds: 30);
-      // Disable auto-uncompress: some proxies (zapret) modify the response
-      // body, and auto-uncompress can corrupt the data.
-      client.autoUncompress = false;
+      // Let HttpClient decompress gzip/deflate responses. Hugging Face's CDN
+      // serves many small artifacts with `Content-Encoding: gzip`, and storing
+      // the still-compressed bytes makes every one of them fail its SHA-256
+      // (and then get discarded). autoUncompress is what turns the wire bytes
+      // back into the file the hash was computed over. Keep it on even behind
+      // proxies: a mismatched body is caught by the hash check either way, and
+      // a proxy that rewrites bytes is a correctness problem, not a reason to
+      // store the wrong bytes.
+      client.autoUncompress = true;
       client.userAgent = userAgent;
       final have = part.existsSync() ? part.lengthSync() : 0;
       // An oversized `.part` means a previous run appended wrongly or the file

@@ -82,8 +82,11 @@ class WhisperEngine implements SttEngine {
     try {
       final r = await Process.run(binary, [
         '-m', model, '-f', wav.path,
-        '-l', language, '-nt', '-bs', '5', '-bo', '5',
-      ], stdoutEncoding: utf8, stderrEncoding: utf8);
+        '-l', language, '-nt', '-t', threads.toString(), '-bs', '5', '-bo', '5', '-nf',
+      ], stdoutEncoding: utf8, stderrEncoding: utf8,
+        environment: Platform.isMacOS
+            ? {...Platform.environment, 'GGML_METAL_CONCURRENCY_DISABLE': '1'}
+            : null);
       if (r.exitCode != 0) return const RawTranscript(text: '');
       return RawTranscript(text: (r.stdout as String).trim(), lang: language);
     } finally {
@@ -171,19 +174,24 @@ class WhisperEngine implements SttEngine {
       '-l', language ?? 'auto',
       '-nt',
       '-t', threads.toString(),
-      '-bs', '1',
-      '-bo', '1',
+      '-bs', '5',
+      '-bo', '5',
       '-nf',
     ];
     if (noGpu) args.add('-ng');
     DebugLog.log('STT-CMD', 'whisper-cli ${args.join(' ')}');
     final sw = Stopwatch()..start();
     try {
+      final env = Map<String, String>.from(Platform.environment);
+      if (Platform.isMacOS) {
+        env['GGML_METAL_CONCURRENCY_DISABLE'] = '1';
+      }
       final r = await Process.run(
         binary,
         args,
         stdoutEncoding: utf8,
         stderrEncoding: utf8,
+        environment: env,
       );
       sw.stop();
       DebugLog.log('STT-TIME', 'whisper ${sw.elapsedMilliseconds}ms exit=${r.exitCode}');
@@ -215,7 +223,10 @@ class WhisperEngine implements SttEngine {
         '-vsd', silenceMinMs.toString(),
         '-vspd', '250',
         '-np',
-      ], stdoutEncoding: utf8, stderrEncoding: utf8);
+      ], stdoutEncoding: utf8, stderrEncoding: utf8,
+        environment: Platform.isMacOS
+            ? {...Platform.environment, 'GGML_METAL_CONCURRENCY_DISABLE': '1'}
+            : null);
       if (r.exitCode != 0) return [];
 
       final out = r.stdout as String;

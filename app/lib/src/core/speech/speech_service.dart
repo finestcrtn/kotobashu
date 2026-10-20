@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show ValueNotifier, debugPrint;
+import 'package:flutter/foundation.dart'
+    show ValueNotifier, debugPrint, visibleForTesting;
 import 'package:audioplayers/audioplayers.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -50,6 +50,15 @@ class _OggSegment {
   final int order;
 
   const _OggSegment(this.path, this.durationMs, this.order);
+}
+
+/// A parsed WAV file: de-interleaved samples (one Float32List per channel),
+/// the sample rate, and the channel count.
+class _Wav {
+  _Wav(this.channels, this.sampleRate, this.samples);
+  final int channels;
+  final int sampleRate;
+  final List<Float32List> samples;
 }
 
 class SpeechService {
@@ -394,6 +403,110 @@ class SpeechService {
   /// Loads the STT engine (call on button press-down for load-on-press).
   Future<void> prewarmStt() => _stt?.prewarm() ?? Future.value();
 
+  /// Logs the level of the decoded audio.
+  ///
+  /// Numbers only — no audio is ever written to disk. A capture of silence
+  /// has the right length but a peak of zero, and Whisper answers silence
+  /// with a single hallucinated word; this one line is what makes that
+  /// distinguishable from a decode bug in a bug report.
+  static void _logAudioLevel(Float32List pcm) {
+    var peak = 0.0;
+    var sumSq = 0.0;
+    for (final v in pcm) {
+      final a = v.abs();
+      if (a > peak) peak = a;
+      sumSq += v * v;
+    }
+    final rms = pcm.isEmpty ? 0.0 : (sumSq / pcm.length);
+    DebugLog.log('STT-DECODE',
+        'samples=${pcm.length} (${(pcm.length / 16000.0).toStringAsFixed(2)}s) '
+        'peak=${peak.toStringAsFixed(5)} rms=${rms.toStringAsFixed(6)} '
+        '${peak < 0.001 ? "<<< SILENCE >>>" : "<<< HAS AUDIO >>>"}');
+  }
+
+  /// Waits until the recorder has FINALIZED the file it is writing.
+  ///
+  /// **macOS finalizes asynchronously, and reading before that is silent
+  /// audio.** `AVCaptureAudioFileOutput` writes the WAV while recording and
+  /// patches the chunk sizes when it finishes, which happens on another
+  /// thread after `stop()` has already returned the path. Measured on a real
+  /// capture: immediately after `stop()` the header declared a **0-byte**
+  /// `data` chunk while the file was still growing (52 212 bytes and rising,
+  /// final size 67 912 bytes). The app read that file, decoded zero samples,
+  /// and handed Whisper pure silence — which comes back as a single
+  /// hallucinated word ("you") for any input. Linux and Windows write the
+  /// file synchronously, so this wait is a no-op there and the bug was macOS
+  /// only.
+  ///
+  /// The wait ends when the declared `data` size matches the bytes actually
+  /// present, or when the file size has been unchanged for a while (the
+  /// writer is done), whichever comes first.
+  static Future<void> _awaitRecordingFinalized(String path) async {
+    const timeout = Duration(seconds: 5);
+    final deadline = DateTime.now().add(timeout);
+    var lastSize = -1;
+    var lastModified = DateTime.fromMillisecondsSinceEpoch(0);
+    var stableTicks = 0;
+    while (DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      final f = File(path);
+      if (!f.existsSync()) continue;
+      final int size;
+      final DateTime modified;
+      try {
+        size = f.lengthSync();
+        modified = f.lastModifiedSync();
+      } catch (_) {
+        continue;
+      }
+      if (size == 0) continue;
+      // A finalized WAV declares exactly the bytes it contains.
+      if (_wavDataBytesMatchFile(path, size)) {
+        DebugLog.log('STT-MIC', 'recording finalized: $size bytes');
+        return;
+      }
+      // The writer may be done without the header being patched (an empty
+      // recording). Accept only after the file has been untouched for a
+      // while — size AND mtime must both be unchanged — otherwise a pause
+      // between two writes would be mistaken for "finished".
+      if (size == lastSize && modified == lastModified) {
+        stableTicks++;
+        if (stableTicks >= 8) {
+          DebugLog.log('STT-MIC',
+              'recording settled (size stable): $size bytes');
+          return;
+        }
+      } else {
+        stableTicks = 0;
+        lastSize = size;
+        lastModified = modified;
+      }
+    }
+    DebugLog.log('STT-MIC', 'recording finalize wait timed out');
+  }
+
+  /// True when the WAV header's `data` chunk declares exactly the bytes the
+  /// file contains (i.e. the writer patched the header and is done).
+  static bool _wavDataBytesMatchFile(String path, int fileSize) {
+    try {
+      final bytes = File(path).readAsBytesSync();
+      if (bytes.length < 44) return false;
+      final bd = ByteData.sublistView(bytes);
+      var i = 12;
+      while (i + 8 <= bytes.length) {
+        final id = String.fromCharCodes(bytes.sublist(i, i + 4));
+        final size = bd.getUint32(i + 4, Endian.little);
+        if (id == 'data') {
+          final expected = i + 8 + size + (size.isOdd ? 1 : 0);
+          return size > 0 && expected == bytes.length;
+        }
+        i += 8 + size;
+        if (size.isOdd) i++;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   /// Stops recording and transcribes via the configured SttService engine.
   Future<String> stopRecordingAndTranscribe() async {
     if (!_recording || _recorder == null) {
@@ -403,12 +516,19 @@ class SpeechService {
     final path = await _recorder!.stop();
     await _recorder!.dispose();
     _recorder = null;
+    if (path == null || path.isEmpty) {
+      DebugLog.log('STT-MIC', 'record stop → no path');
+      return '';
+    }
+    // The file is still being written on macOS; reading it now yields a WAV
+    // whose header declares zero bytes of audio.
+    await _awaitRecordingFinalized(path);
     DebugLog.log(
       'STT-MIC',
-      'record stop → «$path» bytes=${path == null ? 0 : File(path).lengthSync()}',
+      'record stop → «$path» bytes=${File(path).existsSync() ? File(path).lengthSync() : 0}',
     );
 
-    if (path == null || path.isEmpty || !File(path).existsSync()) {
+    if (!File(path).existsSync()) {
       return '';
     }
     final bytes = await File(path).readAsBytes();
@@ -420,6 +540,7 @@ class SpeechService {
 
     // Decode m4a → 16 kHz mono PCM.
     final pcm = await _decodeToPcm(bytes);
+    _logAudioLevel(pcm);
     if (pcm.isEmpty) return '';
 
     final stt = _stt;
@@ -429,34 +550,51 @@ class SpeechService {
     return result.text;
   }
 
-  /// Decodes AAC/M4A bytes to 16 kHz mono float32 PCM via ffmpeg.
+  /// Test seam: exposes [_awaitRecordingFinalized] so the macOS finalize race
+  /// can be exercised without a microphone.
+  @visibleForTesting
+  static Future<void> awaitRecordingFinalizedForTest(String path) =>
+      _awaitRecordingFinalized(path);
+
+  /// Test seam: true when the file's WAV header matches its real size.
+  @visibleForTesting
+  static bool wavFinalizedForTest(String path) =>
+      _wavDataBytesMatchFile(path, File(path).lengthSync());
+
+  /// Test seam: exposes [\_decodeToPcm] so the macOS recording format can be
+  /// verified against the real decoder without a microphone.
+  @visibleForTesting
+  static Future<Float32List> decodeToPcmForTest(Uint8List bytes) =>
+      _decodeToPcm(bytes);
+
+  /// Decodes recorded bytes to 16 kHz mono float32 PCM.
+  ///
+  /// **The WAV fast path reads the real header, because macOS does not record
+  /// what the old code assumed.** The `record` plugin on macOS writes a WAV
+  /// that is 48 kHz, 32-bit float, `WAVE_FORMAT_EXTENSIBLE`, and carries
+  /// `JUNK` and `FLLR` chunks before the `data` chunk. The previous code
+  /// assumed a 16-bit PCM `data` chunk at byte 12, so on macOS it decoded
+  /// float samples as int16 and treated 48 kHz samples as 16 kHz: the audio
+  /// handed to Whisper was 3x too fast, half the wrong bit depth, and full of
+  /// noise from the chunk headers. That is why macOS transcription was both
+  /// wrong and slow while Linux and Windows were fine — Windows records the
+  /// 16 kHz 16-bit WAV the old parser expected.
+  ///
+  /// The parser below handles: 16-bit PCM, 32-bit PCM, 32-bit float, any
+  /// channel count (downmixed), any sample rate (resampled to 16 kHz), and
+  /// arbitrary chunk layouts (`LIST`, `JUNK`, `FLLR`, …).
   static Future<Float32List> _decodeToPcm(Uint8List audioBytes) async {
-    // Fast path: a WAV recorded at 16 kHz mono needs no ffmpeg. This is what
-    // Windows uses (no ffmpeg on a stock install); Linux/macOS may also hit it.
     if (audioBytes.length > 44 &&
         audioBytes[0] == 0x52 && // 'R'
         audioBytes[1] == 0x49 && // 'I'
         audioBytes[2] == 0x46 && // 'F'
         audioBytes[3] == 0x46) { // 'F'
-      // Find the 'data' chunk.
-      var i = 12;
-      while (i + 8 <= audioBytes.length) {
-        final id = String.fromCharCodes(audioBytes.sublist(i, i + 4));
-        final size = ByteData.sublistView(audioBytes, i + 4, i + 8)
-            .getUint32(0, Endian.little);
-        if (id == 'data') {
-          final start = i + 8;
-          final end = (start + size).clamp(0, audioBytes.length);
-          final raw = audioBytes.sublist(start, end);
-          final samples = Float32List(raw.length ~/ 2);
-          final bd = ByteData.sublistView(raw);
-          for (var j = 0; j < samples.length; j++) {
-            samples[j] = bd.getInt16(j * 2, Endian.little) / 32768.0;
-          }
-          return samples;
-        }
-        i += 8 + size;
-        if (size.isOdd) i++; // pad
+      final parsed = _parseWav(audioBytes);
+      if (parsed != null) {
+        final Float32List mono = parsed.channels > 1
+            ? _downmix(parsed.samples, parsed.channels)
+            : parsed.samples[0];
+        return _resampleTo16k(mono, parsed.sampleRate);
       }
     }
 
@@ -487,6 +625,125 @@ class SpeechService {
     }
   }
 
+  /// Parses a RIFF/WAVE file. Returns null when the file is not a WAV this
+  /// parser understands, so the caller can fall back to ffmpeg.
+  static _Wav? _parseWav(Uint8List bytes) {
+    final bd = ByteData.sublistView(bytes);
+    // Walk the chunk list. `data` is NOT necessarily first: macOS writes
+    // `JUNK` and `FLLR` before it.
+    var i = 12;
+    int? fmtFormat, fmtChannels, fmtRate, fmtBits;
+    var dataStart = -1, dataSize = 0;
+    while (i + 8 <= bytes.length) {
+      final id = String.fromCharCodes(bytes.sublist(i, i + 4));
+      final size = bd.getUint32(i + 4, Endian.little);
+      if (id == 'fmt ') {
+        fmtFormat = bd.getUint16(i + 8, Endian.little);
+        fmtChannels = bd.getUint16(i + 10, Endian.little);
+        fmtRate = bd.getUint32(i + 12, Endian.little);
+        fmtBits = bd.getUint16(i + 22, Endian.little);
+        // WAVE_FORMAT_EXTENSIBLE (0xFFFE) stores the real format in the
+        // extension's `SubFormat` GUID; the first two bytes of it are the
+        // same PCM/float tag the plain header would carry.
+        if (fmtFormat == 0xFFFE && size >= 40) {
+          fmtFormat = bd.getUint16(i + 8 + 24, Endian.little);
+        }
+      } else if (id == 'data') {
+        dataStart = i + 8;
+        dataSize = size;
+        // The writer may not have patched the header yet (macOS finalizes
+        // asynchronously). Trust the bytes that are actually there rather
+        // than a declared size of zero, which would decode to silence.
+        final available = bytes.length - dataStart;
+        if (dataSize == 0 || dataSize > available) {
+          dataSize = available;
+        }
+        break;
+      }
+      i += 8 + size;
+      if (size.isOdd) i++; // pad byte
+    }
+    if (dataStart < 0 ||
+        fmtFormat == null ||
+        fmtChannels == null ||
+        fmtRate == null ||
+        fmtBits == null) {
+      return null;
+    }
+    final channels = fmtChannels < 1 ? 1 : fmtChannels;
+    final bytesPerSample = fmtBits ~/ 8;
+    if (bytesPerSample < 1) return null;
+    final frameSize = bytesPerSample * channels;
+    final frames = dataSize ~/ frameSize;
+    if (frames <= 0) return null;
+
+    final out = List<Float32List>.generate(
+        channels, (_) => Float32List(frames), growable: false);
+    for (var f = 0; f < frames; f++) {
+      final base = dataStart + f * frameSize;
+      if (base + frameSize > bytes.length) break;
+      for (var c = 0; c < channels; c++) {
+        final off = base + c * bytesPerSample;
+        double v;
+        if (fmtBits == 16) {
+          v = bd.getInt16(off, Endian.little) / 32768.0;
+        } else if (fmtBits == 32 && fmtFormat == 3) {
+          // IEEE float.
+          v = bd.getFloat32(off, Endian.little);
+        } else if (fmtBits == 32) {
+          v = bd.getInt32(off, Endian.little) / 2147483648.0;
+        } else if (fmtBits == 8) {
+          v = (bd.getUint8(off) - 128) / 128.0;
+        } else if (fmtBits == 24) {
+          final lo = bd.getUint8(off);
+          final mid = bd.getUint8(off + 1);
+          final hi = bd.getInt8(off + 2);
+          var val = (hi << 16) | (mid << 8) | lo;
+          if (val & 0x800000 != 0) val -= 0x1000000;
+          v = val / 8388608.0;
+        } else {
+          return null;
+        }
+        out[c][f] = v.clamp(-1.0, 1.0);
+      }
+    }
+    return _Wav(channels, fmtRate, out);
+  }
+
+  /// Averages the channels into one.
+  static Float32List _downmix(List<Float32List> channels, int count) {
+    final frames = channels[0].length;
+    final out = Float32List(frames);
+    for (var f = 0; f < frames; f++) {
+      var sum = 0.0;
+      for (var c = 0; c < count; c++) {
+        sum += channels[c][f];
+      }
+      out[f] = sum / count;
+    }
+    return out;
+  }
+
+  /// Linear resample to 16 kHz. Whisper's model is trained on 16 kHz, and
+  /// feeding it 48 kHz makes it slow and inaccurate.
+  static Float32List _resampleTo16k(Float32List input, int sampleRate) {
+    if (input.isEmpty) return input;
+    if (sampleRate == 16000) return input;
+    if (sampleRate <= 0) return input;
+    final ratio = sampleRate / 16000.0;
+    final outLen = (input.length / ratio).floor();
+    if (outLen <= 0) return Float32List(0);
+    final out = Float32List(outLen);
+    for (var i = 0; i < outLen; i++) {
+      final pos = i * ratio;
+      final i0 = pos.floor();
+      final i1 = (i0 + 1 < input.length) ? i0 + 1 : i0;
+      final frac = pos - i0;
+      out[i] = input[i0] * (1 - frac) + input[i1] * frac;
+    }
+    return out;
+  }
+
   Future<Uint8List> stopRecording() async {
     if (!_recording || _recorder == null) {
       return Uint8List(0);
@@ -496,6 +753,9 @@ class SpeechService {
     await _recorder!.dispose();
     _recorder = null;
     if (path == null || path.isEmpty) return Uint8List(0);
+    // The file is still being written on macOS; reading it now yields a WAV
+    // whose header declares zero bytes of audio.
+    await _awaitRecordingFinalized(path);
     final file = File(path);
     if (!file.existsSync()) return Uint8List(0);
     final bytes = await file.readAsBytes();

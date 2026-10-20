@@ -191,7 +191,7 @@ class LocalLlmService {
   /// Returns the OpenAI-compatible base URL.
   Future<String> start({
     required String modelPath,
-    int? gpuLayers = 99,
+    int? gpuLayers,
     int? contextSize = kLocalContextTokens,
     int? threads,
     String? serverBinary,
@@ -226,7 +226,8 @@ class LocalLlmService {
       );
     }
 
-    final primary = gpuLayers == null || gpuLayers == 0 ? 0 : gpuLayers;
+    final requested = gpuLayers ?? 99;
+    final primary = requested == 0 ? 0 : requested;
     final candidates = <int>{primary, 0}.toList(); // GPU-first, CPU fallback
 
     // A crashed app or an aborted test can leave a llama-server running with
@@ -255,10 +256,145 @@ class LocalLlmService {
     throw StateError('Failed to start llama-server: $lastError');
   }
 
+  /// The shell watchdog that ties the server's lifetime to the app's.
+  ///
+  /// `exec` replaces the shell with the server, so the app's child process
+  /// IS the server. The background loop watches the app's PID and sends
+  /// SIGTERM to the server as soon as the app is gone — crash, force-quit or
+  /// a normal exit. Its output is discarded so it never holds the app's
+  /// stdout pipe open (which would keep `exitCode` pending forever).
+  static const String _watchdogScript = r"""
+( while kill -0 "$KOTOBA_APP_PID" 2>/dev/null; do sleep 1; done; kill -TERM "$$" 2>/dev/null ) >/dev/null 2>&1 &
+exec "$@"
+""";
+
+  /// This process's own PID.
+  ///
+  /// Dart has no API for it, and the watchdog needs it. `sh -c 'echo $PPID'`
+  /// reports the parent of that shell, which is us.
+  static int? _appPidCache;
+  static Future<int?> _appPid() async {
+    if (_appPidCache != null) return _appPidCache;
+    try {
+      final res = await Process.run('/bin/sh', ['-c', r'echo $PPID']);
+      _appPidCache = int.tryParse((res.stdout as String).trim());
+    } catch (_) {
+      _appPidCache = null;
+    }
+    return _appPidCache;
+  }
+
+  /// Where the PID of the running `llama-server` is recorded.
+  ///
+  /// **The PID file is what makes orphan cleanup work inside the macOS
+  /// sandbox.** The `pgrep`-based sweep below cannot see other processes from
+  /// a sandboxed app, so a server left behind by a crashed or force-quit app
+  /// survived — still holding the GGUF in RAM and the GPU — and the NEXT
+  /// launch then failed to start its own server (it timed out waiting for the
+  /// port). A PID file needs no process enumeration at all: the app knows
+  /// exactly which PID it started.
+  static String get _pidFile {
+    final home = Platform.environment['HOME'] ?? '';
+    if (home.isEmpty) return p.join(Directory.systemTemp.path, 'kotoba-llama.pid');
+    return p.join(home, '.local', 'share', 'kotoba-llama', 'llama-server.pid');
+  }
+
+  /// Kills a `llama-server` this app started earlier, recorded in the PID file.
+  ///
+  /// The file holds `pid|port`. The port is what makes the check precise:
+  /// inside the macOS sandbox `ps` cannot see other processes, so the port is
+  /// probed instead — if our server is still listening there, it is ours and
+  /// the PID is safe to kill; if nothing answers, the orphan is already gone.
+  /// Nothing is killed on a guess, because a recycled PID could belong to
+  /// someone else's llama-server.
+  Future<void> _killRecordedServer() async {
+    try {
+      final f = File(_pidFile);
+      if (!f.existsSync()) return;
+      final parts = f.readAsStringSync().trim().split('|');
+      final pid = int.tryParse(parts.first);
+      final port = parts.length > 1 ? int.tryParse(parts[1]) : null;
+      if (pid == null || pid <= 0) {
+        await f.delete();
+        return;
+      }
+      var ours = false;
+      // 1. The precise check, when `ps` is allowed to see other processes.
+      try {
+        final res = await Process.run('ps', ['-p', '$pid', '-o', 'comm=']);
+        final comm = (res.stdout as String).trim().toLowerCase();
+        ours = comm.contains('llama-server');
+      } catch (_) {
+        ours = false;
+      }
+      // 2. The sandbox-safe check: our own server answers on its port.
+      if (!ours && port != null && port > 0) {
+        ours = await _isOurServerOnPort(port);
+      }
+      if (ours) {
+        DebugLog.log('LLM-ENGINE',
+            'killing recorded orphan llama-server pid=$pid port=$port');
+        try {
+          _killPid(pid);
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+          if (await _pidAlive(pid)) _killPid(pid, force: true);
+        } catch (_) {}
+      } else {
+        DebugLog.log('LLM-ENGINE',
+            'recorded server pid=$pid is not ours (nothing to clean)');
+      }
+      await f.delete();
+    } catch (_) {
+      // Best effort only.
+    }
+  }
+
+  /// True when a llama-server answers on [port] with our model alias.
+  Future<bool> _isOurServerOnPort(int port) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 2)
+      ..idleTimeout = const Duration(seconds: 2);
+    try {
+      final req = await client.getUrl(Uri.parse('http://127.0.0.1:$port/v1/models'));
+      final res = await req.close().timeout(const Duration(seconds: 2));
+      final body = await res.transform(utf8.decoder).join();
+      await res.drain<void>();
+      return res.statusCode == 200 && body.contains(_localAlias);
+    } catch (_) {
+      return false;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// The alias the local server is started with; used to recognise our own
+  /// server when the sandbox hides the process table.
+  static const String _localAlias = 'local';
+
+  /// Records the PID and port of the running server so a later launch can
+  /// clean it up.
+  void _recordServerPid(int pid, int port) {
+    try {
+      final f = File(_pidFile);
+      f.parent.createSync(recursive: true);
+      f.writeAsStringSync('$pid|$port');
+    } catch (_) {}
+  }
+
+  void _forgetServerPid() {
+    try {
+      final f = File(_pidFile);
+      if (f.existsSync()) f.deleteSync();
+    } catch (_) {}
+  }
+
   /// Kills every `llama-server` process launched with [modelPath] (matching via
   /// its command line) that isn't ours — leftovers from crashes or tests. This
   /// guarantees the app never leaves orphan servers behind across restarts.
   Future<void> _sweepOrphans(String modelPath) async {
+    // The PID file is the reliable path (see above); the pgrep sweep is a
+    // best-effort extra that only works outside the sandbox.
+    await _killRecordedServer();
     // Orphan sweep uses pgrep/kill, which are Unix-specific. On Windows,
     // process management uses taskkill. For now, skip on non-Unix.
     if (Platform.isWindows) return;
@@ -311,13 +447,16 @@ class LocalLlmService {
     int? contextSize,
     int? threads,
   }) async {
+    final portSocket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = portSocket.port;
+    await portSocket.close();
     final args = <String>[
       '-m', modelPath,
       '-ngl', '$gpuLayers',
       '--reasoning', 'off',
       '--alias', 'local',
       '--host', '127.0.0.1',
-      '--port', '0',
+      '--port', '$port',
       '--jinja',
       '-ctk', 'q8_0',
       '-ctv', 'q8_0',
@@ -334,18 +473,69 @@ class LocalLlmService {
         ..add('-t')
         ..add('$threads');
     }
+    // macOS only: on a discrete AMD GPU the memory-mapped model is read over
+    // PCIe on every inference, which is ~15x slower than a resident model.
+    // Linux and Windows keep the default (mmap), which is the fast path for
+    // Vulkan there.
+    if (Platform.isMacOS) {
+      args
+        ..add('--load-mode')
+        ..add('none');
+    }
 
     DebugLog.log(
       'LLM-ENGINE',
       'spawn llama-server gpuLayers=$gpuLayers args=${args.join(' ')}',
     );
 
-    final process = await Process.start(bin, args, mode: ProcessStartMode.normal);
+    // AMD discrete GPUs on Intel Macs: Metal's concurrent command encoders
+    // corrupt output. Disable concurrency so full offload is correct.
+    final env = Map<String, String>.from(Platform.environment);
+    if (Platform.isMacOS) {
+      env['GGML_METAL_CONCURRENCY_DISABLE'] = '1';
+    }
+
+    // **The server must never outlive the app.** A `llama-server` that
+    // survives the app keeps the GGUF in RAM and the GPU, and the next
+    // launch then fails to start its own server (it times out waiting for the
+    // port). `dispose()` kills the child, but a crash, a force-quit or a
+    // SIGKILL never reaches it — and on macOS the app is sandboxed, so the
+    // `pgrep` sweep cannot see leftovers from another process.
+    //
+    // So the server is started under a tiny watchdog that watches the app's
+    // PID and terminates the server the moment the app is gone — however it
+    // went. The watchdog `exec`s the server, so the app's child IS the
+    // server: the PID the app knows, the PID the watchdog kills, and the PID
+    // the PID file records are all the same one.
+    var exec = bin;
+    var execArgs = List<String>.from(args);
+    if (!Platform.isWindows && File('/bin/sh').existsSync()) {
+      final appPid = await _appPid();
+      if (appPid != null) {
+        env['KOTOBA_APP_PID'] = '$appPid';
+        exec = '/bin/sh';
+        // The wrapper `exec`s the server, so the binary must be the first
+        // thing in "$@" — without it the shell tries to exec "-m".
+        execArgs = <String>['-c', _watchdogScript, 'kotoba-llama-watchdog',
+          bin, ...execArgs];
+      }
+    }
+
+    final process = await Process.start(
+      exec,
+      execArgs,
+      mode: ProcessStartMode.normal,
+      environment: env,
+    );
     _process = process;
+    _recordServerPid(process.pid, port);
 
     final baseUrlCompleter = Completer<String>();
     final listenRe = RegExp(r'listening on (http://\S+)');
 
+    // The tail of the child's stderr, kept so a failure can say WHY instead of
+    // just "exited (code N)".
+    final stderrTail = <String>[];
     _pipeLines(process.stdout, (line) {
       final m = listenRe.firstMatch(line);
       if (m != null && !baseUrlCompleter.isCompleted) {
@@ -357,15 +547,38 @@ class LocalLlmService {
       if (m != null && !baseUrlCompleter.isCompleted) {
         baseUrlCompleter.complete('${m.group(1)}/v1');
       }
+      stderrTail.add(line);
+      if (stderrTail.length > 8) stderrTail.removeAt(0);
     });
+
+    final healthClient = HttpClient();
+    Future<void> pollHealth() async {
+      for (var i = 0; i < 300 && !baseUrlCompleter.isCompleted; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        if (baseUrlCompleter.isCompleted) break;
+        try {
+          final req = await healthClient.getUrl(
+              Uri.parse('http://127.0.0.1:$port/health'));
+          final res = await req.close().timeout(const Duration(seconds: 1));
+          await res.drain<void>();
+          if (res.statusCode == 200 && !baseUrlCompleter.isCompleted) {
+            baseUrlCompleter.complete('http://127.0.0.1:$port/v1');
+          }
+        } catch (_) {}
+      }
+      healthClient.close(force: true);
+    }
+
+    pollHealth();
 
     // Give the server up to ~30s to start listening.
     final baseUrlOrExit = await Future.any<String>([
       baseUrlCompleter.future,
       process.exitCode.then((code) {
+        final tail = stderrTail.isEmpty ? '' : '\n${stderrTail.join('\n')}';
         throw StateError(
           'llama-server exited (code $code) before listening '
-          '(gpu-layers=$gpuLayers).',
+          '(gpu-layers=$gpuLayers).$tail',
         );
       }),
     ]).timeout(const Duration(seconds: 30), onTimeout: () {
@@ -412,6 +625,7 @@ class LocalLlmService {
   Future<void> _kill() async {
     final proc = _process;
     _process = null;
+    _forgetServerPid();
     _baseUrl = null;
     _gpuLayersUsed = null;
     _modelPath = null;

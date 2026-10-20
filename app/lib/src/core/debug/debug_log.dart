@@ -26,14 +26,26 @@ class DebugLog {
   /// Set this in CLI/test-harness mode so stdout stays clean for JSON output.
   static bool useStderr = false;
 
-  /// Platform-appropriate debug directory. `/tmp` does not exist on Windows,
-  /// so on Windows we use `%TEMP%` (or `%LOCALAPPDATA%` as fallback).
+  /// Platform-appropriate debug directory.
+  ///
+  /// `/tmp` does not exist on Windows, so Windows uses `%TEMP%` (or
+  /// `%LOCALAPPDATA%` as fallback). macOS apps are sandboxed: `/tmp` is not
+  /// writable there, so the log silently vanished and the app looked like it
+  /// had no diagnostics at all. `Directory.systemTemp` is the sandboxed,
+  /// writable temp directory on macOS (and correct everywhere else).
   static String get _dir {
     if (Platform.isWindows) {
       final temp = Platform.environment['TEMP'] ??
           Platform.environment['TMP'] ??
           Platform.environment['LOCALAPPDATA'];
        return p.join(temp ?? '.', 'kotoba-debug');
+    }
+    if (Platform.isMacOS) {
+      try {
+        return p.join(Directory.systemTemp.path, 'kotoba-debug');
+      } catch (_) {
+        return p.join(Directory.systemTemp.parent.path, 'kotoba-debug');
+      }
     }
     return '/tmp/kotoba-debug';
   }
