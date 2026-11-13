@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.0'
+          channel: 'stable'
+      - name: Get dependencies
+        working-directory: app
+        run: flutter pub get
+      - name: Run tests
+        working-directory: app
+        shell: bash
+        run: |
+          flutter test test/models/
+          flutter test test/chat/
+          flutter test test/lang/
+          flutter test test/lookup/
+          flutter test test/stt/
+          flutter test test/speech/
+          flutter test test/storage/
+          flutter test test/llm/
+          flutter test test/srs/
+          for f in test/*.dart; do flutter test "$f"; done

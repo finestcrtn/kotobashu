@@ -1,12 +1,16 @@
 name: Build
 
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
-  pull_request:
-  release:
-    types: [created]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version, for example v1.0.1
+        required: true
+      publish:
+        description: Publish the GitHub release after all platforms build successfully
+        required: false
+        default: 'false'
+        type: boolean
 
 env:
   # Pinned engine commits — same rule as models: full 40-char hash, never main.
@@ -70,62 +74,46 @@ jobs:
       - name: Download engines (Linux)
         if: matrix.platform == 'linux'
         run: |
-          mkdir -p app/build/linux/x64/release/bundle/engines/whisper-bin
-          mkdir -p app/build/linux/x64/release/bundle/engines/llama-bin
-          # llama.cpp Vulkan (pinned to b11719)
-          wget -q https://github.com/ggerganov/llama.cpp/releases/download/b11719/llama-b11719-bin-ubuntu-vulkan-x64.tar.gz
-          tar -xzf llama-b11719-bin-ubuntu-vulkan-x64.tar.gz -C app/build/linux/x64/release/bundle/engines/llama-bin/ --strip-components=1
-          # whisper.cpp CPU (no Vulkan build available upstream; STT is fast enough on CPU)
-          wget -q https://github.com/ggerganov/whisper.cpp/releases/download/b5454/whisper-bin-ubuntu-x64.tar.gz
-          tar -xzf whisper-bin-ubuntu-x64.tar.gz -C app/build/linux/x64/release/bundle/engines/whisper-bin/ --strip-components=1
+          set -euo pipefail
+          mkdir -p app/build/linux/x64/release/bundle
+          rm -rf app/build/linux/x64/release/bundle/engines
+          mkdir -p app/build/linux/x64/release/bundle/engines
+          gh release download kotobashu-engines-v1 -R finestcrtn/kotobashu -p 'kotobashu-engines-linux-x64.tar.gz' -O linux-engines.tar.gz
+          echo "1109bfe50e548bb3a67c633e50cc48b40a578c0561fbdf69600187e756612f9f  linux-engines.tar.gz" | sha256sum -c -
+          tar -xzf linux-engines.tar.gz -C app/build/linux/x64/release/bundle
+          test -x app/build/linux/x64/release/bundle/engines/llama-bin/llama-server
+          test -x app/build/linux/x64/release/bundle/engines/whisper-bin/whisper-cli
+          test -x app/build/linux/x64/release/bundle/engines/whisper-bin/whisper-vad-speech-segments
 
 # ── Engine: Windows (download prebuilt) ─────────────────────────
       - name: Download engines (Windows)
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path app/build/windows/x64/runner/Release/engines/whisper-bin
-          New-Item -ItemType Directory -Force -Path app/build/windows/x64/runner/Release/engines/llama-bin
-          # llama.cpp Vulkan
-          Invoke-WebRequest -Uri "https://github.com/ggerganov/llama.cpp/releases/download/b11719/llama-b11719-bin-win-vulkan-x64.zip" -OutFile llama-win.zip
-          Expand-Archive -Path llama-win.zip -DestinationPath app/build/windows/x64/runner/Release/engines/llama-bin/ -Force
-          # whisper.cpp CPU
-          Invoke-WebRequest -Uri "https://github.com/ggerganov/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip" -OutFile whisper-win.zip
-          Expand-Archive -Path whisper-win.zip -DestinationPath app/build/windows/x64/runner/Release/engines/whisper-bin/ -Force
+          $ErrorActionPreference = 'Stop'
+          $engineDir = 'app/build/windows/x64/runner/Release/engines'
+          Remove-Item -Recurse -Force $engineDir -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $engineDir | Out-Null
+          $archive = 'windows-engines.zip'
+          gh release download kotobashu-engines-v1 -R finestcrtn/kotobashu -p 'kotobashu-engines-windows-x64.zip' -O $archive
+          $expected = 'e80e613a3fc804595a4af1f1454938498d3c75ce1f39ff773da4c27d1ee2c48e'
+          $actual = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "engine checksum mismatch: expected $expected, got $actual" }
+          Expand-Archive -Path $archive -DestinationPath $engineDir -Force
+          $whisperRelease = Join-Path $engineDir 'whisper-bin/Release'
+          if (Test-Path $whisperRelease) {
+            Copy-Item -Path "$whisperRelease/*" -Destination (Join-Path $engineDir 'whisper-bin') -Recurse -Force
+          }
+          foreach ($required in @('llama-bin/llama-server.exe','whisper-bin/whisper-cli.exe','whisper-bin/whisper-vad-speech-segments.exe')) {
+            if (-not (Test-Path (Join-Path $engineDir $required))) { throw "missing engine: $required" }
+          }
 
 # ── Engine: macOS (download prebuilt, Metal) ────────────────────
       - name: Download engines (macOS)
         if: matrix.platform == 'macos'
         run: |
-          mkdir -p app/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/engines/whisper-bin
-          mkdir -p app/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/engines/llama-bin
-          # llama.cpp Metal (universal: download both arches, lipo)
-          wget -q https://github.com/ggerganov/llama.cpp/releases/download/b11719/llama-b11719-bin-macos-arm64.tar.gz
-          wget -q https://github.com/ggerganov/llama.cpp/releases/download/b11719/llama-b11719-bin-macos-x64.tar.gz
-          mkdir -p /tmp/llama-arm64 /tmp/llama-x64
-          tar -xzf llama-b11719-bin-macos-arm64.tar.gz -C /tmp/llama-arm64 --strip-components=1
-          tar -xzf llama-b11719-bin-macos-x64.tar.gz -C /tmp/llama-x64 --strip-components=1
-          # Universal binary via lipo
-          lipo -create /tmp/llama-arm64/llama-server /tmp/llama-x64/llama-server \
-               -output app/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/engines/llama-bin/llama-server
-          # Copy libs (use arm64 versions)
-          rm -rf app/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/engines/llama-bin
-          mkdir -p app/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/engines/llama-bin
-          cp -a /tmp/llama-arm64/. app/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/engines/llama-bin/
-          # whisper.cpp: no macOS binary in releases — build from source (Metal)
-          git clone https://github.com/ggerganov/whisper.cpp /tmp/whisper.cpp
-          cd /tmp/whisper.cpp && git checkout 339f2b4e27d7c3b52f44a124a854abba507acff3
-          python3 - <<'PYEOF'
-          p = 'examples/CMakeLists.txt'
-          s = open(p).read()
-          s = s.replace('    add_subdirectory(server)', '    if(WHISPER_BUILD_SERVER)\n        add_subdirectory(server)\n    endif()')
-          open(p, 'w').write(s)
-          PYEOF
-          cmake -B build -DGGML_METAL=1 -DWHISPER_BUILD_SERVER=OFF -DWHISPER_BUILD_TESTS=OFF -DCMAKE_OSX_ARCHITECTURES='x86_64;arm64' -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments
-          rm -rf app/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/engines/whisper-bin
-          mkdir -p app/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/engines/whisper-bin
-          cp -a /tmp/whisper.cpp/build/bin/. app/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/engines/whisper-bin/
+          echo "macOS engine bundle is pending. The macOS developer must upload and verify it before all-platform releases are enabled."
+          exit 1
 
 # ── Package: Linux AppImage ─────────────────────────────────────
       - name: Package (Linux)
@@ -224,7 +212,7 @@ jobs:
           path: app/build/
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ inputs.publish == true }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -235,6 +223,8 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.version }}
+          name: Kotobashu ${{ inputs.version }}
           files: |
             **/*.AppImage
             **/*.zip

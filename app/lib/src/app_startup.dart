@@ -73,6 +73,11 @@ class _StartupState extends State<Startup> {
     await _storage!.writeJson(_storage!.configFile(), {
       'onboarded': true,
       'localModel': modelId,
+      // The provider follows the onboarding choice: cloud onboarding picks the
+      // online provider, everything else defaults to local/offline. A missing
+      // key elsewhere falls back to local, so this is what makes "online only
+      // if the user asked for it" true.
+      'provider': modelId == 'cloud' ? 'online' : 'local',
       // Recorded rather than inferred: a later "why is it downloading 5 GB" can
       // be answered from the config, and a reinstall that skips the fetch is
       // visible instead of silent.

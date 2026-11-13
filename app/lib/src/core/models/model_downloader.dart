@@ -456,6 +456,13 @@ class ModelDownloader {
         // Resolution failed — let getUrl throw the real error.
       }
       final req = await client.getUrl(url);
+      // Ask for an uncompressed body. Hugging Face's CDN sometimes answers with
+      // Content-Encoding: gzip; if we let it compress, a platform's HttpClient
+      // may or may not transparently decode it, and the stored bytes then fail
+      // their SHA-256 even though the download 'succeeded'. Requesting identity
+      // makes the bytes on disk exactly the bytes the hash was computed over,
+      // on every platform. autoUncompress stays on as a belt-and-braces fallback.
+      req.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
       if (resumeFrom > 0) {
         req.headers.set(HttpHeaders.rangeHeader, 'bytes=$resumeFrom-');
       }

@@ -1,5 +1,13 @@
 # Building Kotobashu from source
 
+Engine binaries are provided as pinned GitHub Release assets. Use the
+platform build scripts in `scripts/` instead of building llama.cpp or
+whisper.cpp manually:
+
+- Windows: `powershell -File scripts/build-windows.ps1`
+- Linux: `bash scripts/build-linux.sh`
+- macOS: pending the macOS engine upload (see ENGINES.md)
+
 ## Prerequisites (all platforms)
 
 - Flutter SDK (stable channel, 3.24+)

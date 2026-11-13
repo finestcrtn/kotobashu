@@ -35,7 +35,8 @@ Alternatively, drag `Kotobashu.app` to Applications and right-click → Open.
 
 ## Building from source
 
-See [BUILD.md](BUILD.md) for per-platform instructions.
+See [BUILD.md](BUILD.md) and [ENGINES.md](ENGINES.md) for per-platform instructions.
+Use the scripts in `scripts/` for the one-command build flow.
 
 ### Quick start (Linux)
 

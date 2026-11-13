@@ -277,10 +277,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   bool _brainReady = false;
   String _modelLoadStatus = 'Loading local model…';
 
-  /// Provider names persisted in config.json. Default is online (cloud).
+  /// Provider names persisted in config.json. Default is local (offline).
   static const _providerOnline = 'online';
   static const _providerLocal = 'local';
-  late String _provider = _providerOnline;
+  late String _provider = _providerLocal;
 
   /// The local context window is FIXED at 8k — the model's native window, so no
   /// RoPE scaling and only ~32 KB of KV cache. The old 4k…32k settings slider is
@@ -758,7 +758,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
               (cfg!['provider'] == _providerLocal ||
                   cfg['provider'] == _providerOnline))
           ? cfg['provider'] as String
-          : _providerOnline;
+          : _providerLocal;
       // Which local GGUF to run. An id that is no longer in the catalogue (an
       // older build, a hand-edited config.json) falls back to the default
       // rather than leaving the app unable to start local AI.
@@ -2402,6 +2402,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       // saying "Target language: Japanese" while the app behaves as whatever
       // pair was configured — the two disagreeing with no indication why.
       await _writeConfig(
+        provider: _providerLocal,
         languagePair: const LanguagePair(
             target: LanguagePair.engJpFallbackTarget,
             native_: LanguagePair.engJpFallbackNative),
@@ -2413,6 +2414,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         // `pair_switch_config_test.dart` gates against.
         packId: LanguagePack.fallback.id,
       );
+      _provider = _providerLocal;
       _configuredPair = const LanguagePair(
           target: LanguagePair.engJpFallbackTarget,
           native_: LanguagePair.engJpFallbackNative);
