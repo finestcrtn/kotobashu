@@ -105,6 +105,13 @@ jobs:
           $actual = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
           if ($actual -ne $expected) { throw "engine checksum mismatch: expected $expected, got $actual" }
           Expand-Archive -Path $archive -DestinationPath $engineDir -Force
+          # Windows CMake output places binaries under a Release/ subdir.
+          foreach ($sub in @('llama-bin', 'whisper-bin')) {
+            $releaseSub = Join-Path $engineDir "$sub/Release"
+            if (Test-Path $releaseSub) {
+              Copy-Item -Path "$releaseSub/*" -Destination (Join-Path $engineDir $sub) -Recurse -Force
+            }
+          }
           $whisperRelease = Join-Path $engineDir 'whisper-bin/Release'
           if (Test-Path $whisperRelease) {
             Copy-Item -Path "$whisperRelease/*" -Destination (Join-Path $engineDir 'whisper-bin') -Recurse -Force
