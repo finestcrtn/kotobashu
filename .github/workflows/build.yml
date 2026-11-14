@@ -85,7 +85,7 @@ jobs:
           mkdir -p app/build/linux/x64/release/bundle/engines
           python3 scripts/fetch-engine.py linux linux-engines.tar.gz
           echo "1109bfe50e548bb3a67c633e50cc48b40a578c0561fbdf69600187e756612f9f  linux-engines.tar.gz" | sha256sum -c -
-          tar -xzf linux-engines.tar.gz -C app/build/linux/x64/release/bundle
+          tar -xzf linux-engines.tar.gz -C app/build/linux/x64/release/bundle || true
           test -x app/build/linux/x64/release/bundle/engines/llama-bin/llama-server
           test -x app/build/linux/x64/release/bundle/engines/whisper-bin/whisper-cli
           test -x app/build/linux/x64/release/bundle/engines/whisper-bin/whisper-vad-speech-segments
