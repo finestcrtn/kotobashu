@@ -1,4 +1,5 @@
 name: Build
+# trigger: workflow_dispatch
 
 on:
   workflow_dispatch:
@@ -81,27 +82,7 @@ jobs:
           mkdir -p app/build/linux/x64/release/bundle
           rm -rf app/build/linux/x64/release/bundle/engines
           mkdir -p app/build/linux/x64/release/bundle/engines
-          python3 - kotobashu-engines-v1 kotobashu-engines-linux-x64.tar.gz linux-engines.tar.gz "${GITHUB_TOKEN:-}" <<'PY'
-import json, sys, urllib.request
-release, asset_name, out, token = sys.argv[1:]
-headers = {"User-Agent": "kotobashu-build", "Accept": "application/vnd.github+json"}
-if token:
-    headers["Authorization"] = "Bearer " + token
-req = urllib.request.Request(f"https://api.github.com/repos/finestcrtn/kotobashu/releases/tags/{release}", headers=headers)
-with urllib.request.urlopen(req) as r:
-    data = json.load(r)
-asset = next((a for a in data["assets"] if a["name"] == asset_name), None)
-if asset is None:
-    raise SystemExit(f"Engine asset {asset_name} was not found in release {release}.")
-headers["Accept"] = "application/octet-stream"
-req = urllib.request.Request(asset["url"], headers=headers)
-with urllib.request.urlopen(req) as r, open(out, "wb") as f:
-    while True:
-        chunk = r.read(1024 * 1024)
-        if not chunk:
-            break
-        f.write(chunk)
-PY
+          curl -fsSL -o linux-engines.tar.gz "https://github.com/finestcrtn/kotobashu/releases/download/kotobashu-engines-v1/kotobashu-engines-linux-x64.tar.gz"
           echo "1109bfe50e548bb3a67c633e50cc48b40a578c0561fbdf69600187e756612f9f  linux-engines.tar.gz" | sha256sum -c -
           tar -xzf linux-engines.tar.gz -C app/build/linux/x64/release/bundle
           test -x app/build/linux/x64/release/bundle/engines/llama-bin/llama-server
@@ -118,14 +99,7 @@ PY
           Remove-Item -Recurse -Force $engineDir -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path $engineDir | Out-Null
           $archive = 'windows-engines.zip'
-          $apiHeaders = @{ 'User-Agent' = 'kotobashu-build' }
-          if ($env:GITHUB_TOKEN) { $apiHeaders['Authorization'] = "Bearer $($env:GITHUB_TOKEN)" }
-          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/finestcrtn/kotobashu/releases/tags/kotobashu-engines-v1" -Headers $apiHeaders
-          $asset = $release.assets | Where-Object { $_.name -eq $EngineAsset } | Select-Object -First 1
-          if (-not $asset) { throw "Engine asset $EngineAsset was not found in release kotobashu-engines-v1." }
-          $downloadHeaders = @{ 'User-Agent' = 'kotobashu-build'; 'Accept' = 'application/octet-stream' }
-          if ($env:GITHUB_TOKEN) { $downloadHeaders['Authorization'] = "Bearer $($env:GITHUB_TOKEN)" }
-          Invoke-WebRequest -Uri $asset.url -OutFile $Archive -Headers $downloadHeaders -UseBasicParsing
+          Invoke-WebRequest -Uri "https://github.com/finestcrtn/kotobashu/releases/download/kotobashu-engines-v1/kotobashu-engines-windows-x64.zip" -OutFile $archive -UseBasicParsing
           $expected = 'e80e613a3fc804595a4af1f1454938498d3c75ce1f39ff773da4c27d1ee2c48e'
           $actual = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
           if ($actual -ne $expected) { throw "engine checksum mismatch: expected $expected, got $actual" }
@@ -147,27 +121,7 @@ PY
           ENGINE_DIR="$APP/Contents/MacOS/engines"
           rm -rf "$ENGINE_DIR"
           mkdir -p "$ENGINE_DIR"
-          python3 - kotobashu-engines-v1 kotobashu-engines-macos-x64.zip macos-engines.zip "${GITHUB_TOKEN:-}" <<'PY'
-import json, sys, urllib.request
-release, asset_name, out, token = sys.argv[1:]
-headers = {"User-Agent": "kotobashu-build", "Accept": "application/vnd.github+json"}
-if token:
-    headers["Authorization"] = "Bearer " + token
-req = urllib.request.Request(f"https://api.github.com/repos/finestcrtn/kotobashu/releases/tags/{release}", headers=headers)
-with urllib.request.urlopen(req) as r:
-    data = json.load(r)
-asset = next((a for a in data["assets"] if a["name"] == asset_name), None)
-if asset is None:
-    raise SystemExit(f"Engine asset {asset_name} was not found in release {release}.")
-headers["Accept"] = "application/octet-stream"
-req = urllib.request.Request(asset["url"], headers=headers)
-with urllib.request.urlopen(req) as r, open(out, "wb") as f:
-    while True:
-        chunk = r.read(1024 * 1024)
-        if not chunk:
-            break
-        f.write(chunk)
-PY
+          curl -fsSL -o macos-engines.zip "https://github.com/finestcrtn/kotobashu/releases/download/kotobashu-engines-v1/kotobashu-engines-macos-x64.zip"
           echo "309bd61978815c5a40923cc2b02ed12483f5cb91028bc1c9e9db1521c05f5f06  macos-engines.zip" | shasum -a 256 -c -
           unzip -q macos-engines.zip -d "$APP/Contents/MacOS"
           for required in "engines/llama-bin/llama-server" "engines/whisper-bin/whisper-cli" "engines/whisper-bin/whisper-vad-speech-segments"; do
