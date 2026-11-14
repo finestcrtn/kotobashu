@@ -82,7 +82,7 @@ jobs:
           mkdir -p app/build/linux/x64/release/bundle
           rm -rf app/build/linux/x64/release/bundle/engines
           mkdir -p app/build/linux/x64/release/bundle/engines
-          python3 scripts/fetch-engine.py linux linux-engines.tar.gz
+          GH_TOKEN="${GITHUB_TOKEN:-}" gh release download kotobashu-engines-v1 -R finestcrtn/kotobashu -p 'kotobashu-engines-linux-x64.tar.gz' -O linux-engines.tar.gz
           echo "1109bfe50e548bb3a67c633e50cc48b40a578c0561fbdf69600187e756612f9f  linux-engines.tar.gz" | sha256sum -c -
           tar -xzf linux-engines.tar.gz -C app/build/linux/x64/release/bundle
           test -x app/build/linux/x64/release/bundle/engines/llama-bin/llama-server
@@ -99,7 +99,7 @@ jobs:
           Remove-Item -Recurse -Force $engineDir -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path $engineDir | Out-Null
           $archive = 'windows-engines.zip'
-          python scripts/fetch-engine.py windows $archive
+          gh release download kotobashu-engines-v1 -R finestcrtn/kotobashu -p 'kotobashu-engines-windows-x64.zip' -O $archive
           $expected = 'e80e613a3fc804595a4af1f1454938498d3c75ce1f39ff773da4c27d1ee2c48e'
           $actual = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
           if ($actual -ne $expected) { throw "engine checksum mismatch: expected $expected, got $actual" }
@@ -121,7 +121,7 @@ jobs:
           ENGINE_DIR="$APP/Contents/MacOS/engines"
           rm -rf "$ENGINE_DIR"
           mkdir -p "$ENGINE_DIR"
-          python3 scripts/fetch-engine.py macos macos-engines.zip
+          GH_TOKEN="${GITHUB_TOKEN:-}" gh release download kotobashu-engines-v1 -R finestcrtn/kotobashu -p 'kotobashu-engines-macos-x64.zip' -O macos-engines.zip
           echo "309bd61978815c5a40923cc2b02ed12483f5cb91028bc1c9e9db1521c05f5f06  macos-engines.zip" | shasum -a 256 -c -
           unzip -q macos-engines.zip -d "$APP/Contents/MacOS"
           for required in "engines/llama-bin/llama-server" "engines/whisper-bin/whisper-cli" "engines/whisper-bin/whisper-vad-speech-segments"; do
