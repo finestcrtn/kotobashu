@@ -193,13 +193,11 @@ jobs:
           chmod +x /tmp/appimagetool
           /tmp/appimagetool $APPDIR app/build/linux/x64/release/Kotobashu-x86_64.AppImage
 
-      # ── Package: Windows zip ────────────────────────────────────────
       - name: Package (Windows)
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
-          cd app/build/windows/x64/runner/Release
-          7z a ../../../Kotobashu-windows-x64.zip *
+          powershell -ExecutionPolicy Bypass -File scripts/package-windows-release.ps1 -ReleaseDir "app/build/windows/x64/runner/Release" -OutputZip "app/build/windows/Kotobashu-windows-x64.zip"
 
       # ── Package: macOS dmg ──────────────────────────────────────────
       - name: Package (macOS)

@@ -61,13 +61,23 @@ if ($actual -ne $EngineSha256) {
 }
 
 Write-Step "Staging engines"
+$ReleaseDir = Split-Path -Parent $EngineDir
+foreach ($stale in @(Get-ChildItem -LiteralPath $ReleaseDir -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'engines.old.*' })) {
+    try {
+        Remove-Item -LiteralPath $stale.FullName -Recurse -Force -ErrorAction Stop
+    } catch {
+        $tempStale = Join-Path $TempDir "stale-engines-$([Guid]::NewGuid().ToString('N'))"
+        Move-Item -LiteralPath $stale.FullName -Destination $tempStale -Force
+        Write-Host "Moved stale engine backup out of the release directory to $tempStale"
+    }
+}
 if (Test-Path $EngineDir) {
     try {
         Remove-Item -LiteralPath $EngineDir -Recurse -Force -ErrorAction Stop
     } catch {
-        $backup = "$EngineDir.old.$([DateTime]::UtcNow.Ticks)"
+        $backup = Join-Path $TempDir "engine-backup-$([DateTime]::UtcNow.Ticks)"
         Move-Item -LiteralPath $EngineDir -Destination $backup -Force
-        Write-Host "Could not delete the previous engine directory; moved it to $backup"
+        Write-Host "Could not delete the previous engine directory; moved it outside the release tree to $backup"
     }
 }
 New-Item -ItemType Directory -Force -Path $EngineDir | Out-Null
