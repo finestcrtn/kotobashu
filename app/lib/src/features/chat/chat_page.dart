@@ -597,7 +597,14 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       // databases go, or a stale `-wal`/`-shm` beside the new database would
       // be read as if it belonged to it.
       DictionaryStore.removeDatabaseFiles(dbPath);
-      DictionaryStore.removeDatabaseFiles(partialDb);
+      // Remove only the partial database's sidecar files before promoting it.
+      // Deleting partialDb itself here (removeDatabaseFiles) was the bug: it
+      // removed the just-imported database, so renameSync failed on every
+      // platform and lookup stayed permanently unavailable.
+      for (final suffix in const ['-wal', '-shm', '-journal']) {
+        final sidecar = File('$partialDb$suffix');
+        if (sidecar.existsSync()) sidecar.deleteSync();
+      }
       File(partialDb).renameSync(dbPath);
       DebugLog.log('DICT', 'import complete: ${result.info}');
       if (!mounted) return;
