@@ -21,7 +21,8 @@ def main():
     asset_name, expected_sha = PLATFORM_ASSETS[platform]
 
     token = os.environ.get("GITHUB_TOKEN", "")
-    print(f"Token present: {bool(token)}", flush=True)
+    print(f"Token present: {bool(token)} (len={len(token)})", flush=True)
+    print(f"GITHUB_TOKEN env: {os.environ.get('GITHUB_TOKEN', 'NOT SET')[:10]}...", flush=True)
 
     headers = {"User-Agent": "kotobashu-build", "Accept": "application/vnd.github+json"}
     if token:
