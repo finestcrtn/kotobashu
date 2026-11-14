@@ -112,8 +112,23 @@ jobs:
       - name: Download engines (macOS)
         if: matrix.platform == 'macos'
         run: |
-          echo "macOS engine bundle is pending. The macOS developer must upload and verify it before all-platform releases are enabled."
-          exit 1
+          set -euo pipefail
+          APP="app/build/macos/Build/Products/Release/kotoba.app"
+          ENGINE_DIR="$APP/Contents/MacOS/engines"
+          rm -rf "$ENGINE_DIR"
+          mkdir -p "$ENGINE_DIR"
+          gh release download kotobashu-engines-v1 -R finestcrtn/kotobashu -p 'kotobashu-engines-macos-x64.zip' -O macos-engines.zip
+          echo "309bd61978815c5a40923cc2b02ed12483f5cb91028bc1c9e9db1521c05f5f06  macos-engines.zip" | shasum -a 256 -c -
+          unzip -q macos-engines.zip -d "$APP/Contents/MacOS"
+          for required in "engines/llama-bin/llama-server" "engines/whisper-bin/whisper-cli" "engines/whisper-bin/whisper-vad-speech-segments"; do
+            if [[ ! -f "$APP/Contents/MacOS/$required" ]]; then
+              echo "ERROR: missing $required"
+              exit 1
+            fi
+          done
+          # Ad-hoc sign the engines so the sandboxed app can run them.
+          find "$ENGINE_DIR" -type f \( -name 'llama-server' -o -name 'whisper-cli' -o -name 'whisper-vad-speech-segments' -o -name '*.dylib' \) -print0 \
+            | while IFS= read -r -d '' f; do codesign --force --sign - --timestamp=none "$f"; done
 
 # ── Package: Linux AppImage ─────────────────────────────────────
       - name: Package (Linux)

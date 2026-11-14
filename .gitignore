@@ -13,3 +13,5 @@ app/build/
 app/.dart_tool/
 app/.flutter-plugins-dependencies
 *.AppImage
+
+.DS_Store
