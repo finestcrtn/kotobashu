@@ -104,7 +104,9 @@ jobs:
           $expected = 'e80e613a3fc804595a4af1f1454938498d3c75ce1f39ff773da4c27d1ee2c48e'
           $actual = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
           if ($actual -ne $expected) { throw "engine checksum mismatch: expected $expected, got $actual" }
-          Expand-Archive -Path $archive -DestinationPath $engineDir -Force
+          # The archive's top-level is `engines/`; extract into the parent
+          # directory so it lands at `engines/`, not `engines/engines/`.
+          Expand-Archive -Path $archive -DestinationPath (Split-Path -Parent $engineDir) -Force
           # Windows CMake output places binaries under a Release/ subdir.
           foreach ($sub in @('llama-bin', 'whisper-bin')) {
             $releaseSub = Join-Path $engineDir "$sub/Release"
@@ -245,11 +247,14 @@ jobs:
           hdiutil create -volname "Kotobashu" -srcfolder "$DMG_STAGING" -ov -format UDZO app/build/macos/Kotobashu-macos.dmg
 
       - name: Upload artifact
-        if: matrix.platform != 'macos'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
-          path: app/build/
+          path: |
+            app/build/**/*.AppImage
+            app/build/**/*.zip
+            app/build/**/*.dmg
+            app/build/**/*.exe
 
   release:
     if: ${{ inputs.publish == true }}
