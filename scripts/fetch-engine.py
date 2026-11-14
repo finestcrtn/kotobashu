@@ -4,7 +4,7 @@
 Usage: fetch-engine.py <platform> <output-archive-path>
   platform: linux | windows | macos
 """
-import json, os, sys, urllib.request, hashlib, shutil
+import hashlib, json, os, sys, urllib.request
 
 PLATFORM_ASSETS = {
     "linux": ("kotobashu-engines-linux-x64.tar.gz", "1109bfe50e548bb3a67c633e50cc48b40a578c0561fbdf69600187e756612f9f"),
@@ -21,22 +21,36 @@ def main():
     asset_name, expected_sha = PLATFORM_ASSETS[platform]
 
     token = os.environ.get("GITHUB_TOKEN", "")
+    print(f"Token present: {bool(token)}", flush=True)
+
     headers = {"User-Agent": "kotobashu-build", "Accept": "application/vnd.github+json"}
     if token:
         headers["Authorization"] = "Bearer " + token
 
-    # Resolve the asset's API download URL from the release metadata.
-    req = urllib.request.Request(
-        "https://api.github.com/repos/finestcrtn/kotobashu/releases/tags/kotobashu-engines-v1",
-        headers=headers,
-    )
-    with urllib.request.urlopen(req) as r:
-        release = json.load(r)
+    # Try the release metadata endpoint.
+    url = "https://api.github.com/repos/finestcrtn/kotobashu/releases/tags/kotobashu-engines-v1"
+    print(f"Fetching release metadata from {url}", flush=True)
+    try:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req) as r:
+            release = json.load(r)
+    except urllib.error.HTTPError as e:
+        print(f"HTTP {e.code}: {e.reason}", flush=True)
+        # Fallback: list all releases and find by tag name.
+        print("Trying releases list endpoint...", flush=True)
+        req = urllib.request.Request("https://api.github.com/repos/finestcrtn/kotobashu/releases", headers=headers)
+        with urllib.request.urlopen(req) as r:
+            releases = json.load(r)
+        release = next((r for r in releases if r.get("tag_name") == "kotobashu-engines-v1"), None)
+        if release is None:
+            raise SystemExit("Release kotobashu-engines-v1 not found in releases list.")
+    print(f"Found release: {release.get('tag_name')}", flush=True)
+
     asset = next((a for a in release["assets"] if a["name"] == asset_name), None)
     if asset is None:
-        raise SystemExit(f"Engine asset {asset_name} was not found in release kotobashu-engines-v1.")
+        raise SystemExit(f"Engine asset {asset_name} was not found in release {release.get('tag_name')}.")
 
-    # Download via the API URL (works for private repos).
+    # Download via the API URL.
     headers["Accept"] = "application/octet-stream"
     req = urllib.request.Request(asset["url"], headers=headers)
     with urllib.request.urlopen(req) as r, open(out, "wb") as f:
@@ -54,7 +68,7 @@ def main():
     actual = h.hexdigest().lower()
     if actual != expected_sha.lower():
         raise SystemExit(f"SHA-256 mismatch: expected {expected_sha}, got {actual}")
-    print(f"Downloaded and verified {asset_name} ({os.path.getsize(out)} bytes)")
+    print(f"Downloaded and verified {asset_name} ({os.path.getsize(out)} bytes)", flush=True)
 
 if __name__ == "__main__":
     main()
