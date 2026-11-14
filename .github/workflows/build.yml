@@ -116,8 +116,20 @@ jobs:
           if (Test-Path $whisperRelease) {
             Copy-Item -Path "$whisperRelease/*" -Destination (Join-Path $engineDir 'whisper-bin') -Recurse -Force
           }
+          # Windows CMake (multi-config) may place binaries under a Release/ subdir.
+          foreach ($sub in @('llama-bin', 'whisper-bin')) {
+            $releaseSub = Join-Path $engineDir "$sub/Release"
+            if (Test-Path $releaseSub) {
+              Copy-Item -Path "$releaseSub/*" -Destination (Join-Path $engineDir $sub) -Recurse -Force
+            }
+          }
           foreach ($required in @('llama-bin/llama-server.exe','whisper-bin/whisper-cli.exe','whisper-bin/whisper-vad-speech-segments.exe')) {
-            if (-not (Test-Path (Join-Path $engineDir $required))) { throw "missing engine: $required" }
+            if (-not (Test-Path (Join-Path $engineDir $required))) {
+              # Search recursively as a last resort.
+              $found = Get-ChildItem -Path $engineDir -Recurse -Filter (Split-Path $required -Leaf) -ErrorAction SilentlyContinue | Select-Object -First 1
+              if (-not $found) { throw "missing engine: $required" }
+              Copy-Item -Path $found.FullName -Destination (Join-Path $engineDir $required) -Force
+            }
           }
 
 # ── Engine: macOS (download prebuilt, Metal) ────────────────────
@@ -233,6 +245,7 @@ jobs:
           hdiutil create -volname "Kotobashu" -srcfolder "$DMG_STAGING" -ov -format UDZO app/build/macos/Kotobashu-macos.dmg
 
       - name: Upload artifact
+        if: matrix.platform != 'macos'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
