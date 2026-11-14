@@ -19,7 +19,7 @@ Current bundle: `kotobashu-engines-v1`
 |---|---|---|
 | Windows x64 | `kotobashu-engines-windows-x64.zip` | Available |
 | Linux x64 | `kotobashu-engines-linux-x64.tar.gz` | Available |
-| macOS | Pending macOS upload | Not available yet |
+| macOS x64 | `kotobashu-engines-macos-x64.zip` | Available (Intel only) |
 
 The lock file is `engines/engines.lock.json`.
 

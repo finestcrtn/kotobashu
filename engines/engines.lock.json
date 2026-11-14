@@ -15,11 +15,12 @@
       "status": "available"
     },
     "macos": {
-      "asset": null,
-      "sha256": null,
-      "archive_type": null,
-      "status": "pending",
-      "note": "macOS developer must upload and verify the known-good macOS engine bundle before all-platform releases are enabled."
+      "asset": "kotobashu-engines-macos-x64.zip",
+      "sha256": "309BD61978815C5A40923CC2B02ED12483F5CB91028BC1C9E9DB1521C05F5F06",
+      "archive_type": "zip",
+      "status": "available",
+      "architecture": "x86_64",
+      "note": "Intel Macs only (AMD Radeon Pro 5500M verified). Apple Silicon must use a separate arm64 bundle."
     }
   }
 }
