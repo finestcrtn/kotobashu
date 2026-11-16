@@ -34,7 +34,7 @@ jobs:
           - os: windows-latest
             platform: windows
             artifact_name: Kotobashu-windows-x64
-          - os: macos-latest
+          - os: macos-13
             platform: macos
             artifact_name: Kotobashu-macos
     runs-on: ${{ matrix.os }}
@@ -85,7 +85,8 @@ jobs:
           mkdir -p app/build/linux/x64/release/bundle/engines
           python3 scripts/fetch-engine.py linux linux-engines.tar.gz
           echo "1109bfe50e548bb3a67c633e50cc48b40a578c0561fbdf69600187e756612f9f  linux-engines.tar.gz" | sha256sum -c -
-          tar -xzf linux-engines.tar.gz -C app/build/linux/x64/release/bundle || true
+          tar -xzf linux-engines.tar.gz -C app/build/linux/x64/release/bundle || tar_status=$?
+          if [[ "${tar_status:-0}" -gt 1 ]]; then exit "$tar_status"; fi
           test -x app/build/linux/x64/release/bundle/engines/llama-bin/llama-server
           test -x app/build/linux/x64/release/bundle/engines/whisper-bin/whisper-cli
           test -x app/build/linux/x64/release/bundle/engines/whisper-bin/whisper-vad-speech-segments
@@ -248,11 +249,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
+          retention-days: 1
           path: |
-            app/build/**/*.AppImage
-            app/build/**/*.zip
-            app/build/**/*.dmg
-            app/build/**/*.exe
+            app/build/linux/x64/release/*.AppImage
+            app/build/windows/Kotobashu-windows-x64.zip
+            app/build/macos/Kotobashu-macos.dmg
 
   release:
     if: ${{ inputs.publish == true }}

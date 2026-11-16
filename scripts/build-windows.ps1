@@ -27,7 +27,8 @@ function Require-Command($Name, $InstallHint) {
 if (-not $SkipDependencyCheck) {
     Write-Step "Checking dependencies"
     Require-Command "flutter" "Install Flutter stable (3.47+) from https://docs.flutter.dev/get-started/install/windows and add flutter/bin to PATH."
-    Require-Command "cmake" "Install CMake 3.16+ or the Visual Studio CMake component. Flutter's Windows build also needs the Visual Studio C++ workload."
+    # CMake is not needed for the Flutter app build; engines are downloaded as
+    # prebuilt binaries. Visual Studio's C++ workload is still required.
     $vsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     if (Test-Path $vsWhere) {
         $vs = & $vsWhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
