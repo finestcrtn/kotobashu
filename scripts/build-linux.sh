@@ -72,6 +72,10 @@ rm -rf "$ENGINE_DIR"
 mkdir -p "$ENGINE_DIR"
 tar -xzf "$ARCHIVE" -C "$APP_DIR/build/linux/x64/release/bundle" || tar_status=$?
 if [[ "${tar_status:-0}" -gt 1 ]]; then exit "$tar_status"; fi
+chmod +x \
+  "$ENGINE_DIR/llama-bin/llama-server" \
+  "$ENGINE_DIR/whisper-bin/whisper-cli" \
+  "$ENGINE_DIR/whisper-bin/whisper-vad-speech-segments"
 
 for required in "engines/llama-bin/llama-server" "engines/whisper-bin/whisper-cli" "engines/whisper-bin/whisper-vad-speech-segments"; do
   if [[ ! -f "$APP_DIR/build/linux/x64/release/bundle/$required" ]]; then

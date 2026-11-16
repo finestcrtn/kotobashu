@@ -23,20 +23,48 @@ env:
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
 jobs:
+  prepare-release:
+    if: ${{ inputs.publish == true }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create or reuse draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release version: $RELEASE_TAG (expected vX.Y.Z)"
+            exit 1
+          fi
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' > "$RUNNER_TEMP/release-draft-status" 2>/dev/null; then
+            if [[ "$(cat "$RUNNER_TEMP/release-draft-status")" != "true" ]]; then
+              echo "Release $RELEASE_TAG already exists and is published; refusing to overwrite it."
+              exit 1
+            fi
+            echo "Reusing existing draft release $RELEASE_TAG."
+          else
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft \
+              --title "Kotobashu $RELEASE_TAG" --generate-notes
+          fi
+
   build:
+    needs: prepare-release
+    if: ${{ !cancelled() && (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped') }}
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
             platform: linux
-            artifact_name: Kotobashu-linux-x86_64
           - os: windows-latest
             platform: windows
-            artifact_name: Kotobashu-windows-x64
-          - os: macos-13
+          - os: macos-15-intel
             platform: macos
-            artifact_name: Kotobashu-macos
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
@@ -87,6 +115,10 @@ jobs:
           echo "1109bfe50e548bb3a67c633e50cc48b40a578c0561fbdf69600187e756612f9f  linux-engines.tar.gz" | sha256sum -c -
           tar -xzf linux-engines.tar.gz -C app/build/linux/x64/release/bundle || tar_status=$?
           if [[ "${tar_status:-0}" -gt 1 ]]; then exit "$tar_status"; fi
+          chmod +x \
+            app/build/linux/x64/release/bundle/engines/llama-bin/llama-server \
+            app/build/linux/x64/release/bundle/engines/whisper-bin/whisper-cli \
+            app/build/linux/x64/release/bundle/engines/whisper-bin/whisper-vad-speech-segments
           test -x app/build/linux/x64/release/bundle/engines/llama-bin/llama-server
           test -x app/build/linux/x64/release/bundle/engines/whisper-bin/whisper-cli
           test -x app/build/linux/x64/release/bundle/engines/whisper-bin/whisper-vad-speech-segments
@@ -245,31 +277,49 @@ jobs:
           # Create DMG
           hdiutil create -volname "Kotobashu" -srcfolder "$DMG_STAGING" -ov -format UDZO app/build/macos/Kotobashu-macos.dmg
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.artifact_name }}
-          retention-days: 1
-          path: |
-            app/build/linux/x64/release/*.AppImage
-            app/build/windows/Kotobashu-windows-x64.zip
-            app/build/macos/Kotobashu-macos.dmg
+      - name: Upload package to draft release
+        if: ${{ inputs.publish == true }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          case "$PLATFORM" in
+            linux) package='app/build/linux/x64/release/Kotobashu-x86_64.AppImage' ;;
+            windows) package='app/build/windows/Kotobashu-windows-x64.zip' ;;
+            macos) package='app/build/macos/Kotobashu-macos.dmg' ;;
+            *) echo "Unknown platform: $PLATFORM"; exit 1 ;;
+          esac
+          test -s "$package"
+          gh release upload "$RELEASE_TAG" "$package" --repo "$GITHUB_REPOSITORY" --clobber
 
   release:
     if: ${{ inputs.publish == true }}
-    needs: build
+    needs: [prepare-release, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download artifacts
-        uses: actions/download-artifact@v4
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ inputs.version }}
-          name: Kotobashu ${{ inputs.version }}
-          files: |
-            **/*.AppImage
-            **/*.zip
-            **/*.dmg
+      - name: Verify release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          assets="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          for expected in \
+            Kotobashu-x86_64.AppImage \
+            Kotobashu-windows-x64.zip \
+            Kotobashu-macos.dmg; do
+            if ! grep -Fxq "$expected" <<< "$assets"; then
+              echo "Missing release asset: $expected"
+              exit 1
+            fi
+          done
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.version }}
+        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --title "Kotobashu $RELEASE_TAG"
