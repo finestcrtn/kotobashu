@@ -66,6 +66,16 @@ if [[ "$actual" != "$ENGINE_SHA256" ]]; then
   exit 1
 fi
 
+echo "==> Building application"
+cd "$APP_DIR"
+flutter pub get
+flutter build linux --release
+
+if [[ ! -f "$APP_DIR/build/linux/x64/release/bundle/kotoba" ]]; then
+  echo "ERROR: build finished but kotoba was not produced."
+  exit 1
+fi
+
 echo "==> Staging engines"
 mkdir -p "$APP_DIR/build/linux/x64/release/bundle"
 rm -rf "$ENGINE_DIR"
@@ -84,14 +94,5 @@ for required in "engines/llama-bin/llama-server" "engines/whisper-bin/whisper-cl
   fi
 done
 
-echo "==> Building application"
-cd "$APP_DIR"
-flutter pub get
-flutter build linux --release
-
-if [[ ! -f "$APP_DIR/build/linux/x64/release/bundle/kotoba" ]]; then
-  echo "ERROR: build finished but kotoba was not produced."
-  exit 1
-fi
 
 echo "Build complete: $APP_DIR/build/linux/x64/release/bundle/kotoba"
