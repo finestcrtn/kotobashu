@@ -24,7 +24,6 @@ void main() {
   late AppPaths paths;
   late String chosen;
   late bool completed;
-  late bool cloudUsed;
   late bool localFilesUsed;
 
   setUp(() {
@@ -41,7 +40,6 @@ void main() {
     paths.registerModelLocations();
     chosen = '';
     completed = false;
-    cloudUsed = false;
     localFilesUsed = false;
   });
 
@@ -59,18 +57,21 @@ void main() {
             chosen = id;
             completed = true;
           },
-          onUseCloud: () => cloudUsed = true,
           onUseLocalFiles: () => localFilesUsed = true,
         ),
       );
 
-  void provision() {
+  void provisionSupportModels() {
     for (final a in TtsModelCatalog.all) {
       _write(TtsModelCatalog.localPath(paths, a), a.sizeBytes);
     }
     for (final a in SttModelCatalog.all) {
       _write(SttModelCatalog.localPath(paths, a), a.sizeBytes);
     }
+  }
+
+  void provision() {
+    provisionSupportModels();
     final gguf =
         File('${paths.llmDir}/gguf/${LocalModelCatalog.gemmaE4B.fileName}')
           ..createSync(recursive: true);
@@ -109,18 +110,61 @@ void main() {
       expect(find.textContaining('1.07 GB'), findsWidgets);
     });
 
-    testWidgets('offers cloud and the developer skip as real choices',
+    testWidgets('online choice goes to voice and dictation downloads',
         (tester) async {
       await tester.pumpWidget(host());
       await tester.tap(find.text('Use an online model instead'));
       await tester.pumpAndSettle();
-      expect(cloudUsed, isTrue);
+      expect(find.text('Setting up'), findsOneWidget);
+      expect(
+        find.text(
+          'Online AI writes replies. Voice and dictation stay on this '
+          'device; missing files will be downloaded.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Chat model'), findsNothing);
+      expect(find.text('Voice'), findsOneWidget);
+      expect(find.text('Dictation'), findsOneWidget);
+      expect(find.text('Download'), findsOneWidget);
+      expect(completed, isFalse,
+          reason: 'online onboarding must not skip the resource stage');
 
+      await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(host());
       await tester.tap(find.text('Developer: use files already on this machine'));
       await tester.pumpAndSettle();
       expect(localFilesUsed, isTrue,
           reason: 'a developer must be able to skip 5 GB of downloading');
+    });
+
+    testWidgets('online setup completes without requiring a local chat model',
+        (tester) async {
+      if (Platform.isWindows) {
+        markTestSkipped('Windows does not support sparse test files');
+        return;
+      }
+      provisionSupportModels();
+
+      await tester.pumpWidget(host());
+      await tester.tap(find.text('Use an online model instead'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing to download'), findsOneWidget);
+      expect(find.text('Chat model'), findsNothing);
+
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Online AI is selected. Voice and dictation are ready.'),
+          findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(completed, isTrue);
+      expect(chosen, 'cloud');
+      expect(
+        File('${paths.llmDir}/gguf/${LocalModelCatalog.gemmaE4B.fileName}')
+            .existsSync(),
+        isFalse,
+      );
     });
   });
 

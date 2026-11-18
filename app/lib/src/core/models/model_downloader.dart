@@ -129,8 +129,15 @@ enum DownloadFailure {
 
   /// The bytes arrived but did not match [ModelArtifact.sha256].
   ///
-  /// Never retried blindly: a hash mismatch means the bytes are wrong, and
-  /// resuming onto a wrong `.part` reproduces the same wrong file.
+  /// Never RESUMED onto — a wrong prefix reproduces the same wrong file every
+  /// retry and fails identically forever. But it is not instantly fatal
+  /// either: the realistic causes (a `.part` left poisoned by a pre
+  /// `Accept-Encoding: identity` build, a transparent middlebox on
+  /// zapret/byedpi networks rewriting chunks while HTTP looks fine, one bad
+  /// CDN cache entry) are transient with respect to a FRESH full pass, and
+  /// the pass is sometimes served from a different mirror URL on retry.
+  /// [ModelDownloader.download] therefore discards the `.part` and re-fetches
+  /// from zero, up to a small fixed number of times, before reporting it.
   checksumMismatch,
 
   /// Out of disk space. Ollama treats `ENOSPC` as immediately fatal for exactly
@@ -201,9 +208,12 @@ class DownloadException implements Exception {
         DownloadFailure.network => 'Connection lost downloading ${artifact.path}'
             '${detail != null ? ' ($detail)' : ''}.',
         DownloadFailure.checksumMismatch =>
-          '${artifact.path} did not match its expected checksum. The download '
-              'was discarded rather than used — a file that fails its hash is '
-              'worse than no file.',
+          '${artifact.path} did not match its expected checksum'
+              '${detail != null ? ' ($detail)' : ''}. The download was '
+              'discarded rather than used — a file that fails its hash is '
+              'worse than no file. This is retried automatically; if you are '
+              'reading this, every fresh pass failed — try again from a '
+              'different network.',
         DownloadFailure.outOfSpace => 'Not enough disk space for ${artifact.path}.',
         DownloadFailure.cancelled => 'Download cancelled.',
         DownloadFailure.unknown => 'Download of ${artifact.path} failed'
@@ -330,6 +340,15 @@ class ModelDownloader {
     final part = _partFile(a);
     Object? last;
 
+    /// Fresh (never resumed) passes already spent on bytes that completed at
+    /// full length but failed the hash. Transient by design: a middlebox
+    /// rewrite, one bad CDN edge and a `.part` poisoned by an older build all
+    /// clear on a new full pass, often from the mirror URL. The budget exists
+    /// so a genuinely wrong PIN (a file that differs from its own hash
+    /// everywhere) fails in minutes, not after five full gigabyte retries.
+    var freshPassesAfterMismatch = 0;
+    const freshRetriesAfterMismatch = 2;
+
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
       if (cancel?.isCancelled == true) {
         throw DownloadException(a, DownloadFailure.cancelled);
@@ -342,23 +361,41 @@ class ModelDownloader {
         await sleep(Duration(seconds: 1 << attempt));
       }
       try {
-        await _attempt(a, part, notify, cancel, token);
+        await _attempt(a, part, notify, cancel, token,
+            // A fresh pass after a mismatch starts from the *other* URL: a
+            // poisoned `.part` and an identical 200 answer from the same
+            // server differ in one thing only — the path the bytes took.
+            // Rotating gives a middlebox the second route it needs to be
+            // clean on, and a bad CDN cache entry a different edge.
+            startAtUrl: freshPassesAfterMismatch % a.urls.length);
         final digest = await sha256OfFile(part);
         if (digest != a.sha256.toLowerCase()) {
           // Do not resume onto bytes known to be wrong: that reproduces the
-          // same wrong file every retry and fails identically forever.
+          // same wrong file every retry and fails identically forever. The
+          // `.part` goes, and the retry is a FULL pass, not a continuation.
           await _deleteQuietly(part);
+          if (freshPassesAfterMismatch < freshRetriesAfterMismatch &&
+              attempt + 1 < maxAttempts) {
+            freshPassesAfterMismatch++;
+            last = DownloadException(a, DownloadFailure.checksumMismatch,
+                detail: 'got $digest');
+            continue;
+          }
           throw DownloadException(
             a,
             DownloadFailure.checksumMismatch,
-            detail: 'got $digest',
+            detail: 'got $digest after ${freshPassesAfterMismatch + 1} '
+                'full passes from ${a.urls.length} source(s)',
           );
         }
         await part.rename(target.path);
         return target.path;
       } on DownloadException catch (e) {
         last = e;
-        // These will not improve on retry.
+        // These will not improve on retry. checksumMismatch reaches here ONLY
+        // from the give-up throw above — the retryable mismatches `continue`
+        // before this catch — so rethrowing it is final by construction, and
+        // the fresh-pass budget above is what a real download gets.
         if (e.reason == DownloadFailure.checksumMismatch ||
             e.reason == DownloadFailure.outOfSpace ||
             e.reason == DownloadFailure.cancelled) {
@@ -385,10 +422,14 @@ class ModelDownloader {
     File part,
     void Function(DownloadProgress)? notify,
     CancellationToken? cancel,
-    String? token,
-  ) async {
+    String? token, {
+    int startAtUrl = 0,
+  }) async {
     Object? lastError;
-    for (final url in a.urls) {
+    final urls = a.urls;
+    // Rotated so a fresh pass after a mismatch reaches the mirror FIRST.
+    for (var i = 0; i < urls.length; i++) {
+      final url = urls[(i + startAtUrl) % urls.length];
       try {
         await _attemptUrl(Uri.parse(url), a, part, notify, cancel, token);
         return;

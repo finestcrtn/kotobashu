@@ -277,10 +277,25 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   bool _brainReady = false;
   String _modelLoadStatus = 'Loading local model…';
 
+  /// The online provider needs configuration before anything can be warmed up.
+  /// This is separate from `_modelLoadStatus` because the loading screen has to
+  /// offer a direct route to setup rather than acting as if a request were in
+  /// flight.
+  bool _onlineProviderMissing = false;
+
+  /// Local AI was selected but NO GGUF from the catalogue is on disk. The
+  /// mirror image of `_onlineProviderMissing`: the answer is the local model
+  /// settings page (where a model can be chosen and downloaded), never a
+  /// silent attempt to start the default model that was never fetched.
+  bool _localModelsMissing = false;
+
   /// Provider names persisted in config.json. Default is local (offline).
+  /// NOT `late`: the settings popup reads it to label the current choice, and
+  /// reading an uninitialized `late` with a lazy initializer throws — a tap in
+  /// the first instants of boot used to blank the menu.
   static const _providerOnline = 'online';
   static const _providerLocal = 'local';
-  late String _provider = _providerLocal;
+  String _provider = _providerLocal;
 
   /// The local context window is FIXED at 8k — the model's native window, so no
   /// RoPE scaling and only ~32 KB of KV cache. The old 4k…32k settings slider is
@@ -396,7 +411,25 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     // comes from `path_provider` — an async call. Everything that reads
     // `_storage` is downstream of this line.
     _storage = AppStorage(widget.storageRoot ?? await AppStorage.systemDefaultRoot());
-    _paths = widget.paths ?? await appPathsSystemDefault();
+    // A missing path_provider implementation must not kill the boot chain. It
+    // threw MissingPluginException here, the rest of `_boot` never ran, and the
+    // app sat on "Loading local model…" forever with an uninitialized provider
+    // state — in every widget test, and on any platform where the plugin fails.
+    // Fall back to a directory next to the storage root, which is exactly what
+    // the injected-root case wants anyway.
+    AppPaths resolved;
+    try {
+      resolved = widget.paths ?? await appPathsSystemDefault();
+    } catch (e) {
+      DebugLog.log('BOOT', 'path_provider unavailable ($e), '
+          'using storage root for models/runtime');
+      resolved = AppPaths(
+        dataRoot: _storage.path,
+        modelsRoot: '${_storage.path}/models',
+        cacheRoot: '${_storage.path}/cache',
+      );
+    }
+    _paths = resolved;
     // The runtime locator is what finds `llama-server`. It used to be absent
     // entirely, which left the service with nothing to search but an
     // environment variable the app never set -- so local AI reported "model
@@ -771,6 +804,12 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       // rather than leaving the app unable to start local AI.
       _localModelId =
           LocalModelCatalog.resolveId(cfg?['localModel'] as String?).id;
+      // The same rule as the online check below, at the same point: local AI
+      // needs a GGUF that is ACTUALLY here. Deciding this before the
+      // reference/asset work means a slow or broken pack load cannot strand
+      // the user on a spinner when the honest screen is already known.
+      _localModelsMissing = _provider == _providerLocal &&
+          LocalModelCatalog.preferredInstalled(_localModelId) == null;
       // Load provider store and configure brain with active provider.
       await _providerStore.load();
       final activeProv = _providerStore.activeProvider;
@@ -778,6 +817,15 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         _brain.client.configureProvider(activeProv);
         DebugLog.log('PROVIDER',
             'active: ${activeProv.name} (${activeProv.apiFormat.name})');
+      }
+      _onlineProviderMissing =
+          _provider == _providerOnline && activeProv == null;
+      // Computed HERE but the frame must be repainted HERE, too: everything
+      // below (references, levels, the prompt) can still throw on a machine
+      // missing an optional path, and the setState at the end of boot then
+      // never runs — leaving the setup screen decided but invisible.
+      if (mounted && (_onlineProviderMissing || _localModelsMissing)) {
+        setState(() {});
       }
       // Set up rate-limit rotation: when 429 is detected, rotate to next provider.
       _brain.client.onRateLimited = () {
@@ -1428,11 +1476,12 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   }
 
   /// Boots the selected provider. The stored provider (default online) decides
-  /// whether to use the cloud or start the local llama-server.
+  /// whether to use the cloud or start the local llama-server. A selected
+  /// online provider with no configuration is not warmed up at all.
   Future<void> _initLlm() async {
     if (_provider == _providerLocal) {
       await _startLocalProvider();
-    } else {
+    } else if (!_onlineProviderMissing) {
       await _useOnlineProvider();
     }
   }
@@ -1490,7 +1539,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         // forget context it could still have used.
         _brain.contextLimit =
             isLocal ? kLocalContextTokens : kOnlineContextTokens;
-        _modelLoadStatus = isLocal ? 'Warming up local model…' : 'Connecting to AI…';
+        _modelLoadStatus = isLocal
+            ? 'Warming up local model…'
+            : 'Connecting to AI…';
       });
     }
     final warmed = await _warmupBrain(local: isLocal);
@@ -1507,17 +1558,23 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   /// Points the brain at the online provider (cloud).
   Future<void> _useOnlineProvider() {
     final activeProv = _providerStore.activeProvider;
-    if (activeProv != null) {
-      _brain.client.configureProvider(activeProv);
-      DebugLog.log('PROVIDER-SWITCH',
-          'online (${activeProv.name} → ${activeProv.baseUrl})');
-    } else {
-      DebugLog.log('PROVIDER-SWITCH',
-          'online (no provider configured, using default)');
+    if (activeProv == null) {
+      DebugLog.log('WARMUP', 'skipped: no online provider configured');
+      if (mounted) {
+        setState(() {
+          _brainReady = false;
+          _onlineProviderMissing = true;
+          _modelLoadStatus = 'Online AI is not set up yet.';
+        });
+      }
+      return Future.value();
     }
+    _brain.client.configureProvider(activeProv);
+    DebugLog.log('PROVIDER-SWITCH',
+        'online (${activeProv.name} → ${activeProv.baseUrl})');
     return _finishProviderReady(
       isLocal: false,
-      baseUrl: activeProv?.baseUrl ?? 'https://opencode.ai/zen/v1',
+      baseUrl: activeProv.baseUrl,
     );
   }
 
@@ -1529,6 +1586,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   /// falling back would mean answering in a model the user did not choose, which
   /// is worse than not answering.
   Future<void> _startLocalProvider() async {
+    LocalModel? model;
     try {
       if (mounted) {
         setState(() {
@@ -1536,24 +1594,43 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         });
       }
 
-      final model = LocalModelCatalog.resolveId(_localModelId);
-      final modelPath = LocalModelCatalog.locate(model);
-
-      if (modelPath == null) {
-        final where = LocalModelCatalog.searchedPaths().join('\n');
-        throw StateError(
-          'Model not found: ${model.fileName}\nLooked in:\n$where',
-        );
+      // The remembered selection wins ONLY when its file is actually here;
+      // otherwise the first installed model runs and the switch is persisted.
+      // Nothing installed is not a failed load — it is the download page,
+      // reached through `_localModelsMissing`. What stays forbidden is trying
+      // to run an uninstalled file, which used to "select" the default Gemma
+      // on machines that never downloaded it and die on a bare Model-not-found.
+      model = LocalModelCatalog.preferredInstalled(_localModelId);
+      if (model == null) {
+        DebugLog.log('LLM-ENGINE', 'local start skipped: no installed GGUF '
+            'in ${LocalModelCatalog.searchedPaths().join(', ')}');
+        if (mounted) {
+          setState(() {
+            _localModelsMissing = true;
+            _brainReady = false;
+            _modelLoadStatus = 'No local model is installed.';
+          });
+        }
+        return;
       }
+      final chosen = model; // non-null after the guard above
+      final modelPath = LocalModelCatalog.locate(chosen)!;
+      if (chosen.id != _localModelId) {
+        DebugLog.log('LLM-ENGINE', 'selection ${_localModelId ?? "(unset)"} '
+            'is not installed -> running ${chosen.id}');
+        _localModelId = chosen.id;
+        await _writeConfig(localModel: chosen.id);
+      }
+      _localModelsMissing = false;
 
       if (mounted) {
-        setState(() => _modelLoadStatus = 'Starting ${model.displayName}…');
+        setState(() => _modelLoadStatus = 'Starting ${chosen.displayName}…');
       }
 
       // Tell the user when the file they have is not the model they picked, so
       // a stale selection is visible rather than mysterious.
       DebugLog.log('LLM-ENGINE',
-          'local model=${model.id} (${model.displayName}) at $modelPath');
+          'local model=${chosen.id} (${chosen.displayName}) at $modelPath');
 
       if (mounted) {
         setState(() => _modelLoadStatus = 'Loading model into memory…');
@@ -1575,8 +1652,16 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     } catch (e) {
       DebugLog.log('LLM-ENGINE', 'local init failed: $e');
       if (mounted) {
+        // Hoisted before the closure: `model` is a captured write-from-outside
+        // variable and would not promote inside the setState callback.
+        final attempted = model?.displayName;
         setState(() {
-          _modelLoadStatus = 'Model failed to load';
+          // Name the model that was attempted — "Model failed to load" with
+          // no subject made a stub or corrupt GGUF indistinguishable from a
+          // missing runtime, and left the user guessing which file to blame.
+          _modelLoadStatus = attempted == null
+              ? 'Model failed to load'
+              : 'Model failed to load: $attempted';
           _brainReady = false;
         });
       }
@@ -2477,10 +2562,21 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
           MaterialPageRoute(
               builder: (_) => ProviderSettingsPage(store: _providerStore)),
         );
+        if (!mounted) return;
+        await _providerStore.load();
         // Reconfigure brain with the active provider.
         final activeProv = _providerStore.activeProvider;
+        final wasMissing = _onlineProviderMissing;
+        _onlineProviderMissing =
+            _provider == _providerOnline && activeProv == null;
         if (activeProv != null && _provider == _providerOnline) {
           _brain.client.configureProvider(activeProv);
+          // Warm up only when a provider that had nothing before now has one,
+          // or the brain never got ready — editing an already-working provider
+          // must not fire a second paid warmup request every settings visit.
+          if (wasMissing || !_brainReady) await _useOnlineProvider();
+        } else {
+          setState(() {});
         }
       case 'localModel':
         await _openLocalModelSettings();
@@ -2555,6 +2651,59 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     await _switchProvider(selected);
   }
 
+  /// Offers setup instead of entering a loading state for an unconfigured online
+  /// provider. Choosing local AI keeps its usual warmup path.
+  void _showProviderSetupDialog() {
+    if (!mounted) return;
+    showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Online AI is not set up'),
+        content: const Text(
+          'No online provider is configured, so there is nothing to warm up. '
+          'Add a provider to use online AI, or continue with the local model.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Configure online provider'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Use local AI'),
+          ),
+        ],
+      ),
+    ).then((useLocal) {
+      if (!mounted) return;
+      if (useLocal == true) {
+        _switchProvider(_providerLocal);
+      } else if (useLocal == false) {
+        _showProviderSettings();
+      }
+    });
+  }
+
+  Future<void> _showProviderSettings() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+          builder: (_) => ProviderSettingsPage(store: _providerStore)),
+    );
+    if (!mounted) return;
+    await _providerStore.load();
+    final activeProv = _providerStore.activeProvider;
+    final wasMissing = _onlineProviderMissing;
+    setState(() {
+      _onlineProviderMissing =
+          _provider == _providerOnline && activeProv == null;
+    });
+    if (activeProv != null && _provider == _providerOnline) {
+      _brain.client.configureProvider(activeProv);
+      if (wasMissing || !_brainReady) await _useOnlineProvider();
+    }
+  }
+
   /// Switches the active provider without touching the conversation (shared).
   /// Stops the local server when going online; starts it when going local.
   /// Lets the user pick which local GGUF runs.
@@ -2592,15 +2741,33 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         ),
       ),
     );
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    // The page writes its own selection through `onSelect`, but a model that
+    // was downloaded without pressing "use" still deserves a second look:
+    // if this screen was reached because nothing was installed and something
+    // now is, start it instead of leaving the dead screen up.
+    if (_provider == _providerLocal &&
+        _localModelsMissing &&
+        LocalModelCatalog.preferredInstalled(_localModelId) != null) {
+      await _startLocalProvider();
+    } else {
+      setState(() {});
+    }
   }
 
   Future<void> _switchProvider(String next) async {
+    if (next == _providerOnline && _providerStore.activeProvider == null) {
+      _showProviderSetupDialog();
+      return;
+    }
+
     _provider = next;
     await _writeConfig(provider: next);
     if (next == _providerOnline) {
       _localLlm.stop();
       _brainReady = false;
+      _onlineProviderMissing = _providerStore.activeProvider == null;
+      _localModelsMissing = false;
       if (mounted) setState(() {});
       await _useOnlineProvider();
       if (mounted) {
@@ -2609,6 +2776,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       }
     } else {
       _brainReady = false;
+      _onlineProviderMissing = false;
+      // Cleared here, set honestly by the attempt: `_startLocalProvider`
+      // decides between running a GGUF and declaring that none is installed.
+      _localModelsMissing = false;
       if (mounted) setState(() {});
       await _startLocalProvider();
       if (mounted) {
@@ -3299,7 +3470,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
                     dense: true,
                     leading: const Icon(Icons.memory_outlined, size: 20),
                     title: Text(
-                        'Local model: ${LocalModelCatalog.resolveId(_localModelId).displayName}'),
+                        'Local model: ${(LocalModelCatalog.preferredInstalled(_localModelId) ?? LocalModelCatalog.resolveId(_localModelId)).displayName}'),
                   ),
                 ),
               PopupMenuItem(
@@ -3375,6 +3546,12 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   }
 
   Widget _buildMainContent(ColorScheme cs) {
+    if (_onlineProviderMissing) {
+      return _buildProviderSetup(cs);
+    }
+    if (_localModelsMissing) {
+      return _buildLocalModelSetup(cs);
+    }
     if (!_brainReady) {
       return _buildModelLoading(cs);
     }
@@ -4261,6 +4438,98 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     final text = _inputController.text.trim();
     if (text.isEmpty) return;
     unawaited(_sendText(text));
+  }
+
+  Widget _buildProviderSetup(ColorScheme cs) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Column(
+        children: [
+          const SizedBox(height: 6),
+          _buildStatusPill(cs),
+          const Spacer(flex: 2),
+          Icon(Icons.cloud_off_rounded, size: 54, color: cs.outline),
+          const SizedBox(height: 18),
+          Text(
+            'Online AI is not set up yet.',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'No online provider is configured. Add a provider, or use the '
+            'local model to keep going offline.',
+            textAlign: TextAlign.center,
+            style: Theme.of(context)
+                .textTheme
+                .bodySmall
+                ?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: 24),
+          OutlinedButton.icon(
+            onPressed: _showProviderSettings,
+            icon: const Icon(Icons.tune_rounded),
+            label: const Text('Configure online provider'),
+          ),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            onPressed: () => _switchProvider(_providerLocal),
+            icon: const Icon(Icons.memory_rounded),
+            label: const Text('Use local AI'),
+          ),
+          const Spacer(flex: 2),
+        ],
+      ),
+    );
+  }
+
+  /// The local mirror of the online setup screen: provider=local was chosen
+  /// (or "Use local AI" was clicked) but the catalogue has no GGUF on disk.
+  /// The honest exit is the model page, where one can be picked and
+  /// fetched — not a spinner, and not a Model-not-found for a file nobody
+  /// ever asked to download.
+  Widget _buildLocalModelSetup(ColorScheme cs) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Column(
+        children: [
+          const SizedBox(height: 6),
+          _buildStatusPill(cs),
+          const Spacer(flex: 2),
+          Icon(Icons.memory_rounded, size: 54, color: cs.outline),
+          const SizedBox(height: 18),
+          Text(
+            'No local model is installed.',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'None of the chat models are on this machine, so local AI has '
+            'nothing to run. Choose or download one, or set up an online '
+            'provider instead.',
+            textAlign: TextAlign.center,
+            style: Theme.of(context)
+                .textTheme
+                .bodySmall
+                ?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: 24),
+          FilledButton.icon(
+            onPressed: _openLocalModelSettings,
+            icon: const Icon(Icons.download_rounded),
+            label: const Text('Download or choose a local model'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _showProviderSettings,
+            icon: const Icon(Icons.cloud_outlined),
+            label: const Text('Configure online provider'),
+          ),
+          const Spacer(flex: 2),
+        ],
+      ),
+    );
   }
 
   Widget _buildModelLoading(ColorScheme cs) {

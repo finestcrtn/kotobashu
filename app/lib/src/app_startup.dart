@@ -133,14 +133,6 @@ class _StartupState extends State<Startup> {
             if (!mounted) return;
             setState(() {});
           },
-          onUseCloud: () async {
-            // A real choice, not a dead end: cloud AI needs no models at all, so
-            // the app is fully usable after this. Recording it means the user is
-            // not asked again on every launch.
-            await _markOnboarded('cloud', fetched: false);
-            if (!mounted) return;
-            setState(() {});
-          },
         );
       },
       ),

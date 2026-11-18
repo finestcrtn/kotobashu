@@ -96,7 +96,6 @@ class OnboardingPage extends StatefulWidget {
     required this.paths,
     required this.selectedModelId,
     required this.onComplete,
-    this.onUseCloud,
     this.onUseLocalFiles,
   });
 
@@ -105,10 +104,6 @@ class OnboardingPage extends StatefulWidget {
 
   /// Called with the chosen model id and whether anything was downloaded.
   final void Function(String modelId, bool fetched) onComplete;
-
-  /// "Use an online model instead" — a real choice, not a dead end. Cloud AI
-  /// needs none of these files.
-  final VoidCallback? onUseCloud;
 
   /// Developer escape hatch: skip everything and use the files already on this
   /// machine. Removed before release.
@@ -121,6 +116,7 @@ class OnboardingPage extends StatefulWidget {
 class _OnboardingPageState extends State<OnboardingPage> {
   int _step = 0;
   late String _modelId = widget.selectedModelId;
+  bool _online = false;
 
   final Map<String, DownloadProgress> _progress = {};
 
@@ -138,7 +134,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
   LocalModel get _model => LocalModelCatalog.resolveId(_modelId);
 
   ResourceManifest get _manifest =>
-      ResourceManifest(paths: widget.paths, chatModel: _model);
+      ResourceManifest(
+        paths: widget.paths,
+        chatModel: _model,
+        includeChatModel: !_online,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -188,11 +188,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 onPressed: () => setState(() => _step = 1),
                 child: const Text('Next'),
               ),
-              if (widget.onUseCloud != null)
-                TextButton(
-                  onPressed: widget.onUseCloud,
-                  child: const Text('Use an online model instead'),
-                ),
+              TextButton(
+                onPressed: () => setState(() {
+                  _online = true;
+                  _step = 1;
+                }),
+                child: const Text('Use an online model instead'),
+              ),
               if (widget.onUseLocalFiles != null)
                 // Developer only, and labelled as such: this machine already
                 // has a working engine, models and dictionaries, so there is
@@ -293,7 +295,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
     final pending = manifest.pending;
     final preflight = ResourcePreflight.measure(
       needBytes: manifest.totalBytes,
-      ramRequiredBytes: _model.sizeBytes,
+      ramRequiredBytes: _online ? 0 : _model.sizeBytes,
     );
     final running = _progress.isNotEmpty;
 
@@ -317,6 +319,16 @@ class _OnboardingPageState extends State<OnboardingPage> {
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 6),
+          if (_online)
+            Text(
+              'Online AI writes replies. Voice and dictation stay on this '
+              'device; missing files will be downloaded.',
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          if (_online) const SizedBox(height: 6),
           if (running)
             Text('This happens once. You can close the app and pick up where '
                 'you left off.',
@@ -332,7 +344,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     ?.copyWith(color: cs.error))
           else if (pending.isEmpty)
             Text(
-              'Every model is already on this machine.',
+              _online
+                  ? 'Voice and dictation are already on this machine.'
+                  : 'Every model is already on this machine.',
               style: Theme.of(context)
                   .textTheme
                   .bodySmall
@@ -444,7 +458,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
             ),
           const SizedBox(height: 6),
           TextButton(
-            onPressed: running ? null : () => setState(() => _step = 0),
+            onPressed: running
+                ? null
+                : () => setState(() {
+                      _online = false;
+                      _step = 0;
+                    }),
             child: const Text('Back'),
           ),
         ],
@@ -499,7 +518,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   style: Theme.of(context).textTheme.headlineSmall),
               const SizedBox(height: 8),
               Text(
-                '${_model.displayName} is set up and running on this machine.',
+                _online
+                    ? 'Online AI is selected. Voice and dictation are ready.'
+                    : '${_model.displayName} is set up and running on this machine.',
                 textAlign: TextAlign.center,
                 style: Theme.of(context)
                     .textTheme
@@ -508,7 +529,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
               ),
               const SizedBox(height: 30),
               FilledButton(
-                onPressed: () => widget.onComplete(_modelId, _fetched),
+                onPressed: () =>
+                    widget.onComplete(_online ? 'cloud' : _modelId, _fetched),
                 child: const Text('OK'),
               ),
             ],
@@ -522,10 +544,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   Future<void> _fetch(ResourceManifest manifest) async {
     setState(() => _busy = true);
+    var currentItemId = _online ? 'tts' : 'llm';
     // Skip whatever this screen already finished, rather than re-deriving the
     // work list from `manifest.pending`.
     try {
     for (final item in manifest.items()) {
+      currentItemId = item.id;
       if (_completed.contains(item.id)) continue;
       if (item.isPresent(widget.paths)) continue;
       final remaining = item.remaining(widget.paths);
@@ -578,7 +602,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
     } catch (e, st) {
       DebugLog.log('ONBOARD', 'unexpected in _fetch: $e\n$st');
       if (mounted) {
-        setState(() => _failures['llm'] = '$e');
+        setState(() => _failures[currentItemId] = '$e');
       }
     }
     if (!mounted) return;

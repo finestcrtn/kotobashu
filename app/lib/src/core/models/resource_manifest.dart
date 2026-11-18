@@ -192,31 +192,41 @@ class ResourceItem {
       };
 }
 
-/// Everything a first launch needs, for one chosen chat model.
+/// Everything a first launch needs, optionally including a local chat model.
+///
+/// Cloud-provider onboarding omits the local chat model but still includes voice
+/// and dictation, which remain local resources in either setup.
 class ResourceManifest {
-  ResourceManifest({required this.paths, required this.chatModel});
+  ResourceManifest({
+    required this.paths,
+    required this.chatModel,
+    this.includeChatModel = true,
+  });
 
   final AppPaths paths;
   final LocalModel chatModel;
+  final bool includeChatModel;
 
-  /// The three families, in the order they should be fetched.
+  /// The resource families, in the order they should be fetched. Cloud mode
+  /// omits the local chat model but keeps voice and dictation.
   ///
   /// Chat model first because it is the biggest and the one the user just chose;
   /// voice second because without it the app is silent, which is worse than a
   /// slow first reply; speech recognition last because it is small (183 MB) and
   /// the app degrades most gracefully without it.
   List<ResourceItem> items() => [
-        ResourceItem(
-          id: 'llm',
-          family: ModelFamily.llm,
-          label: 'Chat model',
-          why: 'The model that writes the replies. Runs on this machine, offline.',
-          artifacts: chatModel.artifact == null
-              ? const []
-              : [chatModel.artifact!],
-          bytes: chatModel.artifact?.sizeBytes ?? 0,
-          required: chatModel.artifact != null,
-        ),
+        if (includeChatModel)
+          ResourceItem(
+            id: 'llm',
+            family: ModelFamily.llm,
+            label: 'Chat model',
+            why: 'The model that writes the replies. Runs on this machine, offline.',
+            artifacts: chatModel.artifact == null
+                ? const []
+                : [chatModel.artifact!],
+            bytes: chatModel.artifact?.sizeBytes ?? 0,
+            required: chatModel.artifact != null,
+          ),
         ResourceItem(
           id: 'tts',
           family: ModelFamily.tts,

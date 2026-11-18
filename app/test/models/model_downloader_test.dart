@@ -187,6 +187,45 @@ void main() {
     expect(File(p.join(tmp.path, 'model.gguf')).existsSync(), isFalse);
   });
 
+  test('a transient bad pass is re-fetched FRESH and then accepted', () async {
+    // The reported failure: the bar completed and THEN the checksum error —
+    // right length, wrong bytes, exactly what a middlebox rewrite or one bad
+    // CDN edge produces. The old policy made the first mismatch fatal, so the
+    // user pressed Download again onto a poisoned `.part` and got the identical
+    // error forever. Now: the `.part` is discarded and the retry is a FULL
+    // pass — the next request must carry no Range.
+    var pass = 0;
+    server.responder = (req) {
+      pass++;
+      return pass == 1
+          ? _Reply(200, List<int>.filled(_body.length, 0x5A))
+          : _Reply(200, _bodyCodeUnits);
+    };
+    final dl = build(maxAttempts: 5);
+    final path = await dl.download(local());
+    expect(File(path).readAsStringSync(), _body);
+    expect(pass, 2, reason: 'one transient pass must not fail the download');
+    expect(server.rangeHeaders, everyElement(''),
+        reason: 'after a mismatch nothing may be resumed onto');
+    expect(File('$path.part').existsSync(), isFalse);
+  });
+
+  test('a persistently wrong file fails after BOUNDED fresh passes', () async {
+    // The other half of "never again": a pin that nothing can satisfy must
+    // fail loudly in three full passes, not burn five gigabyte retries.
+    server.responder = (_) => _Reply(200, List<int>.filled(_body.length, 0x5A));
+    final dl = build(maxAttempts: 5);
+    await expectLater(
+      dl.download(local()),
+      throwsA(isA<DownloadException>().having(
+          (e) => e.reason, 'reason', DownloadFailure.checksumMismatch)),
+    );
+    expect(server.hits, 3, reason: 'initial pass + two fresh retries, then done');
+    expect(File(p.join(tmp.path, 'model.gguf.part')).existsSync(), isFalse,
+        reason: 'a file that fails its hash leaves nothing to resume onto');
+    expect(File(p.join(tmp.path, 'model.gguf')).existsSync(), isFalse);
+  });
+
   test('a truncated body is caught, and the .part survives for resume', () async {
     server.responder = (_) => const _Reply(200, [104, 97, 108, 102]);
     final dl = build();

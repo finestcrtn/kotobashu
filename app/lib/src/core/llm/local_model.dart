@@ -237,6 +237,28 @@ class LocalModelCatalog {
   /// True when the file is present and non-empty.
   static bool isAvailable(LocalModel model) => locate(model) != null;
 
+  /// The model local AI should actually run, honouring what is on disk.
+  ///
+  /// [configuredId] wins only when its file is really there. Otherwise the
+  /// first installed model in catalogue order. **Null means nothing is
+  /// installed**, and the caller must route the user to a download instead of
+  /// pretending the default exists — booting with provider=local used to
+  /// "select" Gemma 4 E4B on a machine that never downloaded it and fail with
+  /// a bare Model-not-found, when LFM (or any other GGUF) was sitting right
+  /// there, or when nothing was and the honest answer was "go download one".
+  static LocalModel? preferredInstalled(String? configuredId,
+      {List<String>? dirs}) {
+    final where = dirs ?? searchDirs();
+    final configured = byId(configuredId);
+    if (configured != null && locateIn(where, configured) != null) {
+      return configured;
+    }
+    for (final m in all) {
+      if (locateIn(where, m) != null) return m;
+    }
+    return null;
+  }
+
   /// Every directory searched, for an error message that tells the user where
   /// the app looked. "Model not found" without the paths is unactionable.
   static List<String> searchedPaths() => searchDirs();

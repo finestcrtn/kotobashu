@@ -130,6 +130,66 @@ void main() {
     });
   });
 
+  group('preferredInstalled', () {
+    late Directory tmp;
+
+    setUp(() => tmp = Directory.systemTemp.createTempSync('kotoba_pref'));
+    tearDown(() {
+      try {
+        tmp.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+
+    void install(LocalModel m) =>
+        File('${tmp.path}/${m.fileName}').writeAsBytesSync([1, 2, 3]);
+
+    test('the configured model wins when its file is present', () {
+      install(LocalModelCatalog.gemmaE4B);
+      install(LocalModelCatalog.lfmSmall);
+      expect(
+          LocalModelCatalog.preferredInstalled('gemma-4-e4b',
+              dirs: [tmp.path])
+              ?.id,
+          'gemma-4-e4b');
+      expect(
+          LocalModelCatalog.preferredInstalled('lfm2.5-1.2b', dirs: [tmp.path])
+              ?.id,
+          'lfm2.5-1.2b');
+    });
+
+    test('a selection whose file is absent falls to what IS installed', () {
+      // The bug this kills: provider switched to local and the app "chose"
+      // Gemma 4 E4B — the default — on a machine that only ever downloaded
+      // LFM. The stale/default id must lose to the file that exists.
+      install(LocalModelCatalog.lfmSmall);
+      expect(
+          LocalModelCatalog.preferredInstalled('gemma-4-e4b',
+              dirs: [tmp.path])
+              ?.id,
+          'lfm2.5-1.2b');
+      expect(
+          LocalModelCatalog.preferredInstalled(null, dirs: [tmp.path])?.id,
+          'lfm2.5-1.2b');
+    });
+
+    test('null when nothing is installed — the download page, not a fake run',
+        () {
+      expect(
+          LocalModelCatalog.preferredInstalled('gemma-4-e4b',
+              dirs: [tmp.path]),
+          isNull);
+      expect(LocalModelCatalog.preferredInstalled(null, dirs: [tmp.path]),
+          isNull);
+    });
+
+    test('a zero-length leftover does not count as installed', () {
+      File('${tmp.path}/${LocalModelCatalog.lfmSmall.fileName}')
+          .writeAsBytesSync(const []);
+      expect(LocalModelCatalog.preferredInstalled(null, dirs: [tmp.path]),
+          isNull);
+    });
+  });
+
   group('a selection actually changes the running model', () {
     late Directory tmp;
     late LocalLlmService svc;

@@ -133,6 +133,7 @@ class LocalLlmService {
   final LlamaRuntimeLocator? _runtime;
 
   Process? _process;
+  Process? _watcherProcess;
   String? _baseUrl;
   int? _gpuLayersUsed;
 
@@ -294,7 +295,9 @@ exec "$@"
   /// port). A PID file needs no process enumeration at all: the app knows
   /// exactly which PID it started.
   static String get _pidFile {
-    final home = Platform.environment['HOME'] ?? '';
+    final home = Platform.environment['HOME'] ??
+        Platform.environment['USERPROFILE'] ??
+        '';
     if (home.isEmpty) return p.join(Directory.systemTemp.path, 'kotoba-llama.pid');
     return p.join(home, '.local', 'share', 'kotoba-llama', 'llama-server.pid');
   }
@@ -320,12 +323,24 @@ exec "$@"
       }
       var ours = false;
       // 1. The precise check, when `ps` is allowed to see other processes.
-      try {
-        final res = await Process.run('ps', ['-p', '$pid', '-o', 'comm=']);
-        final comm = (res.stdout as String).trim().toLowerCase();
-        ours = comm.contains('llama-server');
-      } catch (_) {
-        ours = false;
+      if (!Platform.isWindows) {
+        try {
+          final res = await Process.run('ps', ['-p', '$pid', '-o', 'comm=']);
+          final comm = (res.stdout as String).trim().toLowerCase();
+          ours = comm.contains('llama-server');
+        } catch (_) {
+          ours = false;
+        }
+      } else {
+        // Windows has no `ps`. Fall back to the image name via tasklist so a
+        // recycled PID that now belongs to something else is not killed.
+        try {
+          final res = await Process.run('tasklist', ['/FI', 'PID eq $pid', '/FO', 'CSV', '/NH']);
+          final out = (res.stdout as String).toLowerCase();
+          ours = out.contains('llama-server');
+        } catch (_) {
+          ours = false;
+        }
       }
       // 2. The sandbox-safe check: our own server answers on its port.
       if (!ours && port != null && port > 0) {
@@ -395,9 +410,43 @@ exec "$@"
     // The PID file is the reliable path (see above); the pgrep sweep is a
     // best-effort extra that only works outside the sandbox.
     await _killRecordedServer();
-    // Orphan sweep uses pgrep/kill, which are Unix-specific. On Windows,
-    // process management uses taskkill. For now, skip on non-Unix.
-    if (Platform.isWindows) return;
+    // Windows: no pgrep. Sweep by command line via WMI so a crashed/force-quit
+    // app's leftover server (holding the GGUF and the GPU) is still removed,
+    // keeping "only one llama-server ever" true on every platform.
+    if (Platform.isWindows) {
+      try {
+        final needle = p.basename(modelPath);
+        final ps = "Get-CimInstance Win32_Process | "
+            "Where-Object { \$_.Name -eq 'llama-server.exe' -and "
+            "\$_.CommandLine -like '*$needle*' } | "
+            "ForEach-Object { \$_.ProcessId }";
+        final res = await Process.run('powershell', ['-NoProfile', '-Command', ps]);
+        final pids = (res.stdout as String)
+            .split(RegExp(r'\\s+'))
+            .map(int.tryParse)
+            .where((p) => p != null && p > 0)
+            .cast<int>()
+            .toList();
+        if (pids.isNotEmpty) {
+          DebugLog.log('LLM-ENGINE',
+              'windows orphan sweep: ${pids.length} found');
+          for (final pid in pids) {
+            try {
+              _killPid(pid);
+            } catch (_) {}
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+          for (final pid in pids) {
+            try {
+              if (await _pidAlive(pid)) _killPid(pid, force: true);
+            } catch (_) {}
+          }
+        }
+      } catch (_) {
+        // best-effort
+      }
+      return;
+    }
     if (!Platform.isLinux && !Platform.isMacOS) return;
     try {
       final res = await Process.run('pgrep', ['-f', modelPath]);
@@ -428,10 +477,30 @@ exec "$@"
   }
 
   void _killPid(int pid, {bool force = false}) {
+    if (Platform.isWindows) {
+      try {
+        Process.runSync('taskkill', ['/F', '/PID', '$pid']);
+      } catch (_) {}
+      try {
+        Process.killPid(pid, ProcessSignal.sigkill);
+      } catch (_) {}
+      return;
+    }
     Process.killPid(pid, force ? ProcessSignal.sigkill : ProcessSignal.sigterm);
   }
 
   Future<bool> _pidAlive(int pid) async {
+    if (Platform.isWindows) {
+      try {
+        final r = await Process.run('tasklist', ['/FI', 'PID eq $pid', '/NH']);
+        final out = (r.stdout as String);
+        // tasklist prints "INFO: No tasks..." when nothing matches.
+        return !out.contains('No tasks') && out.trim().isNotEmpty &&
+            out.contains('$pid');
+      } catch (_) {
+        return true;
+      }
+    }
     try {
       final r = await Process.run('kill', ['-0', '$pid']);
       return r.exitCode == 0;
@@ -530,6 +599,36 @@ exec "$@"
     _process = process;
     _recordServerPid(process.pid, port);
 
+    // Windows has no /bin/sh watchdog. Spawn a hidden watcher that ties the
+    // server's lifetime to the app's: when the app process is gone (normal
+    // close, crash or force-quit), the watcher terminates the server. This is
+    // what keeps "closing the app kills llama-server" true on Windows, where
+    // the Unix exec-watchdog cannot run.
+    if (Platform.isWindows) {
+      try {
+        final watcher = await Process.start(
+          'powershell',
+          <String>[
+            '-NoProfile',
+            '-WindowStyle',
+            'Hidden',
+            '-Command',
+            '\$serverPid = ${process.pid}; '
+                '\$parentPid = (Get-WmiObject Win32_Process '
+                '-Filter "ProcessId=\$PID").ParentProcessId; '
+                'if (-not \$parentPid) { exit }; '
+                'while (Get-Process -Id \$parentPid -ErrorAction SilentlyContinue) '
+                '{ Start-Sleep -Seconds 1 }; '
+                'Stop-Process -Id \$serverPid -Force -ErrorAction SilentlyContinue',
+          ],
+          mode: ProcessStartMode.normal,
+        );
+        _watcherProcess = watcher;
+      } catch (_) {
+        // Best effort: PID-file sweep on next launch still cleans up.
+      }
+    }
+
     final baseUrlCompleter = Completer<String>();
     final listenRe = RegExp(r'listening on (http://\S+)');
 
@@ -624,11 +723,18 @@ exec "$@"
 
   Future<void> _kill() async {
     final proc = _process;
+    final watcher = _watcherProcess;
     _process = null;
+    _watcherProcess = null;
     _forgetServerPid();
     _baseUrl = null;
     _gpuLayersUsed = null;
     _modelPath = null;
+    if (watcher != null) {
+      try {
+        watcher.kill(ProcessSignal.sigkill);
+      } catch (_) {}
+    }
     if (proc != null) {
       DebugLog.log('LLM-ENGINE', 'stopping llama-server…');
       // On Windows, SIGTERM is not supported — proc.kill(sigterm) silently

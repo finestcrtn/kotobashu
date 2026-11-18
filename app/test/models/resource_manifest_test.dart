@@ -62,6 +62,18 @@ void main() {
       expect(m.items().every((i) => i.required), isTrue);
     });
 
+    test('cloud setup omits the local LLM but retains voice and dictation', () {
+      final m = ResourceManifest(
+        paths: paths,
+        chatModel: LocalModelCatalog.gemmaE4B,
+        includeChatModel: false,
+      );
+      expect(m.items().map((i) => i.id), ['tts', 'stt']);
+      expect(m.pending.map((i) => i.id), ['tts', 'stt']);
+      expect(m.totalBytes,
+          TtsModelCatalog.totalBytes + SttModelCatalog.totalBytes);
+    });
+
     test('a model with no source produces an un-claimable LLM row', () {
       const ghost = LocalModel(
         id: 'ghost',
