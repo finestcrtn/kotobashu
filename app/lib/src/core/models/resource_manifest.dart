@@ -43,9 +43,9 @@ class ResourceItem {
   bool isPresent(AppPaths paths) => missing(paths).isEmpty;
 
   List<ModelArtifact> missing(AppPaths paths) => [
-        for (final a in artifacts)
-          if (!ResourceItem.present(paths, a, family)) a,
-      ];
+    for (final a in artifacts)
+      if (!ResourceItem.present(paths, a, family)) a,
+  ];
 
   /// Whether the app already has this artifact — **anywhere it looks**.
   ///
@@ -77,7 +77,7 @@ class ResourceItem {
       try {
         // Size, not hash: hashing 4.87 GB on every launch is minutes of I/O. The
         // hash is checked once, by the downloader, as the file is written.
-        if (f.existsSync() && f.lengthSync() == a.sizeBytes) return f.path;
+        if (paths.artifactExistsWithSize(f.path, a.sizeBytes)) return f.path;
       } catch (_) {
         // An unreadable directory must not stop the search.
       }
@@ -91,34 +91,15 @@ class ResourceItem {
   /// absent.** A file the app deliberately fetched beats one it merely found, and
   /// a file found in a conventional folder beats an unnecessary download.
   static List<String> searchDirs(AppPaths paths, ModelFamily family) => [
-        _dirFor(paths, family),
-        // Everything this install adopts, from ONE injected list, so the catalogue
-      // and the manifest cannot drift apart again.
-      ...paths.adoptedModelDirs,
-      // The voice used to be extracted from bundled assets into this folder, so
-      // an install that has already run has it here. Adopt it rather than asking
-      // a user with a working voice to download it again.
-      if (family == ModelFamily.tts) '${paths.modelsRoot}/supertonic',
-      ].where((d) => d.isNotEmpty).toList();
-
-  /// Where a fetched artifact lands, per family.
-  ///
-  /// This is the join between "what gets downloaded" and "what the rest of the
-  /// app looks for". When the two disagreed the file would exist and be
-  /// invisible, and the only symptom would be a row that still says "not
-  /// downloaded".
-  static String _pathFor(AppPaths paths, ModelArtifact a, ModelFamily family) {
-    switch (family) {
-      case ModelFamily.tts:
-        return '${paths.ttsDir}/${a.path.split('/').last}';
-      case ModelFamily.stt:
-        // `SttModelCatalog` decides the name for STT because the locator knows
-        // several spellings and a download has to land on the one it tries first.
-        return SttModelCatalog.localPath(paths, a);
-      case ModelFamily.llm:
-        return '${paths.llmDir}/gguf/${a.path.split('/').last}';
-    }
-  }
+    _dirFor(paths, family),
+    // Everything this install adopts, from ONE injected list, so the catalogue
+    // and the manifest cannot drift apart again.
+    ...paths.adoptedModelDirs,
+    // The voice used to be extracted from bundled assets into this folder, so
+    // an install that has already run has it here. Adopt it rather than asking
+    // a user with a working voice to download it again.
+    if (family == ModelFamily.tts) '${paths.modelsRoot}/supertonic',
+  ].where((d) => d.isNotEmpty).toList();
 
   /// The artifacts of THIS item that still have to be fetched.
   ///
@@ -129,13 +110,12 @@ class ResourceItem {
   /// 190 MB of dictation the first time someone opened setup. That was found by
   /// mutation-testing my own claim rather than by any test failing.
   List<ModelArtifact> remaining(AppPaths paths) => [
-        for (final a in localArtifacts(paths))
-          if (!present(paths, a, family)) a,
-      ];
+    for (final a in localArtifacts(paths))
+      if (!present(paths, a, family)) a,
+  ];
 
-  ModelDownloader downloaderFor(AppPaths paths) => ModelDownloader(
-        destinationDir: Directory(_dirFor(paths, family)),
-      );
+  ModelDownloader downloaderFor(AppPaths paths) =>
+      ModelDownloader(destinationDir: Directory(_dirFor(paths, family)));
 
   /// The artifacts **renamed to the names this app resolves**.
   ///
@@ -152,44 +132,46 @@ class ResourceItem {
   /// renamed at the boundary, so the thing that is written is by construction the
   /// thing that is looked for.
   List<ModelArtifact> localArtifacts(AppPaths paths) => [
-        for (final a in artifacts)
-          ModelArtifact(
-            repo: a.repo,
-            commit: a.commit,
-            // **The path in the repository is unchanged.** It is what the URL
-            // is built from, and renaming it here is what produced a 404 on a
-            // file that "downloads successfully": `silero_vad.onnx` does not
-            // exist at that commit, only `ggml-silero-v6.2.0.bin` does.
-            path: a.path,
-            // The name on disk is the one the resolver looks for first. Kept
-            // separate from [path] so the two can never disagree again.
-            localName: _localName(paths, a, family),
-            sizeBytes: a.sizeBytes,
-            sha256: a.sha256,
-            licence: a.licence,
-            gated: a.gated,
-          ),
-      ];
+    for (final a in artifacts)
+      ModelArtifact(
+        repo: a.repo,
+        commit: a.commit,
+        // **The path in the repository is unchanged.** It is what the URL
+        // is built from, and renaming it here is what produced a 404 on a
+        // file that "downloads successfully": `silero_vad.onnx` does not
+        // exist at that commit, only `ggml-silero-v6.2.0.bin` does.
+        path: a.path,
+        // The name on disk is the one the resolver looks for first. Kept
+        // separate from [path] so the two can never disagree again.
+        localName: _localName(paths, a, family),
+        sizeBytes: a.sizeBytes,
+        sha256: a.sha256,
+        licence: a.licence,
+        gated: a.gated,
+      ),
+  ];
 
   /// The file name this app uses for [a] on disk.
   ///
   /// Takes [family] rather than reading the field, because `localArtifacts` is
   /// static and cannot see an instance's members.
   static String _localName(
-          AppPaths paths, ModelArtifact a, ModelFamily family) =>
-      switch (family) {
-        ModelFamily.stt =>
-          // `SttModelLocator` tries this name first; keep the two in step by
-          // asking it rather than restating it here.
-          p.basename(SttModelCatalog.localPath(paths, a)),
-        ModelFamily.llm || ModelFamily.tts => p.basename(a.path),
-      };
+    AppPaths paths,
+    ModelArtifact a,
+    ModelFamily family,
+  ) => switch (family) {
+    ModelFamily.stt =>
+      // `SttModelLocator` tries this name first; keep the two in step by
+      // asking it rather than restating it here.
+      p.basename(SttModelCatalog.localPath(paths, a)),
+    ModelFamily.llm || ModelFamily.tts => p.basename(a.path),
+  };
 
   static String _dirFor(AppPaths paths, ModelFamily f) => switch (f) {
-        ModelFamily.llm => '${paths.llmDir}/gguf',
-        ModelFamily.stt => paths.sttDir,
-        ModelFamily.tts => paths.ttsDir,
-      };
+    ModelFamily.llm => '${paths.llmDir}/gguf',
+    ModelFamily.stt => paths.sttDir,
+    ModelFamily.tts => paths.ttsDir,
+  };
 }
 
 /// Everything a first launch needs, optionally including a local chat model.
@@ -215,35 +197,36 @@ class ResourceManifest {
   /// slow first reply; speech recognition last because it is small (183 MB) and
   /// the app degrades most gracefully without it.
   List<ResourceItem> items() => [
-        if (includeChatModel)
-          ResourceItem(
-            id: 'llm',
-            family: ModelFamily.llm,
-            label: 'Chat model',
-            why: 'The model that writes the replies. Runs on this machine, offline.',
-            artifacts: chatModel.artifact == null
-                ? const []
-                : [chatModel.artifact!],
-            bytes: chatModel.artifact?.sizeBytes ?? 0,
-            required: chatModel.artifact != null,
-          ),
-        ResourceItem(
-          id: 'tts',
-          family: ModelFamily.tts,
-          label: 'Voice',
-          why: 'Speaks the replies aloud.',
-          artifacts: TtsModelCatalog.all,
-          bytes: TtsModelCatalog.totalBytes,
-        ),
-        ResourceItem(
-          id: 'stt',
-          family: ModelFamily.stt,
-          label: 'Dictation',
-          why: 'Turns what you say into text.',
-          artifacts: SttModelCatalog.all,
-          bytes: SttModelCatalog.totalBytes,
-        ),
-      ];
+    if (includeChatModel)
+      ResourceItem(
+        id: 'llm',
+        family: ModelFamily.llm,
+        label: 'Chat model',
+        why:
+            'The model that writes the replies. Runs on this machine, offline.',
+        artifacts: chatModel.artifact == null
+            ? const []
+            : [chatModel.artifact!],
+        bytes: chatModel.artifact?.sizeBytes ?? 0,
+        required: chatModel.artifact != null,
+      ),
+    ResourceItem(
+      id: 'tts',
+      family: ModelFamily.tts,
+      label: 'Voice',
+      why: 'Speaks the replies aloud.',
+      artifacts: TtsModelCatalog.all,
+      bytes: TtsModelCatalog.totalBytes,
+    ),
+    ResourceItem(
+      id: 'stt',
+      family: ModelFamily.stt,
+      label: 'Dictation',
+      why: 'Turns what you say into text.',
+      artifacts: SttModelCatalog.all,
+      bytes: SttModelCatalog.totalBytes,
+    ),
+  ];
 
   /// Size of every REQUIRED resource, present or not.
   ///
@@ -300,24 +283,27 @@ class ResourcePreflight {
   /// it was expected — the preflight refused every download. A check that blocks
   /// the app when it cannot see is worse than no check: the user is told their
   /// disk is full when nothing is known about their disk.
-  bool get hasDisk => freeBytes == 0 || freeBytes >= (needBytes * _headroom).ceil();
+  bool get hasDisk =>
+      freeBytes == 0 || freeBytes >= (needBytes * _headroom).ceil();
 
-  bool get hasRam => ramRequiredBytes == 0 || ramTotalBytes == 0 ||
+  bool get hasRam =>
+      ramRequiredBytes == 0 ||
+      ramTotalBytes == 0 ||
       ramTotalBytes >= ramRequiredBytes;
 
   bool get ok => hasDisk && hasRam;
 
   /// What is wrong, phrased so it can be acted on. Empty when [ok].
   List<String> get problems => [
-        if (!hasDisk)
-          'Not enough disk space. Needs '
-              '${formatBytes((needBytes * _headroom).ceil())} '
-              '(including ${_percent(headroom: true)} headroom), '
-              'has ${formatBytes(freeBytes)}.',
-        if (!hasRam)
-          'Not enough memory for the chat model. Needs about '
-              '${formatBytes(ramRequiredBytes)}, has ${formatBytes(ramTotalBytes)}.',
-      ];
+    if (!hasDisk)
+      'Not enough disk space. Needs '
+          '${formatBytes((needBytes * _headroom).ceil())} '
+          '(including ${_percent(headroom: true)} headroom), '
+          'has ${formatBytes(freeBytes)}.',
+    if (!hasRam)
+      'Not enough memory for the chat model. Needs about '
+          '${formatBytes(ramRequiredBytes)}, has ${formatBytes(ramTotalBytes)}.',
+  ];
 
   String _percent({required bool headroom}) => headroom ? '15%' : '0%';
 
@@ -381,8 +367,8 @@ class ResourcePreflight {
   /// which are under `$HOME`. A temporary directory would be measured by mistake
   /// and could report a small tmpfs as the available space.
   static String _dataProbeDir() {
-    final h = Platform.environment['HOME'] ??
-        Platform.environment['USERPROFILE'];
+    final h =
+        Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
     return (h != null && h.isNotEmpty) ? h : '.';
   }
 
@@ -393,7 +379,10 @@ class ResourcePreflight {
         for (final line in info.readAsLinesSync()) {
           if (line.startsWith('MemTotal:')) {
             final kb = int.tryParse(
-                line.split(RegExp(r'\s+')).firstWhere((e) => int.tryParse(e) != null));
+              line
+                  .split(RegExp(r'\s+'))
+                  .firstWhere((e) => int.tryParse(e) != null),
+            );
             if (kb != null) return kb * 1024;
           }
         }

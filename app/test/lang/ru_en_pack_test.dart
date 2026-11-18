@@ -19,8 +19,10 @@ import 'package:kotoba/src/core/brain/prompts/level_prompt.dart';
 import 'package:kotoba/src/core/brain/roleplay/scenario.dart';
 import 'package:kotoba/src/core/brain/roleplay/tool_prompts.dart'
     show parseApprovalVerdict;
-import 'package:kotoba/src/core/brain/roleplay/scenario.dart' show loadScenarios;
-import 'package:kotoba/src/core/brain/topic/topic.dart' show RpTopic, loadTopics;
+import 'package:kotoba/src/core/brain/roleplay/scenario.dart'
+    show loadScenarios;
+import 'package:kotoba/src/core/brain/topic/topic.dart'
+    show RpTopic, loadTopics;
 import 'package:kotoba/src/core/lang/language_pack.dart';
 import 'package:kotoba/src/core/lang/pack_checks.dart';
 import 'package:kotoba/src/core/lang/pack_content.dart';
@@ -74,21 +76,26 @@ void main() {
       // app teach English to someone learning Russian.
       expect(LanguagePack.ruEn.target, 'en');
       expect(LanguagePack.ruEn.native, 'ru');
-      expect(LanguagePair.supportedLanguages,
-          containsAll(['ru', 'en']));
+      expect(LanguagePair.supportedLanguages, containsAll(['ru', 'en']));
     });
 
     test('its warmup is in the TARGET language', () {
       expect(LanguagePack.ruEn.warmupProbe, 'Hello.');
       expect(content.warmupProbe(), 'Hello.');
-      expect(content.warmupProbe(), isNot(contains(RegExp(r'[А-Яа-я]'))),
-          reason: 'a Russian session must not warm the voice up in Russian');
+      expect(
+        content.warmupProbe(),
+        isNot(contains(RegExp(r'[А-Яа-я]'))),
+        reason: 'a Russian session must not warm the voice up in Russian',
+      );
     });
 
     test('it reports no Dart seed at all, so the bundle is always used', () {
       for (final f in LanguagePack.fileOrder) {
-        expect(LanguagePack.ruEn.seedFor(f), isNull,
-            reason: '$f must come from the bundle, never from an empty field');
+        expect(
+          LanguagePack.ruEn.seedFor(f),
+          isNull,
+          reason: '$f must come from the bundle, never from an empty field',
+        );
       }
     });
   });
@@ -123,8 +130,11 @@ void main() {
     test('it does not carry a single Japanese-specific rule', () async {
       final m = await content.prompt('master');
       // These are the rules that are correct for eng-jp and WRONG here.
-      expect(m, isNot(contains('NEVER add romaji')),
-          reason: 'an English target has no romaji problem');
+      expect(
+        m,
+        isNot(contains('NEVER add romaji')),
+        reason: 'an English target has no romaji problem',
+      );
       expect(m, isNot(contains('kana')));
       expect(m, isNot(contains('kanji')));
       expect(m, isNot(contains('romaji')));
@@ -132,17 +142,24 @@ void main() {
 
     test('it states the INVERTED script rule', () async {
       final m = await content.prompt('master');
-      expect(m, contains('Cyrillic'),
-          reason: 'a Russian speaker writing English in Cyrillic is the same '
-              'mistake the ja pack forbids with romaji');
+      expect(
+        m,
+        contains('Cyrillic'),
+        reason:
+            'a Russian speaker writing English in Cyrillic is the same '
+            'mistake the ja pack forbids with romaji',
+      );
       expect(m, contains('{level}'), reason: 'the level slot must be present');
     });
 
     test('it teaches the target language', () async {
       final m = await content.prompt('master');
       expect(m, contains('learning English'));
-      expect(m, contains('fall back to Russian'),
-          reason: 'the fallback language is the NATIVE one, which inverts');
+      expect(
+        m,
+        contains('fall back to Russian'),
+        reason: 'the fallback language is the NATIVE one, which inverts',
+      );
     });
 
     test('and never says it is teaching Japanese', () async {
@@ -167,8 +184,11 @@ void main() {
       // learner explanations they cannot read, which is worse than no correction.
       final c = await content.prompt('correct');
       expect(c, contains('should be'));
-      expect(c, contains('\u0432\u043e\u0437\u0440\u0430\u0441\u0442'),
-          reason: 'a real Russian explanation, not an English one');
+      expect(
+        c,
+        contains('\u0432\u043e\u0437\u0440\u0430\u0441\u0442'),
+        reason: 'a real Russian explanation, not an English one',
+      );
     });
 
     test('its examples are Russian-speaker English errors', () async {
@@ -212,26 +232,36 @@ void main() {
       expect(levels.last.text, contains('C1'));
     });
 
-    test('the master prompt level injection actually works for this pack',
-        () async {
-      final m = await content.prompt('master');
-      final levels = parseLevels(readSrc('levels.json'));
-      final injected = injectLevel(m, levels.last.text, level: 5);
-      expect(injected.applied, isTrue,
-          reason: 'a pack whose {level} slot is missing silently loses the whole '
-              'level system, and logs nothing');
-      expect(injected.prompt, isNot(contains('{level}')));
-      expect(injected.prompt, contains('C1'));
-    });
+    test(
+      'the master prompt level injection actually works for this pack',
+      () async {
+        final m = await content.prompt('master');
+        final levels = parseLevels(readSrc('levels.json'));
+        final injected = injectLevel(m, levels.last.text, level: 5);
+        expect(
+          injected.applied,
+          isTrue,
+          reason:
+              'a pack whose {level} slot is missing silently loses the whole '
+              'level system, and logs nothing',
+        );
+        expect(injected.prompt, isNot(contains('{level}')));
+        expect(injected.prompt, contains('C1'));
+      },
+    );
   });
 
   group('the script gate inverts', () {
     test('English counts as the target, Cyrillic does not', () {
       final checks = content.checks();
       expect(checks.hasAnyTarget('Can you say that slower?'), isTrue);
-      expect(checks.hasAnyTarget('Привет'), isFalse,
-          reason: 'Cyrillic is the NATIVE language here, so it is not the '
-              'target text to be corrected or translated');
+      expect(
+        checks.hasAnyTarget('Привет'),
+        isFalse,
+        reason:
+            'Cyrillic is the NATIVE language here, so it is not the '
+            'target text to be corrected or translated',
+      );
     });
 
     test('which is the exact opposite of the shipped pair', () {
@@ -243,8 +273,7 @@ void main() {
       expect(ja.hasAnyTarget('hello'), isFalse);
     });
 
-    test('the whisper blocklist is SHARED, and the Japanese in it is correct',
-        () {
+    test('the whisper blocklist is SHARED, and the Japanese in it is correct', () {
       // A pack that is "about English" still carries Japanese phrases, and that
       // is right: this list is what WHISPER emits from silence, which is a
       // property of the model, not of the language. The shipped eng-jp list
@@ -254,8 +283,11 @@ void main() {
       expect(h, isNotEmpty);
       expect(h, contains('продолжение следует'), reason: 'Russian');
       expect(h, contains('ご視聴ありがとうございました'), reason: 'Japanese');
-      expect(h, equals(PackChecks.forTarget('ja', 'en').hallucinationBlocklist),
-          reason: 'one list, shared, because it is not language content');
+      expect(
+        h,
+        equals(PackChecks.forTarget('ja', 'en').hallucinationBlocklist),
+        reason: 'one list, shared, because it is not language content',
+      );
     });
 
     test('and STT accepts both languages for this pair', () {
@@ -276,7 +308,14 @@ void main() {
     test('they are the pack own, not the shipped ones', () {
       final w = content.checks().approvalWords;
       expect(w.length, greaterThan(20));
-      for (final russian in ['да', 'ага', 'ок', 'давай', 'хорошо', 'согласен']) {
+      for (final russian in [
+        'да',
+        'ага',
+        'ок',
+        'давай',
+        'хорошо',
+        'согласен',
+      ]) {
         expect(w, contains(russian), reason: '"$russian" approves a scenario');
       }
       // English is kept too, because a learner may answer in either language and
@@ -299,8 +338,10 @@ void main() {
       final p = content.checks().suggestionPhrases;
       expect(p, contains('а давай'));
       expect(p, contains('а может'));
-      expect(_isSuggestion('а давай в парк', content.checks().approvalWords, p),
-          isTrue);
+      expect(
+        _isSuggestion('а давай в парк', content.checks().approvalWords, p),
+        isTrue,
+      );
     });
   });
 
@@ -308,9 +349,13 @@ void main() {
     test('the approval prompt tells the model both languages are possible', () {
       final p = content.approvalPrompt(_scenario, 'да');
       expect(p, contains('Russian'));
-      expect(p, contains('either language'),
-          reason: 'a Russian learner will answer in Russian, and the classifier '
-              'has to be told so, or it judges by language instead of meaning');
+      expect(
+        p,
+        contains('either language'),
+        reason:
+            'a Russian learner will answer in Russian, and the classifier '
+            'has to be told so, or it judges by language instead of meaning',
+      );
       expect(p, isNot(contains('Japanese')));
     });
 
@@ -323,10 +368,16 @@ void main() {
       // for eng-jp in English.
       final p = content.createSettingPrompt('давай в кафе, ты бариста');
       expect(p, contains('RUSSIAN'));
-      expect(p, isNot(contains('in ENGLISH')),
-          reason: 'the four values end up in the intro the user reads');
-      expect(p, contains('Russian'),
-          reason: 'it must read Russian to extract from it');
+      expect(
+        p,
+        isNot(contains('in ENGLISH')),
+        reason: 'the four values end up in the intro the user reads',
+      );
+      expect(
+        p,
+        contains('Russian'),
+        reason: 'it must read Russian to extract from it',
+      );
       expect(p, contains('"setting"'));
     });
   });
@@ -334,10 +385,16 @@ void main() {
   group('the roleplay text is in the right language', () {
     test('the intro the USER READS is Russian', () {
       final i = content.introTemplate();
-      expect(i, contains(RegExp(r'[А-Яа-я]')),
-          reason: 'a Russian speaker is shown this line; it must be Russian');
-      expect(i, isNot(contains('Let\'s role-play')),
-          reason: 'that is the English-native pack line');
+      expect(
+        i,
+        contains(RegExp(r'[А-Яа-я]')),
+        reason: 'a Russian speaker is shown this line; it must be Russian',
+      );
+      expect(
+        i,
+        isNot(contains('Let\'s role-play')),
+        reason: 'that is the English-native pack line',
+      );
     });
 
     test('the initiator the MODEL gets is ENGLISH, like eng-jp\'s', () {
@@ -349,23 +406,34 @@ void main() {
       // eng-jp carries far more rules than this. See
       // `test/lang/pack_language_roles_test.dart` for the rule as a table.
       final i = content.initiatorTemplate();
-      expect(i, contains('roleplay in english'),
-          reason: 'the target language is named in the instruction, exactly as '
-              '"in japanese" is for eng-jp');
-      expect(i, isNot(contains('japanese')),
-          reason: 'this exact string made the model refuse the roleplay: '
-              '"I can only talk in English and Russian right now"');
+      expect(
+        i,
+        contains('roleplay in english'),
+        reason:
+            'the target language is named in the instruction, exactly as '
+            '"in japanese" is for eng-jp',
+      );
+      expect(
+        i,
+        isNot(contains('japanese')),
+        reason:
+            'this exact string made the model refuse the roleplay: '
+            '"I can only talk in English and Russian right now"',
+      );
     });
 
-    test('the roleplay chips are English: the USER is learning English',
-        () {
+    test('the roleplay chips are English: the USER is learning English', () {
       // In eng-jp the roleplay chips are Japanese, because the user is learning
       // Japanese. Inverted here, and getting it wrong offers chips the user is
       // being taught rather than ones they can use.
       for (final chip in content.userVoicePool()) {
-        expect(chip, isNot(contains(RegExp(r'[А-Яа-я]'))),
-            reason: 'a chip the user is meant to SAY must be in the target '
-                'language');
+        expect(
+          chip,
+          isNot(contains(RegExp(r'[А-Яа-я]'))),
+          reason:
+              'a chip the user is meant to SAY must be in the target '
+              'language',
+        );
       }
       expect(content.userVoicePool(), isNotEmpty);
     });
@@ -375,9 +443,13 @@ void main() {
       // mode is ordinary conversation, so it happens in the language the user
       // already has.
       for (final chip in content.genericFallbackPool()) {
-        expect(chip, contains(RegExp(r'[А-Яа-я]')),
-            reason: 'free-mode chips are the user chatting in their own '
-                'language');
+        expect(
+          chip,
+          contains(RegExp(r'[А-Яа-я]')),
+          reason:
+              'free-mode chips are the user chatting in their own '
+              'language',
+        );
       }
     });
 
@@ -392,28 +464,44 @@ void main() {
       expect(intro, contains('виза'));
       expect(intro, contains('сотрудник консульства'));
       // The whole line the user READS is Russian — no English noun left in it.
-      expect(intro, isNot(contains(RegExp(r'[A-Za-z]{3,}'))),
-          reason: 'an English role name inside a Russian intro is the bug');
-      final initiator = buildInitiator(s, template: content.initiatorTemplate());
+      expect(
+        intro,
+        isNot(contains(RegExp(r'[A-Za-z]{3,}'))),
+        reason: 'an English role name inside a Russian intro is the bug',
+      );
+      final initiator = buildInitiator(
+        s,
+        template: content.initiatorTemplate(),
+      );
       expect(initiator, contains('виза'));
       expect(initiator, isNot(contains('{setting}')), reason: 'filled in');
     });
   });
 
   group('the topics and scenarios are for this pair', () {
-    test('45 topics, each with a Russian question and an English one', () async {
-      final topics = await loadTopics('${tmp.path}/ru-en');
-      expect(topics, hasLength(45));
-      for (final t in topics) {
-        expect(t.target, isNotEmpty, reason: '${t.topic} has no target text');
-        expect(t.target, isNot(equals(t.question)),
-            reason: '${t.topic}: the two languages must differ, or the pair is '
-                'not actually a pair');
-        // The question the user READS is the one they can read.
-        expect(RegExp(r'[А-Яа-я]').hasMatch(t.question), isTrue,
-            reason: '${t.topic} question is not Russian');
-      }
-    });
+    test(
+      '45 topics, each with a Russian question and an English one',
+      () async {
+        final topics = await loadTopics('${tmp.path}/ru-en');
+        expect(topics, hasLength(45));
+        for (final t in topics) {
+          expect(t.target, isNotEmpty, reason: '${t.topic} has no target text');
+          expect(
+            t.target,
+            isNot(equals(t.question)),
+            reason:
+                '${t.topic}: the two languages must differ, or the pair is '
+                'not actually a pair',
+          );
+          // The question the user READS is the one they can read.
+          expect(
+            RegExp(r'[А-Яа-я]').hasMatch(t.question),
+            isTrue,
+            reason: '${t.topic} question is not Russian',
+          );
+        }
+      },
+    );
 
     test('the loader also accepts the legacy "japanese" key', () {
       // eng-jp's file uses it, and a user editing a pack by hand will copy the
@@ -445,16 +533,22 @@ void main() {
       final cyrillic = RegExp(r'[А-Яа-яЁё]');
       final offenders = <String>[];
       for (final sc in s) {
-        for (final e in {'setting': sc.setting, 'llm_role': sc.llmRole,
-                          'user_role': sc.userRole,
-                          'setting_description': sc.settingDescription}.entries) {
+        for (final e in {
+          'setting': sc.setting,
+          'llm_role': sc.llmRole,
+          'user_role': sc.userRole,
+          'setting_description': sc.settingDescription,
+        }.entries) {
           if (!cyrillic.hasMatch(e.value)) {
             offenders.add('${e.key}="${e.value}"');
           }
         }
       }
-      expect(offenders, isEmpty,
-          reason: '${offenders.length} scenario values are not Russian');
+      expect(
+        offenders,
+        isEmpty,
+        reason: '${offenders.length} scenario values are not Russian',
+      );
     });
 
     test('including ones that only make sense for a Russian learner', () async {
@@ -474,7 +568,10 @@ void main() {
       // No seeding needed: these are the DART consts, which is where eng-jp has
       // always lived. If a second pack had caused one of them to be rewritten,
       // this is where it would show.
-      expect(LanguagePack.engJp.masterPrompt.length, 5276);
+      // The personality feature moved the baked-in trait block out of the
+      // master prompt into a runtime {personality} injection: 5276 -> 4789.
+      // The other three prompts are unchanged.
+      expect(LanguagePack.engJp.masterPrompt.length, 4789);
       expect(LanguagePack.engJp.suggestPrompt.length, 3252);
       expect(LanguagePack.engJp.translatePrompt.length, 995);
       expect(LanguagePack.engJp.correctPrompt.length, 5928);
@@ -491,23 +588,29 @@ void main() {
       final ja = PackChecks.forTarget('ja', 'en');
       expect(ja.approvalWords, contains('はい'));
       expect(ja.approvalWords, contains('うん'));
-      expect(ja.approvalWords, isNot(contains('да')),
-          reason: 'the Russian words belong to the OTHER pack');
+      expect(
+        ja.approvalWords,
+        isNot(contains('да')),
+        reason: 'the Russian words belong to the OTHER pack',
+      );
     });
 
-    test('and the legacy "japanese" key still round-trips through the parser', () {
-      // The eng-jp file on disk is NOT rewritten -- rewriting it would be a change
-      // to a file that works. What must hold is that its shape still parses, which
-      // is what `isDiscovered` and `target` were renamed around.
-      final d = RpTopic.tryParse({
-        'topic': 'movies',
-        'question': 'What movies do you like?',
-        'japanese': 'どんな映画が好きですか',
-      });
-      expect(d, isNotNull);
-      expect(d!.target, 'どんな映画が好きですか');
-      expect(d.message, 'What movies do you like? どんな映画が好きですか');
-    });
+    test(
+      'and the legacy "japanese" key still round-trips through the parser',
+      () {
+        // The eng-jp file on disk is NOT rewritten -- rewriting it would be a change
+        // to a file that works. What must hold is that its shape still parses, which
+        // is what `isDiscovered` and `target` were renamed around.
+        final d = RpTopic.tryParse({
+          'topic': 'movies',
+          'question': 'What movies do you like?',
+          'japanese': 'どんな映画が好きですか',
+        });
+        expect(d, isNotNull);
+        expect(d!.target, 'どんな映画が好きですか');
+        expect(d.message, 'What movies do you like? どんな映画が好きですか');
+      },
+    );
   });
 }
 
@@ -531,4 +634,3 @@ const _scenario = RpScenario(
   userRole: 'заявитель',
   settingDescription: 'заявитель у стойки с документами',
 );
-

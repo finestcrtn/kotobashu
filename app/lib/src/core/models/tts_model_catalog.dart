@@ -47,19 +47,18 @@ class TtsModelCatalog {
   /// contain one built by a function call. The catalogue is immutable for every
   /// purpose that matters — nothing writes to it — and it is where the pins live,
   /// so it is the last thing that should be clever.
-  static ModelArtifact _a(String path, int bytes, String sha) =>
-      ModelArtifact(
-        repo: repo,
-        commit: commit,
-        // Joined, not concatenated: an empty subdirectory must not leave a
-        // leading `/`, and `…/resolve/<sha>//file` 404s on GET while
-        // inexplicably answering 200 to HEAD. That is exactly the sort of thing
-        // only a live check finds.
-        path: _subdir.isEmpty ? path : '$_subdir/$path',
-        sizeBytes: bytes,
-        sha256: sha,
-        licence: 'mit',
-      );
+  static ModelArtifact _a(String path, int bytes, String sha) => ModelArtifact(
+    repo: repo,
+    commit: commit,
+    // Joined, not concatenated: an empty subdirectory must not leave a
+    // leading `/`, and `…/resolve/<sha>//file` 404s on GET while
+    // inexplicably answering 200 to HEAD. That is exactly the sort of thing
+    // only a live check finds.
+    path: _subdir.isEmpty ? path : '$_subdir/$path',
+    sizeBytes: bytes,
+    sha256: sha,
+    licence: 'mit',
+  );
 
   // Names are the app's, not upstream's: `speech_service` and
   // `OfflineTtsSupertonicModelConfig` are written against these exact strings,
@@ -116,8 +115,7 @@ class TtsModelCatalog {
     voiceBank,
   ];
 
-  static int get totalBytes =>
-      all.fold(0, (sum, a) => sum + a.sizeBytes);
+  static int get totalBytes => all.fold(0, (sum, a) => sum + a.sizeBytes);
 
   /// One downloader for the whole family, rooted at the app's TTS directory.
   ///
@@ -131,8 +129,9 @@ class TtsModelCatalog {
   /// Present-and-correct check for every artifact.
   static bool isComplete(AppPaths paths) {
     for (final a in all) {
-      final f = File(localPath(paths, a));
-      if (!f.existsSync() || f.lengthSync() != a.sizeBytes) return false;
+      if (!paths.artifactExistsWithSize(localPath(paths, a), a.sizeBytes)) {
+        return false;
+      }
     }
     return true;
   }
@@ -150,8 +149,7 @@ class TtsModelCatalog {
   static List<String> missing(AppPaths paths) {
     final out = <String>[];
     for (final a in all) {
-      final f = File(localPath(paths, a));
-      if (!f.existsSync() || f.lengthSync() != a.sizeBytes) {
+      if (!paths.artifactExistsWithSize(localPath(paths, a), a.sizeBytes)) {
         out.add(p.basename(a.path));
       }
     }

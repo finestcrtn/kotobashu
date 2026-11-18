@@ -14,6 +14,7 @@ import '../lookup/dictionary_locator.dart';
 import '../lookup/dictionary_store.dart';
 import '../lookup/fuzzy.dart';
 import '../lookup/lookup_engine.dart';
+import '../lookup/popup_placement.dart';
 import '../lookup/word_lookup_popup.dart';
 import '../srs/deck_page.dart';
 import '../srs/srs_store.dart';
@@ -35,6 +36,7 @@ import '../../core/brain/memory/user_profile_file.dart';
 import '../../core/brain/mode.dart';
 import '../../core/brain/output/json_reply.dart';
 import '../../core/brain/prompts/level_prompt.dart';
+import '../../core/brain/prompts/personality_prompt.dart';
 import '../../core/brain/prompts/prompts.dart';
 import '../../core/brain/roleplay/roleplay_mode.dart';
 import '../../core/brain/topic/topic.dart';
@@ -53,6 +55,7 @@ import '../../core/storage/app_paths.dart';
 import '../../core/storage/app_paths_flutter.dart';
 import '../../core/llm/local_llm_service.dart';
 import '../../core/llm/local_model.dart';
+import '../../core/personality/personality_store.dart';
 import '../../core/models/model_downloader.dart';
 import '../../core/llm/provider_store.dart';
 import '../../core/speech/speech_service.dart';
@@ -62,6 +65,7 @@ import '../../core/storage/app_storage.dart';
 import '../../core/text/wire_clean.dart';
 import 'app_toast.dart';
 import 'local_model_settings.dart';
+import 'personality_settings_page.dart';
 import 'level_picker_page.dart';
 import 'pair_picker_page.dart';
 import 'chat_history.dart';
@@ -119,7 +123,8 @@ class ChatPage extends StatefulWidget {
   State<ChatPage> createState() => _ChatPageState();
 }
 
-class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, WidgetsBindingObserver {
+class _ChatPageState extends State<ChatPage>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   final _messages = <ChatMessage>[];
   final _inputController = TextEditingController();
   final _inputFocus = FocusNode();
@@ -129,10 +134,12 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   late AppStorage _storage;
   late AppPaths _paths;
   UserProfileFile _profile = UserProfileFile('');
+
   /// Created in `initState` so it always exists — a provider switch or a dispose
   /// can happen before boot finishes, and a `late` field read then throws.
   late final LocalLlmService _localLlm;
   late ProviderStore _providerStore;
+  late PersonalityStore _personalityStore;
 
   late String _sessionId;
   late SessionStore _sessionStore;
@@ -221,8 +228,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         srs = 0;
       }
     }
-    final mistakes =
-        seedMistakes ? (_mistakeStore?.entries.length ?? 0) : _mistakesBadge;
+    final mistakes = seedMistakes
+        ? (_mistakeStore?.entries.length ?? 0)
+        : _mistakesBadge;
     if (!mounted) return;
     if (srs == _srsBadge && mistakes == _mistakesBadge) return;
     setState(() {
@@ -326,6 +334,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   String _statusText = 'Tap to speak';
   bool _showHistory = false;
 
+  /// When true, replies are shown as text but NEVER synthesized. The TTS step
+  /// is skipped entirely (not merely silenced), so a reply lands as soon as the
+  /// model finishes. Persisted in config.json; off by default.
+  bool _ttsMuted = false;
+
   /// True while the type-to-talk field is open (opened by the small keyboard
   /// button beside the big speak button; only while the button is idle).
   bool _textInputOpen = false;
@@ -366,9 +379,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     _settingsEpoch = widget.settingsEpoch;
     _speech = SpeechService();
     _localLlm = LocalLlmService(runtime: _llmRuntime);
-    _brain = Brain(
-      client: LlmClient(online: true, streaming: false),
-    );
+    _brain = Brain(client: LlmClient(online: true, streaming: false));
     _sessionId = 'main';
     // Roleplay controller, built HERE rather than at the end of the boot chain.
     // It used to be constructed in _initReferences, which left it `late final`
@@ -392,10 +403,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       vsync: this,
       duration: const Duration(milliseconds: 400),
     );
-    _historySlide = Tween<Offset>(
-      begin: const Offset(0, 1),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: _historyAnimCtrl, curve: Curves.easeOutCubic));
+    _historySlide = Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero)
+        .animate(
+          CurvedAnimation(parent: _historyAnimCtrl, curve: Curves.easeOutCubic),
+        );
     // Phase 21 Stage 4: the language pair is read from config BEFORE speech is
     // initialised. These two used to race — `_initSpeech` was unawaited and
     // installed a hardcoded ja/en, so a configured pair was lost for the first
@@ -410,7 +421,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     // Storage is resolved HERE, not in initState, because the data root now
     // comes from `path_provider` — an async call. Everything that reads
     // `_storage` is downstream of this line.
-    _storage = AppStorage(widget.storageRoot ?? await AppStorage.systemDefaultRoot());
+    _storage = AppStorage(
+      widget.storageRoot ?? await AppStorage.systemDefaultRoot(),
+    );
     // A missing path_provider implementation must not kill the boot chain. It
     // threw MissingPluginException here, the rest of `_boot` never ran, and the
     // app sat on "Loading local model…" forever with an uninitialized provider
@@ -421,8 +434,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     try {
       resolved = widget.paths ?? await appPathsSystemDefault();
     } catch (e) {
-      DebugLog.log('BOOT', 'path_provider unavailable ($e), '
-          'using storage root for models/runtime');
+      DebugLog.log(
+        'BOOT',
+        'path_provider unavailable ($e), '
+            'using storage root for models/runtime',
+      );
       resolved = AppPaths(
         dataRoot: _storage.path,
         modelsRoot: '${_storage.path}/models',
@@ -440,6 +456,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     _llmRuntime.runtimeRoot = _paths.runtimeDir;
     _paths.registerModelLocations();
     _providerStore = ProviderStore('${_storage.path}/config.json');
+    _personalityStore = PersonalityStore(_storage.path);
     await _readPairFromConfig();
     _initSpeech();
     _initPersistence();
@@ -495,8 +512,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       if (thr is num) {
         _lookupFuzzyThreshold = thr.toDouble().clamp(0.5, 1.0);
       }
-      DebugLog.log('LANG', 'configured pair ${pair.target}-${pair.native_} '
-          'pack=${_configuredPackId ?? "(not set)"}');
+      DebugLog.log(
+        'LANG',
+        'configured pair ${pair.target}-${pair.native_} '
+            'pack=${_configuredPackId ?? "(not set)"}',
+      );
     } catch (e) {
       // A missing or unreadable config is the fresh-install case, which is
       // exactly the default pair.
@@ -506,12 +526,12 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   }
 
   /// Opens (first run: imports) the Yomitan-format dictionary into SQLite.
-///
-/// Data lives next to the reference files: `<support>/dictionaries/`. The
-/// import (≈435k Jitendex terms, ~25s) runs entirely on a background
-/// isolate; only the resulting DB file is then opened on the UI isolate.
-/// Lookups stay inert until [_dictionaryReady] — taps simply resolve
-/// nothing while the dictionary is unavailable.
+  ///
+  /// Data lives next to the reference files: `<support>/dictionaries/`. The
+  /// import (≈435k Jitendex terms, ~25s) runs entirely on a background
+  /// isolate; only the resulting DB file is then opened on the UI isolate.
+  /// Lookups stay inert until [_dictionaryReady] — taps simply resolve
+  /// nothing while the dictionary is unavailable.
   Future<void> _ensureDictionary() async {
     try {
       final support = await getApplicationSupportDirectory();
@@ -551,9 +571,12 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         return;
       }
       if (plan.reason != null) DebugLog.log('DICT', plan.reason!);
-      DebugLog.log('DICT', 'pair $packId uses '
-          '${plan.source == DictionarySource.user ? "the learner's" : "a shipped"} '
-          'dictionary: ${p.basename(zip)}');
+      DebugLog.log(
+        'DICT',
+        'pair $packId uses '
+            '${plan.source == DictionarySource.user ? "the learner's" : "a shipped"} '
+            'dictionary: ${p.basename(zip)}',
+      );
 
       final base = p.basenameWithoutExtension(zip);
       final dbPath = '${dictDir.path}/$base.db';
@@ -584,7 +607,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
           }
         });
         if (report.chars > 0) {
-          DebugLog.log('DICT', 'rebuilt alphabet for $base: ${report.chars} chars');
+          DebugLog.log(
+            'DICT',
+            'rebuilt alphabet for $base: ${report.chars} chars',
+          );
         }
         if (report.rebuilt) {
           DebugLog.log('DICT', 'created case-insensitive indexes for $base');
@@ -604,8 +630,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         // accepted as the finished one, forever. The missing terms were the
         // COMPOUND words: "日本" was absent while "日" was present, so tapping a
         // character in "日本" answered "日 / nichi" instead of the word.
-        DebugLog.log('DICT',
-            'dictionary import for $base was interrupted — re-importing');
+        DebugLog.log(
+          'DICT',
+          'dictionary import for $base was interrupted — re-importing',
+        );
         // Fall through to the import, which replaces it atomically.
       }
       DebugLog.log('DICT', 'first run for $packId: importing $base');
@@ -618,10 +646,13 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         DictionaryStore.removeDatabaseFiles(partialDb);
         final store = DictionaryStore.open(partialDb);
         try {
-          return importDictionaryZip(zip, store,
-              onProgress: (done, total) {
-            DebugLog.log('DICT', 'importing $base $done/$total');
-          });
+          return importDictionaryZip(
+            zip,
+            store,
+            onProgress: (done, total) {
+              DebugLog.log('DICT', 'importing $base $done/$total');
+            },
+          );
         } finally {
           store.close();
         }
@@ -668,14 +699,18 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   /// Zips rather than the built SQLite: the database is an order of magnitude
   /// larger than the archive it is built from (38 MB in, 617 MB out for Jitendex),
   /// so bundling the database would tax every install to make one lookup fast.
-  Future<List<String>> _bundledDictionaries(String packId, Directory dest) async {
+  Future<List<String>> _bundledDictionaries(
+    String packId,
+    Directory dest,
+  ) async {
     final prefix = bundledAssetPrefix(packId);
     final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
-    final names = manifest
-        .listAssets()
-        .where((a) => a.startsWith('$prefix/') && a.endsWith('.zip'))
-        .toList()
-      ..sort();
+    final names =
+        manifest
+            .listAssets()
+            .where((a) => a.startsWith('$prefix/') && a.endsWith('.zip'))
+            .toList()
+          ..sort();
     final out = <String>[];
     for (final name in names) {
       final file = File(p.join(dest.path, p.basename(name)));
@@ -707,7 +742,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       // the exact failure the dictionary was added to fix. Inert is the correct
       // state here, and it is the same state as having no dictionary at all.
       if (!store.hasAlphabet) {
-        DebugLog.log('DICT', '${p.basename(path)} has no alphabet — lookup inert');
+        DebugLog.log(
+          'DICT',
+          '${p.basename(path)} has no alphabet — lookup inert',
+        );
         store.close();
         return;
       }
@@ -721,10 +759,16 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       // are two characters apart and share nothing — so a near match there would
       // be noise, and Japanese already resolves correctly without it.
       final fuzzyOk = store.hasDelimitedWords;
-      _lookupEngine = LookupEngine(store,
-          fuzzyThreshold: _lookupFuzzyThreshold, fuzzyEnabled: fuzzyOk);
-      DebugLog.log('DICT', 'fuzzy ${fuzzyOk ? 'on' : 'off'} '
-          '(threshold ${_lookupFuzzyThreshold.toStringAsFixed(2)})');
+      _lookupEngine = LookupEngine(
+        store,
+        fuzzyThreshold: _lookupFuzzyThreshold,
+        fuzzyEnabled: fuzzyOk,
+      );
+      DebugLog.log(
+        'DICT',
+        'fuzzy ${fuzzyOk ? 'on' : 'off'} '
+            '(threshold ${_lookupFuzzyThreshold.toStringAsFixed(2)})',
+      );
       _dictionaryReady = true;
       DebugLog.log('DICT', 'ready: ${store.info}');
     } catch (e) {
@@ -781,10 +825,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       // 'main' and the transcript was never even read, so every launch showed a
       // blank chat — and the first append then OVERWROTE main.json with a
       // single turn, silently destroying the conversation that was in it.
-      final opened = await openLatestSession(
-        storage: _storage,
-        brain: _brain,
-      );
+      final opened = await openLatestSession(storage: _storage, brain: _brain);
       if (opened != null) {
         _sessionId = opened.id;
         _sessionStore = opened;
@@ -794,7 +835,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         _needsStartChoice = true;
       }
       final cfg = await _storage.readJson(_storage.configFile());
-      _provider = (cfg?['provider'] is String &&
+      _provider =
+          (cfg?['provider'] is String &&
               (cfg!['provider'] == _providerLocal ||
                   cfg['provider'] == _providerOnline))
           ? cfg['provider'] as String
@@ -802,21 +844,26 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       // Which local GGUF to run. An id that is no longer in the catalogue (an
       // older build, a hand-edited config.json) falls back to the default
       // rather than leaving the app unable to start local AI.
-      _localModelId =
-          LocalModelCatalog.resolveId(cfg?['localModel'] as String?).id;
+      _localModelId = LocalModelCatalog.resolveId(cfg?['localModel'] as String?)
+          .id;
       // The same rule as the online check below, at the same point: local AI
       // needs a GGUF that is ACTUALLY here. Deciding this before the
       // reference/asset work means a slow or broken pack load cannot strand
       // the user on a spinner when the honest screen is already known.
-      _localModelsMissing = _provider == _providerLocal &&
+      _localModelsMissing =
+          _provider == _providerLocal &&
           LocalModelCatalog.preferredInstalled(_localModelId) == null;
       // Load provider store and configure brain with active provider.
       await _providerStore.load();
+      _personalityStore = PersonalityStore(_storage.path);
+      await _personalityStore.load();
       final activeProv = _providerStore.activeProvider;
       if (activeProv != null && _provider == _providerOnline) {
         _brain.client.configureProvider(activeProv);
-        DebugLog.log('PROVIDER',
-            'active: ${activeProv.name} (${activeProv.apiFormat.name})');
+        DebugLog.log(
+          'PROVIDER',
+          'active: ${activeProv.name} (${activeProv.apiFormat.name})',
+        );
       }
       _onlineProviderMissing =
           _provider == _providerOnline && activeProv == null;
@@ -845,10 +892,15 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       // INJECTED would be invisible in it. One build, after the inputs exist.
       // Stashed now, applied after speech init: the bank is not extracted yet,
       // so the voice count (needed to clamp) is unknown at this point.
-      _voiceId = cfg?['voiceId'] is int ? cfg!['voiceId'] as int : kDefaultVoiceId;
+      _voiceId = cfg?['voiceId'] is int
+          ? cfg!['voiceId'] as int
+          : kDefaultVoiceId;
       _speechSpeed = cfg?['ttsSpeed'] is num
           ? clampSpeechSpeed((cfg!['ttsSpeed'] as num).toDouble())
           : kDefaultSpeechSpeed;
+      // Absent (or non-bool) means the default audible behaviour. Only an
+      // explicit true persists a mute across launches.
+      _ttsMuted = cfg?['ttsMuted'] is bool ? cfg!['ttsMuted'] as bool : false;
       // Absent means a fresh install, which has them on. Only an explicit false
       // turns them off, so an old config.json that predates the setting keeps
       // the default rather than silently disabling a feature.
@@ -864,7 +916,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       DebugLog.log(
         'BOOT',
         'root=${_storage.path} provider=$_provider '
-        'session=«$_sessionId» refs=«$_referencesDir»',
+            'session=«$_sessionId» refs=«$_referencesDir»',
       );
       if (!mounted) return;
       setState(() {
@@ -886,6 +938,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     String? provider,
     int? voiceId,
     double? ttsSpeed,
+    bool? ttsMuted,
     int? level,
     LanguagePair? languagePair,
     String? packId,
@@ -897,6 +950,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     if (localModel != null) cfg['localModel'] = localModel;
     if (voiceId != null) cfg['voiceId'] = voiceId;
     if (ttsSpeed != null) cfg['ttsSpeed'] = ttsSpeed;
+    if (ttsMuted != null) cfg['ttsMuted'] = ttsMuted;
     if (level != null) cfg['level'] = level;
     if (lookupFuzzyThreshold != null) {
       cfg['lookupFuzzyThreshold'] = lookupFuzzyThreshold;
@@ -942,8 +996,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     final engine = _lookupEngine;
     final store = _lookupStore;
     if (engine != null && store != null) {
-      _lookupEngine = LookupEngine(store,
-          fuzzyThreshold: clamped, fuzzyEnabled: store.hasDelimitedWords);
+      _lookupEngine = LookupEngine(
+        store,
+        fuzzyThreshold: clamped,
+        fuzzyEnabled: store.hasDelimitedWords,
+      );
     }
     _writeConfig(lookupFuzzyThreshold: clamped);
   }
@@ -972,7 +1029,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   /// The language pair from config, read before speech init. Stage 6b changes
   /// this when a pack is selected; until then it only ever holds the shipped
   /// pair, so the STT path is provably unchanged.
-  LanguagePair _configuredPair = const LanguagePair(target: 'ja', native_: 'en');
+  LanguagePair _configuredPair = const LanguagePair(
+    target: 'ja',
+    native_: 'en',
+  );
 
   /// The pack id from config, or null on any config written before this key
   /// existed — which is every existing install. The pack is then derived from
@@ -987,7 +1047,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   /// Falls back to the shipped rules for the pair, which is what every caller
   /// used before Phase 21. Cached because it is read per turn by the translate
   /// and corrections gates.
-  PackChecks get _checks => _checksCache ??= _content?.checks() ??
+  PackChecks get _checks => _checksCache ??=
+      _content?.checks() ??
       PackChecks.forTarget(_configuredPair.target, _configuredPair.native_);
 
   PackChecks? _checksCache;
@@ -1027,7 +1088,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   /// when the file is missing or unparseable. Never throws: a broken file must
   /// not stop the app from booting, it should just mean no level is injected,
   /// loudly.
-  Future<void> _loadLevels({Future<String?> Function(String)? bundleSeed}) async {
+  Future<void> _loadLevels({
+    Future<String?> Function(String)? bundleSeed,
+  }) async {
     final fromPack = await _packs?.levels() ?? const <LevelInfo>[];
     if (fromPack.isNotEmpty) {
       _levels = fromPack;
@@ -1037,17 +1100,24 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     // on a pack SWITCH, not only on a fresh install: the new pack may have no
     // levels file yet, and without the fallback the previous pack's level block
     // would be injected into a conversation in the wrong language.
-    final seed = await _packs?.bundleSeed(kLevelsFile, bundleSeed) ??
+    final seed =
+        await _packs?.bundleSeed(kLevelsFile, bundleSeed) ??
         await _tryBundleLevels();
     try {
       if (seed == null) throw const FormatException('no level text found');
       _levels = parseLevels(seed);
-      DebugLog.log('LEVEL', 'loaded ${_levels.length} from asset: '
-          '${_levels.join(", ")}');
+      DebugLog.log(
+        'LEVEL',
+        'loaded ${_levels.length} from asset: '
+            '${_levels.join(", ")}',
+      );
     } catch (e) {
       _levels = const [];
-      DebugLog.log('LEVEL', 'FAILED to load levels: $e — '
-          'the {level} slot will be left unfilled');
+      DebugLog.log(
+        'LEVEL',
+        'FAILED to load levels: $e — '
+            'the {level} slot will be left unfilled',
+      );
     }
   }
 
@@ -1069,7 +1139,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       try {
         final raw = await rootBundle.loadString('$dir/$file');
         if (raw.trim().isEmpty) {
-          DebugLog.log('LANGPACK', 'bundled seed $dir/$file is EMPTY — skipped');
+          DebugLog.log(
+            'LANGPACK',
+            'bundled seed $dir/$file is EMPTY — skipped',
+          );
           return null;
         }
         return raw;
@@ -1131,8 +1204,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
 
     final packs = _packs;
     if (packs == null) {
-      DebugLog.log('LANGPACK', 'no resolver yet; ${pack.id} takes effect on '
-          'the next launch');
+      DebugLog.log(
+        'LANGPACK',
+        'no resolver yet; ${pack.id} takes effect on '
+            'the next launch',
+      );
       return;
     }
     packs.select(pack);
@@ -1163,7 +1239,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     // held a permanently null content and used the eng-jp consts for the intro,
     // the initiator and the approval words. Re-point it on every switch.
     _roleplay.setContent(content);
-    _checksCache = null; // derived from _content, so it must not survive a switch
+    _checksCache =
+        null; // derived from _content, so it must not survive a switch
     _speech.setConfiguredChecks(_checks);
 
     final p = await activation.prompts();
@@ -1339,7 +1416,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
             await d.delete();
             DebugLog.log('BOOT', 'removed empty vestigial dir $stale/');
           } else {
-            DebugLog.log('BOOT', 'kept $stale/ — it has content, not vestigial');
+            DebugLog.log(
+              'BOOT',
+              'kept $stale/ — it has content, not vestigial',
+            );
           }
         } catch (e) {
           // Locked or unreadable: leave it. Failing to tidy up is never worth
@@ -1357,11 +1437,19 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       // line that makes the pair real: before Stage 6b the config pair was read
       // and used only for STT's script check, so a user could be configured for
       // Russian and still be given the Japanese prompts from the Japanese folder.
-      final pack = PairRegistry.resolve(_configuredPackId ?? _configuredPair.id);
+      final pack = PairRegistry.resolve(
+        _configuredPackId ?? _configuredPair.id,
+      );
       if (pack.id != _configuredPair.id) {
-        DebugLog.log('BOOT', 'config pair ${_configuredPair.id} has no pack; '
-            'using ${pack.id}');
-        _configuredPair = LanguagePair(target: pack.target, native_: pack.native);
+        DebugLog.log(
+          'BOOT',
+          'config pair ${_configuredPair.id} has no pack; '
+              'using ${pack.id}',
+        );
+        _configuredPair = LanguagePair(
+          target: pack.target,
+          native_: pack.native,
+        );
         _speech.setConfiguredLanguagePair(_configuredPair);
       }
 
@@ -1432,8 +1520,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       // point at which "which dictionary" has an answer that is not a default.
       // Logged with both ids, because the failure this fixes was two parts
       // disagreeing with nothing to say so.
-      DebugLog.log('DICT', 'pair ${_configuredPair.id} '
-          'pack=${_pack.id} refsReady=$_refsReady');
+      DebugLog.log(
+        'DICT',
+        'pair ${_configuredPair.id} '
+            'pack=${_pack.id} refsReady=$_refsReady',
+      );
       await _ensureDictionary();
 
       await _ensureMistakeStore();
@@ -1455,22 +1546,41 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       levels: _levels,
       level: _level,
       masterPromptOverride: p.isEmpty ? null : _masterPrompt,
+      personalityText: _personalityStore.activeFor(_configuredPair.id).prompt,
+    );
+    final personality = _personalityStore.activeFor(_configuredPair.id);
+    DebugLog.log(
+      'PERSONALITY',
+      'active=${personality.id} (${personality.name}) '
+          'scope=${personality.scope.isEmpty ? "global" : personality.scope.join(",")} '
+          'placeholderPresent=${p.contains(kPersonalityPlaceholder)} '
+          'injected=${result.prompt.contains(personality.prompt.trim())}',
     );
     if (!result.applied) {
-      DebugLog.log('LEVEL', 'NOT INJECTED: level=${_level} '
-          'levelsLoaded=${_levels.length} '
-          'placeholderPresent=${p.contains(kLevelPlaceholder)}');
+      DebugLog.log(
+        'LEVEL',
+        'NOT INJECTED: level=${_level} '
+            'levelsLoaded=${_levels.length} '
+            'placeholderPresent=${p.contains(kLevelPlaceholder)}',
+      );
     } else {
       // The line the model actually receives, so the log shows the substituted
       // sentence rather than just the fact that something happened.
       final line = result.prompt
           .split('\n')
-          .firstWhere((l) => l.contains(_levels.isEmpty
-              ? kLevelPlaceholder
-              : (levelTextFor(_levels, _level) ?? kLevelPlaceholder)),
-          orElse: () => '');
-      DebugLog.log('LEVEL', 'level=${_level} replaced=${result.replaced} '
-          '«${line.length > 160 ? "${line.substring(0, 160)}…" : line}»');
+          .firstWhere(
+            (l) => l.contains(
+              _levels.isEmpty
+                  ? kLevelPlaceholder
+                  : (levelTextFor(_levels, _level) ?? kLevelPlaceholder),
+            ),
+            orElse: () => '',
+          );
+      DebugLog.log(
+        'LEVEL',
+        'level=${_level} replaced=${result.replaced} '
+            '«${line.length > 160 ? "${line.substring(0, 160)}…" : line}»',
+      );
     }
     return result.prompt;
   }
@@ -1500,11 +1610,18 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     // "warming up" forever. Online keeps the real prompt and the full token
     // budget — a reasoning model needs it to finish its thinking.
     if (local) {
-      return warmupBrain(_brain.client, 'You are a helpful assistant.',
-          probe: 'Hello.', maxTokens: 64);
+      return warmupBrain(
+        _brain.client,
+        'You are a helpful assistant.',
+        probe: 'Hello.',
+        maxTokens: 64,
+      );
     }
-    return warmupBrain(_brain.client, _buildSystemPrompt(),
-        probe: _content?.warmupProbe() ?? '今日は。');
+    return warmupBrain(
+      _brain.client,
+      _buildSystemPrompt(),
+      probe: _content?.warmupProbe() ?? '今日は。',
+    );
   }
 
   /// Finishes provider boot: points the client at the fresh provider, warms it
@@ -1522,9 +1639,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       // The model label must reflect reality: online → the active provider's
       // selected model; local → the GGUF actually loaded by llama-server.
       final model = isLocal
-          ? (localModelName?.isNotEmpty == true
-              ? localModelName!
-              : 'local')
+          ? (localModelName?.isNotEmpty == true ? localModelName! : 'local')
           : (activeProv?.activeModel ?? 'big-pickle');
       final onlineKey = isLocal ? null : activeProv?.apiKey;
       setState(() {
@@ -1537,8 +1652,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         // Compaction budget follows the ACTIVE window: the local server's fixed
         // 8k, or a much larger budget online so a cloud model is not forced to
         // forget context it could still have used.
-        _brain.contextLimit =
-            isLocal ? kLocalContextTokens : kOnlineContextTokens;
+        _brain.contextLimit = isLocal
+            ? kLocalContextTokens
+            : kOnlineContextTokens;
         _modelLoadStatus = isLocal
             ? 'Warming up local model…'
             : 'Connecting to AI…';
@@ -1570,12 +1686,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       return Future.value();
     }
     _brain.client.configureProvider(activeProv);
-    DebugLog.log('PROVIDER-SWITCH',
-        'online (${activeProv.name} → ${activeProv.baseUrl})');
-    return _finishProviderReady(
-      isLocal: false,
-      baseUrl: activeProv.baseUrl,
+    DebugLog.log(
+      'PROVIDER-SWITCH',
+      'online (${activeProv.name} → ${activeProv.baseUrl})',
     );
+    return _finishProviderReady(isLocal: false, baseUrl: activeProv.baseUrl);
   }
 
   /// Starts the local llama-server on the SELECTED model and points the brain at
@@ -1602,8 +1717,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       // on machines that never downloaded it and die on a bare Model-not-found.
       model = LocalModelCatalog.preferredInstalled(_localModelId);
       if (model == null) {
-        DebugLog.log('LLM-ENGINE', 'local start skipped: no installed GGUF '
-            'in ${LocalModelCatalog.searchedPaths().join(', ')}');
+        DebugLog.log(
+          'LLM-ENGINE',
+          'local start skipped: no installed GGUF '
+              'in ${LocalModelCatalog.searchedPaths().join(', ')}',
+        );
         if (mounted) {
           setState(() {
             _localModelsMissing = true;
@@ -1616,8 +1734,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       final chosen = model; // non-null after the guard above
       final modelPath = LocalModelCatalog.locate(chosen)!;
       if (chosen.id != _localModelId) {
-        DebugLog.log('LLM-ENGINE', 'selection ${_localModelId ?? "(unset)"} '
-            'is not installed -> running ${chosen.id}');
+        DebugLog.log(
+          'LLM-ENGINE',
+          'selection ${_localModelId ?? "(unset)"} '
+              'is not installed -> running ${chosen.id}',
+        );
         _localModelId = chosen.id;
         await _writeConfig(localModel: chosen.id);
       }
@@ -1629,8 +1750,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
 
       // Tell the user when the file they have is not the model they picked, so
       // a stale selection is visible rather than mysterious.
-      DebugLog.log('LLM-ENGINE',
-          'local model=${chosen.id} (${chosen.displayName}) at $modelPath');
+      DebugLog.log(
+        'LLM-ENGINE',
+        'local model=${chosen.id} (${chosen.displayName}) at $modelPath',
+      );
 
       if (mounted) {
         setState(() => _modelLoadStatus = 'Loading model into memory…');
@@ -1643,7 +1766,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         threads: threads,
       );
       DebugLog.log(
-          'PROVIDER-SWITCH', 'local url=$baseUrl ctx=$kLocalContextTokens');
+        'PROVIDER-SWITCH',
+        'local url=$baseUrl ctx=$kLocalContextTokens',
+      );
       await _finishProviderReady(
         isLocal: true,
         baseUrl: baseUrl,
@@ -1667,8 +1792,6 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       }
     }
   }
-
-  
 
   @override
   void dispose() {
@@ -1852,11 +1975,15 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     // the transcript. Reading it positionally later would be wrong: a roleplay
     // initiation stores a turn it never shows as a bubble.
     final myTurnIndex = _sessionStore.turns.length;
-    unawaited(_sessionStore.append(StoredTurn(
-      role: 'user',
-      text: turn.text,
-      contextText: turn.contextText,
-    )));
+    unawaited(
+      _sessionStore.append(
+        StoredTurn(
+          role: 'user',
+          text: turn.text,
+          contextText: turn.contextText,
+        ),
+      ),
+    );
     addedUserMsg?.turnIndex = myTurnIndex;
 
     // 2. Create empty assistant message placeholder
@@ -1901,8 +2028,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         // Expected whenever the user undoes a message that was still generating.
         // Not an error: the reply is discarded, the context was rolled back, and
         // this turn contributes nothing to anything.
-        DebugLog.log('UNDO-LATE',
-            'discarded a reply for a turn the user had undone (${e.why})');
+        DebugLog.log(
+          'UNDO-LATE',
+          'discarded a reply for a turn the user had undone (${e.why})',
+        );
         if (mounted) setState(() {});
         return;
       }
@@ -1937,8 +2066,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         // The correction metadata describes what the user just said — attach it
         // to their message so UserTurnCard can animate it.
         final userIdx = _messages.lastIndexWhere((m) => m.isUser);
-        final userMsg =
-            userIdx >= 0 ? _messages[userIdx] : null;
+        final userMsg = userIdx >= 0 ? _messages[userIdx] : null;
         setState(() {
           _messages.last = done;
           if (userMsg != null) {
@@ -1960,33 +2088,72 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
           _statusText = 'Speaking...';
         });
 
-      // 3. Correction runs AFTER assistant bubble is shown (no flickering)
-      if (!hidden && addedUserMsg != null) {
-        final userMsgId = addedUserMsg!.id;
-        final userText = trimmed;
-        final gen = _tools.generation;
-        unawaited(_checkCorrection(
-          userMsgId: userMsgId,
-          userText: userText,
-          generation: gen,
-        ));
+        // 3. Correction runs AFTER assistant bubble is shown (no flickering)
+        if (!hidden && addedUserMsg != null) {
+          final userMsgId = addedUserMsg!.id;
+          final userText = trimmed;
+          final gen = _tools.generation;
+          unawaited(
+            _checkCorrection(
+              userMsgId: userMsgId,
+              userText: userText,
+              generation: gen,
+            ),
+          );
+        }
       }
-    }
 
-      // The full <speech> block is available: synthesize it as ONE unit — a
-      // single continuous synthesis reads the whole reply with no dropped
-      // words. PCM streams back via callback, so first audio still lands
-      // ~0.5–1 s after this. Subtitles populate only on the real audio start.
-      if (fullText.isNotEmpty && mounted) {
-        try {
-          await _speech.speakStreamed(fullText, onFirstAudio: () {
-            if (!mounted) return;
-            setState(() {
-              _subtitleSentences = assistantDone?.sentences ?? const [];
-              _speakMode = SpeakMode.playing;
-              _statusText = 'Playing...';
-            });
+      // Muted: skip synthesis entirely. No network request to the TTS engine,
+      // no audio encode/playback — the reply is already on screen as a bubble,
+      // and we show its sentences in the card so the full text is readable.
+      // This is the whole point of the mute switch: the reply lands as soon as
+      // the model finishes instead of waiting for a voice it will never use.
+      if (_ttsMuted) {
+        if (mounted) {
+          setState(() {
+            _subtitleSentences =
+                assistantDone?.sentences ?? SentenceSplitter.split(fullText);
+            _speakMode = SpeakMode.idle;
+            _statusText = 'Tap to speak';
           });
+        }
+        // No new audio, so drop any stale replay from an earlier reply — the
+        // replay button must never offer a previous turn's voice.
+        unawaited(_speech.clearReplayAudio());
+        // Persist the completed assistant turn exactly once, same as the
+        // spoken path — skipping TTS must not lose the turn from the session.
+        unawaited(
+          _sessionStore.append(
+            StoredTurn(
+              role: 'assistant',
+              text: fullText,
+              id: assistantMsg.id,
+              raw: raw,
+            ),
+          ),
+        );
+        DebugLog.log(
+          'TTS',
+          'muted — skipped synthesis for '
+              '${fullText.length}c reply',
+        );
+      } else if (fullText.isNotEmpty && mounted) {
+        // The full <speech> block is available: synthesize it as ONE unit — a
+        // single continuous synthesis reads the whole reply with no dropped
+        // words. PCM streams back via callback, so first audio still lands
+        // ~0.5–1 s after this. Subtitles populate only on the real audio start.
+        try {
+          await _speech.speakStreamed(
+            fullText,
+            onFirstAudio: () {
+              if (!mounted) return;
+              setState(() {
+                _subtitleSentences = assistantDone?.sentences ?? const [];
+                _speakMode = SpeakMode.playing;
+                _statusText = 'Playing...';
+              });
+            },
+          );
           if (mounted) {
             setState(() {
               _speakMode = SpeakMode.idle;
@@ -1997,12 +2164,16 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
             });
           }
           // Persist the completed assistant turn exactly once.
-          unawaited(_sessionStore.append(StoredTurn(
-            role: 'assistant',
-            text: fullText,
-            id: assistantMsg.id,
-            raw: raw,
-          )));
+          unawaited(
+            _sessionStore.append(
+              StoredTurn(
+                role: 'assistant',
+                text: fullText,
+                id: assistantMsg.id,
+                raw: raw,
+              ),
+            ),
+          );
         } catch (e) {
           DebugLog.log('TTS-ERR', '$e');
           if (mounted) {
@@ -2014,12 +2185,16 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         if (mounted) {
           setState(() => _statusText = 'Reply has no speech. Tap to speak');
         }
-        unawaited(_sessionStore.append(StoredTurn(
-          role: 'assistant',
-          text: fullText,
-          id: assistantMsg.id,
-          raw: raw,
-        )));
+        unawaited(
+          _sessionStore.append(
+            StoredTurn(
+              role: 'assistant',
+              text: fullText,
+              id: assistantMsg.id,
+              raw: raw,
+            ),
+          ),
+        );
         _resetToIdle();
       }
     } catch (e) {
@@ -2061,10 +2236,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   void _handleSpeak(String speak) {
     if (!mounted) return;
     setState(() {
-      _messages.last = ChatMessage(
-        role: MessageRole.assistant,
-        text: speak,
-      );
+      _messages.last = ChatMessage(role: MessageRole.assistant, text: speak);
     });
   }
 
@@ -2147,9 +2319,13 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   /// re-showing would race the popup's own close handling and make ✕ look
   /// dead. The ✕ InkWell dismisses via [onClose]; body taps on the popup are
   /// no-ops.
-  void _handleLookup(LookupResult result, Rect anchorGlobal, Offset tapGlobal, String bubbleText) {
-    final popupBox =
-        _popupKey.currentContext?.findRenderObject() as RenderBox?;
+  void _handleLookup(
+    LookupResult result,
+    Rect anchorGlobal,
+    Offset tapGlobal,
+    String bubbleText,
+  ) {
+    final popupBox = _popupKey.currentContext?.findRenderObject() as RenderBox?;
     if (popupBox != null && popupBox.attached && _lookupActive != null) {
       if (popupBox.paintBounds.contains(popupBox.globalToLocal(tapGlobal))) {
         return;
@@ -2164,11 +2340,14 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   }
 
   /// Hosts the word popup in the app [Overlay] (NOT in the card Stack): the
-  /// popup grows upward beyond the card, and taps outside a Stack's own bounds
+  /// popup can grow beyond the card, and taps outside a Stack's own bounds
   /// never hit-test — which is exactly why the ✕ button was dead. The Overlay
   /// covers the whole screen so every pixel of the popup is tappable.
-  /// Positioned from the GLOBAL anchor: bottom edge just above the word,
-  /// horizontally centered on it and clamped to the screen.
+  ///
+  /// The card is scaled to 80% and placed by [PopupPlacement]: above the word
+  /// when there is room, below it near the top edge, and always clamped inside
+  /// the safe area so the whole card is visible regardless of where the word
+  /// sits. Scaling the whole widget (not just its width) keeps all proportions.
   void _refreshLookupOverlay() {
     _lookupOverlay?.remove();
     _lookupOverlay = null;
@@ -2176,12 +2355,16 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     final anchor = _lookupAnchorGlobal;
     if (result == null || anchor == null || !_dictionaryReady) return;
     if (!mounted) return;
-    final screen = MediaQuery.of(context).size;
-    const popupW = 260.0;
-    final maxLeft = screen.width - popupW - 8;
-    final left =
-        (anchor.center.dx - popupW / 2).clamp(8.0, maxLeft > 8 ? maxLeft : 8.0);
-    final alreadyInDeck = _srsStore?.findByExpression(result.primary.expression) != null;
+    final media = MediaQuery.of(context);
+    final pos = PopupPlacement.place(
+      anchor: anchor,
+      screen: media.size,
+      padding: media.padding,
+      naturalSize: const Size(kWordLookupPopupWidth, kWordLookupPopupHeight),
+      scale: kWordLookupPopupScale,
+    );
+    final alreadyInDeck =
+        _srsStore?.findByExpression(result.primary.expression) != null;
     final bubbleText = _lookupBubbleText;
     _lookupOverlay = OverlayEntry(
       builder: (_) => Stack(
@@ -2195,53 +2378,71 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
             ),
           ),
           Positioned(
-            left: left,
-            bottom: screen.height - anchor.top + 10,
-            child: GestureDetector(
-              onTap: () {},
-              child: WordLookupPopup(
-                key: _popupKey,
-                result: result,
-                onClose: _dismissLookup,
-                alreadyInDeck: alreadyInDeck,
-                onAddToDeck: alreadyInDeck
-                    ? null
-                    : () {
-                        final srs = _srsStore;
-                        if (srs == null) return;
-                        final primary = result.primary;
-                        final groups = parseJitendexGroups(primary.glossary);
-                        String glosses;
-                        if (groups.isNotEmpty) {
-                          final first = groups.first;
-                          final gl = first.senses.isNotEmpty ? first.senses.first.glosses.join(', ') : '';
-                          glosses = gl.isNotEmpty ? gl : primary.glossTexts.join(' | ');
-                          if (first.senses.length > 1) {
-                            glosses += ' | ${first.senses.skip(1).map((s) => s.glosses.join(', ')).join(' | ')}';
+            left: pos.dx,
+            top: pos.dy,
+            child: Transform.scale(
+              scale: kWordLookupPopupScale,
+              alignment: Alignment.topLeft,
+              child: GestureDetector(
+                onTap: () {},
+                child: WordLookupPopup(
+                  key: _popupKey,
+                  result: result,
+                  onClose: _dismissLookup,
+                  alreadyInDeck: alreadyInDeck,
+                  onAddToDeck: alreadyInDeck
+                      ? null
+                      : () {
+                          final srs = _srsStore;
+                          if (srs == null) return;
+                          final primary = result.primary;
+                          final groups = parseJitendexGroups(primary.glossary);
+                          String glosses;
+                          if (groups.isNotEmpty) {
+                            final first = groups.first;
+                            final gl = first.senses.isNotEmpty
+                                ? first.senses.first.glosses.join(', ')
+                                : '';
+                            glosses = gl.isNotEmpty
+                                ? gl
+                                : primary.glossTexts.join(' | ');
+                            if (first.senses.length > 1) {
+                              glosses +=
+                                  ' | ${first.senses.skip(1).map((s) => s.glosses.join(', ')).join(' | ')}';
+                            }
+                          } else {
+                            glosses = primary.glossTexts.join(' | ');
                           }
-                        } else {
-                          glosses = primary.glossTexts.join(' | ');
-                        }
-                        final sentence = _contextSentenceFor(bubbleText, result.start);
-                        final now = DateTime.now().millisecondsSinceEpoch;
-                        if (srs.findByExpression(primary.expression) != null) {
-                          showAppToast(context, 'Already in deck',
-                              icon: Icons.info_outline_rounded);
-                          return;
-                        }
-                        srs.insertCard(
-                          expression: primary.expression,
-                          reading: primary.reading,
-                          glossesJson: glosses,
-                          contextSentence: sentence,
-                          nowMs: now,
-                        );
-                        showAppToast(context,
-                            'Added ${primary.expression} to deck');
-                        _refreshLookupOverlay();
-                        // One more word waiting to be learned.
-                        _refreshBadges();
-                      },
+                          final sentence = _contextSentenceFor(
+                            bubbleText,
+                            result.start,
+                          );
+                          final now = DateTime.now().millisecondsSinceEpoch;
+                          if (srs.findByExpression(primary.expression) !=
+                              null) {
+                            showAppToast(
+                              context,
+                              'Already in deck',
+                              icon: Icons.info_outline_rounded,
+                            );
+                            return;
+                          }
+                          srs.insertCard(
+                            expression: primary.expression,
+                            reading: primary.reading,
+                            glossesJson: glosses,
+                            contextSentence: sentence,
+                            nowMs: now,
+                          );
+                          showAppToast(
+                            context,
+                            'Added ${primary.expression} to deck',
+                          );
+                          _refreshLookupOverlay();
+                          // One more word waiting to be learned.
+                          _refreshBadges();
+                        },
+                ),
               ),
             ),
           ),
@@ -2311,7 +2512,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   Future<void> _toggleMainTranslate(ChatMessage message) =>
       _toggleTranslate(message);
 
-  Future<void> _handleReplay(String? path, String text, String messageId) async {
+  Future<void> _handleReplay(
+    String? path,
+    String text,
+    String messageId,
+  ) async {
     // Toggle off: stop current replay.
     if (_replayingMessageId == messageId) {
       await _speech.stopStreaming();
@@ -2397,8 +2602,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
   void _resetSession() {
     _brain.reset();
     _roleplay.cancel();
-    _sessionId =
-        's${DateTime.now().millisecondsSinceEpoch}';
+    _sessionId = 's${DateTime.now().millisecondsSinceEpoch}';
     DebugLog.log('SESSION-NEW', '«$_sessionId»');
     _sessionStore = SessionStore(_storage, _sessionId)
       // Which pack produced this transcript. Recorded, never used to filter the
@@ -2473,8 +2677,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         cardsCleared = srs.totalCount;
         srs.clearAll();
       }
-      DebugLog.log('FLUSH-RESET',
-          'mistakes cleared=$mistakesCleared  cards cleared=$cardsCleared');
+      DebugLog.log(
+        'FLUSH-RESET',
+        'mistakes cleared=$mistakesCleared  cards cleared=$cardsCleared',
+      );
       // Clear the onboarding marker.
       //
       // The dialog above promises "returns the app to a fresh first-launch
@@ -2496,8 +2702,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       await _writeConfig(
         provider: _providerLocal,
         languagePair: const LanguagePair(
-            target: LanguagePair.engJpFallbackTarget,
-            native_: LanguagePair.engJpFallbackNative),
+          target: LanguagePair.engJpFallbackTarget,
+          native_: LanguagePair.engJpFallbackNative,
+        ),
         // Reset returns the pair to eng-jp, so the pack id must return with it.
         // Without this the default was `_pack.id` — the pack in use BEFORE the
         // reset — so a Russian session would be left configured `en`/`ru` with
@@ -2508,8 +2715,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       );
       _provider = _providerLocal;
       _configuredPair = const LanguagePair(
-          target: LanguagePair.engJpFallbackTarget,
-          native_: LanguagePair.engJpFallbackNative);
+        target: LanguagePair.engJpFallbackTarget,
+        native_: LanguagePair.engJpFallbackNative,
+      );
       _configuredPackId = LanguagePack.fallback.id;
       _speech.setConfiguredLanguagePair(_configuredPair);
       _brain.reset();
@@ -2545,8 +2753,12 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       }
       if (!mounted) return;
       DebugLog.log('FLUSH-DONE', 'fresh session=«$_sessionId»');
-      showAppToast(context, 'Everything reset to a fresh start.',
-          icon: Icons.restart_alt_rounded, duration: const Duration(seconds: 4));
+      showAppToast(
+        context,
+        'Everything reset to a fresh start.',
+        icon: Icons.restart_alt_rounded,
+        duration: const Duration(seconds: 4),
+      );
     } catch (e) {
       DebugLog.log('FLUSH-ERR', '$e');
     }
@@ -2560,7 +2772,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         await Navigator.push(
           context,
           MaterialPageRoute(
-              builder: (_) => ProviderSettingsPage(store: _providerStore)),
+            builder: (_) => ProviderSettingsPage(store: _providerStore),
+          ),
         );
         if (!mounted) return;
         await _providerStore.load();
@@ -2580,6 +2793,20 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         }
       case 'localModel':
         await _openLocalModelSettings();
+      case 'personality':
+        final registry = PairRegistry(_referencesDir);
+        final pairs = await registry.discover();
+        if (!mounted) return;
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => PersonalitySettingsPage(
+              store: _personalityStore,
+              availablePairs: pairs.map((p) => p.id).toList(),
+            ),
+          ),
+        );
+        if (mounted) setState(() {});
       case 'voice':
         await _openVoiceSettings();
       case 'level':
@@ -2591,9 +2818,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       case 'about':
         await Navigator.push(
           context,
-          MaterialPageRoute(
-            builder: (_) => AboutPage(store: _lookupStore),
-          ),
+          MaterialPageRoute(builder: (_) => AboutPage(store: _lookupStore)),
         );
     }
   }
@@ -2618,10 +2843,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
             onPressed: () => Navigator.pop(ctx, _providerOnline),
             child: Row(
               children: [
-                Icon(Icons.cloud_outlined,
-                    color: _provider == _providerOnline
-                        ? cs.primary
-                        : cs.outline),
+                Icon(
+                  Icons.cloud_outlined,
+                  color: _provider == _providerOnline ? cs.primary : cs.outline,
+                ),
                 const SizedBox(width: 12),
                 const Text('Online (OpenCode, cloud)'),
                 if (_provider == _providerOnline)
@@ -2633,10 +2858,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
             onPressed: () => Navigator.pop(ctx, _providerLocal),
             child: Row(
               children: [
-                Icon(Icons.memory_outlined,
-                    color: _provider == _providerLocal
-                        ? cs.primary
-                        : cs.outline),
+                Icon(
+                  Icons.memory_outlined,
+                  color: _provider == _providerLocal ? cs.primary : cs.outline,
+                ),
                 const SizedBox(width: 12),
                 const Text('Local (llama-server, offline)'),
                 if (_provider == _providerLocal)
@@ -2688,7 +2913,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     await Navigator.push(
       context,
       MaterialPageRoute(
-          builder: (_) => ProviderSettingsPage(store: _providerStore)),
+        builder: (_) => ProviderSettingsPage(store: _providerStore),
+      ),
     );
     if (!mounted) return;
     await _providerStore.load();
@@ -2771,8 +2997,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       if (mounted) setState(() {});
       await _useOnlineProvider();
       if (mounted) {
-        showAppToast(context, 'Switched to Online AI.',
-            icon: Icons.cloud_done_rounded);
+        showAppToast(
+          context,
+          'Switched to Online AI.',
+          icon: Icons.cloud_done_rounded,
+        );
       }
     } else {
       _brainReady = false;
@@ -2783,8 +3012,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       if (mounted) setState(() {});
       await _startLocalProvider();
       if (mounted) {
-        showAppToast(context, 'Switched to Local AI.',
-            icon: Icons.memory_rounded);
+        showAppToast(
+          context,
+          'Switched to Local AI.',
+          icon: Icons.memory_rounded,
+        );
       }
     }
   }
@@ -2793,12 +3025,18 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     final srs = _srsStore;
     if (srs == null) {
       if (mounted) {
-        showAppToast(context, 'SRS not ready yet',
-            icon: Icons.hourglass_empty_rounded);
+        showAppToast(
+          context,
+          'SRS not ready yet',
+          icon: Icons.hourglass_empty_rounded,
+        );
       }
       return;
     }
-    await Navigator.push(context, MaterialPageRoute(builder: (_) => DeckPage(store: srs)));
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => DeckPage(store: srs)),
+    );
     // Words may have been learned/deleted in there — recount the badge.
     if (mounted) _refreshBadges();
   }
@@ -2807,8 +3045,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     final store = _mistakeStore;
     if (store == null) {
       if (mounted) {
-        showAppToast(context, 'Mistakes not ready yet',
-            icon: Icons.hourglass_empty_rounded);
+        showAppToast(
+          context,
+          'Mistakes not ready yet',
+          icon: Icons.hourglass_empty_rounded,
+        );
       }
       return;
     }
@@ -2817,10 +3058,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     // The user is looking at them now, so the "unseen" badge is satisfied.
     setState(() => _mistakesBadge = 0);
     await Navigator.push(
-        context,
-        MaterialPageRoute(
-            builder: (_) =>
-                MistakesPage(store: store, pair: _configuredPair.id)));
+      context,
+      MaterialPageRoute(
+        builder: (_) => MistakesPage(store: store, pair: _configuredPair.id),
+      ),
+    );
     // They may have deleted some while in there.
     if (mounted) _refreshBadges();
   }
@@ -2846,11 +3088,16 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     // alone left the model with an empty history, so switching chats looked
     // fine — the transcript was on screen — while every reply was generated as
     // a brand-new conversation.
-    _sessionStore =
-        await openSessionInto(storage: _storage, id: id, brain: _brain);
-    DebugLog.log('SESSION-SWITCH',
-        '«$id» turns=${_sessionStore.turns.length} '
-        'context=${_brain.contextUsage.messageCount}');
+    _sessionStore = await openSessionInto(
+      storage: _storage,
+      id: id,
+      brain: _brain,
+    );
+    DebugLog.log(
+      'SESSION-SWITCH',
+      '«$id» turns=${_sessionStore.turns.length} '
+          'context=${_brain.contextUsage.messageCount}',
+    );
 
     final msgs = <ChatMessage>[];
     // Indexed so a session opened from disk still knows where each bubble's turn
@@ -2940,6 +3187,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
                             translateLoadingId: _translateLoadingId,
                             onTranslateToggle: _toggleTranslate,
                             targetLang: _configuredPair.target,
+                            lookupEngine: _lookupEngine,
+                            onLookup: _handleLookup,
+                            onMissedTap: _handleLookupMiss,
                           ),
                         ),
                       ),
@@ -2970,9 +3220,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       width: (w * 0.25).clamp(190.0, 320.0),
       backgroundColor: Colors.white,
       child: SafeArea(
-        child: _drawerShowsChats
-            ? _buildChatsDrawer(cs)
-            : _buildNavDrawer(cs),
+        child: _drawerShowsChats ? _buildChatsDrawer(cs) : _buildNavDrawer(cs),
       ),
     );
   }
@@ -3004,10 +3252,20 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
           ),
         ),
         const Divider(height: 1),
-        _drawerNavItem(cs, Icons.style_rounded, 'Cards', _openSrs,
-            badge: _srsBadge),
-        _drawerNavItem(cs, Icons.spellcheck_rounded, 'Mistakes', _openMistakes,
-            badge: _mistakesBadge),
+        _drawerNavItem(
+          cs,
+          Icons.style_rounded,
+          'Cards',
+          _openSrs,
+          badge: _srsBadge,
+        ),
+        _drawerNavItem(
+          cs,
+          Icons.spellcheck_rounded,
+          'Mistakes',
+          _openMistakes,
+          badge: _mistakesBadge,
+        ),
         // Stays open and swaps the drawer's page — the chats list lives in the
         // same left sidebar.
         _drawerNavItem(
@@ -3156,7 +3414,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         // rather than resetting straight away, so an empty chat is not a dead
         // end.
         ListTile(
-          leading: Icon(Icons.add_comment_outlined, size: 22, color: cs.primary),
+          leading: Icon(
+            Icons.add_comment_outlined,
+            size: 22,
+            color: cs.primary,
+          ),
           title: Text(
             'New chat',
             style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
@@ -3190,7 +3452,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
           title: Text(
             'Clear all chats',
             style: TextStyle(
-                fontWeight: FontWeight.w600, fontSize: 15, color: cs.error),
+              fontWeight: FontWeight.w600,
+              fontSize: 15,
+              color: cs.error,
+            ),
           ),
           onTap: () {
             _closeDrawer();
@@ -3217,11 +3482,13 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Clear')),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Clear'),
+          ),
         ],
       ),
     );
@@ -3229,15 +3496,21 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     try {
       await _storage.flushUser();
       if (mounted) {
-        showAppToast(context, 'All chats cleared.',
-            icon: Icons.delete_sweep_outlined,
-            duration: const Duration(seconds: 3));
+        showAppToast(
+          context,
+          'All chats cleared.',
+          icon: Icons.delete_sweep_outlined,
+          duration: const Duration(seconds: 3),
+        );
       }
     } catch (e) {
       if (!mounted) return;
-      showAppToast(context, 'Could not clear chats: $e',
-          icon: Icons.error_outline_rounded,
-          duration: const Duration(seconds: 5));
+      showAppToast(
+        context,
+        'Could not clear chats: $e',
+        icon: Icons.error_outline_rounded,
+        duration: const Duration(seconds: 5),
+      );
     }
   }
 
@@ -3260,11 +3533,13 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
               focusNode: _renameFocus,
               autofocus: true,
               textInputAction: TextInputAction.done,
-              style: const TextStyle(
-                  fontWeight: FontWeight.w600, fontSize: 15),
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
               decoration: const InputDecoration(
                 isDense: true,
-                contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 6,
+                ),
                 border: OutlineInputBorder(),
               ),
               onSubmitted: (_) => _commitRename(id),
@@ -3273,8 +3548,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
               name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                  fontWeight: FontWeight.w600, fontSize: 15),
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
             ),
       subtitle: Text(
         _sessionId == id ? 'Current chat' : 'Tap to switch',
@@ -3293,7 +3567,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         children: [
           IconButton(
             icon: Icon(
-                editing ? Icons.check_rounded : Icons.edit_outlined, size: 18),
+              editing ? Icons.check_rounded : Icons.edit_outlined,
+              size: 18,
+            ),
             tooltip: editing ? 'Save name' : 'Rename chat',
             visualDensity: VisualDensity.compact,
             onPressed: editing
@@ -3325,6 +3601,29 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     }
   }
 
+  /// Toggle reply TTS. The change is applied immediately (future replies skip
+  /// synthesis) and persisted, so it survives a restart. When muting mid-speech
+  /// the current playback is stopped; no new synthesis will start.
+  Future<void> _toggleMute() async {
+    final next = !_ttsMuted;
+    setState(() => _ttsMuted = next);
+    if (next) {
+      // Stop anything already playing/streaming so a mute takes effect at once,
+      // and drop the saved audio so no stale replay button is offered.
+      try {
+        await _speech.stopStreaming();
+        await _speech.stopPlayback();
+        await _speech.clearReplayAudio();
+      } catch (_) {}
+    }
+    await _writeConfig(ttsMuted: next);
+    DebugLog.log(
+      'TTS',
+      'mute ${next ? 'ON' : 'OFF'} — replies will '
+          '${next ? 'skip synthesis' : 'be spoken'}',
+    );
+  }
+
   /// Always-visible vertical icon rail pinned to the left edge: the hamburger
   /// (which opens the labelled side menu) plus the three destinations, which
   /// can be tapped directly WITHOUT opening anything. This is the "minimized"
@@ -3347,9 +3646,26 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
             tooltip: 'Menu',
             icon: const Icon(Icons.menu_rounded, size: 22),
           ),
+          // Mute sits right under the hamburger. It skips TTS for replies
+          // entirely — the reply is shown as text and returns faster.
+          IconButton(
+            key: const ValueKey('mute-button'),
+            onPressed: _toggleMute,
+            tooltip: _ttsMuted
+                ? 'Unmute (speak replies)'
+                : 'Mute (skip speech)',
+            icon: Icon(
+              _ttsMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+              size: 20,
+              color: _ttsMuted ? cs.primary : cs.onSurfaceVariant,
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-            child: Divider(height: 1, color: cs.outline.withValues(alpha: 0.15)),
+            child: Divider(
+              height: 1,
+              color: cs.outline.withValues(alpha: 0.15),
+            ),
           ),
           _railItem(
             cs,
@@ -3440,12 +3756,14 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
                 child: ListTile(
                   dense: true,
                   leading: Icon(
-                      _provider == _providerOnline
-                          ? Icons.cloud_outlined
-                          : Icons.memory_outlined,
-                      size: 20),
+                    _provider == _providerOnline
+                        ? Icons.cloud_outlined
+                        : Icons.memory_outlined,
+                    size: 20,
+                  ),
                   title: Text(
-                      'Provider: ${_provider == _providerOnline ? 'Online' : 'Local'}'),
+                    'Provider: ${_provider == _providerOnline ? 'Online' : 'Local'}',
+                  ),
                 ),
               ),
               // Always reachable — the online provider settings (add/edit/
@@ -3455,9 +3773,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
                 child: ListTile(
                   dense: true,
                   leading: const Icon(Icons.tune, size: 20),
-                  title: Text(_providerStore.activeProvider != null
-                      ? 'LLM: ${_providerStore.activeProvider!.name}'
-                      : 'Configure LLM provider'),
+                  title: Text(
+                    _providerStore.activeProvider != null
+                        ? 'LLM: ${_providerStore.activeProvider!.name}'
+                        : 'Configure LLM provider',
+                  ),
                 ),
               ),
               // Only meaningful for local AI, so it appears only then — a row labelled
@@ -3470,15 +3790,18 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
                     dense: true,
                     leading: const Icon(Icons.memory_outlined, size: 20),
                     title: Text(
-                        'Local model: ${(LocalModelCatalog.preferredInstalled(_localModelId) ?? LocalModelCatalog.resolveId(_localModelId)).displayName}'),
+                      'Local model: ${(LocalModelCatalog.preferredInstalled(_localModelId) ?? LocalModelCatalog.resolveId(_localModelId)).displayName}',
+                    ),
                   ),
                 ),
               PopupMenuItem(
                 value: 'voice',
                 child: ListTile(
                   dense: true,
-                  leading: const Icon(Icons.record_voice_over_outlined,
-                      size: 20),
+                  leading: const Icon(
+                    Icons.record_voice_over_outlined,
+                    size: 20,
+                  ),
                   title: Text('Voice: ${_currentVoiceName}'),
                 ),
               ),
@@ -3490,8 +3813,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
                 child: ListTile(
                   dense: true,
                   leading: const Icon(Icons.trending_up_rounded, size: 20),
-                  title: Text('Level: $_level'
-                      '${_levelNameSuffix()}'),
+                  title: Text(
+                    'Level: $_level'
+                    '${_levelNameSuffix()}',
+                  ),
                 ),
               ),
               // The pair, shown as its two languages rather than its id, because
@@ -3512,12 +3837,28 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
                 child: ListTile(
                   dense: true,
                   leading: const Icon(Icons.translate_rounded, size: 20),
-                  title: Text('${LanguagePair.nameOf(shownPair.native_)} → '
-                      '${LanguagePair.nameOf(shownPair.target)}'),
+                  title: Text(
+                    '${LanguagePair.nameOf(shownPair.native_)} → '
+                    '${LanguagePair.nameOf(shownPair.target)}',
+                  ),
                   subtitle: packStale
-                      ? Text('configured: ${_configuredPair.id}',
-                          style: const TextStyle(fontSize: 11))
+                      ? Text(
+                          'configured: ${_configuredPair.id}',
+                          style: const TextStyle(fontSize: 11),
+                        )
                       : null,
+                ),
+              ),
+              // Personality: editable character traits, injected into the
+              // master prompt in place of {personality}.
+              PopupMenuItem(
+                value: 'personality',
+                child: ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.psychology_outlined, size: 20),
+                  title: Text(
+                    'Personality: ${_personalityStore.activeFor(_configuredPair.id).name}',
+                  ),
                 ),
               ),
               const PopupMenuItem(
@@ -3596,7 +3937,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         break;
       }
     }
-    final showMainTranslate = lastAssistant != null &&
+    final showMainTranslate =
+        lastAssistant != null &&
         !_awaitingUserTurn &&
         (_checks.hasAnyTarget(lastAssistant.text) ||
             _translatedById.containsKey(lastAssistant.id));
@@ -3604,7 +3946,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     // reply is showing its translation, the card displays the all-English
     // version; otherwise the original sentences. This is what makes the
     // chip's flip guaranteed-visible (no mutation needed).
-    final mainCardShowingTranslated = lastAssistant != null &&
+    final mainCardShowingTranslated =
+        lastAssistant != null &&
         _showingTranslatedId == lastAssistant.id &&
         _translatedById[lastAssistant.id] != null;
     // Text source priority: translated version (flip active) → live subtitle
@@ -3613,10 +3956,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     final mainCardSentences = mainCardShowingTranslated
         ? [_translatedById[lastAssistant.id]!]
         : (_subtitleSentences.isNotEmpty
-            ? _subtitleSentences
-            : (lastAssistant != null && lastAssistant.text.trim().isNotEmpty
-                ? [lastAssistant.text]
-                : _subtitleSentences));
+              ? _subtitleSentences
+              : (lastAssistant != null && lastAssistant.text.trim().isNotEmpty
+                    ? [lastAssistant.text]
+                    : _subtitleSentences));
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -3634,6 +3977,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
                 key: ValueKey('user-${lastUser.id}'),
                 text: lastUser.text,
                 correction: lastUser.correction,
+                lookupEngine: _lookupEngine,
+                onLookup: _handleLookup,
+                onMissedTap: _handleLookupMiss,
               ),
             ),
             const SizedBox(height: 6),
@@ -3641,8 +3987,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
             // back. A message without a turnIndex was never persisted, so there
             // would be nothing to undo and the button would be a lie.
             if (canUndoMessage(
-                _messages,
-                _messages.lastIndexWhere((m) => m.id == lastUser!.id)))
+              _messages,
+              _messages.lastIndexWhere((m) => m.id == lastUser!.id),
+            ))
               Center(
                 child: TextButton.icon(
                   onPressed: () => _undoMessage(
@@ -3799,10 +4146,12 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         // Reachable only from the Chats drawer while the model is still loading
         // (the drawer is not gated on it). Be honest instead of failing silently.
         DebugLog.log('RP', 'skipped: model not ready');
-        showAppToast(context,
-            'Still loading the model — start roleplay once it’s ready.',
-            icon: Icons.hourglass_empty_rounded,
-            duration: const Duration(seconds: 4));
+        showAppToast(
+          context,
+          'Still loading the model — start roleplay once it’s ready.',
+          icon: Icons.hourglass_empty_rounded,
+          duration: const Duration(seconds: 4),
+        );
         return;
       }
       setState(() => _mode = ChatMode.roleplay);
@@ -3812,10 +4161,12 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     if (choice == ChatMode.topic) {
       if (!_brainReady) {
         DebugLog.log('TOPIC', 'skipped: model not ready');
-        showAppToast(context,
-            'Still loading the model — try a random topic once it’s ready.',
-            icon: Icons.hourglass_empty_rounded,
-            duration: const Duration(seconds: 4));
+        showAppToast(
+          context,
+          'Still loading the model — try a random topic once it’s ready.',
+          icon: Icons.hourglass_empty_rounded,
+          duration: const Duration(seconds: 4),
+        );
         return;
       }
       setState(() => _mode = ChatMode.topic);
@@ -3838,9 +4189,12 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     if (!mounted) return;
     if (pool.isEmpty) {
       DebugLog.log('TOPIC', 'no topics available');
-      showAppToast(context, 'No topics available.',
-          icon: Icons.error_outline_rounded,
-          duration: const Duration(seconds: 4));
+      showAppToast(
+        context,
+        'No topics available.',
+        icon: Icons.error_outline_rounded,
+        duration: const Duration(seconds: 4),
+      );
       return;
     }
     final topic = pickRandomTopic(pool);
@@ -3860,23 +4214,34 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     });
     // Tagged as an app opener so a later reload replays it into the model's
     // context instead of dropping it as a dangling reply.
-    unawaited(_sessionStore.append(StoredTurn(
-      role: 'assistant',
-      text: text,
-      id: msg.id,
-      mode: kAppOpenerTurn,
-    )));
-    try {
-      await _speech.speakStreamed(text, onFirstAudio: () {
-        if (!mounted) return;
-        setState(() {
-          _subtitleSentences = SentenceSplitter.split(text);
-          _speakMode = SpeakMode.playing;
-          _statusText = 'Playing...';
-        });
-      });
-    } catch (e) {
-      DebugLog.log('TTS-ERR', 'topic opener: $e');
+    unawaited(
+      _sessionStore.append(
+        StoredTurn(
+          role: 'assistant',
+          text: text,
+          id: msg.id,
+          mode: kAppOpenerTurn,
+        ),
+      ),
+    );
+    // Muted: the opener is already a bubble + subtitle; skip synthesis so it
+    // appears immediately instead of waiting for TTS that will not be heard.
+    if (!_ttsMuted) {
+      try {
+        await _speech.speakStreamed(
+          text,
+          onFirstAudio: () {
+            if (!mounted) return;
+            setState(() {
+              _subtitleSentences = SentenceSplitter.split(text);
+              _speakMode = SpeakMode.playing;
+              _statusText = 'Playing...';
+            });
+          },
+        );
+      } catch (e) {
+        DebugLog.log('TTS-ERR', 'topic opener: $e');
+      }
     }
     if (mounted) {
       setState(() {
@@ -3894,9 +4259,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460),
-          child: ModeChooser(
-            onChoose: (m) => setState(() => _startNewChat(m)),
-          ),
+          child: ModeChooser(onChoose: (m) => setState(() => _startNewChat(m))),
         ),
       ),
     );
@@ -3912,9 +4275,12 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       DebugLog.log('RP', 'start failed: $e');
       if (mounted) {
         setState(() => _mode = ChatMode.free);
-        showAppToast(context, 'No roleplay scenarios available.',
-            icon: Icons.error_outline_rounded,
-            duration: const Duration(seconds: 4));
+        showAppToast(
+          context,
+          'No roleplay scenarios available.',
+          icon: Icons.error_outline_rounded,
+          duration: const Duration(seconds: 4),
+        );
       }
       return;
     }
@@ -3928,27 +4294,33 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       // intro they sit under. This was `const ["Yes, let's start!"]`, so a
       // Russian learner was offered an English line to agree to an English
       // lesson while the rest of the prompt insisted they only speak Russian.
-      _cannedReplies = (_content?.approveReplies() ??
-          const ["Yes, let's start!"]);
+      _cannedReplies =
+          (_content?.approveReplies() ?? const ["Yes, let's start!"]);
       _speakMode = SpeakMode.playing;
       _statusText = 'Playing...';
     });
-    unawaited(_sessionStore.append(StoredTurn(
-      role: 'assistant',
-      text: intro,
-      id: introMsg.id,
-    )));
-    try {
-      await _speech.speakStreamed(intro, onFirstAudio: () {
-        if (!mounted) return;
-        setState(() {
-          _subtitleSentences = SentenceSplitter.split(intro);
-          _speakMode = SpeakMode.playing;
-          _statusText = 'Playing...';
-        });
-      });
-    } catch (e) {
-      DebugLog.log('TTS-ERR', 'roleplay intro: $e');
+    unawaited(
+      _sessionStore.append(
+        StoredTurn(role: 'assistant', text: intro, id: introMsg.id),
+      ),
+    );
+    // Muted: skip the spoken intro — the text and accept-chips are already up.
+    if (!_ttsMuted) {
+      try {
+        await _speech.speakStreamed(
+          intro,
+          onFirstAudio: () {
+            if (!mounted) return;
+            setState(() {
+              _subtitleSentences = SentenceSplitter.split(intro);
+              _speakMode = SpeakMode.playing;
+              _statusText = 'Playing...';
+            });
+          },
+        );
+      } catch (e) {
+        DebugLog.log('TTS-ERR', 'roleplay intro: $e');
+      }
     }
     if (mounted) {
       setState(() {
@@ -3977,15 +4349,20 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       _roleplay.cancel();
       if (mounted) {
         setState(() => _mode = ChatMode.free);
-        showAppToast(context, 'Roleplay could not start.',
-            icon: Icons.error_outline_rounded,
-            duration: const Duration(seconds: 4));
+        showAppToast(
+          context,
+          'Roleplay could not start.',
+          icon: Icons.error_outline_rounded,
+          duration: const Duration(seconds: 4),
+        );
         _resetToIdle();
       }
       return;
     }
-    DebugLog.log('RP',
-        'initiator=«${choice.initiator}» usedSuggested=${choice.usedSuggested}');
+    DebugLog.log(
+      'RP',
+      'initiator=«${choice.initiator}» usedSuggested=${choice.usedSuggested}',
+    );
     // The MODEL gets the generated initiator, as always. The user gets to see
     // what they actually said — approving it ("yes") or proposing their own
     // setting — because showing them a long instruction they never typed read as
@@ -4123,7 +4500,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     // (a degenerate verdict renders plain and saves nothing — same rule as
     // the card's own degrade path).
     final segs = diffWords(msg.text, result.correctedMessage);
-    final useful = segs.any((s) => s.op == DiffOp.del) &&
+    final useful =
+        segs.any((s) => s.op == DiffOp.del) &&
         segs.any((s) => s.op == DiffOp.ins);
     if (result.hasMistakes && useful) {
       try {
@@ -4147,12 +4525,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     }
   }
 
-
-
   /// A short, log-safe rendering of a message body.
-  static String _truncateForLog(String s) => s.length <= 60
-      ? s
-      : '${s.substring(0, 60)}…';
+  static String _truncateForLog(String s) =>
+      s.length <= 60 ? s : '${s.substring(0, 60)}…';
 
   /// Takes back the user's message at [index] and everything that came after it.
   ///
@@ -4185,8 +4560,11 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     final target = _messages[index];
     if (!canUndoMessage(_messages, index)) return;
 
-    DebugLog.log('UNDO', 'removing «${_truncateForLog(target.text)}» and '
-        '${_messages.length - index - 1} message(s) after it');
+    DebugLog.log(
+      'UNDO',
+      'removing «${_truncateForLog(target.text)}» and '
+          '${_messages.length - index - 1} message(s) after it',
+    );
 
     // 1. Stop everything that could still be running. Same order as the seam a
     //    new message uses, so there is one way to interrupt a turn.
@@ -4234,8 +4612,10 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       _sessionStore.cutFrom(cut);
     }
     _brain.restoreContext(_sessionStore.contextMessages);
-    DebugLog.log('UNDO',
-        'model context now ${_brain.contextUsage.messageCount} message(s)');
+    DebugLog.log(
+      'UNDO',
+      'model context now ${_brain.contextUsage.messageCount} message(s)',
+    );
 
     // 4. Persist last. A failure here is loud but cannot affect the live
     //    conversation, which is the correct way round for a write.
@@ -4243,17 +4623,23 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
       try {
         await _sessionStore.save();
       } catch (e) {
-        DebugLog.log('UNDO', 'the transcript could NOT be written ($e). The '
-            'model context is already correct, but this message will come back '
-            'after a restart.');
+        DebugLog.log(
+          'UNDO',
+          'the transcript could NOT be written ($e). The '
+              'model context is already correct, but this message will come back '
+              'after a restart.',
+        );
       }
     }
 
     if (mounted) {
       setState(() {});
     }
-    DebugLog.log('UNDO', 'now showing ${_messages.length} message(s), '
-        'transcript has ${_sessionStore.turns.length} turn(s)');
+    DebugLog.log(
+      'UNDO',
+      'now showing ${_messages.length} message(s), '
+          'transcript has ${_sessionStore.turns.length} turn(s)',
+    );
   }
 
   /// Row that sits above the speak button with the replay/stop circle and
@@ -4334,10 +4720,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (_textInputOpen) ...[
-          _buildTextInput(cs),
-          const SizedBox(height: 6),
-        ],
+        if (_textInputOpen) ...[_buildTextInput(cs), const SizedBox(height: 6)],
         Center(
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -4354,7 +4737,9 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
                       }
                     : null,
                 tooltip: textEnabled
-                    ? (_textInputOpen ? 'Close text input' : 'Type instead of speaking')
+                    ? (_textInputOpen
+                          ? 'Close text input'
+                          : 'Type instead of speaking')
                     : 'Text input is disabled while the AI is busy',
                 iconSize: 22,
                 icon: Icon(
@@ -4367,11 +4752,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
                 ),
               ),
               const SizedBox(width: 10),
-              SpeakButton(
-                mode: _speakMode,
-                onTap: _handleTap,
-                size: 104,
-              ),
+              SpeakButton(mode: _speakMode, onTap: _handleTap, size: 104),
               const SizedBox(width: 10),
               // Starting a fresh chat is one tap from the main page. Always
               // enabled: it now opens the start menu, so there is no "nothing
@@ -4460,9 +4841,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
             'No online provider is configured. Add a provider, or use the '
             'local model to keep going offline.',
             textAlign: TextAlign.center,
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
+            style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: cs.onSurfaceVariant),
           ),
           const SizedBox(height: 24),
@@ -4509,9 +4888,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
             'nothing to run. Choose or download one, or set up an online '
             'provider instead.',
             textAlign: TextAlign.center,
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
+            style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: cs.onSurfaceVariant),
           ),
           const SizedBox(height: 24),
@@ -4653,10 +5030,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin, Widg
 /// so the next round starts back at this button; the chip is only ever shown
 /// for the LLM-A message it was requested for.
 class _HintChip extends StatelessWidget {
-  const _HintChip({
-    required this.isLoading,
-    required this.onTap,
-  });
+  const _HintChip({required this.isLoading, required this.onTap});
 
   final bool isLoading;
   final VoidCallback onTap;
@@ -4679,17 +5053,10 @@ class _HintChip extends StatelessWidget {
               SizedBox(
                 width: 14,
                 height: 14,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: color,
-                ),
+                child: CircularProgressIndicator(strokeWidth: 2, color: color),
               )
             else
-              Icon(
-                Icons.lightbulb_outline_rounded,
-                size: 15,
-                color: color,
-              ),
+              Icon(Icons.lightbulb_outline_rounded, size: 15, color: color),
             const SizedBox(width: 6),
             Text(
               isLoading ? 'Thinking…' : 'Hint',
@@ -4731,8 +5098,7 @@ class _MainTranslateChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color =
-        isActive ? const Color(0xFF10B981) : const Color(0xFF4F46E5);
+    final color = isActive ? const Color(0xFF10B981) : const Color(0xFF4F46E5);
     return GestureDetector(
       onTap: isLoading ? null : onTap,
       child: Container(
@@ -4748,10 +5114,7 @@ class _MainTranslateChip extends StatelessWidget {
               SizedBox(
                 width: 14,
                 height: 14,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: color,
-                ),
+                child: CircularProgressIndicator(strokeWidth: 2, color: color),
               )
             else
               Icon(

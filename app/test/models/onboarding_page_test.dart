@@ -18,20 +18,25 @@ import 'package:kotoba/src/core/models/stt_model_catalog.dart';
 import 'package:kotoba/src/core/models/tts_model_catalog.dart';
 import 'package:kotoba/src/core/storage/app_paths.dart';
 import 'package:kotoba/src/features/onboarding/onboarding_page.dart';
+import 'package:path/path.dart' as p;
 
 void main() {
   late Directory tmp;
   late AppPaths paths;
+  late Map<String, int> virtualArtifacts;
   late String chosen;
   late bool completed;
   late bool localFilesUsed;
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('kotoba_onb');
+    virtualArtifacts = {};
     paths = AppPaths(
       dataRoot: '${tmp.path}/data',
       modelsRoot: '${tmp.path}/models',
       cacheRoot: '${tmp.path}/cache',
+      artifactPresenceCheck: (path, bytes) =>
+          virtualArtifacts[p.normalize(path)] == bytes,
     );
     // The catalogue must search the same directory the test provisions into.
     // Without this it falls back to the developer's conventional folder, which
@@ -50,33 +55,41 @@ void main() {
   });
 
   Widget host({String selected = 'gemma-4-e4b'}) => MaterialApp(
-        home: OnboardingPage(
-          paths: paths,
-          selectedModelId: selected,
-          onComplete: (id, _) {
-            chosen = id;
-            completed = true;
-          },
-          onUseLocalFiles: () => localFilesUsed = true,
-        ),
-      );
+    home: OnboardingPage(
+      paths: paths,
+      selectedModelId: selected,
+      onComplete: (id, _) {
+        chosen = id;
+        completed = true;
+      },
+      onUseLocalFiles: () => localFilesUsed = true,
+    ),
+  );
 
   void provisionSupportModels() {
     for (final a in TtsModelCatalog.all) {
-      _write(TtsModelCatalog.localPath(paths, a), a.sizeBytes);
+      _provision(
+        virtualArtifacts,
+        TtsModelCatalog.localPath(paths, a),
+        a.sizeBytes,
+      );
     }
     for (final a in SttModelCatalog.all) {
-      _write(SttModelCatalog.localPath(paths, a), a.sizeBytes);
+      _provision(
+        virtualArtifacts,
+        SttModelCatalog.localPath(paths, a),
+        a.sizeBytes,
+      );
     }
   }
 
   void provision() {
     provisionSupportModels();
-    final gguf =
-        File('${paths.llmDir}/gguf/${LocalModelCatalog.gemmaE4B.fileName}')
-          ..createSync(recursive: true);
-    gguf.openSync(mode: FileMode.write).truncateSync(
-        LocalModelCatalog.gemmaE4B.sizeBytes);
+    _provision(
+      virtualArtifacts,
+      p.join(paths.llmDir, 'gguf', LocalModelCatalog.gemmaE4B.fileName),
+      LocalModelCatalog.gemmaE4B.sizeBytes,
+    );
   }
 
   group('screen 1: which model', () {
@@ -97,10 +110,11 @@ void main() {
 
     testWidgets('the recommendation is preselected', (tester) async {
       await tester.pumpWidget(host(selected: 'gemma-4-e4b'));
-      final row = tester.widget<Card>(find
-          .ancestor(
-              of: find.text('Gemma 4 E4B'), matching: find.byType(Card))
-          .first);
+      final row = tester.widget<Card>(
+        find
+            .ancestor(of: find.text('Gemma 4 E4B'), matching: find.byType(Card))
+            .first,
+      );
       expect(row.color, isNotNull);
       // Tapping a different one moves the selection.
       await tester.tap(find.text('LFM2.5 1.2B'));
@@ -110,8 +124,9 @@ void main() {
       expect(find.textContaining('1.07 GB'), findsWidgets);
     });
 
-    testWidgets('online choice goes to voice and dictation downloads',
-        (tester) async {
+    testWidgets('online choice goes to voice and dictation downloads', (
+      tester,
+    ) async {
       await tester.pumpWidget(host());
       await tester.tap(find.text('Use an online model instead'));
       await tester.pumpAndSettle();
@@ -127,19 +142,28 @@ void main() {
       expect(find.text('Voice'), findsOneWidget);
       expect(find.text('Dictation'), findsOneWidget);
       expect(find.text('Download'), findsOneWidget);
-      expect(completed, isFalse,
-          reason: 'online onboarding must not skip the resource stage');
+      expect(
+        completed,
+        isFalse,
+        reason: 'online onboarding must not skip the resource stage',
+      );
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(host());
-      await tester.tap(find.text('Developer: use files already on this machine'));
+      await tester.tap(
+        find.text('Developer: use files already on this machine'),
+      );
       await tester.pumpAndSettle();
-      expect(localFilesUsed, isTrue,
-          reason: 'a developer must be able to skip 5 GB of downloading');
+      expect(
+        localFilesUsed,
+        isTrue,
+        reason: 'a developer must be able to skip 5 GB of downloading',
+      );
     });
 
-    testWidgets('online setup completes without requiring a local chat model',
-        (tester) async {
+    testWidgets('online setup completes without requiring a local chat model', (
+      tester,
+    ) async {
       if (Platform.isWindows) {
         markTestSkipped('Windows does not support sparse test files');
         return;
@@ -154,8 +178,10 @@ void main() {
 
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      expect(find.text('Online AI is selected. Voice and dictation are ready.'),
-          findsOneWidget);
+      expect(
+        find.text('Online AI is selected. Voice and dictation are ready.'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
       expect(completed, isTrue);
@@ -178,8 +204,9 @@ void main() {
       expect(find.text('Download'), findsOneWidget);
     });
 
-    testWidgets('names every family, because it fetches all three',
-        (tester) async {
+    testWidgets('names every family, because it fetches all three', (
+      tester,
+    ) async {
       await tester.pumpWidget(host());
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
@@ -199,8 +226,9 @@ void main() {
       expect(find.byType(RadioListTile), findsNothing);
     });
 
-    testWidgets('a fully-provisioned machine has nothing to download',
-        (tester) async {
+    testWidgets('a fully-provisioned machine has nothing to download', (
+      tester,
+    ) async {
       if (Platform.isWindows) {
         markTestSkipped('Windows does not support sparse test files');
         return;
@@ -219,10 +247,10 @@ void main() {
       // absence of the string "to download" would fail here -- "Nothing to
       // download" contains it -- so match the shape instead.
       expect(
-        find.byWidgetPredicate((w) =>
-            w is Text &&
-            w.data != null &&
-            w.data!.contains('GB to download')),
+        find.byWidgetPredicate(
+          (w) =>
+              w is Text && w.data != null && w.data!.contains('GB to download'),
+        ),
         findsNothing,
       );
 
@@ -257,11 +285,16 @@ void main() {
         // The downloader writes to `localName`, not `path`. `path` is the URL
         // and must never be written to disk under that name.
         final onDisk = a.localName ?? a.path;
-        final f = File('${dl.destinationDir.path}/$onDisk')
-          ..createSync(recursive: true);
-        f.openSync(mode: FileMode.write).truncateSync(a.sizeBytes);
-        expect(ResourceItem.present(paths, a, ModelFamily.stt), isTrue,
-            reason: 'a downloaded $onDisk must satisfy its own check');
+        _provision(
+          virtualArtifacts,
+          p.join(dl.destinationDir.path, onDisk),
+          a.sizeBytes,
+        );
+        expect(
+          ResourceItem.present(paths, a, ModelFamily.stt),
+          isTrue,
+          reason: 'a downloaded $onDisk must satisfy its own check',
+        );
       }
       // The URL keeps the repository spelling...
       expect(
@@ -284,24 +317,32 @@ void main() {
         artifacts: TtsModelCatalog.all,
         bytes: TtsModelCatalog.totalBytes,
       );
-      expect(tts.localArtifacts(paths).map((a) => a.path).toList(),
-          TtsModelCatalog.all.map((a) => a.path).toList());
+      expect(
+        tts.localArtifacts(paths).map((a) => a.path).toList(),
+        TtsModelCatalog.all.map((a) => a.path).toList(),
+      );
     });
   });
 
   testWidgets('a model already on the machine is marked', (tester) async {
-    if (Platform.isWindows) {
-      markTestSkipped('Windows does not support sparse test files');
-      return;
-    }
     provision();
+    // LocalModelCatalog.locate deliberately uses a real non-empty file; one
+    // byte is enough for this UI hint. The manifest uses the virtual expected
+    // size fixture above, so the test never allocates the 5.23 GB model.
+    File(p.join(paths.llmDir, 'gguf', LocalModelCatalog.gemmaE4B.fileName))
+      ..createSync(recursive: true)
+      ..writeAsBytesSync([1]);
     await tester.pumpWidget(host());
-    expect(find.byIcon(Icons.offline_pin_outlined), findsWidgets,
-        reason: 'the user should see which choice needs no download');
+    expect(
+      find.byIcon(Icons.offline_pin_outlined),
+      findsWidgets,
+      reason: 'the user should see which choice needs no download',
+    );
   });
 }
 
-void _write(String path, int bytes) {
-  final f = File(path)..createSync(recursive: true);
-  f.openSync(mode: FileMode.write).truncateSync(bytes);
+void _provision(Map<String, int> virtualArtifacts, String path, int bytes) {
+  // Manifests only need the path/expected-size fact. Never write model-sized
+  // fixture files to the system temp directory.
+  virtualArtifacts[p.normalize(path)] = bytes;
 }

@@ -1,9 +1,7 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 
 import '../lookup/lookup_engine.dart';
+import 'lookable_text.dart';
 
 /// Main-page reply bubble: shows the finished reply as wrapped, readable text
 /// (all sentences joined) inside a white rounded card.
@@ -18,10 +16,10 @@ import '../lookup/lookup_engine.dart';
 ///   in Phase 10 — the user wants the full reply readable, not one sentence
 ///   at a time). A translated reply arrives as a single-element list and
 ///   renders the same way.
-/// - **Interaction (Phase 11a):** when [lookupEngine] is provided the bubble
-///   becomes interactive — the text is selectable (SelectionArea) and a plain
-///   tap maps pixel → character via a bit-identical TextPainter, resolves the
-///   word under the cursor, and reports it up as `(result, anchorGlobalRect)`.
+/// - **Interaction (Phase 11a):** when [lookupEngine] is provided the text
+///   becomes tap-aware. The pixel→character→word mapping lives in
+///   [LookableText], shared with the user bubble and the full message list, so
+///   every tappable text in the app resolves identically.
 class ReplySubtitles extends StatefulWidget {
   const ReplySubtitles({
     super.key,
@@ -47,7 +45,7 @@ class ReplySubtitles extends StatefulWidget {
   /// Minimum card height; the card grows when the text wraps beyond it.
   final double minHeight;
 
-  /// When set, the bubble becomes tap-aware (word lookup).
+  /// When set, the text becomes tap-aware (word lookup).
   final LookupEngine? lookupEngine;
 
   /// Fired on a clean tap that resolved a word: the resolved [LookupResult],
@@ -55,8 +53,13 @@ class ReplySubtitles extends StatefulWidget {
   /// tap's GLOBAL position (lets the host ignore taps that land on UI it drew
   /// over the card, e.g. the open popup itself), and the full bubble text
   /// (for SRS context sentence extraction).
-  final void Function(LookupResult result, Rect anchorGlobal, Offset tapGlobal, String bubbleText)?
-      onLookup;
+  final void Function(
+    LookupResult result,
+    Rect anchorGlobal,
+    Offset tapGlobal,
+    String bubbleText,
+  )?
+  onLookup;
 
   /// Fired on a clean tap that resolved nothing (dismiss any open popup).
   final VoidCallback? onMissedTap;
@@ -66,10 +69,6 @@ class ReplySubtitles extends StatefulWidget {
 }
 
 class _ReplySubtitlesState extends State<ReplySubtitles> {
-  /// Keys the inner Text so its render box can be located for the
-  /// pixel→character mapping. Held in state so it is stable across rebuilds.
-  final GlobalKey _textKey = GlobalKey();
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -79,12 +78,13 @@ class _ReplySubtitlesState extends State<ReplySubtitles> {
       return SizedBox(height: widget.minHeight);
     }
 
-    final card = ConstrainedBox(
+    return ConstrainedBox(
       constraints: BoxConstraints(minHeight: widget.minHeight),
       child: Center(
         child: ConstrainedBox(
-          constraints:
-              BoxConstraints(maxWidth: widget.maxWidth ?? double.infinity),
+          constraints: BoxConstraints(
+            maxWidth: widget.maxWidth ?? double.infinity,
+          ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
             child: Container(
@@ -110,14 +110,15 @@ class _ReplySubtitlesState extends State<ReplySubtitles> {
                   ),
                 ],
               ),
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
               child: Center(
-                child: Text(
-                  text,
-                  key: _textKey,
+                child: LookableText(
+                  text: text,
                   textAlign: TextAlign.center,
                   style: _textStyle(cs),
+                  lookupEngine: widget.lookupEngine,
+                  onLookup: widget.onLookup,
+                  onMissedTap: widget.onMissedTap,
                 ),
               ),
             ),
@@ -125,100 +126,12 @@ class _ReplySubtitlesState extends State<ReplySubtitles> {
         ),
       ),
     );
-
-    if (widget.lookupEngine == null) return card;
-
-    // Gesture split: SelectionArea (outer) claims drags so text stays
-    // selectable; the inner GestureDetector claims clean taps (lookup).
-    return SelectionArea(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapUp: (d) => _handleTap(context, text, d.globalPosition),
-        child: card,
-      ),
-    );
   }
 
   TextStyle _textStyle(ColorScheme cs) => TextStyle(
-        fontSize: widget.fontSize,
-        height: 1.45,
-        fontWeight: FontWeight.w500,
-        color: cs.onSurface,
-      );
-
-  /// Maps a tap's global pixel position to the character under it, resolves
-  /// the word there, and reports the result + the word's global bounding box.
-  ///
-  /// Uses the REAL rendered [RenderParagraph] (not a mirrored TextPainter) for
-  /// both hit-testing and geometry — the pixel mapping can never drift from
-  /// what is actually displayed, including at line-wrapping boundaries.
-  void _handleTap(BuildContext context, String text, Offset globalPosition) {
-    final engine = widget.lookupEngine;
-    if (engine == null) return;
-    // SelectionArea wraps the paragraph in a RenderMouseRegion, so walk down
-    // from the keyed render object to the actual RenderParagraph.
-    final para = _firstParagraph(_textKey.currentContext?.findRenderObject());
-    if (para == null || !para.attached) return;
-    final local = para.globalToLocal(globalPosition);
-
-    // getPositionForOffset snaps to the nearest CARET boundary, which at a
-    // glyph edge can round to the NEXT character (a tap on ー in 東京タワー
-    // would land on へ). Prefer the glyph that GEOMETRICALLY contains the
-    // point — the caret index and its predecessor are the only candidates.
-    var idx = para.getPositionForOffset(local).offset.clamp(0, text.length);
-    for (final candidate in [idx - 1, idx]) {
-      if (candidate < 0 || candidate >= text.length) continue;
-      final box = para.getBoxesForSelection(
-          TextSelection(baseOffset: candidate, extentOffset: candidate + 1));
-      if (box.isNotEmpty &&
-          local.dx >= box.first.left &&
-          local.dx <= box.first.right) {
-        idx = candidate;
-        break;
-      }
-    }
-    if (idx >= text.length) {
-      // Point resolved past the last character — nothing to look up.
-      widget.onMissedTap?.call();
-      return;
-    }
-    // idx 0 (first character) proceeds to resolve(), which handles word-start.
-
-    final result = engine.resolve(text, idx);
-    if (result == null) {
-      widget.onMissedTap?.call();
-      return;
-    }
-
-    // Bounding box of the resolved word, converted to global coordinates.
-    final boxes = para.getBoxesForSelection(
-      TextSelection(baseOffset: result.start, extentOffset: result.end),
-    );
-    if (boxes.isEmpty) {
-      widget.onMissedTap?.call();
-      return;
-    }
-    var left = boxes.first.left, top = boxes.first.top;
-    var right = boxes.first.right, bottom = boxes.first.bottom;
-    for (final b in boxes.skip(1)) {
-      left = math.min(left, b.left);
-      top = math.min(top, b.top);
-      right = math.max(right, b.right);
-      bottom = math.max(bottom, b.bottom);
-    }
-    final anchor = Rect.fromLTRB(left, top, right, bottom)
-        .shift(para.localToGlobal(Offset.zero));
-    widget.onLookup?.call(result, anchor, globalPosition, text);
-  }
-
-  /// Depth-first search for the first [RenderParagraph] under [root] (the
-  /// SelectionArea may insert RenderMouseRegion wrappers above the paragraph).
-  static RenderParagraph? _firstParagraph(RenderObject? root) {
-    if (root is RenderParagraph) return root;
-    RenderParagraph? found;
-    root?.visitChildren((child) {
-      found ??= _firstParagraph(child);
-    });
-    return found;
-  }
+    fontSize: widget.fontSize,
+    height: 1.45,
+    fontWeight: FontWeight.w500,
+    color: cs.onSurface,
+  );
 }

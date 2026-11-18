@@ -27,8 +27,7 @@ class SttModelCatalog {
     sizeBytes: 190085487,
     // Verified two ways: the repo's `lfs.oid`, and a real download of that file
     // at that commit.
-    sha256:
-        'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb',
+    sha256: 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb',
     licence: 'MIT',
   );
 
@@ -40,8 +39,7 @@ class SttModelCatalog {
     path: 'ggml-silero-v6.2.0.bin',
     sizeBytes: 885098,
     // Byte-identical to the copy already on this machine.
-    sha256:
-        '2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987',
+    sha256: '2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987',
     licence: 'MIT',
   );
 
@@ -66,11 +64,10 @@ class SttModelCatalog {
   }
 
   static List<String> missing(AppPaths paths) => [
-        for (final a in all)
-          if (!File(localPath(paths, a)).existsSync() ||
-              File(localPath(paths, a)).lengthSync() != a.sizeBytes)
-            a.path,
-      ];
+    for (final a in all)
+      if (!paths.artifactExistsWithSize(localPath(paths, a), a.sizeBytes))
+        a.path,
+  ];
 
   static bool isComplete(AppPaths paths) => missing(paths).isEmpty;
 }

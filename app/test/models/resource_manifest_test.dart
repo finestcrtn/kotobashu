@@ -18,17 +18,22 @@ import 'package:kotoba/src/core/models/resource_manifest.dart';
 import 'package:kotoba/src/core/models/stt_model_catalog.dart';
 import 'package:kotoba/src/core/models/tts_model_catalog.dart';
 import 'package:kotoba/src/core/storage/app_paths.dart';
+import 'package:path/path.dart' as p;
 
 void main() {
   late Directory tmp;
   late AppPaths paths;
+  late Map<String, int> virtualArtifacts;
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('kotoba_res');
+    virtualArtifacts = {};
     paths = AppPaths(
       dataRoot: '${tmp.path}/data',
       modelsRoot: '${tmp.path}/models',
       cacheRoot: '${tmp.path}/cache',
+      artifactPresenceCheck: (path, bytes) =>
+          virtualArtifacts[p.normalize(path)] == bytes,
     );
   });
 
@@ -38,22 +43,16 @@ void main() {
     } catch (_) {}
   });
 
-  /// Creates a file of exactly [bytes] length WITHOUT allocating that many bytes.
-  ///
-  /// `truncate` extends a sparse file, so a 4.9 GB fixture costs nothing. The
-  /// first version wrote `List.filled(bytes.clamp(0, 1 << 16), 0)` and silently
-  /// capped every file at 64 kB -- which made two tests fail for a reason that
-  /// had nothing to do with the code under test.
-  File _write(String path, int bytes) {
-    final f = File(path)..createSync(recursive: true);
-    f.openSync(mode: FileMode.write).truncateSync(bytes);
-    return f;
+  void provision(String path, int bytes) {
+    virtualArtifacts[p.normalize(path)] = bytes;
   }
 
   group('manifest', () {
     test('covers all three families for a downloadable model', () {
       final m = ResourceManifest(
-          paths: paths, chatModel: LocalModelCatalog.gemmaE4B);
+        paths: paths,
+        chatModel: LocalModelCatalog.gemmaE4B,
+      );
       final ids = m.items().map((i) => i.id).toList();
       expect(ids, ['llm', 'tts', 'stt']);
       // Voice and dictation are required: an app that cannot speak and cannot
@@ -70,8 +69,10 @@ void main() {
       );
       expect(m.items().map((i) => i.id), ['tts', 'stt']);
       expect(m.pending.map((i) => i.id), ['tts', 'stt']);
-      expect(m.totalBytes,
-          TtsModelCatalog.totalBytes + SttModelCatalog.totalBytes);
+      expect(
+        m.totalBytes,
+        TtsModelCatalog.totalBytes + SttModelCatalog.totalBytes,
+      );
     });
 
     test('a model with no source produces an un-claimable LLM row', () {
@@ -91,8 +92,11 @@ void main() {
 
     test('totalBytes counts only required rows', () {
       final m = ResourceManifest(
-          paths: paths, chatModel: LocalModelCatalog.lfmSmall);
-      final expected = LocalModelCatalog.lfmSmall.sizeBytes +
+        paths: paths,
+        chatModel: LocalModelCatalog.lfmSmall,
+      );
+      final expected =
+          LocalModelCatalog.lfmSmall.sizeBytes +
           TtsModelCatalog.totalBytes +
           SttModelCatalog.totalBytes;
       expect(m.totalBytes, expected);
@@ -102,9 +106,10 @@ void main() {
       // The join that matters: if these disagree the file downloads, the row
       // still says "not downloaded", and nothing explains why.
       for (final m in LocalModelCatalog.all) {
-        final item = ResourceManifest(paths: paths, chatModel: m)
-            .items()
-            .firstWhere((i) => i.id == 'llm');
+        final item = ResourceManifest(
+          paths: paths,
+          chatModel: m,
+        ).items().firstWhere((i) => i.id == 'llm');
         for (final a in item.artifacts) {
           final p = ResourceItem.present(paths, a, ModelFamily.llm);
           // The catalogue's own resolver must also be able to see it.
@@ -113,38 +118,48 @@ void main() {
       }
       // TTS: the path the manifest uses must be the path TtsModelCatalog uses.
       final ttsPath = TtsModelCatalog.localPath(
-          paths, TtsModelCatalog.durationPredictor);
-      _write(ttsPath, TtsModelCatalog.durationPredictor.sizeBytes);
-      expect(TtsModelCatalog.missing(paths).length,
-          TtsModelCatalog.all.length - 1,
-          reason: 'writing through the catalogue must satisfy the catalogue');
+        paths,
+        TtsModelCatalog.durationPredictor,
+      );
+      provision(ttsPath, TtsModelCatalog.durationPredictor.sizeBytes);
+      expect(
+        TtsModelCatalog.missing(paths).length,
+        TtsModelCatalog.all.length - 1,
+        reason: 'writing through the catalogue must satisfy the catalogue',
+      );
     });
 
-    test('present means exact byte count, so a truncated file is not present',
-        () {
-      final a = TtsModelCatalog.voiceBank;
-      final p = TtsModelCatalog.localPath(paths, a);
-      // Right name, wrong length — exactly what an interrupted copy leaves.
-      _write(p, a.sizeBytes - 1);
-      expect(TtsModelCatalog.isComplete(paths), isFalse);
-      expect(TtsModelCatalog.missing(paths), contains('voice.bin'));
+    test(
+      'present means exact byte count, so a truncated file is not present',
+      () {
+        final a = TtsModelCatalog.voiceBank;
+        final p = TtsModelCatalog.localPath(paths, a);
+        // Right name, wrong length — exactly what an interrupted copy leaves.
+        provision(p, a.sizeBytes - 1);
+        expect(TtsModelCatalog.isComplete(paths), isFalse);
+        expect(TtsModelCatalog.missing(paths), contains('voice.bin'));
 
-      _write(p, a.sizeBytes);
-      // Only this file exists, so the SET is still incomplete — the point is
-      // that voice.bin itself is no longer listed.
-      expect(TtsModelCatalog.missing(paths), isNot(contains('voice.bin')));
-      for (final other in TtsModelCatalog.all.where((x) => x.path != a.path)) {
-        _write(TtsModelCatalog.localPath(paths, other), other.sizeBytes);
-      }
-      expect(TtsModelCatalog.isComplete(paths), isTrue);
-    });
+        provision(p, a.sizeBytes);
+        // Only this file exists, so the SET is still incomplete — the point is
+        // that voice.bin itself is no longer listed.
+        expect(TtsModelCatalog.missing(paths), isNot(contains('voice.bin')));
+        for (final other in TtsModelCatalog.all.where(
+          (x) => x.path != a.path,
+        )) {
+          provision(TtsModelCatalog.localPath(paths, other), other.sizeBytes);
+        }
+        expect(TtsModelCatalog.isComplete(paths), isTrue);
+      },
+    );
 
     test('pending shrinks as items are fetched', () {
       final m = ResourceManifest(
-          paths: paths, chatModel: LocalModelCatalog.lfmSmall);
+        paths: paths,
+        chatModel: LocalModelCatalog.lfmSmall,
+      );
       expect(m.pending.length, 3);
       for (final a in TtsModelCatalog.all) {
-        _write(TtsModelCatalog.localPath(paths, a), a.sizeBytes);
+        provision(TtsModelCatalog.localPath(paths, a), a.sizeBytes);
       }
       expect(m.pending.map((i) => i.id).toList(), isNot(contains('tts')));
     });
@@ -227,9 +242,14 @@ void main() {
         return;
       }
       final p = ResourcePreflight.measure(
-          needBytes: 5_000_000_000, ramRequiredBytes: 1_000);
-      expect(p.freeBytes, greaterThan(0),
-          reason: 'if this is 0 the /proc parse changed and the check is dead');
+        needBytes: 5_000_000_000,
+        ramRequiredBytes: 1_000,
+      );
+      expect(
+        p.freeBytes,
+        greaterThan(0),
+        reason: 'if this is 0 the /proc parse changed and the check is dead',
+      );
       expect(p.hasDisk, isTrue);
     });
   });

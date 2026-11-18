@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
+
 import 'message.dart';
+
 import 'package:intl/intl.dart';
+
 import '../../core/brain/output/reply_parser.dart';
 import '../../core/brain/translate_reply.dart';
+import '../lookup/lookup_engine.dart';
+import 'lookable_text.dart';
 
 class ChatHistoryView extends StatefulWidget {
   const ChatHistoryView({
@@ -17,10 +22,14 @@ class ChatHistoryView extends StatefulWidget {
     this.translateLoadingId,
     this.onTranslateToggle,
     required this.targetLang,
+    this.lookupEngine,
+    this.onLookup,
+    this.onMissedTap,
   });
 
   final List<ChatMessage> messages;
-  final Future<void> Function(String? path, String text, String messageId) onReplay;
+  final Future<void> Function(String? path, String text, String messageId)
+  onReplay;
   final VoidCallback onClose;
   final String? replayingMessageId;
   final bool replayLoading;
@@ -42,6 +51,18 @@ class ChatHistoryView extends StatefulWidget {
   /// here puts a translate chip on every bubble of the wrong language, and a
   /// default would make that a silent choice instead of a compile error.
   final String targetLang;
+
+  /// Word lookup for every bubble in the full-session list — both the user's
+  /// own messages and the assistant replies. Forwarded to each [LookableText].
+  final LookupEngine? lookupEngine;
+  final void Function(
+    LookupResult result,
+    Rect anchorGlobal,
+    Offset tapGlobal,
+    String bubbleText,
+  )?
+  onLookup;
+  final VoidCallback? onMissedTap;
 
   @override
   State<ChatHistoryView> createState() => _ChatHistoryViewState();
@@ -115,24 +136,24 @@ class _ChatHistoryViewState extends State<ChatHistoryView> {
               controller: _scrollController,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               itemCount: widget.messages.length,
-              itemBuilder: (context, i) =>
-                  _MessageBubble(
-                    message: widget.messages[i],
-                    onReplay: widget.onReplay,
-                    isReplaying:
-                        widget.replayingMessageId == widget.messages[i].id,
-                    isLoading:
-                        widget.replayingMessageId == widget.messages[i].id &&
-                        widget.replayLoading,
-                    translatedText:
-                        widget.translatedById[widget.messages[i].id],
-                    showingTranslated:
-                        widget.showingTranslatedId == widget.messages[i].id,
-                    translateLoading:
-                        widget.translateLoadingId == widget.messages[i].id,
-                    onTranslateToggle: widget.onTranslateToggle,
-                    targetLang: widget.targetLang,
-                  ),
+              itemBuilder: (context, i) => _MessageBubble(
+                message: widget.messages[i],
+                onReplay: widget.onReplay,
+                isReplaying: widget.replayingMessageId == widget.messages[i].id,
+                isLoading:
+                    widget.replayingMessageId == widget.messages[i].id &&
+                    widget.replayLoading,
+                translatedText: widget.translatedById[widget.messages[i].id],
+                showingTranslated:
+                    widget.showingTranslatedId == widget.messages[i].id,
+                translateLoading:
+                    widget.translateLoadingId == widget.messages[i].id,
+                onTranslateToggle: widget.onTranslateToggle,
+                targetLang: widget.targetLang,
+                lookupEngine: widget.lookupEngine,
+                onLookup: widget.onLookup,
+                onMissedTap: widget.onMissedTap,
+              ),
             ),
           ),
         ],
@@ -189,10 +210,14 @@ class _MessageBubble extends StatelessWidget {
     this.translateLoading = false,
     this.onTranslateToggle,
     required this.targetLang,
+    this.lookupEngine,
+    this.onLookup,
+    this.onMissedTap,
   });
 
   final ChatMessage message;
-  final Future<void> Function(String? path, String text, String messageId) onReplay;
+  final Future<void> Function(String? path, String text, String messageId)
+  onReplay;
   final bool isReplaying;
   final bool isLoading;
 
@@ -210,6 +235,17 @@ class _MessageBubble extends StatelessWidget {
 
   final String targetLang;
 
+  /// When set, this bubble's text becomes tappable for word lookup.
+  final LookupEngine? lookupEngine;
+  final void Function(
+    LookupResult result,
+    Rect anchorGlobal,
+    Offset tapGlobal,
+    String bubbleText,
+  )?
+  onLookup;
+  final VoidCallback? onMissedTap;
+
   @override
   Widget build(BuildContext context) {
     final isUser = message.isUser;
@@ -217,8 +253,9 @@ class _MessageBubble extends StatelessWidget {
     // Visual-only swap: when this bubble is showing its translation, render
     // the LLM-C all-English text instead of the original (lexical only — the
     // ChatMessage itself is never mutated, so TTS/context stay untouched).
-    final displayText =
-        (showingTranslated && translatedText != null) ? translatedText! : message.text;
+    final displayText = (showingTranslated && translatedText != null)
+        ? translatedText!
+        : message.text;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -238,7 +275,10 @@ class _MessageBubble extends StatelessWidget {
                   constraints: BoxConstraints(
                     maxWidth: MediaQuery.of(context).size.width * 0.68,
                   ),
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 14,
+                  ),
                   decoration: BoxDecoration(
                     color: isUser ? cs.primary : const Color(0xFFF3F4F6),
                     borderRadius: BorderRadius.only(
@@ -257,13 +297,16 @@ class _MessageBubble extends StatelessWidget {
                             ),
                           ],
                   ),
-                  child: Text(
-                    displayText,
+                  child: LookableText(
+                    text: displayText,
                     style: TextStyle(
                       color: isUser ? Colors.white : const Color(0xFF2D3748),
                       fontSize: 14,
                       height: 1.4,
                     ),
+                    lookupEngine: lookupEngine,
+                    onLookup: onLookup,
+                    onMissedTap: onMissedTap,
                   ),
                 ),
               ),
@@ -310,11 +353,7 @@ class _Avatar extends StatelessWidget {
             : cs.primary.withValues(alpha: 0.1),
         shape: BoxShape.circle,
       ),
-      child: Icon(
-        icon,
-        size: 16,
-        color: isUser ? cs.secondary : cs.primary,
-      ),
+      child: Icon(icon, size: 16, color: isUser ? cs.secondary : cs.primary),
     );
   }
 }
@@ -336,7 +375,8 @@ class _TeacherNotes extends StatelessWidget {
 
     final items = <Widget>[
       for (final (label, icon, lines) in sections)
-        if (lines.isNotEmpty) _NotesSection(label: label, icon: icon, lines: lines, cs: cs),
+        if (lines.isNotEmpty)
+          _NotesSection(label: label, icon: icon, lines: lines, cs: cs),
     ];
     if (items.isEmpty) return const SizedBox.shrink();
 
@@ -426,7 +466,8 @@ class _MessageMetaRow extends StatelessWidget {
   });
 
   final ChatMessage message;
-  final Future<void> Function(String? path, String text, String messageId) onReplay;
+  final Future<void> Function(String? path, String text, String messageId)
+  onReplay;
   final bool isReplaying;
   final bool isLoading;
   final String? translatedText;
@@ -443,8 +484,9 @@ class _MessageMetaRow extends StatelessWidget {
       padding: const EdgeInsets.only(top: 4, bottom: 2),
       child: Row(
         mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment:
-            isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
+        mainAxisAlignment: isUser
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
         children: [
           Text(
             DateFormat('HH:mm').format(message.timestamp),
@@ -466,7 +508,8 @@ class _MessageMetaRow extends StatelessWidget {
               const SizedBox(width: 8),
             ],
             _ReplayButton(
-              onTap: () => onReplay(message.audioPath, message.text, message.id),
+              onTap: () =>
+                  onReplay(message.audioPath, message.text, message.id),
               isReplaying: isReplaying,
               isLoading: isLoading,
             ),
@@ -561,9 +604,7 @@ class _TranslateButton extends StatelessWidget {
                   ),
                 )
               : Icon(
-                  isActive
-                      ? Icons.translate_rounded
-                      : Icons.translate_outlined,
+                  isActive ? Icons.translate_rounded : Icons.translate_outlined,
                   size: 16,
                   color: isActive
                       ? const Color(0xFF10B981)

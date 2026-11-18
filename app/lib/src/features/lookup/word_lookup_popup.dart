@@ -16,12 +16,21 @@ import 'plain_entry.dart';
 /// Max senses shown across all groups (Jitendex entries can have many).
 const _maxSenses = 6;
 
+/// The card's natural, unscaled size. Placement scales these by
+/// [kWordLookupPopupScale]; the widget keeps its own layout at this size so
+/// fonts, padding and buttons shrink together instead of being cramped.
+const kWordLookupPopupWidth = 260.0;
+const kWordLookupPopupHeight = 300.0;
+
+/// 20% smaller than the original card, uniformly — proportions are preserved.
+const kWordLookupPopupScale = 0.8;
+
 class WordLookupPopup extends StatelessWidget {
   const WordLookupPopup({
     super.key,
     required this.result,
-    this.width = 260,
-    this.height = 300,
+    this.width = kWordLookupPopupWidth,
+    this.height = kWordLookupPopupHeight,
     this.onClose,
     this.onAddToDeck,
     this.alreadyInDeck = false,
@@ -65,8 +74,7 @@ class WordLookupPopup extends StatelessWidget {
               Container(
                 width: double.infinity,
                 margin: const EdgeInsets.only(bottom: 6),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: cs.tertiaryContainer,
                   borderRadius: BorderRadius.circular(8),
@@ -74,10 +82,7 @@ class WordLookupPopup extends StatelessWidget {
                 child: Text(
                   'not in the dictionary — closest is '
                   '"${near.expression}" (${(near.score * 100).round()}%)',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: cs.onTertiaryContainer,
-                  ),
+                  style: TextStyle(fontSize: 11, color: cs.onTertiaryContainer),
                 ),
               ),
             Row(
@@ -92,7 +97,11 @@ class WordLookupPopup extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                     child: Padding(
                       padding: const EdgeInsets.all(4),
-                      child: Icon(Icons.close, size: 18, color: cs.onSurfaceVariant),
+                      child: Icon(
+                        Icons.close,
+                        size: 18,
+                        color: cs.onSurfaceVariant,
+                      ),
                     ),
                   ),
               ],
@@ -116,12 +125,23 @@ class WordLookupPopup extends StatelessWidget {
                         children: [
                           for (final t in tags.take(6))
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
                               decoration: BoxDecoration(
-                                color: cs.secondaryContainer.withValues(alpha: 0.7),
+                                color: cs.secondaryContainer.withValues(
+                                  alpha: 0.7,
+                                ),
                                 borderRadius: BorderRadius.circular(9),
                               ),
-                              child: Text(t, style: TextStyle(fontSize: 11, color: cs.onSecondaryContainer)),
+                              child: Text(
+                                t,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: cs.onSecondaryContainer,
+                                ),
+                              ),
                             ),
                         ],
                       ),
@@ -173,91 +193,109 @@ class _SensesBody extends StatelessWidget {
         ...g.misc,
       ].join(' · ');
       if (header.isNotEmpty) {
-        widgets.add(Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Text(
-            header,
-            style: TextStyle(
-              fontSize: 12,
-              fontStyle: FontStyle.italic,
-              color: scheme.primary,
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              header,
+              style: TextStyle(
+                fontSize: 12,
+                fontStyle: FontStyle.italic,
+                color: scheme.primary,
+              ),
             ),
           ),
-        ));
+        );
       }
       for (final r in g.restrictions) {
-        widgets.add(Padding(
-          padding: const EdgeInsets.only(top: 1),
-          child: Text(
-            r,
-            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Text(
+              r,
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
           ),
-        ));
+        );
       }
       for (final s in g.senses) {
         if (shown >= _maxSenses) break;
         shown++;
-        widgets.add(Padding(
-          padding: const EdgeInsets.only(top: 3),
-          child: Text(
-            '$shown. ${s.glosses.join(', ')}',
-            style: TextStyle(
-              fontSize: 15,
-              height: 1.3,
-              color: scheme.onSurface,
-            ),
-          ),
-        ));
-        if (s.note != null) {
-          widgets.add(Padding(
-            padding: const EdgeInsets.only(top: 1),
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 3),
             child: Text(
-              s.note!,
+              '$shown. ${s.glosses.join(', ')}',
               style: TextStyle(
-                fontSize: 12,
-                fontStyle: FontStyle.italic,
+                fontSize: 15,
                 height: 1.3,
-                color: scheme.onSurfaceVariant,
+                color: scheme.onSurface,
               ),
             ),
-          ));
+          ),
+        );
+        if (s.note != null) {
+          widgets.add(
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Text(
+                s.note!,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontStyle: FontStyle.italic,
+                  height: 1.3,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          );
         }
         exampleJa ??= s.exampleJa;
         exampleEn ??= s.exampleEn;
       }
       if (g.variants.length > 1) {
-        widgets.add(Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text(
-            'Also: ${g.variants.skip(1).join(', ')}',
-            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'Also: ${g.variants.skip(1).join(', ')}',
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
           ),
-        ));
+        );
       }
     }
     if (exampleJa != null) {
       final ja = exampleJa;
       final en = exampleEn;
-      widgets.add(Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Text(
-          '例 $ja',
-          style: TextStyle(
-              fontSize: 13, height: 1.35, color: scheme.onSurface),
-        ),
-      ));
-      if (en != null) {
-        widgets.add(Padding(
-          padding: const EdgeInsets.only(top: 1),
+      widgets.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
           child: Text(
-            en,
+            '例 $ja',
             style: TextStyle(
+              fontSize: 13,
+              height: 1.35,
+              color: scheme.onSurface,
+            ),
+          ),
+        ),
+      );
+      if (en != null) {
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Text(
+              en,
+              style: TextStyle(
                 fontSize: 12.5,
                 fontStyle: FontStyle.italic,
                 height: 1.3,
-                color: scheme.onSurfaceVariant),
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
           ),
-        ));
+        );
       }
     }
     return Column(
@@ -305,16 +343,21 @@ class _PlainEntryBody extends StatelessWidget {
       return _flatList(glosses, cs);
     }
     final parsed = parsePlainEntry(
-        glosses.isEmpty ? '' : glosses.first, headword: entry.expression);
+      glosses.isEmpty ? '' : glosses.first,
+      headword: entry.expression,
+    );
 
     if (parsed.isEmpty) {
       return Padding(
         padding: const EdgeInsets.only(top: 6),
-        child: Text('(no definition)',
-            style: TextStyle(
-                fontSize: 13,
-                fontStyle: FontStyle.italic,
-                color: cs.onSurfaceVariant)),
+        child: Text(
+          '(no definition)',
+          style: TextStyle(
+            fontSize: 13,
+            fontStyle: FontStyle.italic,
+            color: cs.onSurfaceVariant,
+          ),
+        ),
       );
     }
 
@@ -324,59 +367,69 @@ class _PlainEntryBody extends StatelessWidget {
     // rather than as the first sense.
     final ipa = parsed.pronunciation;
     if (ipa != null && ipa.isNotEmpty) {
-      widgets.add(Padding(
-        padding: const EdgeInsets.only(top: 2, bottom: 2),
-        child: Text(
-          '/ $ipa /',
-          style: TextStyle(
-            fontSize: 13,
-            color: cs.onSurfaceVariant,
-            letterSpacing: 0.2,
+      widgets.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 2, bottom: 2),
+          child: Text(
+            '/ $ipa /',
+            style: TextStyle(
+              fontSize: 13,
+              color: cs.onSurfaceVariant,
+              letterSpacing: 0.2,
+            ),
           ),
         ),
-      ));
+      );
     }
 
     // Part of speech as a chip, so `_n.` stops being something the reader has to
     // decode and becomes the label it was always meant to be.
     if (parsed.partOfSpeech.isNotEmpty) {
-      widgets.add(Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: Wrap(
-          spacing: 4,
-          runSpacing: 4,
-          children: [
-            for (final tag in parsed.partOfSpeech.take(6))
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: cs.secondaryContainer,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  tag,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontStyle: FontStyle.italic,
-                    color: cs.onSecondaryContainer,
+      widgets.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              for (final tag in parsed.partOfSpeech.take(6))
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cs.secondaryContainer,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    tag,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontStyle: FontStyle.italic,
+                      color: cs.onSecondaryContainer,
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
-      ));
+      );
     }
 
     // The header's own definition — for entries with no numbering at all, like
     // "adding machine", this is the entire meaning.
     final note = parsed.headerNote;
     if (note != null && note.isNotEmpty) {
-      widgets.add(Padding(
-        padding: const EdgeInsets.only(bottom: 4),
-        child: Text(note,
-            style: TextStyle(fontSize: 15, height: 1.35, color: cs.onSurface)),
-      ));
+      widgets.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Text(
+            note,
+            style: TextStyle(fontSize: 15, height: 1.35, color: cs.onSurface),
+          ),
+        ),
+      );
     }
 
     var shown = 0;
@@ -386,53 +439,67 @@ class _PlainEntryBody extends StatelessWidget {
       // A hanging indent: the number sits in its own column and the text wraps
       // aligned beneath it. Without this the second line of a long sense starts
       // under the digit, which is the single ugliest thing a numbered list can do.
-      widgets.add(Padding(
-        padding: EdgeInsets.only(top: shown == 1 ? 0 : 7, left: 4.0 + sense.depth * 12.0),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 22,
-              child: Text(
-                sense.marker,
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.45,
-                  color: cs.onSurfaceVariant,
+      widgets.add(
+        Padding(
+          padding: EdgeInsets.only(
+            top: shown == 1 ? 0 : 7,
+            left: 4.0 + sense.depth * 12.0,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 22,
+                child: Text(
+                  sense.marker,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.45,
+                    color: cs.onSurfaceVariant,
+                  ),
                 ),
               ),
-            ),
-            Expanded(
-              child: Text(
-                sense.text,
-                style: TextStyle(
-                    fontSize: 15, height: 1.35, color: cs.onSurface),
+              Expanded(
+                child: Text(
+                  sense.text,
+                  style: TextStyle(
+                    fontSize: 15,
+                    height: 1.35,
+                    color: cs.onSurface,
+                  ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ));
+      );
     }
 
     final hidden = parsed.senses.length - shown;
     if (hidden > 0) {
-      widgets.add(Padding(
-        padding: const EdgeInsets.only(top: 8, left: 4),
-        child: Text(
-          '+$hidden more ${hidden == 1 ? "sense" : "senses"}',
-          style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+      widgets.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 8, left: 4),
+          child: Text(
+            '+$hidden more ${hidden == 1 ? "sense" : "senses"}',
+            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+          ),
         ),
-      ));
+      );
     }
 
     // Text that matched no pattern is shown rather than dropped. Losing a
     // definition is worse than showing one that looks plain.
     for (final raw in parsed.unstructured) {
-      widgets.add(Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: Text(raw,
-            style: TextStyle(fontSize: 14, height: 1.35, color: cs.onSurface)),
-      ));
+      widgets.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            raw,
+            style: TextStyle(fontSize: 14, height: 1.35, color: cs.onSurface),
+          ),
+        ),
+      );
     }
 
     return Column(
@@ -456,17 +523,23 @@ class _PlainEntryBody extends StatelessWidget {
               children: [
                 SizedBox(
                   width: 22,
-                  child: Text('${i + 1}.',
-                      style: TextStyle(
-                          fontSize: 13,
-                          height: 1.45,
-                          color: cs.onSurfaceVariant)),
+                  child: Text(
+                    '${i + 1}.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.45,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
                 ),
                 Expanded(
                   child: Text(
                     glosses[i],
                     style: TextStyle(
-                        fontSize: 15, height: 1.35, color: cs.onSurface),
+                      fontSize: 15,
+                      height: 1.35,
+                      color: cs.onSurface,
+                    ),
                   ),
                 ),
               ],

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/brain/correct_reply.dart';
 import '../../core/text/diff_words.dart';
+import '../lookup/lookup_engine.dart';
+import 'lookable_text.dart';
 
 /// Git-style segments of a message's original → corrected text, for rendering.
 extension UserCorrectionSegments on UserCorrection {
@@ -32,10 +34,25 @@ class UserTurnCard extends StatefulWidget {
     super.key,
     required this.text,
     this.correction,
+    this.lookupEngine,
+    this.onLookup,
+    this.onMissedTap,
   });
 
   final String text;
   final UserCorrection? correction;
+
+  /// When set, the user's text becomes tappable for word lookup — the same
+  /// behaviour as the AI reply bubble, driven by the shared [LookableText].
+  final LookupEngine? lookupEngine;
+  final void Function(
+    LookupResult result,
+    Rect anchorGlobal,
+    Offset tapGlobal,
+    String bubbleText,
+  )?
+  onLookup;
+  final VoidCallback? onMissedTap;
 
   @override
   State<UserTurnCard> createState() => _UserTurnCardState();
@@ -45,6 +62,10 @@ enum _UserState { plain, corrected, good }
 
 class _UserTurnCardState extends State<UserTurnCard>
     with TickerProviderStateMixin {
+  /// Keys the diff [RichText] in the corrected state so a tap can be mapped to
+  /// the character under it (same mechanism as [LookableText]).
+  final GlobalKey _diffKey = GlobalKey();
+
   late final AnimationController _anim;
   late final _UserState _state;
   List<DiffSeg> _segs = const [];
@@ -72,7 +93,8 @@ class _UserTurnCardState extends State<UserTurnCard>
     if (!c.hasMistakes) return (_UserState.good, const []);
     final segs = c.segments(widget.text);
     final useful =
-        segs.any((s) => s.op == DiffOp.del) && segs.any((s) => s.op == DiffOp.ins);
+        segs.any((s) => s.op == DiffOp.del) &&
+        segs.any((s) => s.op == DiffOp.ins);
     if (!useful) return (_UserState.plain, const []);
     return (_UserState.corrected, segs);
   }
@@ -99,54 +121,73 @@ class _UserTurnCardState extends State<UserTurnCard>
   /// explanation bubble (appears once the animation mostly played out).
   Widget _buildCorrected(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final explanations = _clean(widget.correction?.explanations ?? const <String>[]);
+    final explanations = _clean(
+      widget.correction?.explanations ?? const <String>[],
+    );
+    // The diff is built from segments of the SAME text, so concatenating them
+    // reproduces exactly what RichText renders — the string the shared tap
+    // resolver needs for its pixel → character mapping.
+    final displayedText = _segs.map((s) => s.text).join();
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         _buildBubbleContent(
-          AnimatedBuilder(
-            animation: _anim,
-            builder: (context, _) {
-              final t = Curves.easeOutCubic.transform(_anim.value);
-              final mistakenFade = (1 - (t / 0.35).clamp(0.0, 1.0));
-              final fixFade = ((t - 0.22) / 0.55).clamp(0.0, 1.0);
-              return RichText(
-                textAlign: TextAlign.center,
-                text: TextSpan(
-                  style: _baseStyle(context),
-                  children: [
-                    for (final s in _segs)
-                      if (s.op == DiffOp.same)
-                        TextSpan(text: s.text)
-                      else if (s.op == DiffOp.del)
-                        TextSpan(
-                          text: s.text,
-                          style: TextStyle(
-                            color: Color.lerp(
-                              Colors.white,
-                              kMistakeColor,
-                              mistakenFade,
+          SelectionArea(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: widget.lookupEngine == null
+                  ? null
+                  : (d) => _handleDiffTap(d.globalPosition, displayedText),
+              child: AnimatedBuilder(
+                animation: _anim,
+                builder: (context, _) {
+                  final t = Curves.easeOutCubic.transform(_anim.value);
+                  final mistakenFade = (1 - (t / 0.35).clamp(0.0, 1.0));
+                  final fixFade = ((t - 0.22) / 0.55).clamp(0.0, 1.0);
+                  return RichText(
+                    key: _diffKey,
+                    textAlign: TextAlign.center,
+                    text: TextSpan(
+                      style: _baseStyle(context),
+                      children: [
+                        for (final s in _segs)
+                          if (s.op == DiffOp.same)
+                            TextSpan(text: s.text)
+                          else if (s.op == DiffOp.del)
+                            TextSpan(
+                              text: s.text,
+                              style: TextStyle(
+                                color: Color.lerp(
+                                  Colors.white,
+                                  kMistakeColor,
+                                  mistakenFade,
+                                ),
+                                decoration: TextDecoration.lineThrough,
+                                decorationColor: kMistakeColor,
+                                decorationThickness: 2.5,
+                              ),
+                            )
+                          else
+                            TextSpan(
+                              text: s.text,
+                              style: TextStyle(
+                                color: Color.lerp(
+                                  Colors.white,
+                                  kFixColor,
+                                  fixFade,
+                                ),
+                                fontWeight: FontWeight.w800,
+                                backgroundColor: Colors.greenAccent.withValues(
+                                  alpha: 0.22 * fixFade,
+                                ),
+                              ),
                             ),
-                            decoration: TextDecoration.lineThrough,
-                            decorationColor: kMistakeColor,
-                            decorationThickness: 2.5,
-                          ),
-                        )
-                      else
-                        TextSpan(
-                          text: s.text,
-                          style: TextStyle(
-                            color: Color.lerp(Colors.white, kFixColor, fixFade),
-                            fontWeight: FontWeight.w800,
-                            backgroundColor: Colors.greenAccent.withValues(
-                              alpha: 0.22 * fixFade,
-                            ),
-                          ),
-                        ),
-                  ],
-                ),
-              );
-            },
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
           ),
           cs,
         ),
@@ -156,10 +197,26 @@ class _UserTurnCardState extends State<UserTurnCard>
     );
   }
 
+  void _handleDiffTap(Offset globalPosition, String displayedText) {
+    final engine = widget.lookupEngine;
+    final onLookup = widget.onLookup;
+    if (engine == null || onLookup == null) return;
+    WordLookupTap.resolve(
+      root: _diffKey.currentContext?.findRenderObject(),
+      text: displayedText,
+      globalPosition: globalPosition,
+      engine: engine,
+      onLookup: onLookup,
+      onMissedTap: widget.onMissedTap ?? () {},
+    );
+  }
+
   /// Drops blank/whitespace-only entries so the bubble never shows an empty
   /// bullet, and trims each one.
-  static List<String> _clean(List<String> raw) =>
-      [for (final e in raw) if (e.trim().isNotEmpty) e.trim()];
+  static List<String> _clean(List<String> raw) => [
+    for (final e in raw)
+      if (e.trim().isNotEmpty) e.trim(),
+  ];
 
   Widget _buildGood(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -182,10 +239,13 @@ class _UserTurnCardState extends State<UserTurnCard>
               ),
               const SizedBox(width: 8),
               Flexible(
-                child: Text(
-                  widget.text,
+                child: LookableText(
+                  text: widget.text,
                   textAlign: TextAlign.center,
                   style: _baseStyle(context),
+                  lookupEngine: widget.lookupEngine,
+                  onLookup: widget.onLookup,
+                  onMissedTap: widget.onMissedTap,
                 ),
               ),
             ],
@@ -199,17 +259,24 @@ class _UserTurnCardState extends State<UserTurnCard>
 
   Widget _buildBubble(BuildContext context) {
     return _buildBubbleContent(
-      Text(
-        widget.text,
+      LookableText(
+        text: widget.text,
         textAlign: TextAlign.center,
         style: _baseStyle(context),
+        lookupEngine: widget.lookupEngine,
+        onLookup: widget.onLookup,
+        onMissedTap: widget.onMissedTap,
       ),
       Theme.of(context).colorScheme,
     );
   }
 
   /// The user bubble itself: tinted card, centered, fixed generous whitespace.
-  Widget _buildBubbleContent(Widget child, ColorScheme cs, {bool glow = false}) {
+  Widget _buildBubbleContent(
+    Widget child,
+    ColorScheme cs, {
+    bool glow = false,
+  }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
       decoration: BoxDecoration(
@@ -217,8 +284,9 @@ class _UserTurnCardState extends State<UserTurnCard>
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: (glow ? cs.primary : Colors.black)
-                .withValues(alpha: glow ? 0.25 : 0.08),
+            color: (glow ? cs.primary : Colors.black).withValues(
+              alpha: glow ? 0.25 : 0.08,
+            ),
             blurRadius: glow ? 18 : 8,
             offset: const Offset(0, 4),
           ),
@@ -229,11 +297,11 @@ class _UserTurnCardState extends State<UserTurnCard>
   }
 
   TextStyle _baseStyle(BuildContext context) => TextStyle(
-        fontSize: 17,
-        height: 1.5,
-        fontWeight: FontWeight.w600,
-        color: Colors.white,
-      );
+    fontSize: 17,
+    height: 1.5,
+    fontWeight: FontWeight.w600,
+    color: Colors.white,
+  );
 }
 
 /// Description bubble that scales + fades in once the correction animation has
@@ -251,11 +319,7 @@ class _AnimatedExplanation extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final style = TextStyle(
-      fontSize: 13.5,
-      height: 1.4,
-      color: cs.onSurface,
-    );
+    final style = TextStyle(fontSize: 13.5, height: 1.4, color: cs.onSurface);
     return AnimatedBuilder(
       animation: animation,
       builder: (context, _) {
@@ -280,8 +344,11 @@ class _AnimatedExplanation extends StatelessWidget {
                 children: [
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Icon(Icons.lightbulb_outline_rounded,
-                        size: 16, color: cs.tertiary),
+                    child: Icon(
+                      Icons.lightbulb_outline_rounded,
+                      size: 16,
+                      color: cs.tertiary,
+                    ),
                   ),
                   const SizedBox(width: 8),
                   Flexible(
@@ -299,10 +366,13 @@ class _AnimatedExplanation extends StatelessWidget {
                                         CrossAxisAlignment.start,
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Text('• ',
-                                          style: style.copyWith(
-                                              color: cs.tertiary,
-                                              fontWeight: FontWeight.w700)),
+                                      Text(
+                                        '• ',
+                                        style: style.copyWith(
+                                          color: cs.tertiary,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
                                       Flexible(child: Text(e, style: style)),
                                     ],
                                   ),

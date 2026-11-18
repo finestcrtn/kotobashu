@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-
 import '../llm/local_model.dart';
 
 /// Every path the app writes to, in one place.
@@ -29,6 +28,7 @@ class AppPaths {
     required this.cacheRoot,
     this.linuxConfinement = LinuxConfinement.none,
     this.adoptedModelDirs = const [],
+    this.artifactPresenceCheck,
   });
 
   /// Where `config.json`, `references/`, `sessions/` and the databases live.
@@ -51,6 +51,24 @@ class AppPaths {
   /// "would onboarding download anything?" a question about this object rather
   /// than about the host.
   final List<String> adoptedModelDirs;
+
+  /// Optional artifact-presence seam for tests.
+  ///
+  /// Large model fixtures must not create multi-gigabyte files under the
+  /// system temp directory just to test manifest decisions. Production leaves
+  /// this null and checks the real file and size.
+  final bool Function(String path, int expectedBytes)? artifactPresenceCheck;
+
+  bool artifactExistsWithSize(String path, int expectedBytes) {
+    final check = artifactPresenceCheck;
+    if (check != null) return check(path, expectedBytes);
+    try {
+      final f = File(path);
+      return f.existsSync() && f.lengthSync() == expectedBytes;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// `$XDG_DATA_HOME/<app-id>` on Linux,
   /// `%APPDATA%\<Company>\<Product>` on Windows,
@@ -76,8 +94,7 @@ class AppPaths {
 
   /// GGUFs and other large weights, grouped so a "delete downloads" action can
   /// take one family without touching another.
-  String modelDir(ModelFamily family) =>
-      p.join(modelsRoot, family.dirName);
+  String modelDir(ModelFamily family) => p.join(modelsRoot, family.dirName);
 
   String get llmDir => modelDir(ModelFamily.llm);
   String get sttDir => modelDir(ModelFamily.stt);
@@ -118,10 +135,9 @@ class AppPaths {
     final models = osName == 'windows'
         ? p.join(localAppData, 'models')
         : os == 'linux'
-            // Confinement moves the writable root, so models follow it.
-            ? (confinement.writableRoot(env, h) ??
-                p.join(supportDir, 'models'))
-            : p.join(supportDir, 'models');
+        // Confinement moves the writable root, so models follow it.
+        ? (confinement.writableRoot(env, h) ?? p.join(supportDir, 'models'))
+        : p.join(supportDir, 'models');
 
     return AppPaths(
       adoptedModelDirs: adoptedDirs,
@@ -183,7 +199,8 @@ class AppPaths {
   }
 
   @override
-  String toString() => 'AppPaths(data=$dataRoot, models=$modelsRoot, '
+  String toString() =>
+      'AppPaths(data=$dataRoot, models=$modelsRoot, '
       'confinement=$linuxConfinement)';
 }
 
@@ -212,10 +229,7 @@ enum LinuxConfinement {
   flatpak,
   snap;
 
-  static LinuxConfinement detect(
-    Map<String, String> env, {
-    String? osName,
-  }) {
+  static LinuxConfinement detect(Map<String, String> env, {String? osName}) {
     if ((osName ?? Platform.operatingSystem) != 'linux') return none;
     if (env['FLATPAK_ID'] != null && env['FLATPAK_ID']!.isNotEmpty) {
       return flatpak;
@@ -255,11 +269,12 @@ enum LinuxConfinement {
   /// Human-readable, for an error message. A user who cannot find their data
   /// needs to be told this.
   String get label => switch (this) {
-        none => 'system-wide',
-        flatpak => 'Flatpak sandbox',
-        snap => 'Snap sandbox',
-      };
+    none => 'system-wide',
+    flatpak => 'Flatpak sandbox',
+    snap => 'Snap sandbox',
+  };
 }
+
 /// Conventional model directories, derived from the environment.
 ///
 /// The one place that reads `$HOME`, because it is the one place that runs for a
@@ -278,7 +293,14 @@ List<String> adoptedModelDirsFromEnvironment([Map<String, String>? env]) {
     // The GGUF convention: one folder, every quantisation.
     [home, '.local', 'share', 'kotoba-models'].join(sep),
     // Where the voice used to be extracted to, so an existing install is adopted.
-    [home, '.local', 'share', 'kotoba-llama', 'whisper.cpp', 'build', 'bin']
-        .join(sep),
+    [
+      home,
+      '.local',
+      'share',
+      'kotoba-llama',
+      'whisper.cpp',
+      'build',
+      'bin',
+    ].join(sep),
   ];
 }

@@ -41,12 +41,15 @@ void main() {
       // A pack naming a code that ScriptCheck does not know would make every
       // utterance fail the script check, so the two must agree.
       expect(LanguagePair.languageNames[LanguagePack.engJp.target], isNotNull);
+      expect(LanguagePair.languageNames[LanguagePack.engJp.native], isNotNull);
       expect(
-          LanguagePair.languageNames[LanguagePack.engJp.native], isNotNull);
-      expect(LanguagePair.supportedLanguages,
-          contains(LanguagePack.engJp.target));
-      expect(LanguagePair.supportedLanguages,
-          contains(LanguagePack.engJp.native));
+        LanguagePair.supportedLanguages,
+        contains(LanguagePack.engJp.target),
+      );
+      expect(
+        LanguagePair.supportedLanguages,
+        contains(LanguagePack.engJp.native),
+      );
     });
 
     test('falls back to the shipped pack for an unknown id', () {
@@ -58,8 +61,13 @@ void main() {
     // Measured before the pack existed. A change here is either a real content
     // edit, which needs its own review, or an accidental one, which is exactly
     // what this catches.
+    //
+    // Updated when the personality feature moved the baked-in trait block out
+    // of this master prompt into a `{personality}` placeholder (the active
+    // personality's text is injected at runtime). Only masterPrompt changed:
+    // 5276 -> 4789, total 15451 -> 14964. The other three are untouched.
     test('the four prompt consts', () {
-      expect(LanguagePack.engJp.masterPrompt.length, 5276);
+      expect(LanguagePack.engJp.masterPrompt.length, 4789);
       expect(LanguagePack.engJp.suggestPrompt.length, 3252);
       expect(LanguagePack.engJp.translatePrompt.length, 995);
       expect(LanguagePack.engJp.correctPrompt.length, 5928);
@@ -68,7 +76,7 @@ void main() {
             LanguagePack.engJp.suggestPrompt.length +
             LanguagePack.engJp.translatePrompt.length +
             LanguagePack.engJp.correctPrompt.length,
-        15451,
+        14964,
         reason: 'total prompt characters shipped',
       );
     });
@@ -76,10 +84,18 @@ void main() {
     test('the pack references the consts, it does not copy them', () {
       // Identity, not equality: a copy would drift the moment a const is edited.
       expect(identical(LanguagePack.engJp.masterPrompt, masterPrompt), isTrue);
-      expect(identical(LanguagePack.engJp.suggestPrompt, suggestPrompt), isTrue);
-      expect(identical(LanguagePack.engJp.translatePrompt, translatePrompt),
-          isTrue);
-      expect(identical(LanguagePack.engJp.correctPrompt, correctPrompt), isTrue);
+      expect(
+        identical(LanguagePack.engJp.suggestPrompt, suggestPrompt),
+        isTrue,
+      );
+      expect(
+        identical(LanguagePack.engJp.translatePrompt, translatePrompt),
+        isTrue,
+      );
+      expect(
+        identical(LanguagePack.engJp.correctPrompt, correctPrompt),
+        isTrue,
+      );
     });
   });
 
@@ -98,13 +114,15 @@ void main() {
       // at beginner again.
       expect(m, contains('{level}'));
       expect(m, isNot(contains('Level is N4')));
-      expect(m, isNot(contains('You MUST explain, introduce, talk in English')));
+      expect(
+        m,
+        isNot(contains('You MUST explain, introduce, talk in English')),
+      );
       expect(m, isNot(contains('NEVER use complicated intermediate Japanese')));
       // The two rules the user chose to KEEP, so a tidy-up does not take them.
       expect(m, contains('MUST speak more Japanese but fall back to English'));
       expect(m, contains('HARD RULE: If friend said something in Japanese'));
-      expect(m,
-          isNot(contains('NEVER use complicated intermediate Japanese')));
+      expect(m, isNot(contains('NEVER use complicated intermediate Japanese')));
       expect(m, isNot(contains('Level is N4')));
     });
 
@@ -126,12 +144,28 @@ void main() {
 
   group('the rest of the pack is unchanged', () {
     test('topics and scenarios seed from the same consts', () {
-      expect(identical(LanguagePack.engJp.topicSeedJsonl, topicSeedJsonl), isTrue);
       expect(
-          identical(LanguagePack.engJp.scenarioSeedJsonl, scenarioSeedJsonl),
-          isTrue);
-      expect(LanguagePack.engJp.topicSeedJsonl.split('\n').where((l) => l.trim().isNotEmpty).length, 45);
-      expect(LanguagePack.engJp.scenarioSeedJsonl.split('\n').where((l) => l.trim().isNotEmpty).length, 50);
+        identical(LanguagePack.engJp.topicSeedJsonl, topicSeedJsonl),
+        isTrue,
+      );
+      expect(
+        identical(LanguagePack.engJp.scenarioSeedJsonl, scenarioSeedJsonl),
+        isTrue,
+      );
+      expect(
+        LanguagePack.engJp.topicSeedJsonl
+            .split('\n')
+            .where((l) => l.trim().isNotEmpty)
+            .length,
+        45,
+      );
+      expect(
+        LanguagePack.engJp.scenarioSeedJsonl
+            .split('\n')
+            .where((l) => l.trim().isNotEmpty)
+            .length,
+        50,
+      );
     });
 
     test('roleplay holds exactly the TWO strings the app sends', () {
@@ -149,7 +183,8 @@ void main() {
     test('tool-prompts.json holds exactly the TWO prompts the app sends', () {
       // Same reasoning: 4 unused approval candidates and 3 unused extractor
       // candidates stay in tool_prompts.dart, not in a file the user edits.
-      final d = jsonDecode(LanguagePack.engJp.toolPromptsJson!).cast<String, String>();
+      final d = jsonDecode(LanguagePack.engJp.toolPromptsJson!)
+          .cast<String, String>();
       expect(d.keys.toSet(), {'approval', 'create_setting'});
       expect(d['approval'], approvalToolPrompt);
       expect(d['create_setting'], createSettingToolPrompt);
@@ -166,11 +201,14 @@ void main() {
 
     test('user voice pools are the same objects', () {
       expect(LanguagePack.engJp.userVoicePool, hasLength(6));
-      expect(identical(LanguagePack.engJp.userVoicePool, userVoicePool), isTrue);
       expect(
-          identical(LanguagePack.engJp.genericFallbackPool,
-              genericFallbackPool),
-          isTrue);
+        identical(LanguagePack.engJp.userVoicePool, userVoicePool),
+        isTrue,
+      );
+      expect(
+        identical(LanguagePack.engJp.genericFallbackPool, genericFallbackPool),
+        isTrue,
+      );
     });
 
     test('the roleplay intro template renders exactly the old sentence', () {
@@ -217,7 +255,8 @@ void main() {
         expect(
           LanguagePack.engJp.promptFiles.keys.toList(),
           contains(entry.value),
-          reason: '${entry.key} maps to ${entry.value}, which the pack does '
+          reason:
+              '${entry.key} maps to ${entry.value}, which the pack does '
               'not seed — the lookup would silently miss',
         );
       }

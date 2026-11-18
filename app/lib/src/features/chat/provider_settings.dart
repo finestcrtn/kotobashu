@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+
 import 'app_toast.dart';
-import 'package:flutter/services.dart';
 import '../../core/llm/llm_provider.dart';
 import '../../core/llm/provider_store.dart';
 
@@ -30,7 +30,9 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
         ],
       ),
       body: providers.isEmpty
-          ? const Center(child: Text('No providers configured.\nTap + to add one.'))
+          ? const Center(
+              child: Text('No providers configured.\nTap + to add one.'),
+            )
           : ListView.builder(
               itemCount: providers.length,
               itemBuilder: (context, i) {
@@ -39,10 +41,14 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
                 return ListTile(
                   leading: Icon(
                     isActive ? Icons.check_circle : Icons.circle_outlined,
-                    color: isActive ? Theme.of(context).colorScheme.primary : null,
+                    color: isActive
+                        ? Theme.of(context).colorScheme.primary
+                        : null,
                   ),
                   title: Text(p.name),
-                  subtitle: Text('${p.models.length} model(s) · ${p.apiFormat.name}'),
+                  subtitle: Text(
+                    '${p.models.length} model(s) · ${p.apiFormat.name}',
+                  ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -93,8 +99,14 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
         title: Text('Remove ${provider.name}?'),
         content: const Text('This cannot be undone.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
         ],
       ),
     );
@@ -124,10 +136,16 @@ class _ProviderEditPageState extends State<ProviderEditPage> {
   late TextEditingController _nameCtrl;
   late TextEditingController _urlCtrl;
   late TextEditingController _keyCtrl;
-  late TextEditingController _modelCtrl;
   ApiFormat _apiFormat = ApiFormat.chatCompletions;
-  List<String> _models = [];
-  String? _activeModel;
+
+  /// One text field per model — exactly like the other fields on this page.
+  /// A new provider starts with ONE empty field (the first model); + appends
+  /// more. No hidden controller, so typing into a field always reaches _save.
+  final List<TextEditingController> _modelCtrls = [];
+
+  /// Which field is the active model, tracked by INDEX (not by text) so
+  /// renaming a model does not silently lose the selection.
+  int _activeModelIndex = 0;
   bool _isEdit = false;
 
   @override
@@ -138,10 +156,17 @@ class _ProviderEditPageState extends State<ProviderEditPage> {
     _nameCtrl = TextEditingController(text: p?.name ?? '');
     _urlCtrl = TextEditingController(text: p?.baseUrl ?? '');
     _keyCtrl = TextEditingController(text: p?.apiKey ?? '');
-    _modelCtrl = TextEditingController();
     _apiFormat = p?.apiFormat ?? ApiFormat.chatCompletions;
-    _models = List.from(p?.models ?? []);
-    _activeModel = p?.activeModel;
+    for (final m in p?.models ?? const <String>[]) {
+      _modelCtrls.add(TextEditingController(text: m));
+    }
+    // The first model needs no '+' tap: always have at least one editable field.
+    if (_modelCtrls.isEmpty) _modelCtrls.add(TextEditingController());
+    final active = p?.activeModel;
+    if (active != null && active.isNotEmpty) {
+      final idx = _modelCtrls.indexWhere((c) => c.text == active);
+      _activeModelIndex = idx >= 0 ? idx : 0;
+    }
   }
 
   @override
@@ -149,7 +174,9 @@ class _ProviderEditPageState extends State<ProviderEditPage> {
     _nameCtrl.dispose();
     _urlCtrl.dispose();
     _keyCtrl.dispose();
-    _modelCtrl.dispose();
+    for (final c in _modelCtrls) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -158,12 +185,7 @@ class _ProviderEditPageState extends State<ProviderEditPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(_isEdit ? 'Edit Provider' : 'Add Provider'),
-        actions: [
-          TextButton(
-            onPressed: _save,
-            child: const Text('Save'),
-          ),
-        ],
+        actions: [TextButton(onPressed: _save, child: const Text('Save'))],
       ),
       body: Form(
         key: _formKey,
@@ -176,7 +198,7 @@ class _ProviderEditPageState extends State<ProviderEditPage> {
                 labelText: 'Name',
                 hintText: 'e.g. DeepSeek, OpenRouter, OpenAI',
               ),
-              validator: (v) => v?.isEmpty == true ? 'Required' : null,
+              validator: (v) => v?.trim().isEmpty == true ? 'Required' : null,
             ),
             const SizedBox(height: 12),
             TextFormField(
@@ -185,7 +207,7 @@ class _ProviderEditPageState extends State<ProviderEditPage> {
                 labelText: 'Base URL',
                 hintText: 'e.g. https://openrouter.ai/api/v1',
               ),
-              validator: (v) => v?.isEmpty == true ? 'Required' : null,
+              validator: (v) => v?.trim().isEmpty == true ? 'Required' : null,
             ),
             const SizedBox(height: 12),
             TextFormField(
@@ -198,81 +220,150 @@ class _ProviderEditPageState extends State<ProviderEditPage> {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<ApiFormat>(
-              value: _apiFormat,
+              initialValue: _apiFormat,
               decoration: const InputDecoration(labelText: 'API Format'),
               items: const [
-                DropdownMenuItem(value: ApiFormat.chatCompletions, child: Text('Chat Completions (/chat/completions)')),
-                DropdownMenuItem(value: ApiFormat.anthropic, child: Text('Anthropic Messages (/v1/messages)')),
-                DropdownMenuItem(value: ApiFormat.responses, child: Text('Responses (/responses)')),
+                DropdownMenuItem(
+                  value: ApiFormat.chatCompletions,
+                  child: Text('Chat Completions (/chat/completions)'),
+                ),
+                DropdownMenuItem(
+                  value: ApiFormat.anthropic,
+                  child: Text('Anthropic Messages (/v1/messages)'),
+                ),
+                DropdownMenuItem(
+                  value: ApiFormat.responses,
+                  child: Text('Responses (/responses)'),
+                ),
               ],
               onChanged: (v) => setState(() => _apiFormat = v ?? _apiFormat),
             ),
             const SizedBox(height: 20),
             Row(
               children: [
-                const Text('Models', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                const Text(
+                  'Models',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                ),
                 const Spacer(),
+                // Adds one more empty model field. The first one is already on
+                // screen, so this is only needed for a SECOND model onward.
                 IconButton(
+                  key: const ValueKey('add-model-button'),
+                  tooltip: 'Add another model',
                   icon: const Icon(Icons.add_circle_outline),
-                  onPressed: _addModel,
+                  onPressed: _addModelField,
                 ),
               ],
             ),
             const SizedBox(height: 8),
-            if (_models.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Text('No models added. Tap + to add one.', style: TextStyle(color: Colors.grey)),
+            RadioGroup<int>(
+              groupValue: _activeModelIndex,
+              onChanged: (v) {
+                if (v != null) setState(() => _activeModelIndex = v);
+              },
+              child: Column(
+                children: [
+                  for (var i = 0; i < _modelCtrls.length; i++)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Radio<int>(value: i),
+                        Expanded(
+                          child: TextFormField(
+                            controller: _modelCtrls[i],
+                            decoration: InputDecoration(
+                              labelText: i == 0 ? 'Model' : 'Model ${i + 1}',
+                              hintText: 'e.g. gpt-4o-mini',
+                            ),
+                            // Only the first field is required — that is the
+                            // model a provider must have. Extra fields may be
+                            // left blank and are ignored on save.
+                            validator: i == 0
+                                ? (v) => v?.trim().isEmpty == true
+                                      ? 'Add at least one model'
+                                      : null
+                                : null,
+                          ),
+                        ),
+                        // Keep at least one field. The delete icon is only shown
+                        // for the second field onward so the required first one
+                        // stays.
+                        if (i > 0)
+                          IconButton(
+                            icon: const Icon(Icons.close, size: 18),
+                            tooltip: 'Remove model',
+                            onPressed: () => _removeModelField(i),
+                          )
+                        else
+                          const SizedBox(width: 48),
+                      ],
+                    ),
+                ],
               ),
-            for (var i = 0; i < _models.length; i++)
-              Card(
-                child: ListTile(
-                  leading: Radio<String>(
-                    value: _models[i],
-                    groupValue: _activeModel,
-                    onChanged: (v) => setState(() => _activeModel = v),
-                  ),
-                  title: Text(_models[i], style: const TextStyle(fontSize: 13)),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.close, size: 18),
-                    onPressed: () => setState(() {
-                      if (_activeModel == _models[i]) _activeModel = _models.isNotEmpty ? _models[0] : null;
-                      _models.removeAt(i);
-                    }),
-                  ),
-                ),
-              ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  void _addModel() {
-    final text = _modelCtrl.text.trim();
-    if (text.isEmpty) return;
+  /// Append a new, empty model field. + is only for additional models; the
+  /// first field is already present without tapping it.
+  void _addModelField() {
     setState(() {
-      _models.add(text);
-      _activeModel ??= text;
-      _modelCtrl.clear();
+      _modelCtrls.add(TextEditingController());
+    });
+  }
+
+  /// Remove field [i]. Never remove the last one, and keep the active selection
+  /// pointing at a field that still exists.
+  void _removeModelField(int i) {
+    if (_modelCtrls.length <= 1) return;
+    final removed = _modelCtrls.removeAt(i);
+    // The field's widget is rebuilt away in the same frame; dispose after the
+    // rebuild so no live TextFormField still reads a disposed controller.
+    WidgetsBinding.instance.addPostFrameCallback((_) => removed.dispose());
+    setState(() {
+      if (_activeModelIndex == i) {
+        _activeModelIndex = 0;
+      } else if (_activeModelIndex > i) {
+        _activeModelIndex--;
+      }
     });
   }
 
   void _save() {
     if (!_formKey.currentState!.validate()) return;
-    if (_models.isEmpty) {
-      showAppToast(context, 'Add at least one model.',
-          icon: Icons.error_outline_rounded);
+    // Extra blank fields are ignored; only non-empty names become models.
+    final models = <String>[];
+    for (final c in _modelCtrls) {
+      final name = c.text.trim();
+      if (name.isNotEmpty) models.add(name);
+    }
+    if (models.isEmpty) {
+      showAppToast(
+        context,
+        'Add at least one model.',
+        icon: Icons.error_outline_rounded,
+      );
       return;
     }
+    // The active model is whichever field was selected. If that field was left
+    // blank, fall back to the first real model so a provider is never saved
+    // with an activeModel that is not in its own list.
+    final activeName = _modelCtrls[_activeModelIndex].text.trim();
+    final active = models.contains(activeName) ? activeName : models.first;
     final provider = LlmProvider(
-      id: widget.provider?.id ?? 'prov_${DateTime.now().millisecondsSinceEpoch}',
+      id:
+          widget.provider?.id ??
+          'prov_${DateTime.now().millisecondsSinceEpoch}',
       name: _nameCtrl.text.trim(),
       baseUrl: _urlCtrl.text.trim(),
       apiKey: _keyCtrl.text.trim(),
       apiFormat: _apiFormat,
-      models: _models,
-      activeModel: _activeModel ?? _models.first,
+      models: models,
+      activeModel: active,
       isActive: widget.provider?.isActive ?? false,
     );
     Navigator.pop(context, provider);
