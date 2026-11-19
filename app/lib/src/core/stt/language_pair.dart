@@ -56,35 +56,90 @@ class LanguagePair {
 
   @override
   bool operator ==(Object other) =>
-      other is LanguagePair && other.target == target && other.native_ == native_;
+      other is LanguagePair &&
+      other.target == target &&
+      other.native_ == native_;
 
   @override
   int get hashCode => Object.hash(target, native_);
 
   /// Language code → human-readable name.
+  ///
+  /// These are the languages the whole pipeline can handle together: the TTS
+  /// model (Supertonic 3) defines the narrow list of 31, Whisper recognises all
+  /// of them, and the local LLM can converse in any of them once a pack teaches
+  /// it. See [supportedLanguages] for why Chinese is deliberately absent.
   static const languageNames = {
-    'ja': 'Japanese',
-    'en': 'English',
-    'ru': 'Russian',
-    'es': 'Spanish',
-    'fr': 'French',
+    'ar': 'Arabic',
+    'bg': 'Bulgarian',
+    'cs': 'Czech',
+    'da': 'Danish',
     'de': 'German',
-    'zh': 'Chinese',
+    'el': 'Greek',
+    'en': 'English',
+    'es': 'Spanish',
+    'et': 'Estonian',
+    'fi': 'Finnish',
+    'fr': 'French',
+    'hi': 'Hindi',
+    'hr': 'Croatian',
+    'hu': 'Hungarian',
+    'id': 'Indonesian',
+    'it': 'Italian',
+    'ja': 'Japanese',
     'ko': 'Korean',
+    'lt': 'Lithuanian',
+    'lv': 'Latvian',
+    'nl': 'Dutch',
+    'pl': 'Polish',
     'pt': 'Portuguese',
+    'ro': 'Romanian',
+    'ru': 'Russian',
+    'sk': 'Slovak',
+    'sl': 'Slovenian',
+    'sv': 'Swedish',
+    'tr': 'Turkish',
+    'uk': 'Ukrainian',
+    'vi': 'Vietnamese',
   };
 
   /// Language code → script family for validation.
+  ///
+  /// Only cjk / cyrillic / hangul / latin are distinguished by [ScriptCheck];
+  /// the other families fall through to the generic "other" bucket, which is
+  /// correct for Arabic, Greek and Devanagari text.
   static const scriptFamily = {
-    'ja': 'cjk',
-    'en': 'latin',
-    'ru': 'cyrillic',
-    'es': 'latin',
-    'fr': 'latin',
+    'ar': 'arabic',
+    'bg': 'cyrillic',
+    'cs': 'latin',
+    'da': 'latin',
     'de': 'latin',
-    'zh': 'cjk',
+    'el': 'greek',
+    'en': 'latin',
+    'es': 'latin',
+    'et': 'latin',
+    'fi': 'latin',
+    'fr': 'latin',
+    'hi': 'devanagari',
+    'hr': 'latin',
+    'hu': 'latin',
+    'id': 'latin',
+    'it': 'latin',
+    'ja': 'cjk',
     'ko': 'hangul',
+    'lt': 'latin',
+    'lv': 'latin',
+    'nl': 'latin',
+    'pl': 'latin',
     'pt': 'latin',
+    'ro': 'latin',
+    'ru': 'cyrillic',
+    'sk': 'latin',
+    'sl': 'latin',
+    'sv': 'latin',
+    'tr': 'latin',
+    'uk': 'cyrillic',
+    'vi': 'latin',
   };
 
   /// Returns true if [lang] uses the same script family as one of our pair.
@@ -96,8 +151,48 @@ class LanguagePair {
     return family == targetFamily || family == nativeFamily;
   }
 
-  /// Supported languages for the picker.
-  static const supportedLanguages = ['ja', 'en', 'ru', 'es', 'fr', 'de', 'zh', 'ko', 'pt'];
+  /// Languages offered by the custom-pair picker.
+  ///
+  /// This is the intersection of what all three on-device engines can do:
+  /// Whisper (STT) handles roughly a hundred languages, Gemma (LLM) can be
+  /// taught any language through a pack's prompts, but Supertonic 3 (TTS)
+  /// supports exactly the 31 codes below. The narrowest one wins, so the list
+  /// is the TTS set. Chinese is deliberately NOT offered: Gemma and Whisper
+  /// handle it, but Supertonic 3 would read its text with the `na` fallback,
+  /// which is not a supported language pair.
+  static const supportedLanguages = [
+    'ar',
+    'bg',
+    'cs',
+    'da',
+    'de',
+    'el',
+    'en',
+    'es',
+    'et',
+    'fi',
+    'fr',
+    'hi',
+    'hr',
+    'hu',
+    'id',
+    'it',
+    'ja',
+    'ko',
+    'lt',
+    'lv',
+    'nl',
+    'pl',
+    'pt',
+    'ro',
+    'ru',
+    'sk',
+    'sl',
+    'sv',
+    'tr',
+    'uk',
+    'vi',
+  ];
 
   factory LanguagePair.fromJson(Map<String, dynamic> json) => LanguagePair(
     target: json['target_lang'] as String? ?? 'ja',
@@ -110,5 +205,6 @@ class LanguagePair {
   };
 
   /// Front-matter for user.md.
-  String toFrontMatter() => '---\ntarget_lang: $target\nnative_lang: $native_\n---\n';
+  String toFrontMatter() =>
+      '---\ntarget_lang: $target\nnative_lang: $native_\n---\n';
 }

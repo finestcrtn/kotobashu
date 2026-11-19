@@ -15,8 +15,6 @@ import '../stt/language_pair.dart';
 import 'pack_checks.dart' show PackChecks;
 import 'pack_store.dart' show PackMeta;
 
-
-
 /// One file a language pack owns: its name, whether it must be written before the
 /// pack is usable, and the TODO text a new pack starts from.
 ///
@@ -40,7 +38,8 @@ class PackFile {
   final String stub;
 
   /// The full placeholder text written into a newly created pack.
-  String get placeholder => '$todoSentinel\n'
+  String get placeholder =>
+      '$todoSentinel\n'
       '\n'
       'The app falls back to the built-in English -> Japanese text for this\n'
       'file until this marker is gone, so anything written above it is\n'
@@ -53,9 +52,9 @@ class PackFile {
   /// A whole line, and deliberately verbose. A bare "TODO" cannot be told apart
   /// from the user's own note, and this marker's job is to stop "not written
   /// yet" reaching the model as a system prompt.
-  static const String todoSentinel = 'TODO: this file has not been written yet.';
+  static const String todoSentinel =
+      'TODO: this file has not been written yet.';
 }
-
 
 /// Everything that is written in ONE language pair, gathered so that adding a
 /// pair is a data change and never a code change.
@@ -201,7 +200,8 @@ class LanguagePack {
     PackFile(
       'master.md',
       required: true,
-      stub: 'The system prompt: who the character is, the reply format, and '
+      stub:
+          'The system prompt: who the character is, the reply format, and '
           'every rule about the language. This file matters more than all the '
           'others put together -- without it the model is nobody in '
           'particular, and no reply will have a shape.',
@@ -209,26 +209,30 @@ class LanguagePack {
     PackFile(
       'suggest.md',
       required: true,
-      stub: 'Used only for the suggested-replies chips. Never sent in a normal '
+      stub:
+          'Used only for the suggested-replies chips. Never sent in a normal '
           'reply, so it matters much less than master.md.',
     ),
     PackFile(
       'translate.md',
       required: true,
-      stub: 'Used only for the translate button on a bubble. May contain '
+      stub:
+          'Used only for the translate button on a bubble. May contain '
           '{msg}, which is replaced by the message being translated.',
     ),
     PackFile(
       'correct.md',
       required: true,
-      stub: 'The proofreader behind the correction tick. Explains EVERY '
+      stub:
+          'The proofreader behind the correction tick. Explains EVERY '
           'mistake, adds no transliteration, and never "corrects" punctuation. '
           'May contain {msg}.',
     ),
     PackFile(
       'roleplay.json',
       required: true,
-      stub: 'JSON with two keys.\n'
+      stub:
+          'JSON with two keys.\n'
           '  "intro"     — the line the USER READS when roleplay starts. '
           'Placeholders {setting}, {llm_role}, {user_role}.\n'
           '  "initiator" — the message the MODEL receives as the first real '
@@ -239,7 +243,8 @@ class LanguagePack {
     PackFile(
       'tool-prompts.json',
       required: true,
-      stub: 'JSON with two keys, both hidden tool calls the user never sees.\n'
+      stub:
+          'JSON with two keys, both hidden tool calls the user never sees.\n'
           '  "approval"       — decides whether the user approved the proposed '
           'scenario or proposed their own. Reply with one word.\n'
           '  "create_setting" — extracts the scenario from what the user said, '
@@ -250,7 +255,8 @@ class LanguagePack {
     PackFile(
       'user-voice.json',
       required: true,
-      stub: 'JSON with two keys, both arrays of short lines the USER would '
+      stub:
+          'JSON with two keys, both arrays of short lines the USER would '
           'say.\n'
           '  "roleplay" — chips offered during a roleplay.\n'
           '  "free"     — chips offered in ordinary conversation.\n'
@@ -259,7 +265,8 @@ class LanguagePack {
     PackFile(
       'checks.json',
       required: true,
-      stub: 'JSON with four keys.\n'
+      stub:
+          'JSON with four keys.\n'
           '  "approval_words"      — single words that mean "yes" when asked to '
           'approve a scenario. MUST include the ones your learners say, or '
           'every approval is read as a new topic and no roleplay ever starts.\n'
@@ -273,7 +280,8 @@ class LanguagePack {
     PackFile(
       'topics.jsonl',
       required: true,
-      stub: 'One JSON topic per line, for the random-topic button. The line is '
+      stub:
+          'One JSON topic per line, for the random-topic button. The line is '
           'shown to the user as if the character said it, so it must be in your '
           'language. Each line needs "topic", "question" and the target-language '
           'text.\n\n'
@@ -283,7 +291,8 @@ class LanguagePack {
     PackFile(
       'scenarios.jsonl',
       required: true,
-      stub: 'One JSON scenario per line, for roleplay setups. Each needs '
+      stub:
+          'One JSON scenario per line, for roleplay setups. Each needs '
           '"setting", "llm_role", "user_role" and "setting_description", in your '
           'language.\n\n'
           'If this file is missing the app fills it with the built-in Japanese '
@@ -292,7 +301,8 @@ class LanguagePack {
     PackFile(
       'levels.json',
       required: false,
-      stub: 'JSON: {"levels":[{"level":1,"name":"...","text":"..."}, ...]}. '
+      stub:
+          'JSON: {"levels":[{"level":1,"name":"...","text":"..."}, ...]}. '
           'The text is injected wherever {level} appears in master.md.\n'
           'This is the ONE optional file: leaving it out costs one sentence of '
           'context, not the wrong language.',
@@ -303,12 +313,13 @@ class LanguagePack {
   ///
   /// Derived from [files] rather than listed separately, for the reason in that
   /// list's own documentation.
-  static List<String> get fileOrder =>
-      [for (final f in files) f.name];
+  static List<String> get fileOrder => [for (final f in files) f.name];
 
   /// The files a pack must have written before it may be selected.
-  static List<String> get requiredFiles =>
-      [for (final f in files) if (f.required) f.name];
+  static List<String> get requiredFiles => [
+    for (final f in files)
+      if (f.required) f.name,
+  ];
 
   /// The per-file bookkeeping file, never itself seeded with content.
   static const String metaFile = 'meta.json';
@@ -344,12 +355,12 @@ class LanguagePack {
   /// it too, and the lang layer should not depend on the resolver to know what
   /// its own pack ships.
   String shippedPrompt(String role) => switch (role) {
-        'master' => masterPrompt,
-        'suggest' => suggestPrompt,
-        'translate' => translatePrompt,
-        'correct' => correctPrompt,
-        _ => '',
-      };
+    'master' => masterPrompt,
+    'suggest' => suggestPrompt,
+    'translate' => translatePrompt,
+    'correct' => correctPrompt,
+    _ => '',
+  };
 
   // ---- Seed JSON for the five files added after stages 1-7 ----
   //
@@ -378,10 +389,9 @@ class LanguagePack {
   /// editing the one that is never sent.
   String? get roleplayJson {
     if (isDiscovered) return null;
-    final json = const JsonEncoder.withIndent('  ').convert({
-      'intro': roleplayIntroTemplate,
-      'initiator': activeInitiator,
-    });
+    final json = const JsonEncoder.withIndent(
+      '  ',
+    ).convert({'intro': roleplayIntroTemplate, 'initiator': activeInitiator});
     return json.isEmpty ? null : json;
   }
 
@@ -410,21 +420,19 @@ class LanguagePack {
   /// Seed for `user-voice.json`.
   String? get userVoiceJson {
     if (isDiscovered) return null;
-    return const JsonEncoder.withIndent('  ').convert({
-      'roleplay': userVoicePool,
-      'free': genericFallbackPool,
-    });
+    return const JsonEncoder.withIndent('  ')
+        .convert({'roleplay': userVoicePool, 'free': genericFallbackPool});
   }
 
   /// Seed for `checks.json`.
   String? get checksJson {
     if (isDiscovered) return null;
     return const JsonEncoder.withIndent('  ').convert({
-        'romaji': PackChecks.defaultRomajiPatterns,
-        'hallucinations': PackChecks.defaultHallucinationBlocklist,
-        'approval_words': approvalWords.toList()..sort(),
-        'suggestion_phrases': roleplayPhrases,
-      });
+      'romaji': PackChecks.defaultRomajiPatterns,
+      'hallucinations': PackChecks.defaultHallucinationBlocklist,
+      'approval_words': approvalWords.toList()..sort(),
+      'suggestion_phrases': roleplayPhrases,
+    });
   }
 
   /// The seed content for [fileName], or null when this pack has none in Dart.
@@ -466,11 +474,11 @@ class LanguagePack {
   /// The four prompt texts, keyed by the file they seed. These are the only
   /// files that participate in the prompt hash.
   Map<String, String> get promptFiles => {
-        'master.md': masterPrompt,
-        'suggest.md': suggestPrompt,
-        'translate.md': translatePrompt,
-        'correct.md': correctPrompt,
-      };
+    'master.md': masterPrompt,
+    'suggest.md': suggestPrompt,
+    'translate.md': translatePrompt,
+    'correct.md': correctPrompt,
+  };
 
   /// The file each prompt is loaded from, keyed by prompt name. The brain and
   /// the UI refer to prompts by role, never by file.
@@ -548,6 +556,39 @@ class LanguagePack {
     assetsDir: 'assets/packs/ru-en',
   );
 
+  /// English native, learning German.
+  ///
+  /// The third shipped pair. Unlike `ru-en`, both languages use the Latin
+  /// script, so the app-side gates that look for "target characters present"
+  /// match Latin letters for both sides — the pack's own prompts carry the
+  /// language distinction instead. Content ships as bundled files under
+  /// `assets/packs/en-de/`.
+  static const LanguagePack enDe = LanguagePack(
+    id: 'en-de',
+    title: 'English → Deutsch',
+    target: 'de',
+    native: 'en',
+    masterPrompt: '',
+    suggestPrompt: '',
+    translatePrompt: '',
+    correctPrompt: '',
+    correctPromptFallback: '',
+    topicSeedJsonl: '',
+    scenarioSeedJsonl: '',
+    activeInitiator: '',
+    roleplayIntroTemplate: '',
+    approvalToolPromptActive: '',
+    createSettingToolPromptActive: '',
+    approvalWords: const {},
+    roleplayPhrases: const [],
+    userVoicePool: const [],
+    genericFallbackPool: const [],
+    // A short German line, so the first synthesis exercises the TARGET script.
+    warmupProbe: 'Guten Tag.',
+    levelsAsset: 'assets/packs/en-de/levels.json',
+    assetsDir: 'assets/packs/en-de',
+  );
+
   /// Hashes of every OTHER shipped pack's seed files.
   ///
   /// Passed to the sync so a file that is byte-identical to another pack's
@@ -587,33 +628,32 @@ class LanguagePack {
   factory LanguagePack.discovered({
     required String target,
     required String native,
-  }) =>
-      LanguagePack(
-        // Native first, then target — see LanguagePair.id. This was
-        // '$target-$native', which reversed every custom pair the app ever made:
-        // "I speak English, I want to learn Russian" produced 'ru-en', an existing
-        // pack for the OPPOSITE direction, so nothing was created and the user was
-        // told it had been.
-        id: '$native-$target',
-        title: '${LanguagePair.nameOf(native)} → ${LanguagePair.nameOf(target)}',
-        target: target,
-        native: native,
-        masterPrompt: '',
-        suggestPrompt: '',
-        translatePrompt: '',
-        correctPrompt: '',
-        correctPromptFallback: '',
-        topicSeedJsonl: '',
-        scenarioSeedJsonl: '',
-          activeInitiator: '',
-        roleplayIntroTemplate: '',
-            approvalWords: const {},
-        roleplayPhrases: const [],
-        userVoicePool: const [],
-        genericFallbackPool: const [],
-        warmupProbe: '',
-        levelsAsset: '',
-      );
+  }) => LanguagePack(
+    // Native first, then target — see LanguagePair.id. This was
+    // '$target-$native', which reversed every custom pair the app ever made:
+    // "I speak English, I want to learn Russian" produced 'ru-en', an existing
+    // pack for the OPPOSITE direction, so nothing was created and the user was
+    // told it had been.
+    id: '$native-$target',
+    title: '${LanguagePair.nameOf(native)} → ${LanguagePair.nameOf(target)}',
+    target: target,
+    native: native,
+    masterPrompt: '',
+    suggestPrompt: '',
+    translatePrompt: '',
+    correctPrompt: '',
+    correctPromptFallback: '',
+    topicSeedJsonl: '',
+    scenarioSeedJsonl: '',
+    activeInitiator: '',
+    roleplayIntroTemplate: '',
+    approvalWords: const {},
+    roleplayPhrases: const [],
+    userVoicePool: const [],
+    genericFallbackPool: const [],
+    warmupProbe: '',
+    levelsAsset: '',
+  );
 
   /// Every pack the app knows how to seed. A second shipped pair is added here
   /// and nowhere else.
@@ -621,7 +661,7 @@ class LanguagePack {
   /// The order is the order the picker shows: the original first, then each
   /// additional pair in the order it was added. The picker labels rows by their
   /// two language names, so this list is never the thing a user reads.
-  static const List<LanguagePack> all = [engJp, ruEn];
+  static const List<LanguagePack> all = [engJp, ruEn, enDe];
 
   /// The pack used when the selected one is unknown or has no folder.
   static const LanguagePack fallback = engJp;

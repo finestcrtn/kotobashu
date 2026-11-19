@@ -31,7 +31,7 @@ void main() {
       // Stage 8: two shipped pairs. The exact list is pinned because the picker
       // renders it in order and a silent insertion would move a user's selection
       // down a row for no visible reason.
-      expect(LanguagePack.all.map((p) => p.id), ['eng-jp', 'ru-en']);
+      expect(LanguagePack.all.map((p) => p.id), ['eng-jp', 'ru-en', 'en-de']);
       expect(LanguagePack.byId('eng-jp'), same(LanguagePack.engJp));
       expect(LanguagePack.byId('ru-en'), same(LanguagePack.ruEn));
       expect(LanguagePack.byId('fr-ru'), isNull);

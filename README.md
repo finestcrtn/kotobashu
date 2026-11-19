@@ -89,7 +89,7 @@ Models are stored in:
 - **Dictation** — STT turns speech into text (Whisper, local)
 - **Spaced repetition** — SRS cards for vocabulary review
 - **Mistakes bank** — tracks and reviews common errors
-- **Multi-language** — Japanese/English (more pairs planned)
+- **Multi-language** — English↔Japanese, Russian↔English and English→German ship built in. Custom pairs can be made in-app from the 31 languages all three local engines support; see [docs/ADDING_A_LANGUAGE_PAIR.md](docs/ADDING_A_LANGUAGE_PAIR.md).
 - **GPU acceleration** — Vulkan (Linux/Windows), Metal (macOS). Falls back to CPU.
 
 ## Development

@@ -1,0 +1,32 @@
+{"topic":"movies","question":"What movies do you like?","target":"Welche Filme magst du?"}
+{"topic":"food","question":"What do you like to eat?","target":"Was isst du gerne?"}
+{"topic":"music","question":"What music do you listen to?","target":"Welche Musik hörst du?"}
+{"topic":"weekend","question":"How did you spend the weekend?","target":"Wie hast du das Wochenende verbracht?"}
+{"topic":"weather","question":"What's the weather like where you are?","target":"Wie ist das Wetter bei dir?"}
+{"topic":"hobbies","question":"What do you do in your free time?","target":"Was machst du in deiner Freizeit?"}
+{"topic":"travel","question":"Where would you like to travel?","target":"Wohin würdest du gerne reisen?"}
+{"topic":"cooking","question":"Do you cook? What did you cook last time?","target":"Kochst du? Was hast du letztes Mal gekocht?"}
+{"topic":"work","question":"What do you do for a living?","target":"Was machst du beruflich?"}
+{"topic":"family","question":"Do you have brothers or sisters?","target":"Hast du Geschwister?"}
+{"topic":"pets","question":"Do you have a pet?","target":"Hast du ein Haustier?"}
+{"topic":"books","question":"What was the last book you read?","target":"Was war das letzte Buch, das du gelesen hast?"}
+{"topic":"sports","question":"Do you play any sport?","target":"Machst du einen Sport?"}
+{"topic":"city","question":"What do you like about the city you live in?","target":"Was gefällt dir an deiner Stadt?"}
+{"topic":"morning","question":"What do you usually do in the morning?","target":"Was machst du morgens normalerweise?"}
+{"topic":"dreams","question":"What would your dream holiday look like?","target":"Wie würde dein Traumurlaub aussehen?"}
+{"topic":"friends","question":"How did you meet your best friend?","target":"Wie hast du deinen besten Freund kennengelernt?"}
+{"topic":"clothes","question":"What do you like to wear?","target":"Was trägst du gerne?"}
+{"topic":"coffee","question":"How do you take your coffee?","target":"Wie trinkst du deinen Kaffee?"}
+{"topic":"languages","question":"Why are you learning German?","target":"Warum lernst du Deutsch?"}
+{"topic":"tv","question":"What series are you watching at the moment?","target":"Welche Serie schaust du gerade?"}
+{"topic":"childhood","question":"What did you like to do as a kid?","target":"Was hast du als Kind gerne gemacht?"}
+{"topic":"food dislikes","question":"Is there any food you really don't like?","target":"Gibt es ein Essen, das du wirklich nicht magst?"}
+{"topic":"night","question":"Do you go to bed early or late?","target":"Gehst du früh oder spät ins Bett?"}
+{"topic":"shopping","question":"Do you like shopping?","target":"Gehst du gerne einkaufen?"}
+{"topic":"neighbours","question":"Do you know your neighbours?","target":"Kennst du deine Nachbarn?"}
+{"topic":"surprises","question":"What was a nice surprise recently?","target":"Was war neulich eine schöne Überraschung?"}
+{"topic":"technology","question":"Which device do you use the most?","target":"Welches Gerät benutzt du am meisten?"}
+{"topic":"plans","question":"What are you planning to do next week?","target":"Was hast du für nächste Woche geplant?"}
+{"topic":"memories","question":"What is a memory you would never forget?","target":"Was ist eine Erinnerung, die du nie vergessen würdest?"}
+{"topic":"feelings","question":"How are you feeling today?","target":"Wie geht es dir heute?"}
+{"topic":"opinions","question":"What is something you strongly believe in?","target":"Woran glaubst du fest?"}

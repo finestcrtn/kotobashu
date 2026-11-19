@@ -57,8 +57,8 @@ void main() {
   String readSrc(String f) => File('$_src/$f').readAsStringSync();
 
   group('the pack is registered and asset-backed', () {
-    test('it is the second shipped pair, after eng-jp', () {
-      expect(LanguagePack.all.map((p) => p.id), ['eng-jp', 'ru-en']);
+    test('it is a shipped pair, after eng-jp', () {
+      expect(LanguagePack.all.map((p) => p.id), ['eng-jp', 'ru-en', 'en-de']);
       expect(LanguagePack.byId('ru-en'), same(LanguagePack.ruEn));
     });
 
