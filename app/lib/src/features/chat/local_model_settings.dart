@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/llm/local_model.dart';
 import '../../core/models/download_mode.dart';
 import '../../core/debug/debug_log.dart';
@@ -63,6 +64,7 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
   /// list still rebuilds.
   final Map<String, DownloadProgress> _progress = {};
   final Map<String, String> _failures = {};
+
   /// Live cancellation tokens, so Cancel actually cancels.
   ///
   /// The first version kept a `Set<String>` of "models being cancelled", which
@@ -78,65 +80,64 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
     };
   }
 
-  @override
   Widget _forcedBanner(BuildContext context, ColorScheme cs) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: cs.errorContainer.withValues(alpha: 0.35),
-          borderRadius: BorderRadius.circular(12),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: cs.errorContainer.withValues(alpha: 0.35),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(Icons.science_outlined, size: 18, color: cs.onErrorContainer),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            'Re-download mode is on: files already on disk will be fetched '
+            'again. Delete the "force-download" file to switch it off.',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: cs.onErrorContainer),
+          ),
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(Icons.science_outlined, size: 18, color: cs.onErrorContainer),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Re-download mode is on: files already on disk will be fetched '
-                'again. Delete the "force-download" file to switch it off.',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: cs.onErrorContainer),
-              ),
-            ),
-          ],
-        ),
-      );
+      ],
+    ),
+  );
 
+  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Local model')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-        children: [
-          // Forcing applies here too, not just in onboarding — so the switch
-          // has to announce itself here as well, or switching models on this
-          // screen silently re-fetches a gigabyte.
-          if (DownloadMode.force) ...[
-            _forcedBanner(context, cs),
-            const SizedBox(height: 12),
+      body: SettingsPageFrame(
+        maxWidth: 920,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+          children: [
+            // Forcing applies here too, not just in onboarding — so the switch
+            // has to announce itself here as well, or switching models on this
+            // screen silently re-fetches a gigabyte.
+            if (DownloadMode.force) ...[
+              _forcedBanner(context, cs),
+              const SizedBox(height: 12),
+            ],
+            for (final m in LocalModelCatalog.all) ...[
+              _card(context, m, cs),
+              const SizedBox(height: 12),
+            ],
+            const SizedBox(height: 8),
+            Text(
+              'Searched:\n${LocalModelCatalog.searchedPaths().join('\n')}',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: cs.outline),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Set KOTOBA_MODELS_DIR to use a different folder.',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: cs.outline),
+            ),
           ],
-          for (final m in LocalModelCatalog.all) ...[
-            _card(context, m, cs),
-            const SizedBox(height: 12),
-          ],
-          const SizedBox(height: 8),
-          Text(
-            'Searched:\n${LocalModelCatalog.searchedPaths().join('\n')}',
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(color: cs.outline),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Set KOTOBA_MODELS_DIR to use a different folder.',
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(color: cs.outline),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -158,7 +159,7 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
     return Card(
       margin: EdgeInsets.zero,
       elevation: 0,
-      color: isSelected ? cs.primary.withValues(alpha: 0.08) : Colors.white,
+      color: isSelected ? cs.primaryContainer : cs.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
         side: BorderSide(
@@ -182,13 +183,13 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
                   isSelected
                       ? Icons.check_circle
                       : available
-                          ? Icons.circle_outlined
-                          : Icons.cloud_download_outlined,
+                      ? Icons.circle_outlined
+                      : Icons.cloud_download_outlined,
                   color: isSelected
                       ? cs.primary
                       : available
-                          ? cs.outline
-                          : cs.outlineVariant,
+                      ? cs.outline
+                      : cs.outlineVariant,
                 ),
               ),
               const SizedBox(width: 14),
@@ -201,18 +202,14 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
                         Flexible(
                           child: Text(
                             m.displayName,
-                            style:
-                                Theme.of(context).textTheme.titleMedium?.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w600),
                           ),
                         ),
                         const SizedBox(width: 8),
                         Text(
                           m.sizeLabel,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
+                          style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(color: cs.outline),
                         ),
                         if (busy) ...[
@@ -228,14 +225,20 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
                     const SizedBox(height: 4),
                     Text(
                       m.blurb,
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodyMedium
+                      style: Theme.of(context).textTheme.bodyMedium
                           ?.copyWith(color: cs.onSurfaceVariant),
                     ),
                     if (!available || downloading || failure != null)
-                      ..._availability(context, m, cs, available, artifact,
-                          downloading, prog, failure),
+                      ..._availability(
+                        context,
+                        m,
+                        cs,
+                        available,
+                        artifact,
+                        downloading,
+                        prog,
+                        failure,
+                      ),
                   ],
                 ),
               ),
@@ -280,9 +283,7 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
                 '${mbps.toStringAsFixed(1)} MB/s'
                 '${prog.eta != null ? '  ·  ${_humanDuration(prog.eta!)} left' : ''}'
                 '${prog.resumed ? '  ·  resumed' : ''}',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
+                style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: cs.onSurfaceVariant),
               ),
             ),
@@ -310,9 +311,7 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
           ),
           child: Text(
             failure,
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
+            style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: cs.onErrorContainer),
           ),
         ),
@@ -321,8 +320,8 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
           'Not downloaded. There is no verified download source for this model'
           '\n(${m.fileName}). Put the file in the models folder, or pick a '
           'different model.',
-          style:
-              Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.outline),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: cs.outline),
         )
       else if (_canDownload)
         Row(
@@ -338,20 +337,18 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
                 artifact.gated
                     ? 'Requires a Hugging Face token and licence acceptance.'
                     : 'Free to download. ${artifact.licence} licence.',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
+                style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: cs.outline),
               ),
             ),
           ],
         )
       else
-        Text('Not downloaded — ${m.fileName}',
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(color: cs.outline)),
+        Text(
+          'Not downloaded — ${m.fileName}',
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: cs.outline),
+        ),
     ];
   }
 
@@ -391,8 +388,11 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
         _progress.remove(m.id);
         _paths[m.id] = LocalModelCatalog.locate(m);
       });
-      showAppToast(context, 'Downloaded ${m.displayName}.',
-          icon: Icons.check_circle_outline_rounded);
+      showAppToast(
+        context,
+        'Downloaded ${m.displayName}.',
+        icon: Icons.check_circle_outline_rounded,
+      );
     } on DownloadException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -426,12 +426,19 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
       await widget.onSelect(m);
       if (!mounted) return;
       setState(() => _selected = m.id);
-      showAppToast(context, 'Switched to ${m.displayName}.',
-          icon: Icons.memory_rounded);
+      showAppToast(
+        context,
+        'Switched to ${m.displayName}.',
+        icon: Icons.memory_rounded,
+      );
     } catch (e) {
       if (!mounted) return;
-      showAppToast(context, 'Could not switch: $e',
-          icon: Icons.error_outline_rounded, duration: const Duration(seconds: 6));
+      showAppToast(
+        context,
+        'Could not switch: $e',
+        icon: Icons.error_outline_rounded,
+        duration: const Duration(seconds: 6),
+      );
     } finally {
       if (mounted) setState(() => _busy = null);
     }

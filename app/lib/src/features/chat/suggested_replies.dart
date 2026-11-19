@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
+
 /// Pop-up row of replies the model suggested for what to say next.
 ///
 /// Data-driven and purely presentational: it takes plain reply strings and an
@@ -12,11 +14,7 @@ import 'package:flutter/material.dart';
 /// - Tapping a chip calls [onSelect] once with its text.
 /// - When [replies] becomes empty the whole bar hides.
 class SuggestedReplies extends StatefulWidget {
-  const SuggestedReplies({
-    super.key,
-    required this.replies,
-    this.onSelect,
-  });
+  const SuggestedReplies({super.key, required this.replies, this.onSelect});
 
   final List<String> replies;
   final ValueChanged<String>? onSelect;
@@ -29,15 +27,27 @@ class _SuggestedRepliesState extends State<SuggestedReplies>
     with TickerProviderStateMixin {
   late final AnimationController _ctrl;
   bool _selected = false;
+  bool _reduceMotion = false;
 
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 420),
-    );
+    _ctrl = AnimationController(vsync: this, duration: AppMotion.transition);
     if (widget.replies.isNotEmpty) _ctrl.forward();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
+    if (reduceMotion == _reduceMotion) return;
+    _reduceMotion = reduceMotion;
+    if (reduceMotion) {
+      _ctrl.stop();
+      _ctrl.value = 1;
+    } else if (widget.replies.isNotEmpty && !_selected) {
+      _ctrl.forward(from: 0);
+    }
   }
 
   @override
@@ -47,7 +57,11 @@ class _SuggestedRepliesState extends State<SuggestedReplies>
     // previous tap (different contents → same controller re-runs).
     if (old.replies != widget.replies && widget.replies.isNotEmpty) {
       _selected = false;
-      _ctrl.forward(from: 0);
+      if (_reduceMotion) {
+        _ctrl.value = 1;
+      } else {
+        _ctrl.forward(from: 0);
+      }
     }
   }
 
@@ -66,6 +80,9 @@ class _SuggestedRepliesState extends State<SuggestedReplies>
       return const SizedBox.shrink();
     }
     final cs = Theme.of(context).colorScheme;
+    final semanticColors =
+        Theme.of(context).extension<AppSemanticColors>() ??
+        AppSemanticColors.light;
 
     return AnimatedBuilder(
       animation: _ctrl,
@@ -85,7 +102,7 @@ class _SuggestedRepliesState extends State<SuggestedReplies>
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: cs.outline,
+                      color: cs.onSurfaceVariant,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -95,7 +112,7 @@ class _SuggestedRepliesState extends State<SuggestedReplies>
                     runSpacing: 8,
                     children: [
                       for (var i = 0; i < replies.length; i++)
-                        _chip(replies[i], i, cs),
+                        _chip(replies[i], i, semanticColors),
                     ],
                   ),
                 ],
@@ -107,12 +124,13 @@ class _SuggestedRepliesState extends State<SuggestedReplies>
     );
   }
 
-  Widget _chip(String reply, int index, ColorScheme cs) {
+  Widget _chip(String reply, int index, AppSemanticColors semanticColors) {
+    final color = semanticColors.suggest;
     final staggered = CurvedAnimation(
       parent: _ctrl,
       curve: Interval(
-        index * 0.08,
-        index * 0.08 + 0.65,
+        index * 0.1,
+        index * 0.1 + 0.65,
         curve: Curves.easeOutBack,
       ),
     );
@@ -126,26 +144,28 @@ class _SuggestedRepliesState extends State<SuggestedReplies>
             setState(() => _selected = true);
             widget.onSelect?.call(reply);
           },
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-            constraints: const BoxConstraints(
-              minHeight: 40,
-            ),
+          child: Ink(
             decoration: BoxDecoration(
-              color: cs.primary.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: cs.primary.withValues(alpha: 0.3)),
+              color: semanticColors.suggestContainer,
+              borderRadius: BorderRadius.circular(AppRadii.control),
+              border: Border.all(color: color.withValues(alpha: 0.4)),
             ),
-            child: Text(
-              reply,
-              softWrap: true,
-              maxLines: null,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: cs.primary,
-                height: 1.4,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 24),
+                child: Text(
+                  reply,
+                  softWrap: true,
+                  maxLines: null,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                    height: 1.4,
+                  ),
+                ),
               ),
             ),
           ),
@@ -187,12 +207,13 @@ List<String> dedupeSuggestions({
 String _norm(String s) {
   final sb = StringBuffer();
   for (final r in s.toLowerCase().runes) {
-    if (r == 0x20 || r == 0x3000 || r == 0x3001 || r == 0x3002 ||
-        r == 0x3000) {
+    if (r == 0x20 || r == 0x3000 || r == 0x3001 || r == 0x3002 || r == 0x3000) {
       continue; // spaces + Japanese punctuation
     }
-    if (r >= 0x21 && r <= 0x2F || r >= 0x3A && r <= 0x40 ||
-        r >= 0x5B && r <= 0x60 || r >= 0x7B && r <= 0x7E) {
+    if (r >= 0x21 && r <= 0x2F ||
+        r >= 0x3A && r <= 0x40 ||
+        r >= 0x5B && r <= 0x60 ||
+        r >= 0x7B && r <= 0x7E) {
       continue; // ASCII punctuation
     }
     if (r == 0xFF01 || r == 0xFF1F || r == 0xFF1C || r == 0xFF1E) continue;

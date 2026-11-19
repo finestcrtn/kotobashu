@@ -27,14 +27,16 @@ void main() {
     // exactly like real data. Two sessions, so both rows are inside the lazy
     // list's viewport without needing a resized surface.
     for (final id in ['main', 's1790540932843']) {
-      await File('${dir.path}/$id.json').writeAsString(jsonEncode({
-        'id': id,
-        'updatedAt': 1000 + id.length,
-        'turns': [
-          {'role': 'user', 'text': 'やあ', 'ts': 1},
-          {'role': 'assistant', 'text': 'こんにちは', 'raw': 'こんにちは', 'ts': 2},
-        ],
-      }));
+      await File('${dir.path}/$id.json').writeAsString(
+        jsonEncode({
+          'id': id,
+          'updatedAt': 1000 + id.length,
+          'turns': [
+            {'role': 'user', 'text': 'やあ', 'ts': 1},
+            {'role': 'assistant', 'text': 'こんにちは', 'raw': 'こんにちは', 'ts': 2},
+          ],
+        }),
+      );
     }
   });
 
@@ -44,17 +46,18 @@ void main() {
 
   /// Opens the drawer straight onto the chats page.
   Future<void> openChats(WidgetTester tester) async {
-    await tester.pumpWidget(MaterialApp(
-      home: ChatPage(storageRoot: tmp.path, bootLlm: false),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(home: ChatPage(storageRoot: tmp.path, bootLlm: false)),
+    );
     await tester.pump();
     await tester.tap(find.byIcon(Icons.forum_outlined));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  testWidgets('chats are listed as chat #1, chat #2 … not raw ids',
-      (tester) async {
+  testWidgets('chats are listed as chat #1, chat #2 … not raw ids', (
+    tester,
+  ) async {
     await openChats(tester);
 
     expect(find.text('chat #1'), findsOneWidget);
@@ -64,8 +67,7 @@ void main() {
     expect(find.text('main'), findsNothing);
   });
 
-  testWidgets('no raw session id appears anywhere in the list',
-      (tester) async {
+  testWidgets('no raw session id appears anywhere in the list', (tester) async {
     await openChats(tester);
 
     for (final id in ['main', 's1790540932843']) {
@@ -73,8 +75,7 @@ void main() {
     }
   });
 
-  testWidgets('every chat has a pencil and a delete button',
-      (tester) async {
+  testWidgets('every chat has a pencil and a delete button', (tester) async {
     await openChats(tester);
 
     // One rename affordance per row, and still the existing delete.
@@ -82,17 +83,23 @@ void main() {
     expect(find.byTooltip('Delete chat'), findsNWidgets(2));
   });
 
-  testWidgets('the pencil sits on the trailing side of the name', (tester) async {
+  testWidgets('the pencil sits on the trailing side of the name', (
+    tester,
+  ) async {
     await openChats(tester);
 
     final name = tester.getTopLeft(find.text('chat #1'));
     final pencil = tester.getTopLeft(find.byTooltip('Rename chat').first);
-    expect(pencil.dx, greaterThan(name.dx),
-        reason: 'the pencil is to the right of the name, not before it');
+    expect(
+      pencil.dx,
+      greaterThan(name.dx),
+      reason: 'the pencil is to the right of the name, not before it',
+    );
   });
 
-  testWidgets('tapping the pencil turns the name into an editable field',
-      (tester) async {
+  testWidgets('tapping the pencil turns the name into an editable field', (
+    tester,
+  ) async {
     await openChats(tester);
 
     await tester.tap(find.byTooltip('Rename chat').at(1));
@@ -130,34 +137,45 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(TextField), findsOneWidget);
-    expect(find.byKey(const ValueKey('rename-field-main')), findsNothing,
-        reason: 'the first row is no longer being edited');
     expect(
-        tester
-            .widget<TextField>(
-                find.byKey(const ValueKey('rename-field-s1790540932843')))
-            .controller
-            ?.text,
-        'chat #2',
-        reason: 'the editor moved to the other row, and took its name with it');
+      find.byKey(const ValueKey('rename-field-main')),
+      findsNothing,
+      reason: 'the first row is no longer being edited',
+    );
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey('rename-field-s1790540932843')),
+          )
+          .controller
+          ?.text,
+      'chat #2',
+      reason: 'the editor moved to the other row, and took its name with it',
+    );
   });
 
-  testWidgets('an edited row cannot be tapped away (it would lose the edit)',
-      (tester) async {
+  testWidgets('an edited row cannot be tapped away (it would lose the edit)', (
+    tester,
+  ) async {
     await openChats(tester);
 
     await tester.tap(find.byTooltip('Rename chat').first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    final tile = tester.widget<ListTile>(find
-        .ancestor(
-          of: find.byKey(const ValueKey('rename-field-main')),
-          matching: find.byType(ListTile),
-        )
-        .first);
+    final tile = tester.widget<InkWell>(
+      find
+          .ancestor(
+            of: find.byKey(const ValueKey('rename-field-main')),
+            matching: find.byType(InkWell),
+          )
+          .first,
+    );
     expect(tile.onTap, isNull);
-    expect(find.byType(Drawer), findsOneWidget,
-        reason: 'the drawer must not have been closed by that tap');
+    expect(
+      find.byType(Drawer),
+      findsOneWidget,
+      reason: 'the drawer must not have been closed by that tap',
+    );
   });
 }

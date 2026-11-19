@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/speech/voice_catalog.dart';
 import 'app_toast.dart';
 import 'voice_preview.dart';
@@ -105,53 +106,55 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
     final playing = _previews?.playing;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Voice'),
-        leading: const BackButton(),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 32),
-        children: [
-          // Speed first: it is the control most likely to be nudged, and the
-          // voice list below is long, so putting it at the top saves a scroll.
-          const _SectionLabel('Speed'),
-          _SpeedControl(speed: _speed, onChanged: _setSpeed),
-          const Divider(height: 32),
-          const _SectionLabel('Speaking voice'),
-          for (final v in voices)
-            _VoiceTile(
-              voice: v,
-              selected: v.id == _voiceId,
-              playing: playing == v.id,
-              onTap: () => _selectVoice(v.id),
-              onPreview: _previews == null
-                  ? null
-                  : () async {
-                      // Never talk over a reply: the page cannot stop the TTS
-                      // itself, so the host does it when it hands us a hook.
-                      await widget.onBeforePreview?.call();
-                      await _previews!.toggle(v.id);
-                      if (!mounted) return;
-                      final err = _previews!.lastError;
-                      if (err != null) {
-                        // A failed tap must not look like a broken button.
-                        showAppToast(context,
+      appBar: AppBar(title: const Text('Voice'), leading: const BackButton()),
+      body: SettingsPageFrame(
+        maxWidth: 820,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 28),
+          children: [
+            // Speed first: it is the control most likely to be nudged, and the
+            // voice list below is long, so putting it at the top saves a scroll.
+            const _SectionLabel('Speed'),
+            _SpeedControl(speed: _speed, onChanged: _setSpeed),
+            const Divider(height: 32),
+            const _SectionLabel('Speaking voice'),
+            for (final v in voices)
+              _VoiceTile(
+                voice: v,
+                selected: v.id == _voiceId,
+                playing: playing == v.id,
+                onTap: () => _selectVoice(v.id),
+                onPreview: _previews == null
+                    ? null
+                    : () async {
+                        // Never talk over a reply: the page cannot stop the TTS
+                        // itself, so the host does it when it hands us a hook.
+                        await widget.onBeforePreview?.call();
+                        await _previews!.toggle(v.id);
+                        if (!mounted) return;
+                        final err = _previews!.lastError;
+                        if (err != null) {
+                          // A failed tap must not look like a broken button.
+                          showAppToast(
+                            context,
                             'Preview unavailable for ${v.name}.',
                             icon: Icons.volume_off_outlined,
-                            duration: const Duration(seconds: 3));
-                      }
-                      setState(() {});
-                    },
-            ),
-          if (current != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-              child: Text(
-                'Now speaking as ${current.name}.',
-                style: TextStyle(fontSize: 12.5, color: cs.outline),
+                            duration: const Duration(seconds: 3),
+                          );
+                        }
+                        setState(() {});
+                      },
               ),
-            ),
-        ],
+            if (current != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                child: Text(
+                  'Now speaking as ${current.name}.',
+                  style: TextStyle(fontSize: 12.5, color: cs.outline),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -163,17 +166,17 @@ class _SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-        child: Text(
-          text.toUpperCase(),
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.8,
-            color: Theme.of(context).colorScheme.outline,
-          ),
-        ),
-      );
+    padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+    child: Text(
+      text.toUpperCase(),
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.6,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    ),
+  );
 }
 
 class _VoiceTile extends StatelessWidget {
@@ -198,77 +201,94 @@ class _VoiceTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return ListTile(
+    return Padding(
       key: ValueKey('voice-${voice.id}'),
-      onTap: onTap,
-      selected: selected,
-      selectedTileColor: cs.primary.withValues(alpha: 0.06),
-      title: Row(
-        children: [
-          // The tick is the "this is the one" marker, and it sits on the same
-          // side as the radio so the list reads as a single-choice group.
-          Icon(
-            selected
-                ? Icons.radio_button_checked_rounded
-                : Icons.radio_button_unchecked_rounded,
-            size: 20,
-            color: selected ? cs.primary : cs.outline.withValues(alpha: 0.5),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Material(
+        color: selected ? cs.primaryContainer : cs.surface,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AppRadii.card),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadii.card),
+              border: Border.all(
+                color: selected ? cs.primary : cs.outlineVariant,
+                width: selected ? 1.5 : 1,
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Text(
-                  voice.name,
-                  style: TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w700,
-                    color: selected ? cs.primary : cs.onSurface,
+                // Keep the single-choice mark in the same leading position.
+                Icon(
+                  selected
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                  size: 21,
+                  color: selected ? cs.primary : cs.onSurfaceVariant,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        voice.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: selected ? cs.primary : cs.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${voice.gender} · ${voice.tagline}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: selected
+                              ? cs.onPrimaryContainer
+                              : cs.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        voice.description,
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.4,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 1),
-                Text(
-                  '${voice.gender} · ${voice.tagline}',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: selected
-                        ? cs.primary.withValues(alpha: 0.85)
-                        : cs.onSurfaceVariant,
+                if (onPreview != null) ...[
+                  const SizedBox(width: 8),
+                  IconButton(
+                    key: ValueKey('preview-${voice.id}'),
+                    icon: Icon(
+                      playing
+                          ? Icons.stop_circle_outlined
+                          : Icons.play_circle_outline_rounded,
+                      size: 26,
+                      color: playing ? cs.primary : cs.onSurfaceVariant,
+                    ),
+                    tooltip: playing ? 'Stop preview' : 'Hear ${voice.name}',
+                    onPressed: () => onPreview!(),
                   ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  voice.description,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    height: 1.3,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
+                ],
               ],
             ),
           ),
-          if (onPreview != null) ...[
-            const SizedBox(width: 6),
-            // Audition the voice WITHOUT selecting it: picking a voice by ear
-            // means hearing the ones you did not pick.
-            IconButton(
-              key: ValueKey('preview-${voice.id}'),
-              icon: Icon(
-                  playing
-                      ? Icons.stop_circle_outlined
-                      : Icons.play_circle_outline_rounded,
-                  size: 26,
-                  color: playing ? cs.primary : cs.outline),
-              tooltip: playing
-                  ? 'Stop preview'
-                  : 'Hear ${voice.name}',
-              onPressed: () => onPreview!(),
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -289,33 +309,46 @@ class _SpeedControl extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Row(
-            children: [
-              Text(
-                speed.toStringAsFixed(2),
-                style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w800,
-                  color: atDefault ? cs.primary : cs.onSurface,
+          child: LayoutBuilder(
+            builder: (context, _) => Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 2,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      speed.toStringAsFixed(2),
+                      style: TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w800,
+                        color: atDefault ? cs.primary : cs.onSurface,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '×',
+                      style: TextStyle(fontSize: 17, color: cs.outline),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '×',
-                style: TextStyle(fontSize: 17, color: cs.outline),
-              ),
-              const Spacer(),
-              // "1 is easier to select" — the natural rate has to be one tap
-              // away, because dragging back onto an exact value is fiddly and
-              // users will want to undo an experiment.
-              TextButton.icon(
-                key: const ValueKey('speed-reset'),
-                onPressed:
-                    atDefault ? null : () => onChanged(kDefaultSpeechSpeed),
-                icon: const Icon(Icons.restart_alt_rounded, size: 17),
-                label: Text('Reset to ${kDefaultSpeechSpeed.toStringAsFixed(2)}'),
-              ),
-            ],
+                // "1 is easier to select" — the natural rate stays one tap
+                // away. Wrap it below the value rather than clipping on narrow
+                // windows.
+                TextButton.icon(
+                  key: const ValueKey('speed-reset'),
+                  onPressed: atDefault
+                      ? null
+                      : () => onChanged(kDefaultSpeechSpeed),
+                  icon: const Icon(Icons.restart_alt_rounded, size: 17),
+                  label: Text(
+                    'Reset to ${kDefaultSpeechSpeed.toStringAsFixed(2)}',
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
         Slider(
@@ -334,10 +367,14 @@ class _SpeedControl extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Slower ${kMinSpeechSpeed.toStringAsFixed(1)}',
-                  style: TextStyle(fontSize: 12, color: cs.outline)),
-              Text('Faster ${kMaxSpeechSpeed.toStringAsFixed(1)}',
-                  style: TextStyle(fontSize: 12, color: cs.outline)),
+              Text(
+                'Slower ${kMinSpeechSpeed.toStringAsFixed(1)}',
+                style: TextStyle(fontSize: 12, color: cs.outline),
+              ),
+              Text(
+                'Faster ${kMaxSpeechSpeed.toStringAsFixed(1)}',
+                style: TextStyle(fontSize: 12, color: cs.outline),
+              ),
             ],
           ),
         ),

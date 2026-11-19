@@ -62,14 +62,15 @@ import '../../core/speech/speech_service.dart';
 import '../../core/speech/voice_bank.dart';
 import '../../core/speech/voice_catalog.dart';
 import '../../core/storage/app_storage.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/text/wire_clean.dart';
 import 'app_toast.dart';
+import 'appearance_settings_page.dart';
 import 'local_model_settings.dart';
 import 'personality_settings_page.dart';
 import 'level_picker_page.dart';
 import 'pair_picker_page.dart';
 import 'chat_history.dart';
-import 'context_meter.dart';
 import 'count_badge.dart';
 import 'about_page.dart';
 import 'message.dart';
@@ -140,6 +141,7 @@ class _ChatPageState extends State<ChatPage>
   late final LocalLlmService _localLlm;
   late ProviderStore _providerStore;
   late PersonalityStore _personalityStore;
+  bool _settingsReady = false;
 
   late String _sessionId;
   late SessionStore _sessionStore;
@@ -835,6 +837,7 @@ class _ChatPageState extends State<ChatPage>
         _needsStartChoice = true;
       }
       final cfg = await _storage.readJson(_storage.configFile());
+      AppThemeController.setFromConfig(cfg?['themeMode'], cfg?['themePreset']);
       _provider =
           (cfg?['provider'] is String &&
               (cfg!['provider'] == _providerLocal ||
@@ -857,6 +860,7 @@ class _ChatPageState extends State<ChatPage>
       await _providerStore.load();
       _personalityStore = PersonalityStore(_storage.path);
       await _personalityStore.load();
+      if (mounted) setState(() => _settingsReady = true);
       final activeProv = _providerStore.activeProvider;
       if (activeProv != null && _provider == _providerOnline) {
         _brain.client.configureProvider(activeProv);
@@ -939,6 +943,8 @@ class _ChatPageState extends State<ChatPage>
     int? voiceId,
     double? ttsSpeed,
     bool? ttsMuted,
+    String? themeMode,
+    String? themePreset,
     int? level,
     LanguagePair? languagePair,
     String? packId,
@@ -951,6 +957,8 @@ class _ChatPageState extends State<ChatPage>
     if (voiceId != null) cfg['voiceId'] = voiceId;
     if (ttsSpeed != null) cfg['ttsSpeed'] = ttsSpeed;
     if (ttsMuted != null) cfg['ttsMuted'] = ttsMuted;
+    if (themeMode != null) cfg['themeMode'] = themeMode;
+    if (themePreset != null) cfg['themePreset'] = themePreset;
     if (level != null) cfg['level'] = level;
     if (lookupFuzzyThreshold != null) {
       cfg['lookupFuzzyThreshold'] = lookupFuzzyThreshold;
@@ -2380,9 +2388,18 @@ class _ChatPageState extends State<ChatPage>
           Positioned(
             left: pos.dx,
             top: pos.dy,
-            child: Transform.scale(
-              scale: kWordLookupPopupScale,
-              alignment: Alignment.topLeft,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0.96, end: 1),
+              duration: AppMotion.durationFor(context, AppMotion.quick),
+              curve: AppMotion.enter,
+              builder: (context, scale, child) => Opacity(
+                opacity: scale.clamp(0.0, 1.0),
+                child: Transform.scale(
+                  scale: kWordLookupPopupScale * scale,
+                  alignment: Alignment.topLeft,
+                  child: child,
+                ),
+              ),
               child: GestureDetector(
                 onTap: () {},
                 child: WordLookupPopup(
@@ -2766,6 +2783,22 @@ class _ChatPageState extends State<ChatPage>
 
   Future<void> _onMenuSelected(String value) async {
     switch (value) {
+      case 'appearance':
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => AppearanceSettingsPage(
+              preset: AppThemeController.preset.value,
+              mode: AppThemeController.themeMode.value,
+              onPresetChanged: (preset) async {
+                AppThemeController.preset.value = preset;
+                await _writeConfig(themePreset: preset.id);
+              },
+              onModeChanged: (mode) => _setThemeMode(mode),
+            ),
+          ),
+        );
+        if (mounted) setState(() {});
       case 'provider':
         await _openProviderPicker();
       case 'providers':
@@ -3144,11 +3177,11 @@ class _ChatPageState extends State<ChatPage>
       key: _scaffoldKey,
       drawer: _buildDrawer(cs),
       body: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xFFF8F9FA), Color(0xFFFFFFFF)],
+            colors: [cs.surfaceContainerLow, cs.surface],
           ),
         ),
         child: SafeArea(
@@ -3193,15 +3226,6 @@ class _ChatPageState extends State<ChatPage>
                           ),
                         ),
                       ),
-                    // TEMPORARY context meter (Phase 14 observation). Flip
-                    // kShowContextMeter to false in context_meter.dart to
-                    // remove it entirely.
-                    if (kShowContextMeter)
-                      Positioned(
-                        right: 0,
-                        bottom: 0,
-                        child: ContextMeter(usage: _brain.contextUsage),
-                      ),
                   ],
                 ),
               ),
@@ -3218,7 +3242,7 @@ class _ChatPageState extends State<ChatPage>
     final w = MediaQuery.of(context).size.width;
     return Drawer(
       width: (w * 0.25).clamp(190.0, 320.0),
-      backgroundColor: Colors.white,
+      backgroundColor: cs.surface,
       child: SafeArea(
         child: _drawerShowsChats ? _buildChatsDrawer(cs) : _buildNavDrawer(cs),
       ),
@@ -3243,7 +3267,7 @@ class _ChatPageState extends State<ChatPage>
                   style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w700,
-                    color: const Color(0xFF2D3748),
+                    color: cs.onSurface,
                     letterSpacing: -0.5,
                   ),
                 ),
@@ -3404,7 +3428,7 @@ class _ChatPageState extends State<ChatPage>
               style: TextStyle(
                 fontSize: 19,
                 fontWeight: FontWeight.w700,
-                color: const Color(0xFF2D3748),
+                color: cs.onSurface,
               ),
             ),
           ],
@@ -3523,69 +3547,107 @@ class _ChatPageState extends State<ChatPage>
   Widget _buildChatTile(ColorScheme cs, String id, int index) {
     final name = _chatNameFor(id, index);
     final editing = _editingChatId == id;
-    return ListTile(
-      dense: true,
-      leading: Icon(Icons.forum_outlined, color: cs.primary),
-      title: editing
-          ? TextField(
-              key: ValueKey('rename-field-$id'),
-              controller: _renameController,
-              focusNode: _renameFocus,
-              autofocus: true,
-              textInputAction: TextInputAction.done,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-              decoration: const InputDecoration(
-                isDense: true,
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: 6,
-                  vertical: 6,
-                ),
-                border: OutlineInputBorder(),
-              ),
-              onSubmitted: (_) => _commitRename(id),
-            )
-          : Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-            ),
-      subtitle: Text(
-        _sessionId == id ? 'Current chat' : 'Tap to switch',
-        style: TextStyle(fontSize: 12, color: cs.outline),
-      ),
-      // A tap on the row switches chats — never while the name is being edited,
-      // which would throw the edit away.
+
+    // The chats drawer has a hard minimum width. A stock ListTile reserves too
+    // much of it for the leading icon and trailing buttons, which squeezed the
+    // name/subtitle into a single letter per line on narrow windows. This row
+    // gives the text an Expanded slice first and keeps the two icon buttons
+    // compact, so the label stays horizontal and readable at any drawer width.
+    Widget action({
+      required IconData icon,
+      required String tooltip,
+      required VoidCallback onPressed,
+    }) {
+      return SizedBox(
+        width: 30,
+        height: 36,
+        child: IconButton(
+          icon: Icon(icon, size: 18),
+          tooltip: tooltip,
+          padding: EdgeInsets.zero,
+          alignment: Alignment.center,
+          visualDensity: VisualDensity.compact,
+          onPressed: onPressed,
+        ),
+      );
+    }
+
+    return InkWell(
       onTap: editing
           ? null
           : () {
               _closeDrawer();
               _switchToSession(id);
             },
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            icon: Icon(
-              editing ? Icons.check_rounded : Icons.edit_outlined,
-              size: 18,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        child: Row(
+          children: [
+            Icon(Icons.forum_outlined, size: 18, color: cs.primary),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  editing
+                      ? TextField(
+                          key: ValueKey('rename-field-$id'),
+                          controller: _renameController,
+                          focusNode: _renameFocus,
+                          autofocus: true,
+                          textInputAction: TextInputAction.done,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 15,
+                          ),
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 6,
+                            ),
+                            border: OutlineInputBorder(),
+                          ),
+                          onSubmitted: (_) => _commitRename(id),
+                        )
+                      : Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 15,
+                          ),
+                        ),
+                  const SizedBox(height: 2),
+                  Text(
+                    _sessionId == id ? 'Current chat' : 'Tap to switch',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: cs.outline),
+                  ),
+                ],
+              ),
             ),
-            tooltip: editing ? 'Save name' : 'Rename chat',
-            visualDensity: VisualDensity.compact,
-            onPressed: editing
-                ? () => _commitRename(id)
-                : () => _renameSession(id, name),
-          ),
-          IconButton(
-            icon: const Icon(Icons.delete_outline, size: 18),
-            tooltip: 'Delete chat',
-            visualDensity: VisualDensity.compact,
-            onPressed: () {
-              _closeDrawer();
-              _deleteSession(id);
-            },
-          ),
-        ],
+            const SizedBox(width: 4),
+            action(
+              icon: editing ? Icons.check_rounded : Icons.edit_outlined,
+              tooltip: editing ? 'Save name' : 'Rename chat',
+              onPressed: editing
+                  ? () => _commitRename(id)
+                  : () => _renameSession(id, name),
+            ),
+            action(
+              icon: Icons.delete_outline,
+              tooltip: 'Delete chat',
+              onPressed: () {
+                _closeDrawer();
+                _deleteSession(id);
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -3624,6 +3686,19 @@ class _ChatPageState extends State<ChatPage>
     );
   }
 
+  Future<void> _setThemeMode(ThemeMode mode) async {
+    AppThemeController.themeMode.value = mode;
+    await _writeConfig(themeMode: mode == ThemeMode.dark ? 'dark' : 'light');
+    if (!mounted) return;
+    showAppToast(
+      context,
+      mode == ThemeMode.dark ? 'Dark theme enabled.' : 'Light theme enabled.',
+      icon: mode == ThemeMode.dark
+          ? Icons.dark_mode_rounded
+          : Icons.light_mode_rounded,
+    );
+  }
+
   /// Always-visible vertical icon rail pinned to the left edge: the hamburger
   /// (which opens the labelled side menu) plus the three destinations, which
   /// can be tapped directly WITHOUT opening anything. This is the "minimized"
@@ -3633,10 +3708,8 @@ class _ChatPageState extends State<ChatPage>
       key: const ValueKey('left-rail'),
       width: 52,
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.6),
-        border: Border(
-          right: BorderSide(color: cs.outline.withValues(alpha: 0.12)),
-        ),
+        color: cs.surface.withValues(alpha: 0.96),
+        border: Border(right: BorderSide(color: cs.outlineVariant)),
       ),
       child: Column(
         children: [
@@ -3662,10 +3735,7 @@ class _ChatPageState extends State<ChatPage>
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-            child: Divider(
-              height: 1,
-              color: cs.outline.withValues(alpha: 0.15),
-            ),
+            child: Divider(height: 1, color: cs.outlineVariant),
           ),
           _railItem(
             cs,
@@ -3741,7 +3811,7 @@ class _ChatPageState extends State<ChatPage>
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.w700,
-                color: const Color(0xFF2D3748),
+                color: cs.onSurface,
                 letterSpacing: -0.5,
               ),
             ),
@@ -3751,134 +3821,157 @@ class _ChatPageState extends State<ChatPage>
             icon: const Icon(Icons.more_vert_rounded, size: 20),
             onSelected: _onMenuSelected,
             itemBuilder: (context) => [
-              PopupMenuItem(
-                value: 'provider',
-                child: ListTile(
-                  dense: true,
-                  leading: Icon(
-                    _provider == _providerOnline
-                        ? Icons.cloud_outlined
-                        : Icons.memory_outlined,
-                    size: 20,
-                  ),
-                  title: Text(
-                    'Provider: ${_provider == _providerOnline ? 'Online' : 'Local'}',
-                  ),
+              PopupMenuItem<String>(
+                enabled: false,
+                height: 56,
+                child: ThemeModeSwitch(
+                  onChanged: (mode) => unawaited(_setThemeMode(mode)),
                 ),
               ),
-              // Always reachable — the online provider settings (add/edit/
-              // remove/provider format/model list) live here.
-              PopupMenuItem(
-                value: 'providers',
-                child: ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.tune, size: 20),
-                  title: Text(
-                    _providerStore.activeProvider != null
-                        ? 'LLM: ${_providerStore.activeProvider!.name}'
-                        : 'Configure LLM provider',
-                  ),
-                ),
-              ),
-              // Only meaningful for local AI, so it appears only then — a row labelled
-              // "Local model" while the app is talking to a cloud provider is a
-              // question the user cannot act on.
-              if (_provider == _providerLocal)
+              if (!_settingsReady)
+                const PopupMenuItem<String>(
+                  enabled: false,
+                  child: ListTile(title: Text('Loading settings…')),
+                )
+              else ...[
                 PopupMenuItem(
-                  value: 'localModel',
+                  value: 'appearance',
                   child: ListTile(
                     dense: true,
-                    leading: const Icon(Icons.memory_outlined, size: 20),
+                    leading: const Icon(Icons.palette_outlined, size: 20),
+                    title: const Text('Appearance'),
+                    subtitle: Text(AppThemeController.preset.value.label),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'provider',
+                  child: ListTile(
+                    dense: true,
+                    leading: Icon(
+                      _provider == _providerOnline
+                          ? Icons.cloud_outlined
+                          : Icons.memory_outlined,
+                      size: 20,
+                    ),
                     title: Text(
-                      'Local model: ${(LocalModelCatalog.preferredInstalled(_localModelId) ?? LocalModelCatalog.resolveId(_localModelId)).displayName}',
+                      'Provider: ${_provider == _providerOnline ? 'Online' : 'Local'}',
                     ),
                   ),
                 ),
-              PopupMenuItem(
-                value: 'voice',
-                child: ListTile(
-                  dense: true,
-                  leading: const Icon(
-                    Icons.record_voice_over_outlined,
-                    size: 20,
-                  ),
-                  title: Text('Voice: ${_currentVoiceName}'),
-                ),
-              ),
-              // Level sits next to Voice: both are per-reply settings, and both
-              // are read fresh when a reply is built rather than baked into the
-              // session.
-              PopupMenuItem(
-                value: 'level',
-                child: ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.trending_up_rounded, size: 20),
-                  title: Text(
-                    'Level: $_level'
-                    '${_levelNameSuffix()}',
+                // Always reachable — the online provider settings (add/edit/
+                // remove/provider format/model list) live here.
+                PopupMenuItem(
+                  value: 'providers',
+                  child: ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.tune, size: 20),
+                    title: Text(
+                      _providerStore.activeProvider != null
+                          ? 'LLM: ${_providerStore.activeProvider!.name}'
+                          : 'Configure LLM provider',
+                    ),
                   ),
                 ),
-              ),
-              // The pair, shown as its two languages rather than its id, because
-              // the id is a folder name and nobody thinks in folder names.
-              //
-              // Shown from the ACTIVE pack, not from the configured pair, and that
-              // distinction is the whole point: these two disagreed, the
-              // dictionary followed one of them and the display followed the
-              // other, and the user was told one pair while the app used another.
-              // Reading the resolver makes the line incapable of lying -- whatever
-              // the prompts, the dictionary and STT are actually running on is
-              // what gets printed.
-              // The pair, shown as its two languages rather than its id, because
-              // the id is a folder name and nobody thinks in folder names. Which
-              // pair it shows is decided in _buildAppBar, from the active pack.
-              PopupMenuItem(
-                value: 'pair',
-                child: ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.translate_rounded, size: 20),
-                  title: Text(
-                    '${LanguagePair.nameOf(shownPair.native_)} → '
-                    '${LanguagePair.nameOf(shownPair.target)}',
+                // Only meaningful for local AI, so it appears only then — a row labelled
+                // "Local model" while the app is talking to a cloud provider is a
+                // question the user cannot act on.
+                if (_provider == _providerLocal)
+                  PopupMenuItem(
+                    value: 'localModel',
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.memory_outlined, size: 20),
+                      title: Text(
+                        'Local model: ${(LocalModelCatalog.preferredInstalled(_localModelId) ?? LocalModelCatalog.resolveId(_localModelId)).displayName}',
+                      ),
+                    ),
                   ),
-                  subtitle: packStale
-                      ? Text(
-                          'configured: ${_configuredPair.id}',
-                          style: const TextStyle(fontSize: 11),
-                        )
-                      : null,
-                ),
-              ),
-              // Personality: editable character traits, injected into the
-              // master prompt in place of {personality}.
-              PopupMenuItem(
-                value: 'personality',
-                child: ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.psychology_outlined, size: 20),
-                  title: Text(
-                    'Personality: ${_personalityStore.activeFor(_configuredPair.id).name}',
+                PopupMenuItem(
+                  value: 'voice',
+                  child: ListTile(
+                    dense: true,
+                    leading: const Icon(
+                      Icons.record_voice_over_outlined,
+                      size: 20,
+                    ),
+                    title: Text('Voice: ${_currentVoiceName}'),
                   ),
                 ),
-              ),
-              const PopupMenuItem(
-                value: 'reset',
-                child: ListTile(
-                  dense: true,
-                  leading: Icon(Icons.delete_sweep_outlined),
-                  title: Text('Reset everything'),
+                // Level sits next to Voice: both are per-reply settings, and both
+                // are read fresh when a reply is built rather than baked into the
+                // session.
+                PopupMenuItem(
+                  value: 'level',
+                  child: ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.trending_up_rounded, size: 20),
+                    title: Text(
+                      'Level: $_level'
+                      '${_levelNameSuffix()}',
+                    ),
+                  ),
                 ),
-              ),
-              // Data attribution (JMnedict / EDRDG, CC BY-SA 4.0) — always
-              // reachable so the license acknowledgment is never hidden.
-              const PopupMenuItem(
-                value: 'about',
-                child: ListTile(
-                  dense: true,
-                  leading: Icon(Icons.info_outline_rounded),
-                  title: Text('About & Sources'),
+                // The pair, shown as its two languages rather than its id, because
+                // the id is a folder name and nobody thinks in folder names.
+                //
+                // Shown from the ACTIVE pack, not from the configured pair, and that
+                // distinction is the whole point: these two disagreed, the
+                // dictionary followed one of them and the display followed the
+                // other, and the user was told one pair while the app used another.
+                // Reading the resolver makes the line incapable of lying -- whatever
+                // the prompts, the dictionary and STT are actually running on is
+                // what gets printed.
+                // The pair, shown as its two languages rather than its id, because
+                // the id is a folder name and nobody thinks in folder names. Which
+                // pair it shows is decided in _buildAppBar, from the active pack.
+                PopupMenuItem(
+                  value: 'pair',
+                  child: ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.translate_rounded, size: 20),
+                    title: Text(
+                      '${LanguagePair.nameOf(shownPair.native_)} → '
+                      '${LanguagePair.nameOf(shownPair.target)}',
+                    ),
+                    subtitle: packStale
+                        ? Text(
+                            'configured: ${_configuredPair.id}',
+                            style: const TextStyle(fontSize: 11),
+                          )
+                        : null,
+                  ),
                 ),
-              ),
+                // Personality: editable character traits, injected into the
+                // master prompt in place of {personality}.
+                PopupMenuItem(
+                  value: 'personality',
+                  child: ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.psychology_outlined, size: 20),
+                    title: Text(
+                      'Personality: ${_personalityStore.activeFor(_configuredPair.id).name}',
+                    ),
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'reset',
+                  child: ListTile(
+                    dense: true,
+                    leading: Icon(Icons.delete_sweep_outlined),
+                    title: Text('Reset everything'),
+                  ),
+                ),
+                // Data attribution (JMnedict / EDRDG, CC BY-SA 4.0) — always
+                // reachable so the license acknowledgment is never hidden.
+                const PopupMenuItem(
+                  value: 'about',
+                  child: ListTile(
+                    dense: true,
+                    leading: Icon(Icons.info_outline_rounded),
+                    title: Text('About & Sources'),
+                  ),
+                ),
+              ],
             ],
           ),
         ],
@@ -4648,30 +4741,36 @@ class _ChatPageState extends State<ChatPage>
   /// the app bar's old history button is gone, and this hint is 30% larger so
   /// it reads as tappable rather than decorative.
   Widget _buildActionRow(ColorScheme cs) {
-    return GestureDetector(
-      onTap: _toggleHistory,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        // The parent Column stretches this row to full width, so without an
-        // explicit centre the label hugs the left edge. It belongs in the
-        // middle, on its own line under the reply.
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.chat_bubble_outline_rounded,
-            size: 19,
-            color: cs.primary.withValues(alpha: 0.6),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            'Tap to see messages',
-            style: TextStyle(
-              color: cs.primary.withValues(alpha: 0.6),
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
+    return Center(
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        child: InkWell(
+          onTap: _toggleHistory,
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.chat_bubble_outline_rounded,
+                  size: 19,
+                  color: cs.primary,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Tap to see messages',
+                  style: TextStyle(
+                    color: cs.primary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -4680,6 +4779,9 @@ class _ChatPageState extends State<ChatPage>
   /// arrow) because it re-plays AUDIO, and it sits immediately to the LEFT of
   /// the LLM-A bubble, vertically centred on it, so the pairing is obvious.
   Widget _buildReplayButton(ColorScheme cs) {
+    final semanticColors =
+        Theme.of(context).extension<AppSemanticColors>() ??
+        AppSemanticColors.light;
     return InkWell(
       onTap: _handleReplyReplay,
       customBorder: const CircleBorder(),
@@ -4687,13 +4789,13 @@ class _ChatPageState extends State<ChatPage>
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-          color: cs.primary.withValues(alpha: 0.1),
+          color: semanticColors.replayContainer,
           shape: BoxShape.circle,
         ),
         child: Icon(
           _replayingReply ? Icons.stop_rounded : Icons.volume_up_rounded,
           size: 24,
-          color: cs.primary,
+          color: semanticColors.replay,
         ),
       ),
     );
@@ -4720,7 +4822,21 @@ class _ChatPageState extends State<ChatPage>
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (_textInputOpen) ...[_buildTextInput(cs), const SizedBox(height: 6)],
+        AnimatedSize(
+          duration: AppMotion.durationFor(context, AppMotion.standard),
+          curve: AppMotion.standardCurve,
+          alignment: Alignment.topCenter,
+          child: _textInputOpen
+              ? Column(
+                  key: const ValueKey('chat-text-input-open'),
+                  mainAxisSize: MainAxisSize.min,
+                  children: [_buildTextInput(cs), const SizedBox(height: 6)],
+                )
+              : const SizedBox(
+                  key: ValueKey('chat-text-input-closed'),
+                  width: double.infinity,
+                ),
+        ),
         Center(
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -4742,13 +4858,18 @@ class _ChatPageState extends State<ChatPage>
                           : 'Type instead of speaking')
                     : 'Text input is disabled while the AI is busy',
                 iconSize: 22,
-                icon: Icon(
-                  _textInputOpen
-                      ? Icons.keyboard_alt_outlined
-                      : Icons.keyboard_outlined,
-                  color: textEnabled
-                      ? cs.primary
-                      : cs.outline.withValues(alpha: 0.35),
+                icon: AnimatedSwitcher(
+                  duration: AppMotion.durationFor(context, AppMotion.quick),
+                  switchInCurve: AppMotion.enter,
+                  child: Icon(
+                    _textInputOpen
+                        ? Icons.keyboard_alt_outlined
+                        : Icons.keyboard_outlined,
+                    key: ValueKey(_textInputOpen),
+                    color: textEnabled
+                        ? cs.primary
+                        : cs.outline.withValues(alpha: 0.45),
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
@@ -4778,10 +4899,10 @@ class _ChatPageState extends State<ChatPage>
       decoration: BoxDecoration(
         color: cs.surface,
         borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: cs.outline.withValues(alpha: 0.25)),
+        border: Border.all(color: cs.outlineVariant),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
+            color: cs.shadow.withValues(alpha: 0.07),
             blurRadius: 16,
             offset: const Offset(0, 4),
           ),
@@ -4972,52 +5093,71 @@ class _ChatPageState extends State<ChatPage>
   }
 
   Widget _buildStatusPill(ColorScheme cs) {
+    final semanticColors =
+        Theme.of(context).extension<AppSemanticColors>() ??
+        AppSemanticColors.light;
     Color bg;
     IconData icon;
     Color fg;
     switch (_speakMode) {
       case SpeakMode.recording:
-        bg = const Color(0xFFEF4444).withValues(alpha: 0.08);
+        bg = cs.errorContainer;
         icon = Icons.mic_rounded;
-        fg = const Color(0xFFEF4444);
+        fg = cs.error;
         break;
       case SpeakMode.thinking:
-        bg = const Color(0xFF4F46E5).withValues(alpha: 0.08);
+        bg = cs.primaryContainer;
         icon = Icons.psychology_alt_rounded;
-        fg = const Color(0xFF4F46E5);
+        fg = cs.primary;
         break;
       case SpeakMode.playing:
-        bg = const Color(0xFF10B981).withValues(alpha: 0.08);
+        bg = semanticColors.replayContainer;
         icon = Icons.volume_up_rounded;
-        fg = const Color(0xFF10B981);
+        fg = semanticColors.replay;
         break;
       default:
-        bg = const Color(0xFFF3F4F6);
+        bg = cs.surfaceContainerLow;
         icon = Icons.touch_app_rounded;
-        fg = const Color(0xFF718096);
+        fg = cs.onSurfaceVariant;
     }
 
-    return Center(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(100),
+    return AnimatedSwitcher(
+      duration: AppMotion.durationFor(context, AppMotion.quick),
+      switchInCurve: AppMotion.enter,
+      switchOutCurve: Curves.easeIn,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: ScaleTransition(
+          scale: Tween<double>(
+            begin: 0.97,
+            end: 1,
+          ).animate(CurvedAnimation(parent: animation, curve: AppMotion.enter)),
+          child: child,
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 15, color: fg),
-            const SizedBox(width: 6),
-            Text(
-              _statusText,
-              style: TextStyle(
-                color: fg,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+      ),
+      child: Center(
+        key: ValueKey('$_speakMode-$_statusText'),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(AppRadii.pill),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: fg),
+              const SizedBox(width: 6),
+              Text(
+                _statusText,
+                style: TextStyle(
+                  color: fg,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -5037,36 +5177,64 @@ class _HintChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const color = Color(0xFFD97706);
-    return GestureDetector(
-      onTap: isLoading ? null : onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(100),
-          color: color.withValues(alpha: 0.1),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (isLoading)
-              SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(strokeWidth: 2, color: color),
-              )
-            else
-              Icon(Icons.lightbulb_outline_rounded, size: 15, color: color),
-            const SizedBox(width: 6),
-            Text(
-              isLoading ? 'Thinking…' : 'Hint',
-              style: TextStyle(
-                color: color,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+    final semanticColors =
+        Theme.of(context).extension<AppSemanticColors>() ??
+        AppSemanticColors.light;
+    final color = semanticColors.hint;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        child: InkWell(
+          onTap: isLoading ? null : onTap,
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+          child: Ink(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+              color: semanticColors.hintContainer,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedSwitcher(
+                    duration: AppMotion.durationFor(context, AppMotion.quick),
+                    child: isLoading
+                        ? SizedBox(
+                            key: const ValueKey('hint-loading'),
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: color,
+                            ),
+                          )
+                        : Icon(
+                            Icons.lightbulb_outline_rounded,
+                            key: const ValueKey('hint-idle'),
+                            size: 15,
+                            color: color,
+                          ),
+                  ),
+                  const SizedBox(width: 6),
+                  AnimatedSwitcher(
+                    duration: AppMotion.durationFor(context, AppMotion.quick),
+                    child: Text(
+                      isLoading ? 'Thinking…' : 'Hint',
+                      key: ValueKey(isLoading),
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -5098,45 +5266,71 @@ class _MainTranslateChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = isActive ? const Color(0xFF10B981) : const Color(0xFF4F46E5);
-    return GestureDetector(
-      onTap: isLoading ? null : onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(100),
-          color: color.withValues(alpha: 0.1),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (isLoading)
-              SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(strokeWidth: 2, color: color),
-              )
-            else
-              Icon(
-                isActive ? Icons.translate_rounded : Icons.translate_outlined,
-                size: 15,
-                color: color,
-              ),
-            const SizedBox(width: 6),
-            Text(
-              // Phase 21: the chip translates INTO the language the user
-              // already speaks, so the label names that language rather than
-              // claiming English. A Russian learner was being offered
-              // "Translate to English" on every bubble, and clicking it sent
-              // Japanese through an English-only prompt.
-              isActive ? 'Show original' : 'Translate to $nativeLanguageName',
-              style: TextStyle(
-                color: color,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+    final semanticColors =
+        Theme.of(context).extension<AppSemanticColors>() ??
+        AppSemanticColors.light;
+    final color = semanticColors.translate;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        child: InkWell(
+          onTap: isLoading ? null : onTap,
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+          child: Ink(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+              color: semanticColors.translateContainer,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedSwitcher(
+                    duration: AppMotion.durationFor(context, AppMotion.quick),
+                    child: isLoading
+                        ? SizedBox(
+                            key: const ValueKey('translate-loading'),
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: color,
+                            ),
+                          )
+                        : Icon(
+                            isActive
+                                ? Icons.translate_rounded
+                                : Icons.translate_outlined,
+                            key: ValueKey('translate-$isActive'),
+                            size: 15,
+                            color: color,
+                          ),
+                  ),
+                  const SizedBox(width: 6),
+                  AnimatedSwitcher(
+                    duration: AppMotion.durationFor(context, AppMotion.quick),
+                    child: Text(
+                      // Phase 21: the chip translates INTO the language the user
+                      // already speaks, so the label names that language rather
+                      // than claiming English.
+                      isActive
+                          ? 'Show original'
+                          : 'Translate to $nativeLanguageName',
+                      key: ValueKey('$isActive-$nativeLanguageName'),
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );

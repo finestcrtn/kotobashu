@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import 'app_toast.dart';
 import '../../core/llm/llm_provider.dart';
 import '../../core/llm/provider_store.dart';
@@ -29,43 +30,55 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
           ),
         ],
       ),
-      body: providers.isEmpty
-          ? const Center(
-              child: Text('No providers configured.\nTap + to add one.'),
-            )
-          : ListView.builder(
-              itemCount: providers.length,
-              itemBuilder: (context, i) {
-                final p = providers[i];
-                final isActive = p.id == activeId;
-                return ListTile(
-                  leading: Icon(
-                    isActive ? Icons.check_circle : Icons.circle_outlined,
-                    color: isActive
-                        ? Theme.of(context).colorScheme.primary
-                        : null,
-                  ),
-                  title: Text(p.name),
-                  subtitle: Text(
-                    '${p.models.length} model(s) · ${p.apiFormat.name}',
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.edit),
-                        onPressed: () => _editProvider(context, p),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.delete),
-                        onPressed: () => _removeProvider(p),
-                      ),
-                    ],
-                  ),
-                  onTap: () => _setActive(p),
-                );
-              },
-            ),
+      body: SettingsPageFrame(
+        maxWidth: 840,
+        child: providers.isEmpty
+            ? const Center(
+                child: Text('No providers configured.\nTap + to add one.'),
+              )
+            : ListView.builder(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                itemCount: providers.length,
+                itemBuilder: (context, i) {
+                  final p = providers[i];
+                  final isActive = p.id == activeId;
+                  return ListTile(
+                    leading: Icon(
+                      isActive ? Icons.check_circle : Icons.circle_outlined,
+                      color: isActive
+                          ? Theme.of(context).colorScheme.primary
+                          : null,
+                    ),
+                    title: Text(
+                      p.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '${p.models.length} model(s) · ${p.apiFormat.name}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Edit ${p.name}',
+                          icon: const Icon(Icons.edit),
+                          onPressed: () => _editProvider(context, p),
+                        ),
+                        IconButton(
+                          tooltip: 'Remove ${p.name}',
+                          icon: const Icon(Icons.delete),
+                          onPressed: () => _removeProvider(p),
+                        ),
+                      ],
+                    ),
+                    onTap: () => _setActive(p),
+                  );
+                },
+              ),
+      ),
     );
   }
 
@@ -187,122 +200,138 @@ class _ProviderEditPageState extends State<ProviderEditPage> {
         title: Text(_isEdit ? 'Edit Provider' : 'Add Provider'),
         actions: [TextButton(onPressed: _save, child: const Text('Save'))],
       ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            TextFormField(
-              controller: _nameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Name',
-                hintText: 'e.g. DeepSeek, OpenRouter, OpenAI',
+      body: SettingsPageFrame(
+        maxWidth: 720,
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+            children: [
+              TextFormField(
+                controller: _nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Name',
+                  hintText: 'e.g. DeepSeek, OpenRouter, OpenAI',
+                ),
+                validator: (v) => v?.trim().isEmpty == true ? 'Required' : null,
               ),
-              validator: (v) => v?.trim().isEmpty == true ? 'Required' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _urlCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Base URL',
-                hintText: 'e.g. https://openrouter.ai/api/v1',
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _urlCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Base URL',
+                  hintText: 'e.g. https://openrouter.ai/api/v1',
+                ),
+                validator: (v) => v?.trim().isEmpty == true ? 'Required' : null,
               ),
-              validator: (v) => v?.trim().isEmpty == true ? 'Required' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _keyCtrl,
-              decoration: const InputDecoration(
-                labelText: 'API Key',
-                hintText: 'sk-...',
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _keyCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'API Key',
+                  hintText: 'sk-...',
+                ),
+                obscureText: true,
               ),
-              obscureText: true,
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<ApiFormat>(
-              initialValue: _apiFormat,
-              decoration: const InputDecoration(labelText: 'API Format'),
-              items: const [
-                DropdownMenuItem(
-                  value: ApiFormat.chatCompletions,
-                  child: Text('Chat Completions (/chat/completions)'),
-                ),
-                DropdownMenuItem(
-                  value: ApiFormat.anthropic,
-                  child: Text('Anthropic Messages (/v1/messages)'),
-                ),
-                DropdownMenuItem(
-                  value: ApiFormat.responses,
-                  child: Text('Responses (/responses)'),
-                ),
-              ],
-              onChanged: (v) => setState(() => _apiFormat = v ?? _apiFormat),
-            ),
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                const Text(
-                  'Models',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                ),
-                const Spacer(),
-                // Adds one more empty model field. The first one is already on
-                // screen, so this is only needed for a SECOND model onward.
-                IconButton(
-                  key: const ValueKey('add-model-button'),
-                  tooltip: 'Add another model',
-                  icon: const Icon(Icons.add_circle_outline),
-                  onPressed: _addModelField,
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            RadioGroup<int>(
-              groupValue: _activeModelIndex,
-              onChanged: (v) {
-                if (v != null) setState(() => _activeModelIndex = v);
-              },
-              child: Column(
-                children: [
-                  for (var i = 0; i < _modelCtrls.length; i++)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Radio<int>(value: i),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _modelCtrls[i],
-                            decoration: InputDecoration(
-                              labelText: i == 0 ? 'Model' : 'Model ${i + 1}',
-                              hintText: 'e.g. gpt-4o-mini',
-                            ),
-                            // Only the first field is required — that is the
-                            // model a provider must have. Extra fields may be
-                            // left blank and are ignored on save.
-                            validator: i == 0
-                                ? (v) => v?.trim().isEmpty == true
-                                      ? 'Add at least one model'
-                                      : null
-                                : null,
-                          ),
-                        ),
-                        // Keep at least one field. The delete icon is only shown
-                        // for the second field onward so the required first one
-                        // stays.
-                        if (i > 0)
-                          IconButton(
-                            icon: const Icon(Icons.close, size: 18),
-                            tooltip: 'Remove model',
-                            onPressed: () => _removeModelField(i),
-                          )
-                        else
-                          const SizedBox(width: 48),
-                      ],
+              const SizedBox(height: 12),
+              DropdownButtonFormField<ApiFormat>(
+                initialValue: _apiFormat,
+                decoration: const InputDecoration(labelText: 'API Format'),
+                items: const [
+                  DropdownMenuItem(
+                    value: ApiFormat.chatCompletions,
+                    child: Text(
+                      'Chat Completions (/chat/completions)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
+                  ),
+                  DropdownMenuItem(
+                    value: ApiFormat.anthropic,
+                    child: Text(
+                      'Anthropic Messages (/v1/messages)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: ApiFormat.responses,
+                    child: Text(
+                      'Responses (/responses)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+                isExpanded: true,
+                onChanged: (v) => setState(() => _apiFormat = v ?? _apiFormat),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  const Text(
+                    'Models',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
+                  const Spacer(),
+                  // Adds one more empty model field. The first one is already on
+                  // screen, so this is only needed for a SECOND model onward.
+                  IconButton(
+                    key: const ValueKey('add-model-button'),
+                    tooltip: 'Add another model',
+                    icon: const Icon(Icons.add_circle_outline),
+                    onPressed: _addModelField,
+                  ),
                 ],
               ),
-            ),
-          ],
+              const SizedBox(height: 8),
+              RadioGroup<int>(
+                groupValue: _activeModelIndex,
+                onChanged: (v) {
+                  if (v != null) setState(() => _activeModelIndex = v);
+                },
+                child: Column(
+                  children: [
+                    for (var i = 0; i < _modelCtrls.length; i++)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Radio<int>(value: i),
+                          Expanded(
+                            child: TextFormField(
+                              controller: _modelCtrls[i],
+                              decoration: InputDecoration(
+                                labelText: i == 0 ? 'Model' : 'Model ${i + 1}',
+                                hintText: 'e.g. gpt-4o-mini',
+                              ),
+                              // Only the first field is required — that is the
+                              // model a provider must have. Extra fields may be
+                              // left blank and are ignored on save.
+                              validator: i == 0
+                                  ? (v) => v?.trim().isEmpty == true
+                                        ? 'Add at least one model'
+                                        : null
+                                  : null,
+                            ),
+                          ),
+                          // Keep at least one field. The delete icon is only shown
+                          // for the second field onward so the required first one
+                          // stays.
+                          if (i > 0)
+                            IconButton(
+                              icon: const Icon(Icons.close, size: 18),
+                              tooltip: 'Remove model',
+                              onPressed: () => _removeModelField(i),
+                            )
+                          else
+                            const SizedBox(width: 48),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

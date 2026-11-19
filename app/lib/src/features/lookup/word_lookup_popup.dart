@@ -8,6 +8,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import 'dictionary_data.dart';
 import 'japanese_text.dart';
 import 'lookup_engine.dart';
@@ -56,16 +57,16 @@ class WordLookupPopup extends StatelessWidget {
     final near = result.nearMatch;
 
     return Material(
-      elevation: 12,
-      borderRadius: BorderRadius.circular(14),
-      color: cs.surfaceContainerHighest,
+      elevation: 8,
+      borderRadius: BorderRadius.circular(AppRadii.card),
+      color: cs.surface,
       child: Container(
         width: width,
         height: height,
         padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: cs.outline.withValues(alpha: 0.25)),
+          borderRadius: BorderRadius.circular(AppRadii.card),
+          border: Border.all(color: cs.outlineVariant),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

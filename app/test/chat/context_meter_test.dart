@@ -27,8 +27,7 @@ class _RecordingClient extends LlmClient {
     double? temperature,
     int? maxTokens,
     CancelToken? cancelToken,
-  }) async =>
-      'はい。';
+  }) async => 'はい。';
 }
 
 void main() {
@@ -78,10 +77,8 @@ void main() {
 
   group('Brain.contextUsage', () {
     test('grows with the conversation and is 0 on a fresh brain', () {
-      final brain = Brain(
-        client: _RecordingClient(),
-        systemPrompt: 'SYS',
-      )..contextLimit = 100000;
+      final brain = Brain(client: _RecordingClient(), systemPrompt: 'SYS')
+        ..contextLimit = 100000;
       final fresh = brain.contextUsage;
       expect(fresh.messageCount, 0);
       expect(fresh.historyTokens, 0);
@@ -91,10 +88,7 @@ void main() {
     });
 
     test('the meter willCompact agrees with the compaction rule', () async {
-      final brain = Brain(
-        client: _RecordingClient(),
-        systemPrompt: 'SYS',
-      )
+      final brain = Brain(client: _RecordingClient(), systemPrompt: 'SYS')
         ..contextLimit = 240
         ..compactionThreshold = 0.8;
 
@@ -108,26 +102,33 @@ void main() {
         await brain.send('これは日本語のメッセージです $turns');
         turns++;
       }
-      expect(brain.lastCompaction, isNotNull,
-          reason: 'compaction never fired with a 240-token window');
+      expect(
+        brain.lastCompaction,
+        isNotNull,
+        reason: 'compaction never fired with a 240-token window',
+      );
       // The real contract: the history was actually cut, and what the meter
       // showed before the cut is what the report says it cost.
       expect(brain.messages.length, lessThan(messagesBeforeCompaction + 2));
-      expect(brain.lastCompaction!.tokensAfter,
-          lessThan(brain.lastCompaction!.tokensBefore));
+      expect(
+        brain.lastCompaction!.tokensAfter,
+        lessThan(brain.lastCompaction!.tokensBefore),
+      );
     });
   });
 
   group('ContextMeter rendering', () {
     Future<void> pump(WidgetTester tester, ContextUsage usage) =>
-        tester.pumpWidget(MaterialApp(
-          home: Scaffold(
-            body: Align(
-              alignment: Alignment.bottomRight,
-              child: ContextMeter(usage: usage),
+        tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomRight,
+                child: ContextMeter(usage: usage),
+              ),
             ),
           ),
-        ));
+        );
 
     /// Builds a usage sitting at [budgetRatio] of the COMPACTION BUDGET (not of
     /// the window) — those are different numbers and the widget shows both, so
@@ -157,8 +158,9 @@ void main() {
       expect(find.textContaining('(50%)'), findsOneWidget);
     });
 
-    testWidgets('counts the fixed (non-droppable) overhead separately',
-        (tester) async {
+    testWidgets('counts the fixed (non-droppable) overhead separately', (
+      tester,
+    ) async {
       await pump(tester, usageAtBudget(0.5));
       expect(find.textContaining('1500 fixed'), findsOneWidget);
     });
@@ -173,8 +175,9 @@ void main() {
       expect(find.text('⚠ WILL COMPACT NEXT TURN'), findsNothing);
     });
 
-    testWidgets('is touch-transparent so it never blocks the controls',
-        (tester) async {
+    testWidgets('is touch-transparent so it never blocks the controls', (
+      tester,
+    ) async {
       await pump(tester, usageAtBudget(0.5));
       // The meter sits INSIDE an IgnorePointer: taps pass straight through to
       // whatever is underneath. (Other IgnorePointers exist in the tree, so
@@ -188,10 +191,8 @@ void main() {
       );
     });
 
-    testWidgets('the kill-switch is ON right now (so it is visible)',
-        (tester) async {
-      // Flip to false to strip the meter before shipping.
-      expect(kShowContextMeter, isTrue);
+    test('the debug meter is retired from product UI', () {
+      expect(kShowContextMeter, isFalse);
     });
   });
 }

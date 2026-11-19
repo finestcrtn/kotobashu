@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 
 import 'mistake_store.dart';
 import '../../core/text/diff_words.dart';
+import '../../core/theme/app_theme.dart';
 
 class MistakesPage extends StatefulWidget {
   const MistakesPage({super.key, required this.store, required this.pair});
@@ -88,9 +89,7 @@ class _MistakesPageState extends State<MistakesPage> {
     final n = widget.store.entriesFor(widget.pair).length;
     final total = widget.store.totalCountFor(widget.pair);
     final plural = n == 1 ? '' : 's';
-    return total == n
-        ? '$n mistake$plural'
-        : '$total mistakes · $n unique';
+    return total == n ? '$n mistake$plural' : '$total mistakes · $n unique';
   }
 
   @override
@@ -112,11 +111,11 @@ class _MistakesPageState extends State<MistakesPage> {
         ],
       ),
       body: DecoratedBox(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xFFF8F9FA), Color(0xFFFFFFFF)],
+            colors: [cs.surfaceContainerLow, cs.surface],
           ),
         ),
         child: SafeArea(
@@ -126,14 +125,11 @@ class _MistakesPageState extends State<MistakesPage> {
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                 child: Row(
                   children: [
-                    Icon(Icons.spellcheck_rounded,
-                        size: 20, color: cs.primary),
+                    Icon(Icons.spellcheck_rounded, size: 20, color: cs.primary),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        entries.isEmpty
-                            ? 'No mistakes logged'
-                            : _summary(),
+                        entries.isEmpty ? 'No mistakes logged' : _summary(),
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
@@ -145,80 +141,96 @@ class _MistakesPageState extends State<MistakesPage> {
                 ),
               ),
               Expanded(
-                child: entries.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.spellcheck_rounded,
-                                size: 48, color: cs.primary),
-                            const SizedBox(height: 12),
-                            Text(
-                              'No mistakes yet — nice work!\n'
-                              'Corrected messages will appear here.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                  fontSize: 13, color: cs.onSurfaceVariant),
-                            ),
-                          ],
-                        ),
-                      )
-                    : ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                        itemCount: entries.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (context, i) {
-                          final e = entries[i];
-                          return Container(
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                  color:
-                                      cs.outline.withValues(alpha: 0.12)),
-                            ),
-                            child: ListTile(
-                              contentPadding:
-                                  const EdgeInsets.fromLTRB(16, 8, 4, 8),
-                              title: _MistakeTitle(
-                                  original: e.original,
-                                  corrected: e.corrected),
-                              subtitle: Padding(
-                                padding: const EdgeInsets.only(top: 6),
-                                child: Row(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(
-                                      child: _ExplanationList(
-                                          joined: e.explanations),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Padding(
-                                      padding:
-                                          const EdgeInsets.only(top: 1),
-                                      child: Text(
-                                        '×${e.count}',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                          color: cs.primary,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                child: SettingsPageFrame(
+                  maxWidth: 920,
+                  child: entries.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.spellcheck_rounded,
+                                size: 48,
+                                color: cs.primary,
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'No mistakes yet — nice work!\n'
+                                'Corrected messages will appear here.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: cs.onSurfaceVariant,
                                 ),
                               ),
-                              trailing: IconButton(
-                                icon: Icon(Icons.delete_outline_rounded,
-                                    color: cs.error, size: 20),
-                                tooltip: 'Delete',
-                                onPressed: () => _confirmDelete(e),
+                            ],
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                          itemCount: entries.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (context, i) {
+                            final e = entries[i];
+                            return Container(
+                              decoration: BoxDecoration(
+                                color: cs.surface,
+                                borderRadius: BorderRadius.circular(
+                                  AppRadii.control,
+                                ),
+                                border: Border.all(color: cs.outlineVariant),
                               ),
-                            ),
-                          );
-                        },
-                      ),
+                              child: ListTile(
+                                contentPadding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  8,
+                                  4,
+                                  8,
+                                ),
+                                title: _MistakeTitle(
+                                  original: e.original,
+                                  corrected: e.corrected,
+                                ),
+                                subtitle: Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        child: _ExplanationList(
+                                          joined: e.explanations,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 1),
+                                        child: Text(
+                                          '×${e.count}',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: cs.primary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                trailing: IconButton(
+                                  icon: Icon(
+                                    Icons.delete_outline_rounded,
+                                    color: cs.error,
+                                    size: 20,
+                                  ),
+                                  tooltip: 'Delete',
+                                  onPressed: () => _confirmDelete(e),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                ),
               ),
             ],
           ),
@@ -278,20 +290,27 @@ class _MistakeTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final semanticColors =
+        Theme.of(context).extension<AppSemanticColors>() ??
+        AppSemanticColors.light;
     final segs = diffWords(original, corrected);
     final useful = segs.any((s) => s.op != DiffOp.same);
     if (!useful) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(original,
-              style: const TextStyle(
-                  fontWeight: FontWeight.w700, fontSize: 16)),
-          Text(corrected,
-              style: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 15,
-                  color: Color(0xFF1B7A3D))),
+          Text(
+            original,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+          ),
+          Text(
+            corrected,
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: 15,
+              color: cs.secondary,
+            ),
+          ),
         ],
       );
     }
@@ -299,30 +318,34 @@ class _MistakeTitle extends StatelessWidget {
       switch (s.op) {
         case DiffOp.same:
           return TextSpan(
-              text: s.text,
-              style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 16,
-                  color: cs.onSurface));
+            text: s.text,
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 16,
+              color: cs.onSurface,
+            ),
+          );
         case DiffOp.del:
           return TextSpan(
-              text: s.text,
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 16,
-                color: Color(0xFFC62828),
-                decoration: TextDecoration.lineThrough,
-                decorationThickness: 2,
-              ));
+            text: s.text,
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 16,
+              color: cs.error,
+              decoration: TextDecoration.lineThrough,
+              decorationThickness: 2,
+            ),
+          );
         case DiffOp.ins:
           return TextSpan(
-              text: s.text,
-              style: const TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 16,
-                color: Color(0xFF1B7A3D),
-                backgroundColor: Color(0xFFE6F4EA),
-              ));
+            text: s.text,
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 16,
+              color: cs.secondary,
+              backgroundColor: semanticColors.fixHighlight,
+            ),
+          );
       }
     }
 

@@ -7,6 +7,7 @@
 // It also shows the stats of the installed dictionary when one is open.
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../lookup/dictionary_data.dart';
 import '../lookup/dictionary_store.dart';
 
@@ -25,73 +26,73 @@ class AboutPage extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('About & Sources')),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Text(
-            'Kotobashu',
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              color: cs.onSurface,
+      body: SettingsPageFrame(
+        maxWidth: 760,
+        child: ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            Text(
+              'Kotobashu',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                color: cs.onSurface,
+              ),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'A language-learning speaking partner.',
-            style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
-          ),
-          const SizedBox(height: 24),
-          Text(
-            'Dictionaries',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-              color: cs.onSurface,
+            const SizedBox(height: 4),
+            Text(
+              'A language-learning speaking partner.',
+              style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
             ),
-          ),
-          const SizedBox(height: 8),
-          _AttributionCard(
-            scheme: cs,
-            title: info?.title ?? 'JMnedict / Jitendex',
-            body:
-                'The tap-a-word dictionary look-up uses Jitendex — a free, '
-                'open, CC BY-SA 4.0 licensed Japanese-to-English dictionary '
-                'by Stephen Kraus. Jitendex is built on material from the '
-                'EDRG (Electronic Dictionary Research and Development Group) '
-                'JMdict/EDICT database and from Tatoeba example sentences '
-                '(CC BY 2.0 FR).\n\n'
-                'Jitendex data is used with permission and distributed under '
-                'the Creative Commons Attribution-ShareAlike 4.0 International '
-                'licence (CC BY-SA 4.0).\n\n'
-                'https://jitendex.org\n'
-                'https://www.edrdg.org/jmdict/edict_doc.html\n'
-                'https://tatoeba.org/',
-          ),
-          if (info != null) ...[
-            const SizedBox(height: 14),
-            _InstalledCard(
+            const SizedBox(height: 24),
+            Text(
+              'Dictionaries',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+                color: cs.onSurface,
+              ),
+            ),
+            const SizedBox(height: 8),
+            _AttributionCard(
               scheme: cs,
-              info: info,
+              title: info?.title ?? 'JMnedict / Jitendex',
+              body:
+                  'The tap-a-word dictionary look-up uses Jitendex — a free, '
+                  'open, CC BY-SA 4.0 licensed Japanese-to-English dictionary '
+                  'by Stephen Kraus. Jitendex is built on material from the '
+                  'EDRG (Electronic Dictionary Research and Development Group) '
+                  'JMdict/EDICT database and from Tatoeba example sentences '
+                  '(CC BY 2.0 FR).\n\n'
+                  'Jitendex data is used with permission and distributed under '
+                  'the Creative Commons Attribution-ShareAlike 4.0 International '
+                  'licence (CC BY-SA 4.0).\n\n'
+                  'https://jitendex.org\n'
+                  'https://www.edrdg.org/jmdict/edict_doc.html\n'
+                  'https://tatoeba.org/',
+            ),
+            if (info != null) ...[
+              const SizedBox(height: 14),
+              _InstalledCard(scheme: cs, info: info),
+            ],
+            const SizedBox(height: 28),
+            Text(
+              'Everything else',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+                color: cs.onSurface,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'All other text, speech, and transcription in this app is '
+              'generated locally on your machine by the models and services you '
+              'configure. No third-party data files are bundled.',
+              style: TextStyle(fontSize: 14, height: 1.5, color: cs.onSurface),
             ),
           ],
-          const SizedBox(height: 28),
-          Text(
-            'Everything else',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-              color: cs.onSurface,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'All other text, speech, and transcription in this app is '
-            'generated locally on your machine by the models and services you '
-            'configure. No third-party data files are bundled.',
-            style: TextStyle(fontSize: 14, height: 1.5, color: cs.onSurface),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -116,7 +117,7 @@ class _AttributionCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: scheme.outline.withValues(alpha: 0.15)),
+        border: Border.all(color: scheme.outlineVariant),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -176,15 +177,21 @@ class _InstalledCard extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(label,
-                      style: TextStyle(
-                          fontSize: 13,
-                          color: scheme.onSecondaryContainer)),
-                  Text(value,
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: scheme.onSecondaryContainer)),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: scheme.onSecondaryContainer,
+                    ),
+                  ),
+                  Text(
+                    value,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSecondaryContainer,
+                    ),
+                  ),
                 ],
               ),
             ),

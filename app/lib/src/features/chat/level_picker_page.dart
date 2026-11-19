@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/brain/prompts/level_prompt.dart';
+import '../../core/theme/app_theme.dart';
 
 /// Picks the player's level, 1 to 5.
 ///
@@ -56,61 +57,62 @@ class _LevelPickerPageState extends State<LevelPickerPage> {
     final cs = Theme.of(context).colorScheme;
     final levels = widget.levels;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Level'),
-        leading: const BackButton(),
-      ),
-      body: levels.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(28),
-                child: Text(
-                  'No levels are available. assets/levels.json did not load, so '
-                  'nothing can be injected into the master prompt yet.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: cs.outline),
+      appBar: AppBar(title: const Text('Level'), leading: const BackButton()),
+      body: SettingsPageFrame(
+        maxWidth: 760,
+        child: levels.isEmpty
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(28),
+                  child: Text(
+                    'No levels are available. assets/levels.json did not load, so '
+                    'nothing can be injected into the master prompt yet.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: cs.onSurfaceVariant),
+                  ),
+                ),
+              )
+            : RadioGroup<int>(
+                groupValue: _level,
+                onChanged: (v) {
+                  if (v != null) _select(v);
+                },
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 28),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+                      child: Text(
+                        'This is sent to the model in place of {level} in the '
+                        'master prompt. It changes the next reply, not this '
+                        'screen.',
+                        style: Theme.of(context).textTheme.bodyMedium
+                            ?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ),
+                    for (final l in levels)
+                      RadioListTile<int>(
+                        key: ValueKey('level-${l.level}'),
+                        value: l.level,
+                        title: Text('${l.level}. ${l.name}'),
+                        // [LevelInfo.blurb], never [LevelInfo.text]: this is the
+                        // short "what this level means" line, not the rule block
+                        // the model receives. Showing the rules here made the list
+                        // unreadable, and it meant a prompt-wording change
+                        // silently rewrote the settings copy too.
+                        subtitle: Text(
+                          l.blurb,
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                        ),
+                      ),
+                  ],
                 ),
               ),
-            )
-          : RadioGroup<int>(
-              groupValue: _level,
-              onChanged: (v) {
-                if (v != null) _select(v);
-              },
-              child: ListView(
-                padding: const EdgeInsets.only(bottom: 32),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-                    child: Text(
-                      'This is sent to the model in place of {level} in the '
-                      'master prompt. It changes the next reply, not this '
-                      'screen.',
-                      style: TextStyle(
-                          fontSize: 12.5, height: 1.35, color: cs.outline),
-                    ),
-                  ),
-                  for (final l in levels)
-                    RadioListTile<int>(
-                      key: ValueKey('level-${l.level}'),
-                      value: l.level,
-                      title: Text('${l.level}. ${l.name}'),
-                      // [LevelInfo.blurb], never [LevelInfo.text]: this is the
-                      // short "what this level means" line, not the rule block
-                      // the model receives. Showing the rules here made the list
-                      // unreadable, and it meant a prompt-wording change
-                      // silently rewrote the settings copy too.
-                      subtitle: Text(
-                        l.blurb,
-                        style: TextStyle(
-                            fontSize: 12.5, height: 1.35, color: cs.outline),
-                      ),
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 20),
-                    ),
-                ],
-              ),
-            ),
+      ),
     );
   }
 }

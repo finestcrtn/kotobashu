@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import 'srs_store.dart';
 import 'study_page.dart';
 
@@ -31,21 +32,20 @@ class _DeckPageState extends State<DeckPage> {
     final total = counts.newCount + counts.learnCount + counts.dueCount;
     final totalCards = widget.store.totalCount;
     final canStudy = totalCards > 0;
-    final studyLabel = total > 0 ? 'Study ($total)' : 'Review All ($totalCards)';
+    final studyLabel = total > 0
+        ? 'Study ($total)'
+        : 'Review All ($totalCards)';
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Cards'),
-        centerTitle: true,
-      ),
+      appBar: AppBar(title: const Text('Cards'), centerTitle: true),
       body: Container(
         width: double.infinity,
         height: double.infinity,
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xFFF8F9FA), Color(0xFFFFFFFF)],
+            colors: [cs.surfaceContainerLow, cs.surface],
           ),
         ),
         child: SafeArea(
@@ -56,26 +56,57 @@ class _DeckPageState extends State<DeckPage> {
                 const SizedBox(height: 12),
                 Icon(Icons.style_rounded, size: 48, color: cs.primary),
                 const SizedBox(height: 12),
-                Text('Spaced Repetition', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: cs.onSurface)),
+                Text(
+                  'Spaced Repetition',
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: cs.onSurface,
+                  ),
+                ),
                 const SizedBox(height: 4),
-                Text('$totalCards cards in deck', style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant)),
+                Text(
+                  '$totalCards cards in deck',
+                  style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
+                ),
                 const SizedBox(height: 24),
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: cs.outline.withValues(alpha: 0.12)),
-                    boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 12, offset: const Offset(0, 4))],
+                    color: cs.surface,
+                    borderRadius: BorderRadius.circular(AppRadii.card),
+                    border: Border.all(color: cs.outlineVariant),
+                    boxShadow: [
+                      BoxShadow(
+                        color: cs.shadow.withValues(alpha: 0.1),
+                        blurRadius: 16,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceAround,
                     children: [
-                      _CountChip(label: 'New', count: counts.newCount, color: cs.primary),
-                      Container(width: 1, height: 40, color: cs.outline.withValues(alpha: 0.15)),
-                      _CountChip(label: 'Learn', count: counts.learnCount, color: Colors.orange.shade700),
-                      Container(width: 1, height: 40, color: cs.outline.withValues(alpha: 0.15)),
-                      _CountChip(label: 'Due', count: counts.dueCount, color: Colors.green.shade700),
+                      _CountChip(
+                        label: 'New',
+                        count: counts.newCount,
+                        color: cs.primary,
+                      ),
+                      Container(width: 1, height: 40, color: cs.outlineVariant),
+                      _CountChip(
+                        label: 'Learn',
+                        count: counts.learnCount,
+                        color:
+                            (Theme.of(context).extension<AppSemanticColors>() ??
+                                    AppSemanticColors.light)
+                                .warning,
+                      ),
+                      Container(width: 1, height: 40, color: cs.outlineVariant),
+                      _CountChip(
+                        label: 'Due',
+                        count: counts.dueCount,
+                        color: cs.secondary,
+                      ),
                     ],
                   ),
                 ),
@@ -88,14 +119,26 @@ class _DeckPageState extends State<DeckPage> {
                         ? () async {
                             await Navigator.push(
                               context,
-                              MaterialPageRoute(builder: (_) => StudyPage(store: widget.store)),
+                              MaterialPageRoute(
+                                builder: (_) => StudyPage(store: widget.store),
+                              ),
                             );
                             if (mounted) setState(() {});
                           }
                         : null,
                     icon: const Icon(Icons.school_rounded, size: 22),
-                    label: Text(studyLabel, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                    style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                    label: Text(
+                      studyLabel,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    style: FilledButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -105,15 +148,32 @@ class _DeckPageState extends State<DeckPage> {
                   child: OutlinedButton.icon(
                     onPressed: totalCards == 0 ? null : _openAllCards,
                     icon: const Icon(Icons.view_list_rounded, size: 20),
-                    label: Text('All Cards ($totalCards)', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                    style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                    label: Text(
+                      'All Cards ($totalCards)',
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
                 if (totalCards == 0)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
-                    child: Text('Tap a word → Add to deck to create cards.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                    child: Text(
+                      'Tap a word → Add to deck to create cards.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
                   ),
                 const Spacer(flex: 1),
               ],
@@ -143,11 +203,20 @@ class _AllCardsPageState extends State<AllCardsPage> {
         centerTitle: true,
       ),
       body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFF8F9FA), Color(0xFFFFFFFF)]),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [cs.surfaceContainerLow, cs.surface],
+          ),
         ),
         child: cards.isEmpty
-            ? Center(child: Text('No cards yet.', style: TextStyle(color: cs.outline)))
+            ? Center(
+                child: Text(
+                  'No cards yet.',
+                  style: TextStyle(color: cs.outline),
+                ),
+              )
             : ListView.separated(
                 padding: const EdgeInsets.all(16),
                 itemCount: cards.length,
@@ -156,36 +225,75 @@ class _AllCardsPageState extends State<AllCardsPage> {
                   final c = cards[i];
                   return Container(
                     decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: cs.outline.withValues(alpha: 0.12)),
+                      color: cs.surface,
+                      borderRadius: BorderRadius.circular(AppRadii.control),
+                      border: Border.all(color: cs.outlineVariant),
                     ),
                     child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      title: Text(c.expression, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      title: Text(
+                        c.expression,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 18,
+                        ),
+                      ),
                       subtitle: Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('${c.reading} · ${c.glossesJson}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                            Text(
+                              '${c.reading} · ${c.glossesJson}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
                             const SizedBox(height: 4),
-                            Text('「${c.contextSentence}」', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: cs.onSurfaceVariant.withValues(alpha: 0.8))),
+                            Text(
+                              '「${c.contextSentence}」',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontStyle: FontStyle.italic,
+                                color: cs.onSurfaceVariant.withValues(
+                                  alpha: 0.8,
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
                       isThreeLine: true,
                       trailing: IconButton(
-                        icon: Icon(Icons.delete_outline_rounded, color: cs.error),
+                        icon: Icon(
+                          Icons.delete_outline_rounded,
+                          color: cs.error,
+                        ),
                         onPressed: () async {
                           final ok = await showDialog<bool>(
                             context: context,
                             builder: (ctx) => AlertDialog(
                               title: const Text('Delete card?'),
-                              content: Text('Remove "${c.expression}" from deck?'),
+                              content: Text(
+                                'Remove "${c.expression}" from deck?',
+                              ),
                               actions: [
-                                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx, false),
+                                  child: const Text('Cancel'),
+                                ),
+                                FilledButton(
+                                  onPressed: () => Navigator.pop(ctx, true),
+                                  child: const Text('Delete'),
+                                ),
                               ],
                             ),
                           );
@@ -205,14 +313,30 @@ class _AllCardsPageState extends State<AllCardsPage> {
 }
 
 class _CountChip extends StatelessWidget {
-  const _CountChip({required this.label, required this.count, required this.color});
+  const _CountChip({
+    required this.label,
+    required this.count,
+    required this.color,
+  });
   final String label;
   final int count;
   final Color color;
   @override
-  Widget build(BuildContext context) => Column(children: [
-        Text('$count', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: color)),
-        const SizedBox(height: 2),
-        Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-      ]);
+  Widget build(BuildContext context) => Column(
+    children: [
+      Text(
+        '$count',
+        style: TextStyle(
+          fontSize: 26,
+          fontWeight: FontWeight.w800,
+          color: color,
+        ),
+      ),
+      const SizedBox(height: 2),
+      Text(
+        label,
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+      ),
+    ],
+  );
 }

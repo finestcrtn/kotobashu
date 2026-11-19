@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/brain/correct_reply.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/text/diff_words.dart';
 import '../lookup/lookup_engine.dart';
 import 'lookable_text.dart';
@@ -11,10 +12,10 @@ extension UserCorrectionSegments on UserCorrection {
 }
 
 /// Wrong-part highlight (struck through).
-const kMistakeColor = Color(0xFFFFB4B4);
+const kMistakeColor = AppColors.mistakeHighlight;
 
 /// Injected-correction highlight.
-const kFixColor = Color(0xFFB9F5C9);
+const kFixColor = AppColors.fixHighlight;
 
 /// Main-page block showing the user's last message (what the AI just replied
 /// to). Data-driven and purely presentational:
@@ -69,6 +70,7 @@ class _UserTurnCardState extends State<UserTurnCard>
   late final AnimationController _anim;
   late final _UserState _state;
   List<DiffSeg> _segs = const [];
+  bool _lookupPressed = false;
 
   @override
   void initState() {
@@ -121,6 +123,9 @@ class _UserTurnCardState extends State<UserTurnCard>
   /// explanation bubble (appears once the animation mostly played out).
   Widget _buildCorrected(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final semanticColors =
+        Theme.of(context).extension<AppSemanticColors>() ??
+        AppSemanticColors.light;
     final explanations = _clean(
       widget.correction?.explanations ?? const <String>[],
     );
@@ -135,54 +140,71 @@ class _UserTurnCardState extends State<UserTurnCard>
           SelectionArea(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
+              onTapDown:
+                  widget.lookupEngine == null ||
+                      MediaQuery.of(context).disableAnimations
+                  ? null
+                  : (_) => setState(() => _lookupPressed = true),
+              onTapCancel: () {
+                if (_lookupPressed) setState(() => _lookupPressed = false);
+              },
               onTapUp: widget.lookupEngine == null
                   ? null
-                  : (d) => _handleDiffTap(d.globalPosition, displayedText),
+                  : (d) {
+                      if (_lookupPressed) {
+                        setState(() => _lookupPressed = false);
+                      }
+                      _handleDiffTap(d.globalPosition, displayedText);
+                    },
               child: AnimatedBuilder(
                 animation: _anim,
                 builder: (context, _) {
                   final t = Curves.easeOutCubic.transform(_anim.value);
                   final mistakenFade = (1 - (t / 0.35).clamp(0.0, 1.0));
                   final fixFade = ((t - 0.22) / 0.55).clamp(0.0, 1.0);
-                  return RichText(
-                    key: _diffKey,
-                    textAlign: TextAlign.center,
-                    text: TextSpan(
-                      style: _baseStyle(context),
-                      children: [
-                        for (final s in _segs)
-                          if (s.op == DiffOp.same)
-                            TextSpan(text: s.text)
-                          else if (s.op == DiffOp.del)
-                            TextSpan(
-                              text: s.text,
-                              style: TextStyle(
-                                color: Color.lerp(
-                                  Colors.white,
-                                  kMistakeColor,
-                                  mistakenFade,
+                  return AnimatedOpacity(
+                    duration: AppMotion.durationFor(context, AppMotion.tap),
+                    opacity: _lookupPressed ? 0.72 : 1,
+                    child: RichText(
+                      key: _diffKey,
+                      textAlign: TextAlign.center,
+                      text: TextSpan(
+                        style: _baseStyle(context),
+                        children: [
+                          for (final s in _segs)
+                            if (s.op == DiffOp.same)
+                              TextSpan(text: s.text)
+                            else if (s.op == DiffOp.del)
+                              TextSpan(
+                                text: s.text,
+                                style: TextStyle(
+                                  color: Color.lerp(
+                                    cs.onPrimary,
+                                    semanticColors.mistakeHighlight,
+                                    mistakenFade,
+                                  ),
+                                  decoration: TextDecoration.lineThrough,
+                                  decorationColor:
+                                      semanticColors.mistakeHighlight,
+                                  decorationThickness: 2.5,
                                 ),
-                                decoration: TextDecoration.lineThrough,
-                                decorationColor: kMistakeColor,
-                                decorationThickness: 2.5,
+                              )
+                            else
+                              TextSpan(
+                                text: s.text,
+                                style: TextStyle(
+                                  color: Color.lerp(
+                                    cs.onPrimary,
+                                    semanticColors.fixHighlight,
+                                    fixFade,
+                                  ),
+                                  fontWeight: FontWeight.w800,
+                                  backgroundColor: semanticColors.fixHighlight
+                                      .withValues(alpha: 0.22 * fixFade),
+                                ),
                               ),
-                            )
-                          else
-                            TextSpan(
-                              text: s.text,
-                              style: TextStyle(
-                                color: Color.lerp(
-                                  Colors.white,
-                                  kFixColor,
-                                  fixFade,
-                                ),
-                                fontWeight: FontWeight.w800,
-                                backgroundColor: Colors.greenAccent.withValues(
-                                  alpha: 0.22 * fixFade,
-                                ),
-                              ),
-                            ),
-                      ],
+                        ],
+                      ),
                     ),
                   );
                 },
@@ -234,7 +256,7 @@ class _UserTurnCardState extends State<UserTurnCard>
                 child: Icon(
                   Icons.check_circle_rounded,
                   size: 22,
-                  color: Colors.white.withValues(alpha: t < 0.5 ? 1 : 0.9),
+                  color: cs.onPrimary.withValues(alpha: t < 0.5 ? 1 : 0.9),
                 ),
               ),
               const SizedBox(width: 8),
@@ -284,7 +306,7 @@ class _UserTurnCardState extends State<UserTurnCard>
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: (glow ? cs.primary : Colors.black).withValues(
+            color: (glow ? cs.primary : cs.shadow).withValues(
               alpha: glow ? 0.25 : 0.08,
             ),
             blurRadius: glow ? 18 : 8,
@@ -300,7 +322,7 @@ class _UserTurnCardState extends State<UserTurnCard>
     fontSize: 17,
     height: 1.5,
     fontWeight: FontWeight.w600,
-    color: Colors.white,
+    color: Theme.of(context).colorScheme.onPrimary,
   );
 }
 

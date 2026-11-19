@@ -4,6 +4,7 @@ import 'core/debug/debug_log.dart';
 import 'core/storage/app_paths.dart';
 import 'core/storage/app_paths_flutter.dart';
 import 'core/storage/app_storage.dart';
+import 'core/theme/app_theme.dart';
 import 'features/chat/chat_page.dart';
 import 'features/onboarding/onboarding_page.dart';
 
@@ -45,9 +46,15 @@ class _StartupState extends State<Startup> {
 
   Future<void> _boot() async {
     try {
-      final storage =
-          AppStorage(widget.storageRoot ?? await AppStorage.systemDefaultRoot());
+      final storage = AppStorage(
+        widget.storageRoot ?? await AppStorage.systemDefaultRoot(),
+      );
       await storage.init();
+      final config = await storage.readJson(storage.configFile());
+      AppThemeController.setFromConfig(
+        config?['themeMode'],
+        config?['themePreset'],
+      );
       final paths = await appPathsSystemDefault();
       // BEFORE anything can look for a model, and notably before onboarding —
       // onboarding is where models are downloaded, and a GGUF it fetched has to
@@ -78,6 +85,8 @@ class _StartupState extends State<Startup> {
       // key elsewhere falls back to local, so this is what makes "online only
       // if the user asked for it" true.
       'provider': modelId == 'cloud' ? 'online' : 'local',
+      'themeMode': AppThemeController.isDark ? 'dark' : 'light',
+      'themePreset': AppThemeController.preset.value.id,
       // Recorded rather than inferred: a later "why is it downloading 5 GB" can
       // be answered from the config, and a reinstall that skips the fetch is
       // visible instead of silent.
@@ -92,49 +101,50 @@ class _StartupState extends State<Startup> {
     final storage = _storage;
     final paths = _paths;
     if (storage == null || paths == null) {
-      return const Scaffold(
-          body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     return ValueListenableBuilder<int>(
       valueListenable: _epoch,
       builder: (context, _, __) => FutureBuilder<bool>(
-      future: _onboarded(),
-      builder: (context, snap) {
-        if (!snap.hasData) {
-          return const Scaffold(
-              body: Center(child: CircularProgressIndicator()));
-        }
-        if (snap.data == true) {
-          return ChatPage(
+        future: _onboarded(),
+        builder: (context, snap) {
+          if (!snap.hasData) {
+            return const Scaffold(
+              body: Center(child: CircularProgressIndicator()),
+            );
+          }
+          if (snap.data == true) {
+            return ChatPage(
               storageRoot: storage.path,
               paths: paths,
               // Without this the notifier exists but nothing listens to it, and
               // Reset clears the marker without the gate noticing until the next
               // launch -- which is exactly what was reported.
-              settingsEpoch: _epoch);
-        }
-        return OnboardingPage(
-          paths: paths,
-          selectedModelId: 'gemma-4-e4b',
-          onComplete: (modelId, fetched) async {
-            await _markOnboarded(modelId, fetched: fetched);
-            if (!mounted) return;
-            setState(() {});
-          },
-          onUseLocalFiles: () async {
-            // Developer escape hatch. This machine has a working engine,
-            // models and dictionaries, so there is nothing to fetch — and forcing
-            // a developer to download 5 GB to test a change is how a staging
-            // step gets skipped and a broken build gets tested instead.
-            //
-            // Removed before release: shipping it would let a real user walk
-            // past setup into an app that cannot start.
-            await _markOnboarded('local-files', fetched: false);
-            if (!mounted) return;
-            setState(() {});
-          },
-        );
-      },
+              settingsEpoch: _epoch,
+            );
+          }
+          return OnboardingPage(
+            paths: paths,
+            selectedModelId: 'gemma-4-e4b',
+            onComplete: (modelId, fetched) async {
+              await _markOnboarded(modelId, fetched: fetched);
+              if (!mounted) return;
+              setState(() {});
+            },
+            onUseLocalFiles: () async {
+              // Developer escape hatch. This machine has a working engine,
+              // models and dictionaries, so there is nothing to fetch — and forcing
+              // a developer to download 5 GB to test a change is how a staging
+              // step gets skipped and a broken build gets tested instead.
+              //
+              // Removed before release: shipping it would let a real user walk
+              // past setup into an app that cannot start.
+              await _markOnboarded('local-files', fetched: false);
+              if (!mounted) return;
+              setState(() {});
+            },
+          );
+        },
       ),
     );
   }
@@ -153,26 +163,32 @@ class _StartupError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(28),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.error_outline_rounded, size: 42),
-                const SizedBox(height: 14),
-                Text('Kotobashu could not start',
-                    style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 8),
-                Text('$error',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall),
-                const SizedBox(height: 18),
-                FilledButton(
-                    onPressed: () => retry(), child: const Text('Try again')),
-              ],
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline_rounded, size: 42),
+            const SizedBox(height: 14),
+            Text(
+              'Kotobashu could not start',
+              style: Theme.of(context).textTheme.titleMedium,
             ),
-          ),
-                ),
-      );
+            const SizedBox(height: 8),
+            Text(
+              '$error',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 18),
+            FilledButton(
+              onPressed: () => retry(),
+              child: const Text('Try again'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

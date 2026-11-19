@@ -1,5 +1,8 @@
 import 'dart:math';
+
 import 'package:flutter/material.dart';
+
+import '../../core/theme/app_theme.dart';
 
 enum SpeakMode { idle, recording, thinking, playing }
 
@@ -25,6 +28,9 @@ class _SpeakButtonState extends State<SpeakButton>
   late AnimationController _recordCtrl;
   late AnimationController _thinkCtrl;
   late AnimationController _playCtrl;
+  bool _reduceMotion = false;
+  bool _pressed = false;
+  bool _animationsInitialized = false;
 
   @override
   void initState() {
@@ -32,51 +38,59 @@ class _SpeakButtonState extends State<SpeakButton>
     _pulseCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2000),
-    )..repeat();
+    );
     _recordCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
-    )..repeat();
+    );
     _thinkCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
-    )..repeat();
+    );
     _playCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 800),
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.of(context).disableAnimations;
+    _syncAnimations();
   }
 
   @override
   void didUpdateWidget(SpeakButton old) {
     super.didUpdateWidget(old);
     if (old.mode != widget.mode) {
-      switch (widget.mode) {
-        case SpeakMode.idle:
-          if (!_pulseCtrl.isAnimating) _pulseCtrl.repeat();
-          _recordCtrl.stop();
-          _thinkCtrl.stop();
-          _playCtrl.stop();
-          break;
-        case SpeakMode.recording:
-          _pulseCtrl.stop();
-          if (!_recordCtrl.isAnimating) _recordCtrl.repeat();
-          _thinkCtrl.stop();
-          _playCtrl.stop();
-          break;
-        case SpeakMode.thinking:
-          _pulseCtrl.stop();
-          _recordCtrl.stop();
-          if (!_thinkCtrl.isAnimating) _thinkCtrl.repeat();
-          _playCtrl.stop();
-          break;
-        case SpeakMode.playing:
-          _pulseCtrl.stop();
-          _recordCtrl.stop();
-          _thinkCtrl.stop();
-          if (!_playCtrl.isAnimating) _playCtrl.repeat();
-          break;
-      }
+      _syncAnimations();
+    }
+  }
+
+  void _syncAnimations() {
+    if (!_animationsInitialized) {
+      _animationsInitialized = true;
+    } else {
+      _pulseCtrl.stop();
+      _recordCtrl.stop();
+      _thinkCtrl.stop();
+      _playCtrl.stop();
+    }
+    if (_reduceMotion) return;
+    switch (widget.mode) {
+      case SpeakMode.idle:
+        _pulseCtrl.repeat();
+        break;
+      case SpeakMode.recording:
+        _recordCtrl.repeat();
+        break;
+      case SpeakMode.thinking:
+        _thinkCtrl.repeat();
+        break;
+      case SpeakMode.playing:
+        _playCtrl.repeat();
+        break;
     }
   }
 
@@ -89,39 +103,68 @@ class _SpeakButtonState extends State<SpeakButton>
     super.dispose();
   }
 
-  Color _getBaseColor() {
+  Color _getBaseColor(ColorScheme cs) {
     switch (widget.mode) {
       case SpeakMode.idle:
-        return const Color(0xFF4F46E5);
+        return cs.primary;
       case SpeakMode.recording:
-        return const Color(0xFFEF4444);
+        return cs.error;
       case SpeakMode.thinking:
-        return const Color(0xFF4F46E5);
+        return cs.primary;
       case SpeakMode.playing:
-        return const Color(0xFF4F46E5);
+        return cs.primary;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    final cs = Theme.of(context).colorScheme;
+    final semanticLabel = switch (widget.mode) {
+      SpeakMode.idle => 'Speak',
+      SpeakMode.recording => 'Recording. Tap to finish.',
+      SpeakMode.thinking => 'Thinking',
+      SpeakMode.playing => 'Speaking',
+    };
+    return Semantics(
+      button: true,
+      label: semanticLabel,
       onTap: widget.onTap,
-      child: SizedBox(
-        width: widget.size + 40,
-        height: widget.size + 40,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            if (widget.mode == SpeakMode.idle) _buildPulseRing(),
-            if (widget.mode == SpeakMode.recording) _buildRecordRipple(),
-            _buildMainButton(),
-          ],
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        onTapDown: (_) {
+          if (!_reduceMotion) setState(() => _pressed = true);
+        },
+        onTapUp: (_) {
+          if (_pressed) setState(() => _pressed = false);
+        },
+        onTapCancel: () {
+          if (_pressed) setState(() => _pressed = false);
+        },
+        child: AnimatedScale(
+          scale: _pressed ? 0.97 : 1,
+          duration: AppMotion.durationFor(context, AppMotion.tap),
+          curve: Curves.easeOutCubic,
+          child: SizedBox(
+            width: widget.size + 40,
+            height: widget.size + 40,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                if (!_reduceMotion && widget.mode == SpeakMode.idle)
+                  _buildPulseRing(cs),
+                if (!_reduceMotion && widget.mode == SpeakMode.recording)
+                  _buildRecordRipple(cs),
+                _buildMainButton(context, cs),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildPulseRing() {
+  Widget _buildPulseRing(ColorScheme cs) {
     return AnimatedBuilder(
       animation: _pulseCtrl,
       builder: (context, _) {
@@ -132,7 +175,7 @@ class _SpeakButtonState extends State<SpeakButton>
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             border: Border.all(
-              color: const Color(0xFF4F46E5).withValues(alpha: 0.3 * (1 - v)),
+              color: cs.primary.withValues(alpha: 0.24 * (1 - v)),
               width: 2,
             ),
           ),
@@ -141,7 +184,7 @@ class _SpeakButtonState extends State<SpeakButton>
     );
   }
 
-  Widget _buildRecordRipple() {
+  Widget _buildRecordRipple(ColorScheme cs) {
     return AnimatedBuilder(
       animation: _recordCtrl,
       builder: (context, _) {
@@ -151,28 +194,25 @@ class _SpeakButtonState extends State<SpeakButton>
           height: widget.size + 40 + v * 50,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: const Color(0xFFEF4444).withValues(alpha: 0.15 * (1 - v)),
+            color: cs.error.withValues(alpha: 0.14 * (1 - v)),
           ),
         );
       },
     );
   }
 
-  Widget _buildMainButton() {
-    final color = _getBaseColor();
+  Widget _buildMainButton(BuildContext context, ColorScheme cs) {
+    final color = _getBaseColor(cs);
     final s = widget.size;
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 300),
+      duration: AppMotion.durationFor(context, AppMotion.standard),
       width: s,
       height: s,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: RadialGradient(
-          colors: [
-            color.withValues(alpha: 0.9),
-            color,
-          ],
+          colors: [color.withValues(alpha: 0.9), color],
           center: const Alignment(-0.3, -0.3),
         ),
         boxShadow: [
@@ -189,7 +229,7 @@ class _SpeakButtonState extends State<SpeakButton>
           painter: _ButtonContentPainter(
             mode: widget.mode,
             animValue: _getCurrentAnim().value,
-            color: Colors.white,
+            color: cs.onPrimary,
           ),
         ),
       ),
@@ -252,7 +292,11 @@ class _ButtonContentPainter extends CustomPainter {
     final s = size.width * 0.07;
 
     final bodyRect = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: Offset(cx, cy - s * 0.5), width: s * 1.6, height: s * 3.2),
+      Rect.fromCenter(
+        center: Offset(cx, cy - s * 0.5),
+        width: s * 1.6,
+        height: s * 3.2,
+      ),
       Radius.circular(s * 0.8),
     );
     canvas.drawRRect(bodyRect, paint);
@@ -263,18 +307,18 @@ class _ButtonContentPainter extends CustomPainter {
       ..strokeWidth = 3
       ..strokeCap = StrokeCap.round;
     canvas.drawArc(
-      Rect.fromCenter(center: Offset(cx, cy - s * 0.2), width: s * 3, height: s * 2.6),
+      Rect.fromCenter(
+        center: Offset(cx, cy - s * 0.2),
+        width: s * 3,
+        height: s * 2.6,
+      ),
       pi * 0.8,
       pi * 1.4,
       false,
       arcPaint,
     );
 
-    canvas.drawLine(
-      Offset(cx, cy + s * 1.1),
-      Offset(cx, cy + s * 2.0),
-      paint,
-    );
+    canvas.drawLine(Offset(cx, cy + s * 1.1), Offset(cx, cy + s * 2.0), paint);
     canvas.drawLine(
       Offset(cx - s * 0.8, cy + s * 2.0),
       Offset(cx + s * 0.8, cy + s * 2.0),
@@ -339,7 +383,11 @@ class _ButtonContentPainter extends CustomPainter {
       final phase = animValue * 2 * pi + i * 0.6;
       final h = maxH * (0.2 + 0.8 * (0.5 + 0.5 * sin(phase)));
       final r = RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(startX + i * spacing, cy), width: barWidth, height: h),
+        Rect.fromCenter(
+          center: Offset(startX + i * spacing, cy),
+          width: barWidth,
+          height: h,
+        ),
         Radius.circular(barWidth / 2),
       );
       canvas.drawRRect(r, paint);

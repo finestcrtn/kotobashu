@@ -19,7 +19,6 @@ import '../../core/storage/app_paths.dart';
 /// Nothing auto-downloads. With a 4.9 GB default, starting unasked is not
 /// defensible, and Jan stopped auto-downloading in v0.8.3 for the same reason.
 class OnboardingPage extends StatefulWidget {
-
   /// The one big progress bar, as a fraction of everything being fetched.
   ///
   /// Extracted because the property that matters is a *sequence* property —
@@ -73,23 +72,24 @@ class OnboardingPage extends StatefulWidget {
     String? failure,
     DownloadProgress? progress,
     String? etaText,
-  }) =>
-      switch (kind) {
-        OnboardingItemKind.failed => 'Failed — $failure',
-        OnboardingItemKind.downloading =>
-          'Downloading ${(progress!.fraction * 100).toStringAsFixed(0)}%'
-              '  ·  ${formatBytes(progress.received)}'
-              '${progress.total > 0 ? ' of ${formatBytes(progress.total)}' : ''}'
-              '${etaText != null ? '  ·  ~$etaText left' : ''}',
-        OnboardingItemKind.ready => justDownloaded
-            ? 'Downloaded  ·  ${formatBytes(bytes)}'
-            : 'Ready on this machine  ·  ${formatBytes(bytes)}',
-        OnboardingItemKind.queued => 'Waiting',
-        OnboardingItemKind.pending => remainingCount == artifactCount
-            ? '${formatBytes(bytes)} to download'
-            : '$remainingCount of $artifactCount files'
+  }) => switch (kind) {
+    OnboardingItemKind.failed => 'Failed — $failure',
+    OnboardingItemKind.downloading =>
+      'Downloading ${(progress!.fraction * 100).toStringAsFixed(0)}%'
+          '  ·  ${formatBytes(progress.received)}'
+          '${progress.total > 0 ? ' of ${formatBytes(progress.total)}' : ''}'
+          '${etaText != null ? '  ·  ~$etaText left' : ''}',
+    OnboardingItemKind.ready =>
+      justDownloaded
+          ? 'Downloaded  ·  ${formatBytes(bytes)}'
+          : 'Ready on this machine  ·  ${formatBytes(bytes)}',
+    OnboardingItemKind.queued => 'Waiting',
+    OnboardingItemKind.pending =>
+      remainingCount == artifactCount
+          ? '${formatBytes(bytes)} to download'
+          : '$remainingCount of $artifactCount files'
                 '  ·  ${formatBytes(remainingBytes)} to download',
-      };
+  };
 
   const OnboardingPage({
     super.key,
@@ -133,12 +133,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   LocalModel get _model => LocalModelCatalog.resolveId(_modelId);
 
-  ResourceManifest get _manifest =>
-      ResourceManifest(
-        paths: widget.paths,
-        chatModel: _model,
-        includeChatModel: !_online,
-      );
+  ResourceManifest get _manifest => ResourceManifest(
+    paths: widget.paths,
+    chatModel: _model,
+    includeChatModel: !_online,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -161,14 +160,14 @@ class _OnboardingPageState extends State<OnboardingPage> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 28, 20, 8),
                 children: [
-                  Text('Which model?',
-                      style: Theme.of(context).textTheme.headlineSmall),
+                  Text(
+                    'Which model?',
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
                   const SizedBox(height: 6),
                   Text(
                     'It runs on this machine, offline. You can change it later.',
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodyMedium
+                    style: Theme.of(context).textTheme.bodyMedium
                         ?.copyWith(color: cs.onSurfaceVariant),
                   ),
                   const SizedBox(height: 22),
@@ -202,7 +201,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 // walk into a broken app.
                 TextButton(
                   onPressed: widget.onUseLocalFiles,
-                  child: const Text('Developer: use files already on this machine'),
+                  child: const Text(
+                    'Developer: use files already on this machine',
+                  ),
                 ),
             ]),
           ],
@@ -219,12 +220,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
     return Card(
       margin: EdgeInsets.zero,
       elevation: 0,
-      color: selected ? cs.primary.withValues(alpha: 0.08) : Colors.white,
+      color: selected ? cs.primaryContainer : cs.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
         side: BorderSide(
-            color: selected ? cs.primary : cs.outlineVariant,
-            width: selected ? 2 : 1),
+          color: selected ? cs.primary : cs.outlineVariant,
+          width: selected ? 2 : 1,
+        ),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
@@ -249,34 +251,35 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         Flexible(
                           child: Text(
                             m.displayName,
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
+                            style: Theme.of(context).textTheme.titleMedium
                                 ?.copyWith(fontWeight: FontWeight.w600),
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Text(m.sizeLabel,
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(color: cs.outline)),
+                        Text(
+                          m.sizeLabel,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: cs.outline),
+                        ),
                         if (present) ...[
                           const SizedBox(width: 6),
                           Tooltip(
                             message: 'Already on this machine',
-                            child: Icon(Icons.offline_pin_outlined,
-                                size: 14, color: cs.outline),
+                            child: Icon(
+                              Icons.offline_pin_outlined,
+                              size: 14,
+                              color: cs.outline,
+                            ),
                           ),
                         ],
                       ],
                     ),
                     const SizedBox(height: 3),
-                    Text(m.blurb,
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(color: cs.onSurfaceVariant)),
+                    Text(
+                      m.blurb,
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
                   ],
                 ),
               ),
@@ -311,11 +314,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
             running
                 ? 'Downloading — ${formatBytes(manifest.pendingBytes)}'
                 : pending.isEmpty
-                    // Nothing pending: say so, and do not ask for a download the
-                    // app would not perform. Every present file is reused.
-                    ? 'Nothing to download'
-                    : '${formatBytes(pending.fold<int>(0, (s, i) => s + i.bytes))}'
-                        ' to download',
+                // Nothing pending: say so, and do not ask for a download the
+                // app would not perform. Every present file is reused.
+                ? 'Nothing to download'
+                : '${formatBytes(pending.fold<int>(0, (s, i) => s + i.bytes))}'
+                      ' to download',
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 6),
@@ -323,33 +326,29 @@ class _OnboardingPageState extends State<OnboardingPage> {
             Text(
               'Online AI writes replies. Voice and dictation stay on this '
               'device; missing files will be downloaded.',
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
+              style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: cs.onSurfaceVariant),
             ),
           if (_online) const SizedBox(height: 6),
           if (running)
-            Text('This happens once. You can close the app and pick up where '
-                'you left off.',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: cs.onSurfaceVariant))
+            Text(
+              'This happens once. You can close the app and pick up where '
+              'you left off.',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: cs.onSurfaceVariant),
+            )
           else if (!preflight.hasDisk)
-            Text(preflight.problems.join('\n'),
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: cs.error))
+            Text(
+              preflight.problems.join('\n'),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: cs.error),
+            )
           else if (pending.isEmpty)
             Text(
               _online
                   ? 'Voice and dictation are already on this machine.'
                   : 'Every model is already on this machine.',
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
+              style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: cs.onSurfaceVariant),
             )
           else
@@ -360,9 +359,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 if (preflight.ramTotalBytes > 0)
                   '${formatBytes(preflight.ramTotalBytes)} memory',
               ].join(' · '),
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
+              style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: cs.onSurfaceVariant),
             ),
           const SizedBox(height: 18),
@@ -416,9 +413,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     '${(_aggregate! * 100).toStringAsFixed(0)}%  ·  '
                     '${_currentName()}'
                     '${_currentEta() != null ? '  ·  ${_currentEta()} left' : ''}',
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodyMedium
+                    style: Theme.of(context).textTheme.bodyMedium
                         ?.copyWith(color: cs.onSurfaceVariant),
                   ),
                 ),
@@ -435,11 +430,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
           for (final e in _failures.entries)
             Padding(
               padding: const EdgeInsets.only(top: 10),
-              child: Text(_label(e.key) + ': ' + e.value,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(color: cs.error)),
+              child: Text(
+                _label(e.key) + ': ' + e.value,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: cs.error),
+              ),
             ),
           const SizedBox(height: 24),
           if (pending.isEmpty && !running)
@@ -449,7 +444,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
             )
           else
             FilledButton(
-              onPressed: running || !preflight.ok ? null : () => _fetch(manifest),
+              onPressed: running || !preflight.ok
+                  ? null
+                  : () => _fetch(manifest),
               // Says what pressing it will actually do. On a retry it re-fetches
               // only what failed -- which is true, and worth showing, because the
               // alternative is a button that used to restart 5.57 GB of completed
@@ -461,9 +458,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
             onPressed: running
                 ? null
                 : () => setState(() {
-                      _online = false;
-                      _step = 0;
-                    }),
+                    _online = false;
+                    _step = 0;
+                  }),
             child: const Text('Back'),
           ),
         ],
@@ -471,12 +468,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
     );
   }
 
-    double? get _aggregate => OnboardingPage.aggregateProgress(
-        items: _manifest.items(),
-        progress: _progress,
-        completed: _completed,
-        isPresent: (i) => i.isPresent(widget.paths),
-      );
+  double? get _aggregate => OnboardingPage.aggregateProgress(
+    items: _manifest.items(),
+    progress: _progress,
+    completed: _completed,
+    isPresent: (i) => i.isPresent(widget.paths),
+  );
 
   String _currentName() {
     for (final i in _manifest.items()) {
@@ -493,11 +490,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
   }
 
   String _label(String id) => switch (id) {
-        'llm' => 'Chat model',
-        'tts' => 'Voice',
-        'stt' => 'Dictation',
-        _ => id,
-      };
+    'llm' => 'Chat model',
+    'tts' => 'Voice',
+    'stt' => 'Dictation',
+    _ => id,
+  };
 
   // ---------- step 3: done ----------
 
@@ -513,18 +510,18 @@ class _OnboardingPageState extends State<OnboardingPage> {
             children: [
               Icon(Icons.check_circle, size: 56, color: cs.primary),
               const SizedBox(height: 20),
-              Text('Ready',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.headlineSmall),
+              Text(
+                'Ready',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
               const SizedBox(height: 8),
               Text(
                 _online
                     ? 'Online AI is selected. Voice and dictation are ready.'
                     : '${_model.displayName} is set up and running on this machine.',
                 textAlign: TextAlign.center,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodyMedium
+                style: Theme.of(context).textTheme.bodyMedium
                     ?.copyWith(color: cs.onSurfaceVariant),
               ),
               const SizedBox(height: 30),
@@ -548,57 +545,57 @@ class _OnboardingPageState extends State<OnboardingPage> {
     // Skip whatever this screen already finished, rather than re-deriving the
     // work list from `manifest.pending`.
     try {
-    for (final item in manifest.items()) {
-      currentItemId = item.id;
-      if (_completed.contains(item.id)) continue;
-      if (item.isPresent(widget.paths)) continue;
-      final remaining = item.remaining(widget.paths);
-      if (remaining.isEmpty) continue;
-      final token = CancellationToken();
-      _cancels[item.id] = token;
-      try {
-        // Drop any stale error from a previous attempt. The row used to keep
-        // showing "Failed — …" while the retry was running, which read as
-        // "the retry is broken too" even when it was succeeding.
-        if (mounted) setState(() => _failures.remove(item.id));
-        final dl = item.downloaderFor(widget.paths);
-        // `remaining` both renames to the names the resolvers look for and drops
-        // what is already present. Downloading the repository's spelling
-        // produced a verified file the app could never find, and re-fetching a
-        // file that is already there is the other half of the same mistake.
-        for (final a in remaining) {
-          await dl.download(
-            a,
-            cancel: token,
-            onProgress: (p) {
-              if (mounted) setState(() => _progress[item.id] = p);
-            },
-          );
+      for (final item in manifest.items()) {
+        currentItemId = item.id;
+        if (_completed.contains(item.id)) continue;
+        if (item.isPresent(widget.paths)) continue;
+        final remaining = item.remaining(widget.paths);
+        if (remaining.isEmpty) continue;
+        final token = CancellationToken();
+        _cancels[item.id] = token;
+        try {
+          // Drop any stale error from a previous attempt. The row used to keep
+          // showing "Failed — …" while the retry was running, which read as
+          // "the retry is broken too" even when it was succeeding.
+          if (mounted) setState(() => _failures.remove(item.id));
+          final dl = item.downloaderFor(widget.paths);
+          // `remaining` both renames to the names the resolvers look for and drops
+          // what is already present. Downloading the repository's spelling
+          // produced a verified file the app could never find, and re-fetching a
+          // file that is already there is the other half of the same mistake.
+          for (final a in remaining) {
+            await dl.download(
+              a,
+              cancel: token,
+              onProgress: (p) {
+                if (mounted) setState(() => _progress[item.id] = p);
+              },
+            );
+          }
+          if (mounted) {
+            setState(() {
+              _progress.remove(item.id);
+              _failures.remove(item.id);
+              // Remembered explicitly because under a forced re-download
+              // `isPresent` can never become true -- by design -- so the row would
+              // keep insisting the file is still missing, seconds after it
+              // finished. Progress lives in the filesystem; "we did this" does not.
+              _completed.add(item.id);
+              _fetched = true;
+            });
+          }
+        } on DownloadException catch (e) {
+          if (mounted) {
+            setState(() {
+              _progress.remove(item.id);
+              _failures[item.id] = e.message;
+            });
+          }
+          break;
+        } finally {
+          _cancels.remove(item.id);
         }
-        if (mounted) {
-          setState(() {
-            _progress.remove(item.id);
-            _failures.remove(item.id);
-            // Remembered explicitly because under a forced re-download
-            // `isPresent` can never become true -- by design -- so the row would
-            // keep insisting the file is still missing, seconds after it
-            // finished. Progress lives in the filesystem; "we did this" does not.
-            _completed.add(item.id);
-            _fetched = true;
-          });
-        }
-      } on DownloadException catch (e) {
-        if (mounted) {
-          setState(() {
-            _progress.remove(item.id);
-            _failures[item.id] = e.message;
-          });
-        }
-        break;
-      } finally {
-        _cancels.remove(item.id);
       }
-    }
     } catch (e, st) {
       DebugLog.log('ONBOARD', 'unexpected in _fetch: $e\n$st');
       if (mounted) {
@@ -615,8 +612,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
   /// Three states, and the distinction between them is the whole point: a file
   /// **already on disk**, a file **being fetched**, and a file **still to fetch**
   /// look identical behind one anonymous progress bar.
-  Widget _familyRow(BuildContext context, ColorScheme cs, ResourceItem item,
-      bool running) {
+  Widget _familyRow(
+    BuildContext context,
+    ColorScheme cs,
+    ResourceItem item,
+    bool running,
+  ) {
     final progress = _progress[item.id];
     final failure = _failures[item.id];
     final present =
@@ -626,8 +627,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
     // During a forced run nothing ever reads as present, so the row has to fall
     // back to "this is queued behind something else" rather than claiming the
     // file is ready.
-    final kind = switch ((_failures[item.id], _progress[item.id], present,
-        running)) {
+    final kind = switch ((
+      _failures[item.id],
+      _progress[item.id],
+      present,
+      running,
+    )) {
       (final String f, _, _, _) => OnboardingItemKind.failed,
       (_, final DownloadProgress pr, _, _) => OnboardingItemKind.downloading,
       (_, _, true, _) => OnboardingItemKind.ready,
@@ -680,9 +685,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       children: [
                         Text(
                           item.label,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodyMedium
+                          style: Theme.of(context).textTheme.bodyMedium
                               ?.copyWith(fontWeight: FontWeight.w600),
                         ),
                         const Spacer(),
@@ -693,17 +696,16 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     // able to tell why five gigabytes are moving.
                     Text(
                       item.why,
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
+                      style: Theme.of(context).textTheme.bodySmall
                           ?.copyWith(color: cs.onSurfaceVariant),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       state,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: failure != null ? cs.error : color,
-                          fontFeatures: const [FontFeature.tabularFigures()]),
+                        color: failure != null ? cs.error : color,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ],
                 ),
@@ -730,8 +732,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
   String _etaText(Duration d) =>
       d.inMinutes >= 1 ? '${d.inMinutes}m' : '${d.inSeconds}s';
 
-  Widget _banner(BuildContext context, String text, ColorScheme cs,
-      {IconData icon = Icons.info_outline_rounded, bool isError = false}) {
+  Widget _banner(
+    BuildContext context,
+    String text,
+    ColorScheme cs, {
+    IconData icon = Icons.info_outline_rounded,
+    bool isError = false,
+  }) {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -743,13 +750,19 @@ class _OnboardingPageState extends State<OnboardingPage> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 18,
-              color: isError ? cs.onErrorContainer : cs.outline),
+          Icon(
+            icon,
+            size: 18,
+            color: isError ? cs.onErrorContainer : cs.outline,
+          ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(text,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: isError ? cs.onErrorContainer : cs.onSurfaceVariant)),
+            child: Text(
+              text,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: isError ? cs.onErrorContainer : cs.onSurfaceVariant,
+              ),
+            ),
           ),
         ],
       ),
@@ -757,12 +770,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
   }
 
   Widget _footer(BuildContext context, List<Widget> children) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: children,
-        ),
-      );
+    padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    ),
+  );
 }
 
 /// Which of the five things a family row can be saying.

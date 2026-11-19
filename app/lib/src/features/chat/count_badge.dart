@@ -53,6 +53,7 @@ class CountBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = label(count);
+    final cs = Theme.of(context).colorScheme;
     return Container(
       constraints: const BoxConstraints(
         minWidth: _minWidth,
@@ -62,9 +63,9 @@ class CountBadge extends StatelessWidget {
       ),
       padding: const EdgeInsets.symmetric(horizontal: _pad),
       decoration: BoxDecoration(
-        color: const Color(0xFFE53935),
+        color: cs.error,
         borderRadius: BorderRadius.circular(_height / 2),
-        border: Border.all(color: Colors.white, width: 1),
+        border: Border.all(color: cs.surface, width: 1),
       ),
       // Align (not Center) with BOTH factors set: it hugs the digit instead of
       // expanding to maxWidth — a Center here would make every badge the same
@@ -81,8 +82,8 @@ class CountBadge extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.clip,
           softWrap: false,
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: cs.onError,
             fontSize: 8.5,
             height: 1,
             fontWeight: FontWeight.w700,

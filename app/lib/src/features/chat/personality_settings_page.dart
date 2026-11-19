@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/personality/personality_store.dart';
 
 class PersonalitySettingsPage extends StatefulWidget {
@@ -12,7 +13,8 @@ class PersonalitySettingsPage extends StatefulWidget {
   final List<String> availablePairs;
 
   @override
-  State<PersonalitySettingsPage> createState() => _PersonalitySettingsPageState();
+  State<PersonalitySettingsPage> createState() =>
+      _PersonalitySettingsPageState();
 }
 
 class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
@@ -29,66 +31,79 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
           ),
         ],
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Text(
-              'The selected personality is injected into the master prompt in place '
-              'of {personality}. Prompts must be in English and must not mention any '
-              'language-specific content, so they work across language pairs. A '
-              'personality scoped to specific pairs is used only for those pairs; '
-              'otherwise the default is used.',
-              style: Theme.of(context).textTheme.bodySmall,
+      body: SettingsPageFrame(
+        maxWidth: 900,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+              child: Text(
+                'The selected personality is injected into the master prompt in place '
+                'of {personality}. Prompts must be in English and must not mention any '
+                'language-specific content, so they work across language pairs. A '
+                'personality scoped to specific pairs is used only for those pairs; '
+                'otherwise the default is used.',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
             ),
-          ),
-          Expanded(
-            child: ListView.builder(
-              itemCount: store.personalities.length,
-              itemBuilder: (context, i) {
-                final p = store.personalities[i];
-                final isActive = p.id == store.activeId;
-                return ListTile(
-                  leading: Icon(
-                    isActive ? Icons.check_circle : Icons.circle_outlined,
-                    color: isActive ? Theme.of(context).colorScheme.primary : null,
-                  ),
-                  title: Text(p.name +
-                      (p.builtin ? ' (default)' : '') +
-                      (p.scope.isEmpty ? '' : '  [${p.scope.join(', ')}]')),
-                  subtitle: Text(
-                    p.prompt,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onTap: () async {
-                    await store.setActive(p.id);
-                    if (mounted) setState(() {});
-                  },
-                  trailing: p.builtin
-                      ? null
-                      : Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.edit, size: 20),
-                              onPressed: () => _edit(context, p),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.delete, size: 20),
-                              onPressed: () async {
-                                await store.delete(p.id);
-                                if (mounted) setState(() {});
-                              },
-                            ),
-                          ],
-                        ),
-                );
-              },
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 20),
+                itemCount: store.personalities.length,
+                itemBuilder: (context, i) {
+                  final p = store.personalities[i];
+                  final isActive = p.id == store.activeId;
+                  return ListTile(
+                    selected: isActive,
+                    leading: Icon(
+                      isActive ? Icons.check_circle : Icons.circle_outlined,
+                      color: isActive
+                          ? Theme.of(context).colorScheme.primary
+                          : null,
+                    ),
+                    title: Text(
+                      p.name +
+                          (p.builtin ? ' (default)' : '') +
+                          (p.scope.isEmpty ? '' : '  [${p.scope.join(', ')}]'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      p.prompt,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () async {
+                      await store.setActive(p.id);
+                      if (mounted) setState(() {});
+                    },
+                    trailing: p.builtin
+                        ? null
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Edit ${p.name}',
+                                icon: const Icon(Icons.edit, size: 20),
+                                onPressed: () => _edit(context, p),
+                              ),
+                              IconButton(
+                                tooltip: 'Delete ${p.name}',
+                                icon: const Icon(Icons.delete, size: 20),
+                                onPressed: () async {
+                                  await store.delete(p.id);
+                                  if (mounted) setState(() {});
+                                },
+                              ),
+                            ],
+                          ),
+                  );
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -103,9 +118,11 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
-          title: Text(existing == null ? 'New personality' : 'Edit personality'),
-          content: SizedBox(
-            width: 480,
+          title: Text(
+            existing == null ? 'New personality' : 'Edit personality',
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -125,18 +142,20 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
                     ],
                   ),
                   if (!allLangs)
-                    ...widget.availablePairs.map((pairId) => CheckboxListTile(
-                          dense: true,
-                          title: Text(pairId),
-                          value: selectedPairs.contains(pairId),
-                          onChanged: (v) => setS(() {
-                            if (v == true) {
-                              selectedPairs.add(pairId);
-                            } else {
-                              selectedPairs.remove(pairId);
-                            }
-                          }),
-                        )),
+                    ...widget.availablePairs.map(
+                      (pairId) => CheckboxListTile(
+                        dense: true,
+                        title: Text(pairId),
+                        value: selectedPairs.contains(pairId),
+                        onChanged: (v) => setS(() {
+                          if (v == true) {
+                            selectedPairs.add(pairId);
+                          } else {
+                            selectedPairs.remove(pairId);
+                          }
+                        }),
+                      ),
+                    ),
                   const SizedBox(height: 8),
                   Text(
                     'The intro "Personality - you are:" is added automatically. '
@@ -179,13 +198,15 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
     if (existing == null) {
       await widget.store.create(name: name, prompt: prompt, scope: scope);
     } else {
-      await widget.store.update(Personality(
-        id: existing.id,
-        name: name,
-        prompt: prompt,
-        scope: scope,
-        builtin: existing.builtin,
-      ));
+      await widget.store.update(
+        Personality(
+          id: existing.id,
+          name: name,
+          prompt: prompt,
+          scope: scope,
+          builtin: existing.builtin,
+        ),
+      );
     }
     if (mounted) setState(() {});
   }

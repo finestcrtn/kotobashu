@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../lookup/lookup_engine.dart';
 import 'lookable_text.dart';
 
@@ -90,21 +91,21 @@ class _ReplySubtitlesState extends State<ReplySubtitles> {
             child: Container(
               width: double.infinity,
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.85),
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: cs.outline.withValues(alpha: 0.12)),
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(AppRadii.feature),
+                border: Border.all(color: cs.outlineVariant),
                 boxShadow: [
                   // Two layers: a tight contact shadow for the "lifted card"
                   // edge plus a wide soft ambient one. A single 6% layer was
                   // effectively invisible against the near-white page.
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.16),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
+                    color: cs.shadow.withValues(alpha: 0.12),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
                   ),
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.10),
-                    blurRadius: 22,
+                    color: cs.shadow.withValues(alpha: 0.1),
+                    blurRadius: 20,
                     spreadRadius: -2,
                     offset: const Offset(0, 10),
                   ),

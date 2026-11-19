@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-
 import '../../core/lang/language_pack.dart';
 import '../../core/lang/pair_registry.dart';
 import '../../core/stt/language_pair.dart';
+import '../../core/theme/app_theme.dart';
 
 /// Picks the language pair the app runs in.
 ///
@@ -41,7 +41,7 @@ class PairPickerPage extends StatefulWidget {
   /// selector that fakes success: the caller owns the filesystem, so the caller
   /// owns the failure.
   final Future<CustomPairResult> Function(String target, String native)
-      onCreateCustom;
+  onCreateCustom;
 
   @override
   State<PairPickerPage> createState() => _PairPickerPageState();
@@ -70,57 +70,62 @@ class _PairPickerPageState extends State<PairPickerPage> {
   }
 
   Future<bool?> _confirmUnfinished(AvailablePair a) => showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text('${a.title} is not finished'),
-          content: Text(
-            'These files are still the TODO placeholders:\n\n'
-            '${a.missing.map((m) => '  • $m').join('\n')}\n\n'
-            'Replies will use the built-in English → Japanese rules for those '
-            'parts until you write them. The app logs every such fallback.',
-            style: const TextStyle(fontSize: 13),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Use it anyway'),
-            ),
-          ],
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('${a.title} is not finished'),
+      content: Text(
+        'These files are still the TODO placeholders:\n\n'
+        '${a.missing.map((m) => '  • $m').join('\n')}\n\n'
+        'Replies will use the built-in English → Japanese rules for those '
+        'parts until you write them. The app logs every such fallback.',
+        style: const TextStyle(fontSize: 13),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text('Cancel'),
         ),
-      );
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text('Use it anyway'),
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Language pair')),
-      body: ListView(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Text(
-              'Kotobashu reads its prompts, level rules and topics from a folder '
-              'named after the pair. Changing this changes what the model is '
-              'told to be, not just the words it uses.',
-              style: TextStyle(color: cs.outline, fontSize: 13),
+      body: SettingsPageFrame(
+        maxWidth: 820,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 24),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Text(
+                'Kotobashu reads its prompts, level rules and topics from a folder '
+                'named after the pair. Changing this changes what the model is '
+                'told to be, not just the words it uses.',
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: cs.onSurfaceVariant),
+              ),
             ),
-          ),
-          for (final a in widget.pairs) _row(a, cs),
-          const Divider(height: 32),
-          _addRow(cs),
-          const SizedBox(height: 32),
-        ],
+            for (final a in widget.pairs) _row(a, cs),
+            const Divider(height: 32),
+            _addRow(cs),
+            const SizedBox(height: 32),
+          ],
+        ),
       ),
     );
   }
 
   Widget _row(AvailablePair a, ColorScheme cs) {
     final selected = a.id == _current;
-    final warn = a.isComplete ? null : Colors.amber.shade800;
+    final warn = a.isComplete ? null : cs.tertiary;
     return ListTile(
       // Tappable even when unfinished: the app falls back per file, so the pair
       // genuinely works, and _select asks for confirmation first. Disabling it
@@ -128,9 +133,7 @@ class _PairPickerPageState extends State<PairPickerPage> {
       // started writing four prompts with no way to try their work.
       onTap: () => _select(a),
       leading: Icon(
-        selected
-            ? Icons.radio_button_checked
-            : Icons.radio_button_unchecked,
+        selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
         size: 20,
         color: a.isComplete
             ? (selected ? cs.primary : cs.outline)
@@ -145,13 +148,17 @@ class _PairPickerPageState extends State<PairPickerPage> {
       // write — was the one thing they could not see.
       subtitle: Text(
         a.isComplete ? a.id : a.blockedReason,
-        style: TextStyle(fontSize: 12, color: warn ?? cs.outline),
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: warn ?? cs.onSurfaceVariant),
       ),
       trailing: a.isComplete
           ? (a.shipped
-              ? Text('built in',
-                  style: TextStyle(fontSize: 11, color: cs.outline))
-              : null)
+                ? Text(
+                    'built in',
+                    style: Theme.of(context).textTheme.labelSmall
+                        ?.copyWith(color: cs.onSurfaceVariant),
+                  )
+                : null)
           : Tooltip(
               // The warning is about CONTENT, not about being unable to select.
               message: 'Still unfinished — will fall back per file',
@@ -161,14 +168,15 @@ class _PairPickerPageState extends State<PairPickerPage> {
   }
 
   Widget _addRow(ColorScheme cs) => ListTile(
-        leading: Icon(Icons.add_circle_outline, size: 20, color: cs.primary),
-        title: const Text('Add a custom pair…'),
-        subtitle: Text(
-          'Creates a folder for a pair this build does not ship',
-          style: TextStyle(fontSize: 12, color: cs.outline),
-        ),
-        onTap: () => _addCustom(cs),
-      );
+    leading: Icon(Icons.add_circle_outline, size: 20, color: cs.primary),
+    title: const Text('Add a custom pair…'),
+    subtitle: Text(
+      'Creates a folder for a pair this build does not ship',
+      style: Theme.of(context).textTheme.bodySmall
+          ?.copyWith(color: cs.onSurfaceVariant),
+    ),
+    onTap: () => _addCustom(cs),
+  );
 
   Future<void> _addCustom(ColorScheme cs) async {
     final request = await showModalBottomSheet<_NewPairRequest>(
@@ -176,8 +184,7 @@ class _PairPickerPageState extends State<PairPickerPage> {
       builder: (_) => const _NewPairSheet(),
     );
     if (request == null || !mounted) return;
-    final result =
-        await widget.onCreateCustom(request.target, request.native);
+    final result = await widget.onCreateCustom(request.target, request.native);
     if (!mounted) return;
     // Say what actually happened. This used to say "Created <id>" unconditionally,
     // which is how a request that had silently done nothing still reported success:
@@ -194,15 +201,14 @@ class _PairPickerPageState extends State<PairPickerPage> {
         result.pack != null) {
       widget.onSelected(result.pack!);
     }
-    final message = result.message ??
-        'Created ${result.pack?.id ?? ""}.';
+    final message = result.message ?? 'Created ${result.pack?.id ?? ""}.';
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           result.outcome == CustomPairOutcome.created
               ? '$message It stays unselected until master.md, suggest.md, '
-                  'translate.md and correct.md exist — see the README in the '
-                  'folder.'
+                    'translate.md and correct.md exist — see the README in the '
+                    'folder.'
               : message,
         ),
         duration: const Duration(seconds: 6),
@@ -234,15 +240,18 @@ class _NewPairSheetState extends State<_NewPairSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('New language pair',
-                style: Theme.of(context).textTheme.titleMedium),
+            Text(
+              'New language pair',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             const SizedBox(height: 4),
             Text(
               'This creates an empty folder. You then write its four prompt '
               'files yourself — Kotobashu will not fill them in for you, because '
               'copying the Japanese prompts into a Russian pack produces a pack '
               'that is installed and behaves as Japanese.',
-              style: TextStyle(color: cs.outline, fontSize: 12),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: cs.onSurfaceVariant),
             ),
             const SizedBox(height: 16),
             _axis('I speak', _native, LanguagePair.nameOf, cs, (v) {
@@ -254,8 +263,11 @@ class _NewPairSheetState extends State<_NewPairSheet> {
             }),
             if (same) ...[
               const SizedBox(height: 10),
-              Text('Pick two different languages.',
-                  style: TextStyle(color: cs.error, fontSize: 12)),
+              Text(
+                'Pick two different languages.',
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: cs.error),
+              ),
             ],
             const SizedBox(height: 16),
             FilledButton(
@@ -275,36 +287,39 @@ class _NewPairSheetState extends State<_NewPairSheet> {
     String Function(String) nameOf,
     ColorScheme cs,
     ValueChanged<String> onChanged,
-  ) =>
-      Row(
-        children: [
-          SizedBox(
-              width: 110,
-              child: Text(label, style: TextStyle(fontSize: 13, color: cs.outline))),
-          Expanded(
-            child: DropdownButton<String>(
-              value: value,
-              isExpanded: true,
-              underline: const SizedBox.shrink(),
-              items: [
-                for (final c in PairRegistry.candidateNatives())
-                  DropdownMenuItem(value: c, child: Text(nameOf(c))),
-              ],
-              onChanged: (v) {
-                if (v != null) onChanged(v);
-              },
-            ),
-          ),
-        ],
-      );
+  ) => Row(
+    children: [
+      SizedBox(
+        width: 110,
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: cs.onSurfaceVariant),
+        ),
+      ),
+      Expanded(
+        child: DropdownButton<String>(
+          value: value,
+          isExpanded: true,
+          underline: const SizedBox.shrink(),
+          items: [
+            for (final c in PairRegistry.candidateNatives())
+              DropdownMenuItem(value: c, child: Text(nameOf(c))),
+          ],
+          onChanged: (v) {
+            if (v != null) onChanged(v);
+          },
+        ),
+      ),
+    ],
+  );
 
   void _create() {
     // The sheet does no disk IO. It returns the request and the page above
     // creates the folder, so the failure path has one owner and a file write
     // never happens inside a bottom sheet's State.
-    Navigator.of(context).pop(
-      _NewPairRequest(target: _target, native: _native),
-    );
+    Navigator.of(context)
+        .pop(_NewPairRequest(target: _target, native: _native));
   }
 }
 

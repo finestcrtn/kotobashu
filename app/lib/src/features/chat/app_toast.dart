@@ -13,6 +13,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
+
 /// Keeps at most one toast on screen: showing a new one replaces the old.
 _ToastHost? _active;
 
@@ -30,12 +32,7 @@ void showAppToast(
   _active?.dismiss();
   final host = _ToastHost(overlay: overlay);
   _active = host;
-  host.show(
-    message: message,
-    icon: icon,
-    accent: accent,
-    duration: duration,
-  );
+  host.show(message: message, icon: icon, accent: accent, duration: duration);
 }
 
 class _ToastHost {
@@ -97,8 +94,14 @@ class _AppToastState extends State<_AppToast>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 220),
+    duration: AppMotion.quick,
   )..forward();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.of(context).disableAnimations) _ctrl.value = 1;
+  }
 
   @override
   void dispose() {
@@ -136,26 +139,25 @@ class _AppToastState extends State<_AppToast>
               child: Center(
                 child: Container(
                   width: width,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
                   decoration: BoxDecoration(
-                    // Opaque pale-blue chip: `alphaBlend` of a 12% primary tint
-                    // over white, so it KEEPS the light blue look but is
-                    // fully solid. A genuinely translucent fill (0.10 alpha)
-                    // let the app-bar title and the rail divider show through
-                    // this top-anchored toast, which read as two stray lines
-                    // under the text.
+                    // Solid surface with a subtle primary tint. A genuinely
+                    // translucent fill would let the content behind the toast
+                    // show through and reduce text clarity.
                     color: Color.alphaBlend(
                       cs.primary.withValues(alpha: 0.12),
-                      Colors.white,
+                      cs.surface,
                     ),
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(AppRadii.control),
                     border: Border.all(
                       color: cs.primary.withValues(alpha: 0.28),
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.10),
+                        color: cs.shadow.withValues(alpha: 0.18),
                         blurRadius: 16,
                         offset: const Offset(0, 4),
                       ),

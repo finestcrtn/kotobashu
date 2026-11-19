@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import 'message.dart';
 
 import 'package:intl/intl.dart';
@@ -118,11 +119,13 @@ class _ChatHistoryViewState extends State<ChatHistoryView> {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        color: cs.surface,
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(AppRadii.feature),
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.1),
+            color: cs.shadow.withValues(alpha: 0.18),
             blurRadius: 24,
             offset: const Offset(0, -4),
           ),
@@ -166,21 +169,10 @@ class _ChatHistoryViewState extends State<ChatHistoryView> {
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
       child: Row(
         children: [
-          GestureDetector(
-            onTap: widget.onClose,
-            child: Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: const Color(0xFFF3F4F6),
-              ),
-              child: const Icon(
-                Icons.keyboard_arrow_down_rounded,
-                size: 22,
-                color: Color(0xFF4A5568),
-              ),
-            ),
+          IconButton(
+            onPressed: widget.onClose,
+            tooltip: 'Close messages',
+            icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 22),
           ),
           const Spacer(),
           Text(
@@ -188,11 +180,11 @@ class _ChatHistoryViewState extends State<ChatHistoryView> {
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w600,
-              color: const Color(0xFF2D3748),
+              color: cs.onSurface,
             ),
           ),
           const Spacer(),
-          const SizedBox(width: 34),
+          const SizedBox(width: 44),
         ],
       ),
     );
@@ -280,7 +272,7 @@ class _MessageBubble extends StatelessWidget {
                     vertical: 14,
                   ),
                   decoration: BoxDecoration(
-                    color: isUser ? cs.primary : const Color(0xFFF3F4F6),
+                    color: isUser ? cs.primary : cs.surfaceContainerLow,
                     borderRadius: BorderRadius.only(
                       topLeft: const Radius.circular(22),
                       topRight: const Radius.circular(22),
@@ -291,7 +283,7 @@ class _MessageBubble extends StatelessWidget {
                         ? null
                         : [
                             BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.04),
+                              color: cs.shadow.withValues(alpha: 0.08),
                               blurRadius: 6,
                               offset: const Offset(0, 2),
                             ),
@@ -300,7 +292,7 @@ class _MessageBubble extends StatelessWidget {
                   child: LookableText(
                     text: displayText,
                     style: TextStyle(
-                      color: isUser ? Colors.white : const Color(0xFF2D3748),
+                      color: isUser ? cs.onPrimary : cs.onSurface,
                       fontSize: 14,
                       height: 1.4,
                     ),
@@ -438,10 +430,10 @@ class _NotesSection extends StatelessWidget {
               padding: const EdgeInsets.only(top: 4),
               child: Text(
                 line,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   height: 1.4,
-                  color: Color(0xFF2D3748),
+                  color: cs.onSurface,
                 ),
               ),
             ),
@@ -504,6 +496,7 @@ class _MessageMetaRow extends StatelessWidget {
                 onTap: () => onTranslateToggle!(message),
                 isActive: showingTranslated,
                 isLoading: translateLoading,
+                cs: cs,
               ),
               const SizedBox(width: 8),
             ],
@@ -512,6 +505,7 @@ class _MessageMetaRow extends StatelessWidget {
                   onReplay(message.audioPath, message.text, message.id),
               isReplaying: isReplaying,
               isLoading: isLoading,
+              cs: cs,
             ),
           ],
         ],
@@ -523,46 +517,46 @@ class _MessageMetaRow extends StatelessWidget {
 class _ReplayButton extends StatelessWidget {
   const _ReplayButton({
     required this.onTap,
+    required this.cs,
     this.isReplaying = false,
     this.isLoading = false,
   });
 
   final VoidCallback onTap;
+  final ColorScheme cs;
   final bool isReplaying;
   final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: isReplaying
-              ? const Color(0xFFEF4444).withValues(alpha: 0.1)
-              : const Color(0xFF4F46E5).withValues(alpha: 0.1),
-        ),
-        child: Center(
-          child: isLoading
-              ? SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: const Color(0xFF4F46E5),
-                  ),
-                )
-              : Icon(
-                  isReplaying ? Icons.stop_rounded : Icons.volume_up_rounded,
-                  size: 16,
-                  color: isReplaying
-                      ? const Color(0xFFEF4444)
-                      : const Color(0xFF4F46E5),
-                ),
-        ),
+    final semanticColors =
+        Theme.of(context).extension<AppSemanticColors>() ??
+        AppSemanticColors.light;
+    return IconButton(
+      onPressed: onTap,
+      tooltip: isReplaying ? 'Stop playback' : 'Replay audio',
+      style: IconButton.styleFrom(
+        minimumSize: const Size.square(44),
+        padding: EdgeInsets.zero,
+        backgroundColor: isReplaying
+            ? cs.errorContainer
+            : semanticColors.replayContainer,
+        foregroundColor: isReplaying ? cs.error : semanticColors.replay,
+        shape: const CircleBorder(),
       ),
+      icon: isLoading
+          ? SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: isReplaying ? cs.error : semanticColors.replay,
+              ),
+            )
+          : Icon(
+              isReplaying ? Icons.stop_rounded : Icons.volume_up_rounded,
+              size: 16,
+            ),
     );
   }
 }
@@ -573,45 +567,42 @@ class _ReplayButton extends StatelessWidget {
 class _TranslateButton extends StatelessWidget {
   const _TranslateButton({
     required this.onTap,
+    required this.cs,
     this.isActive = false,
     this.isLoading = false,
   });
 
   final VoidCallback onTap;
+  final ColorScheme cs;
   final bool isActive;
   final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: isLoading ? null : onTap,
-      child: Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: (isActive ? const Color(0xFF10B981) : const Color(0xFF4F46E5))
-              .withValues(alpha: 0.1),
-        ),
-        child: Center(
-          child: isLoading
-              ? SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: const Color(0xFF10B981),
-                  ),
-                )
-              : Icon(
-                  isActive ? Icons.translate_rounded : Icons.translate_outlined,
-                  size: 16,
-                  color: isActive
-                      ? const Color(0xFF10B981)
-                      : const Color(0xFF4F46E5),
-                ),
-        ),
+    final semanticColors =
+        Theme.of(context).extension<AppSemanticColors>() ??
+        AppSemanticColors.light;
+    final color = semanticColors.translate;
+    return IconButton(
+      onPressed: isLoading ? null : onTap,
+      tooltip: isActive ? 'Show original' : 'Translate',
+      style: IconButton.styleFrom(
+        minimumSize: const Size.square(44),
+        padding: EdgeInsets.zero,
+        backgroundColor: semanticColors.translateContainer,
+        foregroundColor: color,
+        shape: const CircleBorder(),
       ),
+      icon: isLoading
+          ? SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2, color: color),
+            )
+          : Icon(
+              isActive ? Icons.translate_rounded : Icons.translate_outlined,
+              size: 16,
+            ),
     );
   }
 }

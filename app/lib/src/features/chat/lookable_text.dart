@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../lookup/lookup_engine.dart';
 
 /// Word-lookup plumbing shared by every tappable text bubble.
@@ -160,6 +161,7 @@ class _LookableTextState extends State<LookableText> {
   /// Held in state so the key is stable across rebuilds — the render object is
   /// located through it at tap time.
   final GlobalKey _textKey = GlobalKey();
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
@@ -178,9 +180,23 @@ class _LookableTextState extends State<LookableText> {
     return SelectionArea(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapUp: (d) =>
-            _handleTap(globalPosition: d.globalPosition, engine: engine),
-        child: text,
+        onTapDown: (_) {
+          if (!MediaQuery.of(context).disableAnimations) {
+            setState(() => _pressed = true);
+          }
+        },
+        onTapCancel: () {
+          if (_pressed) setState(() => _pressed = false);
+        },
+        onTapUp: (d) {
+          if (_pressed) setState(() => _pressed = false);
+          _handleTap(globalPosition: d.globalPosition, engine: engine);
+        },
+        child: AnimatedOpacity(
+          duration: AppMotion.durationFor(context, AppMotion.tap),
+          opacity: _pressed ? 0.72 : 1,
+          child: text,
+        ),
       ),
     );
   }

@@ -2,14 +2,20 @@
 library;
 
 import 'package:flutter/material.dart';
+
 import '../chat/app_toast.dart';
+import '../../core/theme/app_theme.dart';
 
 import 'srs_card.dart';
 import 'srs_scheduler.dart';
 import 'srs_store.dart';
 
 class StudyPage extends StatefulWidget {
-  const StudyPage({super.key, required this.store, this.scheduler = const SrsScheduler()});
+  const StudyPage({
+    super.key,
+    required this.store,
+    this.scheduler = const SrsScheduler(),
+  });
   final SrsStore store;
   final SrsScheduler scheduler;
 
@@ -22,6 +28,7 @@ class _StudyPageState extends State<StudyPage> {
   int _idx = 0;
   bool _revealed = false;
   bool _isReviewMode = false;
+  bool _revealPressed = false;
 
   @override
   void initState() {
@@ -46,8 +53,12 @@ class _StudyPageState extends State<StudyPage> {
     } else {
       _isReviewMode = false;
       _queue.sort((a, b) {
-        final aIsLearn = a.state == SrsCardState.learning || a.state == SrsCardState.relearning;
-        final bIsLearn = b.state == SrsCardState.learning || b.state == SrsCardState.relearning;
+        final aIsLearn =
+            a.state == SrsCardState.learning ||
+            a.state == SrsCardState.relearning;
+        final bIsLearn =
+            b.state == SrsCardState.learning ||
+            b.state == SrsCardState.relearning;
         if (aIsLearn != bIsLearn) return aIsLearn ? -1 : 1;
         return a.due.compareTo(b.due);
       });
@@ -82,8 +93,12 @@ class _StudyPageState extends State<StudyPage> {
     } else {
       _queue[_idx] = next;
       _queue.sort((a, b) {
-        final aIsLearn = a.state == SrsCardState.learning || a.state == SrsCardState.relearning;
-        final bIsLearn = b.state == SrsCardState.learning || b.state == SrsCardState.relearning;
+        final aIsLearn =
+            a.state == SrsCardState.learning ||
+            a.state == SrsCardState.relearning;
+        final bIsLearn =
+            b.state == SrsCardState.learning ||
+            b.state == SrsCardState.relearning;
         if (aIsLearn != bIsLearn) return aIsLearn ? -1 : 1;
         return a.due.compareTo(b.due);
       });
@@ -113,30 +128,43 @@ class _StudyPageState extends State<StudyPage> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     if (_queue.isEmpty) {
       return Scaffold(
         appBar: AppBar(title: const Text('Study'), centerTitle: true),
         body: Container(
-          decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFF8F9FA), Color(0xFFFFFFFF)])),
-          child: const Center(child: Text('No cards due 🎉', style: TextStyle(fontSize: 18))),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [cs.surfaceContainerLow, cs.surface],
+            ),
+          ),
+          child: const Center(
+            child: Text('No cards due 🎉', style: TextStyle(fontSize: 18)),
+          ),
         ),
       );
     }
     final card = _queue[_idx];
     final now = DateTime.now().millisecondsSinceEpoch;
     final previews = widget.scheduler.previewDueDelta(card, now);
-    final cs = Theme.of(context).colorScheme;
-
     return Scaffold(
       appBar: AppBar(
-        title: Text('${_isReviewMode ? "Review" : "Study"} ${_idx + 1} / ${_queue.length}'),
+        title: Text(
+          '${_isReviewMode ? "Review" : "Study"} ${_idx + 1} / ${_queue.length}',
+        ),
         centerTitle: true,
       ),
       body: Container(
         width: double.infinity,
         height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFF8F9FA), Color(0xFFFFFFFF)]),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [cs.surfaceContainerLow, cs.surface],
+          ),
         ),
         child: SafeArea(
           child: Column(
@@ -146,38 +174,113 @@ class _StudyPageState extends State<StudyPage> {
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(24),
                     child: GestureDetector(
-                      onTap: _revealed ? null : () => setState(() => _revealed = true),
+                      onTap: _revealed
+                          ? null
+                          : () => setState(() {
+                              _revealPressed = false;
+                              _revealed = true;
+                            }),
+                      onTapDown:
+                          _revealed || MediaQuery.of(context).disableAnimations
+                          ? null
+                          : (_) => setState(() => _revealPressed = true),
+                      onTapCancel: () {
+                        if (_revealPressed) {
+                          setState(() => _revealPressed = false);
+                        }
+                      },
                       behavior: HitTestBehavior.opaque,
-                      child: Container(
-                        width: double.infinity,
-                        constraints: const BoxConstraints(maxWidth: 480),
-                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: cs.outline.withValues(alpha: 0.12)),
-                          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 20, offset: const Offset(0, 8))],
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(card.expression, textAlign: TextAlign.center, style: const TextStyle(fontSize: 42, fontWeight: FontWeight.w800, height: 1.1)),
-                            if (_revealed) ...[
-                              const SizedBox(height: 12),
-                              Text(card.reading, textAlign: TextAlign.center, style: TextStyle(fontSize: 18, color: cs.primary, fontWeight: FontWeight.w600)),
-                              const SizedBox(height: 20),
-                              Container(height: 1, color: cs.outline.withValues(alpha: 0.12)),
-                              const SizedBox(height: 20),
-                              Text(card.glossesJson, textAlign: TextAlign.center, style: const TextStyle(fontSize: 24, height: 1.5)),
-                              const SizedBox(height: 16),
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(color: cs.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
-                                child: Text('「${card.contextSentence}」', textAlign: TextAlign.center, style: TextStyle(fontSize: 21, height: 1.4, color: cs.onSurfaceVariant)),
+                      child: AnimatedScale(
+                        scale: _revealPressed ? 0.99 : 1,
+                        duration: AppMotion.durationFor(context, AppMotion.tap),
+                        curve: Curves.easeOutCubic,
+                        child: Container(
+                          width: double.infinity,
+                          constraints: const BoxConstraints(maxWidth: 480),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 24,
+                            vertical: 32,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.surface,
+                            borderRadius: BorderRadius.circular(
+                              AppRadii.feature,
+                            ),
+                            border: Border.all(color: cs.outlineVariant),
+                            boxShadow: [
+                              BoxShadow(
+                                color: cs.shadow.withValues(alpha: 0.12),
+                                blurRadius: 20,
+                                offset: const Offset(0, 8),
                               ),
                             ],
-                          ],
+                          ),
+                          child: AnimatedSize(
+                            duration: AppMotion.durationFor(
+                              context,
+                              AppMotion.standard,
+                            ),
+                            curve: AppMotion.standardCurve,
+                            alignment: Alignment.topCenter,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  card.expression,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    fontSize: 42,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.1,
+                                  ),
+                                ),
+                                if (_revealed) ...[
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    card.reading,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      color: cs.primary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 20),
+                                  Container(
+                                    height: 1,
+                                    color: cs.outlineVariant,
+                                  ),
+                                  const SizedBox(height: 20),
+                                  Text(
+                                    card.glossesJson,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 24,
+                                      height: 1.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 16),
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.all(14),
+                                    decoration: BoxDecoration(
+                                      color: cs.surfaceContainerLow,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      '「${card.contextSentence}」',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 21,
+                                        height: 1.4,
+                                        color: cs.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -192,30 +295,54 @@ class _StudyPageState extends State<StudyPage> {
                           for (final r in SrsRating.values)
                             Expanded(
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 4),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                ),
                                 child: FilledButton(
                                   style: FilledButton.styleFrom(
                                     backgroundColor: switch (r) {
-                                      SrsRating.again => Colors.red.shade600,
-                                      SrsRating.hard => Colors.orange.shade700,
-                                      SrsRating.good => Colors.green.shade600,
-                                      SrsRating.easy => Colors.blue.shade600,
+                                      SrsRating.again => cs.error,
+                                      SrsRating.hard =>
+                                        (Theme.of(context)
+                                                    .extension<
+                                                      AppSemanticColors
+                                                    >() ??
+                                                AppSemanticColors.light)
+                                            .warning,
+                                      SrsRating.good => cs.secondary,
+                                      SrsRating.easy => cs.primary,
                                     },
-                                    padding: const EdgeInsets.symmetric(vertical: 14),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 14,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
                                   ),
                                   onPressed: () => _answer(r),
                                   child: Column(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Text(switch (r) {
-                                        SrsRating.again => 'Again',
-                                        SrsRating.hard => 'Hard',
-                                        SrsRating.good => 'Good',
-                                        SrsRating.easy => 'Easy',
-                                      }, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                                      Text(
+                                        switch (r) {
+                                          SrsRating.again => 'Again',
+                                          SrsRating.hard => 'Hard',
+                                          SrsRating.good => 'Good',
+                                          SrsRating.easy => 'Easy',
+                                        },
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
                                       const SizedBox(height: 2),
-                                      Text(_intervalLabel(previews[r]!), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500)),
+                                      Text(
+                                        _intervalLabel(previews[r]!),
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -228,8 +355,18 @@ class _StudyPageState extends State<StudyPage> {
                         height: 56,
                         child: FilledButton(
                           onPressed: () => setState(() => _revealed = true),
-                          style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                          child: const Text('Reveal', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                          style: FilledButton.styleFrom(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          child: const Text(
+                            'Reveal',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                       ),
               ),

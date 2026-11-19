@@ -1,21 +1,15 @@
-// TEMPORARY observation widget — the context meter.
-//
-// Purpose: while the new 8k + auto-compaction behaviour is being evaluated, show
-// how full the current session's context is, how many tokens that is, and how
-// far it is from the point where compaction fires. Bottom-right corner, always
-// visible, touch-transparent.
-//
-// TO REMOVE BEFORE SHIPPING: flip [kShowContextMeter] to false. That is the
-// whole removal — the call site in chat_page is already guarded by it, so the
-// widget stops rendering and this file plus its import can be deleted.
+// Retired debug-only context meter. It is deliberately not mounted by any
+// product screen; the standalone widget remains for its focused tests only.
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../../core/brain/context_budget.dart';
+import '../../core/theme/app_theme.dart';
 
-/// Kill-switch for the temporary meter. Set false to hide it everywhere.
-const bool kShowContextMeter = true;
+/// Retired debug overlay. Keep the old widget available to its focused tests,
+/// but never render it in the product UI.
+const bool kShowContextMeter = false;
 
 class ContextMeter extends StatelessWidget {
   const ContextMeter({super.key, required this.usage});
@@ -25,10 +19,14 @@ class ContextMeter extends StatelessWidget {
   /// Green while there is room, amber as the budget is approached, red once the
   /// next request would be compacted.
   Color _accent(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final semantics =
+        Theme.of(context).extension<AppSemanticColors>() ??
+        AppSemanticColors.light;
     final ratio = usage.budgetRatio;
-    if (ratio >= 1) return const Color(0xFFE53935); // will compact now
-    if (ratio >= 0.75) return const Color(0xFFF57C00); // close
-    return const Color(0xFF2E7D32); // comfortable
+    if (ratio >= 1) return cs.error; // will compact now
+    if (ratio >= 0.75) return semantics.warning; // close
+    return cs.secondary; // comfortable
   }
 
   @override
@@ -55,7 +53,7 @@ class ContextMeter extends StatelessWidget {
         margin: const EdgeInsets.only(right: 6, bottom: 4),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.92),
+          color: cs.surface,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: accent.withValues(alpha: 0.5)),
         ),
@@ -65,14 +63,20 @@ class ContextMeter extends StatelessWidget {
           children: [
             Text('CONTEXT $pct%', style: style),
             Text('${usage.totalTokens} / ${usage.limit} tok', style: dim),
-            Text('${usage.messageCount} msgs'
-                '${usage.fixedTokens > 0 ? ' · ${usage.fixedTokens} fixed' : ''}',
-                style: dim),
-            Text('compacts at ${usage.budget} ($budgetPct%)',
-                style: dim.copyWith(color: accent.withValues(alpha: 0.85))),
+            Text(
+              '${usage.messageCount} msgs'
+              '${usage.fixedTokens > 0 ? ' · ${usage.fixedTokens} fixed' : ''}',
+              style: dim,
+            ),
+            Text(
+              'compacts at ${usage.budget} ($budgetPct%)',
+              style: dim.copyWith(color: accent.withValues(alpha: 0.85)),
+            ),
             if (usage.willCompact)
-              Text('⚠ WILL COMPACT NEXT TURN',
-                  style: style.copyWith(fontSize: 9.5)),
+              Text(
+                '⚠ WILL COMPACT NEXT TURN',
+                style: style.copyWith(fontSize: 9.5),
+              ),
           ],
         ),
       ),

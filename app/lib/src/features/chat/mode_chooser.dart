@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/brain/mode.dart';
+import '../../core/theme/app_theme.dart';
 
 /// One card in the start menu: the mode it starts, and how it looks.
 class StartOption {
@@ -91,10 +92,7 @@ class ModeChooser extends StatelessWidget {
         // reads as a longer list rather than a shrinking grid.
         for (var i = 0; i < items.length; i++) ...[
           if (i > 0) const SizedBox(height: 12),
-          _StartCard(
-            option: items[i],
-            onTap: () => onChoose(items[i].mode),
-          ),
+          _StartCard(option: items[i], onTap: () => onChoose(items[i].mode)),
         ],
       ],
     );
@@ -114,16 +112,16 @@ class _StartCard extends StatelessWidget {
       button: true,
       label: '${option.title}. ${option.description}',
       child: Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(AppRadii.card),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppRadii.card),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: cs.outline.withValues(alpha: 0.25)),
+              borderRadius: BorderRadius.circular(AppRadii.card),
+              border: Border.all(color: cs.outlineVariant),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -178,7 +176,7 @@ Future<ChatMode?> showModeChooser(BuildContext context) {
     context: context,
     barrierDismissible: true,
     barrierLabel: 'Cancel',
-    barrierColor: Colors.black.withValues(alpha: 0.32),
+    barrierColor: Theme.of(context).colorScheme.scrim.withValues(alpha: 0.4),
     transitionDuration: const Duration(milliseconds: 180),
     pageBuilder: (ctx, _, _) => Center(
       child: SingleChildScrollView(

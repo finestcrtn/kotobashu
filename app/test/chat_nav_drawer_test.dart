@@ -13,6 +13,7 @@
 // test should do. Those three changes are covered by the build + review, not
 // here. Also note `pumpAndSettle` cannot be used: the loading spinner animates
 // forever, so every wait is an explicit pump.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -35,9 +36,9 @@ void main() {
   });
 
   Future<void> pumpPage(WidgetTester tester) async {
-    await tester.pumpWidget(MaterialApp(
-      home: ChatPage(storageRoot: tmp.path, bootLlm: false),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(home: ChatPage(storageRoot: tmp.path, bootLlm: false)),
+    );
     await tester.pump();
   }
 
@@ -48,8 +49,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  testWidgets('left rail is always visible: hamburger + the three icons',
-      (tester) async {
+  testWidgets('left rail is always visible: hamburger + the three icons', (
+    tester,
+  ) async {
     await pumpPage(tester);
 
     // The minimized rail: everything reachable WITHOUT opening anything.
@@ -58,14 +60,17 @@ void main() {
     expect(find.byIcon(Icons.spellcheck_rounded), findsOneWidget);
     expect(find.byIcon(Icons.forum_outlined), findsOneWidget);
     // A narrow vertical strip, not a row inside the app bar.
-    expect(tester.getSize(find.byKey(const ValueKey('left-rail'))).width,
-        lessThan(80));
+    expect(
+      tester.getSize(find.byKey(const ValueKey('left-rail'))).width,
+      lessThan(80),
+    );
     // The old top-left history button is still gone.
     expect(find.byIcon(Icons.chat_bubble_outline_rounded), findsNothing);
   });
 
-  testWidgets('rail icons act directly without opening the drawer first',
-      (tester) async {
+  testWidgets('rail icons act directly without opening the drawer first', (
+    tester,
+  ) async {
     await pumpPage(tester);
     // Tapping "Chats" on the rail opens the drawer already on the chats page.
     await tester.tap(find.byIcon(Icons.forum_outlined));
@@ -76,12 +81,16 @@ void main() {
     // destructive action sitting in two places meant someone could clear their
     // review schedule by accident from a chat list.
     expect(find.text('Clear all chats'), findsOneWidget);
-    expect(find.text('Reset everything'), findsNothing,
-        reason: 'the full reset belongs in the settings menu, not a chat list');
+    expect(
+      find.text('Reset everything'),
+      findsNothing,
+      reason: 'the full reset belongs in the settings menu, not a chat list',
+    );
   });
 
-  testWidgets('drawer lists Cards, Mistakes and Chats with labels',
-      (tester) async {
+  testWidgets('drawer lists Cards, Mistakes and Chats with labels', (
+    tester,
+  ) async {
     await pumpPage(tester);
     await openDrawer(tester);
 
@@ -90,19 +99,22 @@ void main() {
     expect(find.text('Chats'), findsOneWidget);
   });
 
-  testWidgets('drawer is a left sidebar ~25% wide, not a bottom sheet',
-      (tester) async {
+  testWidgets('drawer is a left sidebar ~25% wide, not a bottom sheet', (
+    tester,
+  ) async {
     await pumpPage(tester);
     await openDrawer(tester);
     final logicalWidth =
-        tester.binding.window.physicalSize.width / tester.binding.window.devicePixelRatio;
+        tester.binding.window.physicalSize.width /
+        tester.binding.window.devicePixelRatio;
     final drawer = tester.widget<Drawer>(find.byType(Drawer));
     expect(drawer.width, closeTo(logicalWidth * 0.25, 1));
     expect(find.byType(BottomSheet), findsNothing);
   });
 
-  testWidgets('Chats page in the sidebar has New chat + Clear all chats',
-      (tester) async {
+  testWidgets('Chats page in the sidebar has New chat + Clear all chats', (
+    tester,
+  ) async {
     await pumpPage(tester);
     await openDrawer(tester);
 
@@ -115,14 +127,58 @@ void main() {
     // destructive action sitting in two places meant someone could clear their
     // review schedule by accident from a chat list.
     expect(find.text('Clear all chats'), findsOneWidget);
-    expect(find.text('Reset everything'), findsNothing,
-        reason: 'the full reset belongs in the settings menu, not a chat list');
+    expect(
+      find.text('Reset everything'),
+      findsNothing,
+      reason: 'the full reset belongs in the settings menu, not a chat list',
+    );
     expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
     // The nav labels are gone on this page.
     expect(find.text('Cards'), findsNothing);
   });
 
-  testWidgets('back chevron returns from Chats to the nav list', (tester) async {
+  testWidgets('chat names and helper text stay horizontal in a narrow drawer', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.runAsync(() async {
+      final dir = Directory('${tmp.path}/sessions');
+      await dir.create(recursive: true);
+      await File('${dir.path}/main.json').writeAsString(
+        jsonEncode({
+          'id': 'main',
+          'updatedAt': 1,
+          'turns': [
+            {'role': 'user', 'text': 'やあ', 'ts': 1},
+            {'role': 'assistant', 'text': 'こんにちは', 'ts': 2},
+          ],
+        }),
+      );
+    });
+    await pumpPage(tester);
+    await openDrawer(tester);
+    await tester.tap(find.text('Chats'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final helper = find.text('Current chat');
+    expect(helper, findsOneWidget);
+    final size = tester.getSize(helper);
+    // A readable single line, not a vertical column of one letter per line.
+    expect(size.height, lessThan(24));
+    expect(size.width, greaterThan(40));
+    expect(find.text('chat #1'), findsOneWidget);
+    final nameSize = tester.getSize(find.text('chat #1'));
+    expect(nameSize.height, lessThan(28));
+  });
+
+  testWidgets('back chevron returns from Chats to the nav list', (
+    tester,
+  ) async {
     await pumpPage(tester);
     await openDrawer(tester);
     await tester.tap(find.text('Chats'));
