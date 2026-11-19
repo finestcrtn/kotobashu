@@ -166,6 +166,38 @@ cd app
 flutter test
 ```
 
+## Releases (GitHub CLI)
+
+`gh` is installed and authenticated on this machine (see the user-level
+`AGENTS.md` in `~/.config/opencode/` for the exact path and auth details).
+The release workflow is manual only — pushes never build:
+
+```bash
+gh workflow run build.yml -R finestcrtn/kotobashu \
+  -f version=v0.3.0 -f publish=true
+gh run list -R finestcrtn/kotobashu --workflow build.yml
+gh release view v0.3.0 -R finestcrtn/kotobashu
+```
+
+If Actions runners are unavailable (e.g. account billing block), build the
+Windows release locally with the same steps as the workflow:
+
+```powershell
+cd app; flutter build windows --release
+# fetch + verify the pinned engine bundle, then:
+powershell -File scripts/package-windows-release.ps1 `
+  -ReleaseDir "app/build/windows/x64/runner/Release" `
+  -OutputZip "app/build/windows/Kotobashu-windows-x64.zip"
+# upload to a draft release:
+gh release create v0.3.0 -R finestcrtn/kotobashu --draft --generate-notes `
+  --title "Kotobashu v0.3.0"
+gh release upload v0.3.0 app/build/windows/Kotobashu-windows-x64.zip `
+  -R finestcrtn/kotobashu --clobber
+```
+
+Engine bundle pin and download logic: `scripts/fetch-engine.py` and the
+`Download engines (Windows)` step in `.github/workflows/build.yml`.
+
 ## Engine provisioning
 
 The app needs two native binaries per platform:
