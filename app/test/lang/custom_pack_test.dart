@@ -280,6 +280,11 @@ void main() {
   });
 
   group('the picker warns before the quiet failure', () {
+    Future<void> tallSurface(WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 2400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+    }
+
     AvailablePair unfinished() => AvailablePair(
       pack: LanguagePack.discovered(target: 'ru', native: 'fr'),
       dir: '/tmp/fr-ru',
@@ -304,6 +309,7 @@ void main() {
     testWidgets('an unfinished pair asks first, naming the files', (
       tester,
     ) async {
+      await tallSurface(tester);
       var selected = 0;
       await tester.pumpWidget(
         MaterialApp(
@@ -318,12 +324,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await pick(tester, 'I speak', 'French');
-      await pick(tester, 'I am learning', 'Russian');
-      // The files are on the status card, before anything is activated.
+      await pick(tester, 'My language', 'French');
+      await pick(tester, 'Language to learn', 'Russian');
+      // The files are on the custom status card, before anything is activated.
       expect(find.textContaining('master.md'), findsOneWidget);
 
-      await tester.tap(find.text('Use this pair'));
+      await tester.tap(find.text('Open existing custom pair'));
       await tester.pumpAndSettle();
       expect(selected, 0, reason: 'nothing happens without confirmation');
       expect(find.text('French → Russian is not finished'), findsOneWidget);
@@ -334,7 +340,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(selected, 0);
 
-      await tester.tap(find.text('Use this pair'));
+      await tester.tap(find.text('Open existing custom pair'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Use it anyway'));
       await tester.pumpAndSettle();
@@ -342,14 +348,16 @@ void main() {
     });
 
     testWidgets('a finished pair asks nothing', (tester) async {
+      await tallSurface(tester);
       var selected = 0;
       await tester.pumpWidget(
         MaterialApp(
           home: PairPickerPage(
             pairs: [
+              // English→French is not shipped: a genuine custom pair.
               AvailablePair(
-                pack: LanguagePack.discovered(target: 'de', native: 'en'),
-                dir: '/tmp/de-en',
+                pack: LanguagePack.discovered(target: 'fr', native: 'en'),
+                dir: '/tmp/en-fr',
                 missing: const [],
                 shipped: false,
               ),
@@ -362,8 +370,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await pick(tester, 'I am learning', 'German');
-      await tester.tap(find.text('Use this pair'));
+      await pick(tester, 'My language', 'English');
+      await pick(tester, 'Language to learn', 'French');
+      await tester.tap(find.text('Open existing custom pair'));
       await tester.pumpAndSettle();
       expect(selected, 1);
       expect(find.textContaining('not finished'), findsNothing);

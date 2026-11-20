@@ -403,6 +403,13 @@ void main() {
   });
 
   group('the picker UI', () {
+    // The picker has two sections plus a guide; give it room so every control
+    // is laid out and findable without scrolling. Must run inside testWidgets.
+    Future<void> tallSurface(WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 2400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+    }
+
     AvailablePair shipped() => AvailablePair(
       pack: LanguagePack.engJp,
       dir: '/tmp/eng-jp',
@@ -410,7 +417,6 @@ void main() {
       shipped: true,
     );
 
-    /// The new flow: two searchable language pickers, then "Use this pair".
     Future<void> pick(WidgetTester tester, String label, String name) async {
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
@@ -425,140 +431,218 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    Future<void> choose(
-      WidgetTester tester, {
-      required String native,
-      required String target,
-    }) async {
-      await pick(tester, 'I speak', native);
-      await pick(tester, 'I am learning', target);
-      await tester.tap(find.byType(FilledButton));
-      await tester.pumpAndSettle();
-    }
+    Widget page({
+      required List<AvailablePair> pairs,
+      required String currentId,
+      required ValueChanged<LanguagePack> onSelected,
+    }) => MaterialApp(
+      home: PairPickerPage(
+        pairs: pairs,
+        currentId: currentId,
+        onSelected: onSelected,
+        onCreateCustom: (_, _) async =>
+            const CustomPairResult(outcome: CustomPairOutcome.invalid),
+      ),
+    );
 
-    testWidgets('a complete pair selects; an incomplete one does not', (
+    testWidgets('built-in selectors only offer built-in languages', (
       tester,
     ) async {
-      var selected = 0;
+      await tallSurface(tester);
       await tester.pumpWidget(
-        MaterialApp(
-          home: PairPickerPage(
-            pairs: [
-              shipped(),
-              // Complete but NOT the current pair, so tapping it is a real change
-              // rather than the no-op that re-selecting the current pair is.
-              AvailablePair(
-                pack: LanguagePack.discovered(target: 'de', native: 'en'),
-                dir: '/tmp/de-en',
-                missing: const [],
-                shipped: false,
-              ),
-              AvailablePair(
-                pack: LanguagePack.discovered(target: 'ru', native: 'en'),
-                dir: '/tmp/ru-en',
-                missing: const ['master.md', 'correct.md'],
-                shipped: false,
-              ),
-            ],
-            currentId: 'eng-jp',
-            onSelected: (_) => selected++,
-            onCreateCustom: (_, _) async =>
-                const CustomPairResult(outcome: CustomPairOutcome.invalid),
-          ),
-        ),
+        page(pairs: [shipped()], currentId: 'eng-jp', onSelected: (_) {}),
       );
+      // "I speak" is {en, ru} — Arabic is a custom-only language.
+      await tester.tap(find.text('I speak'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('Arabic'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('Russian'),
+        ),
+        findsOneWidget,
+      );
+      // Tap the barrier above the sheet to dismiss it.
+      await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
-      // A complete pair works.
-      await choose(tester, native: 'English', target: 'German');
-      expect(selected, 1);
-
-      // An incomplete one does not, and says why before selection.
-      await pick(tester, 'I am learning', 'Russian');
-      expect(find.text('English → Russian'), findsOneWidget);
-      expect(find.textContaining('master.md'), findsWidgets);
-      await tester.tap(find.text('Use this pair'));
+      // For English the only built-in targets are Japanese and German.
+      await tester.tap(find.text('I am learning'));
       await tester.pumpAndSettle();
-      expect(selected, 1, reason: 'an incomplete pack must not be selectable');
-      expect(find.text('English → Russian is not finished'), findsOneWidget);
+      final sheet = find.byType(BottomSheet);
+      expect(
+        find.descendant(of: sheet, matching: find.text('German')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheet, matching: find.text('French')),
+        findsNothing,
+      );
     });
 
-    testWidgets('tapping the CURRENT pair is a no-op, not a re-select', (
+    testWidgets('picking a built-in target activates it immediately', (
       tester,
     ) async {
-      // Worth pinning: the callback writes config.json, so firing it for the
-      // pair already in effect would be a pointless disk write on every tap.
+      await tallSurface(tester);
       var selected = 0;
+      await tester.pumpWidget(
+        page(
+          pairs: [
+            shipped(),
+            AvailablePair(
+              pack: LanguagePack.ruEn,
+              dir: '/tmp/ru-en',
+              missing: const [],
+              shipped: true,
+            ),
+          ],
+          currentId: 'eng-jp',
+          onSelected: (_) => selected++,
+        ),
+      );
+      await pick(tester, 'I speak', 'Russian');
+      // Changing the native alone must not fire the callback.
+      expect(selected, 0);
+      await pick(tester, 'I am learning', 'English');
+      expect(selected, 1);
+    });
+
+    testWidgets('re-picking the CURRENT built-in pair is a no-op', (
+      tester,
+    ) async {
+      await tallSurface(tester);
+      var selected = 0;
+      await tester.pumpWidget(
+        page(
+          pairs: [shipped()],
+          currentId: 'eng-jp',
+          onSelected: (_) => selected++,
+        ),
+      );
+      await pick(tester, 'I am learning', 'Japanese');
+      expect(selected, 0);
+      expect(find.text('Active in this chat'), findsOneWidget);
+    });
+
+    testWidgets('a custom pair already shipping is refused', (tester) async {
+      await tallSurface(tester);
+      await tester.pumpWidget(
+        page(pairs: [shipped()], currentId: 'eng-jp', onSelected: (_) {}),
+      );
+      await pick(tester, 'My language', 'English');
+      await pick(tester, 'Language to learn', 'Japanese');
+      expect(find.text('Already built in — choose it above'), findsOneWidget);
+    });
+
+    testWidgets('an existing complete custom pair can be opened', (
+      tester,
+    ) async {
+      await tallSurface(tester);
+      var selected = 0;
+      await tester.pumpWidget(
+        page(
+          pairs: [
+            shipped(),
+            // English→French is not shipped, so it is a genuine custom pair.
+            AvailablePair(
+              pack: LanguagePack.discovered(target: 'fr', native: 'en'),
+              dir: '/tmp/en-fr',
+              missing: const [],
+              shipped: false,
+            ),
+          ],
+          currentId: 'eng-jp',
+          onSelected: (_) => selected++,
+        ),
+      );
+      await pick(tester, 'My language', 'English');
+      await pick(tester, 'Language to learn', 'French');
+      await tester.tap(find.text('Open existing custom pair'));
+      await tester.pumpAndSettle();
+      expect(selected, 1);
+    });
+
+    testWidgets('an incomplete custom pair asks first and names its files', (
+      tester,
+    ) async {
+      await tallSurface(tester);
+      var selected = 0;
+      await tester.pumpWidget(
+        page(
+          pairs: [
+            shipped(),
+            AvailablePair(
+              pack: LanguagePack.discovered(target: 'ru', native: 'en'),
+              dir: '/tmp/ru-en',
+              missing: const ['master.md', 'correct.md'],
+              shipped: false,
+            ),
+          ],
+          currentId: 'eng-jp',
+          onSelected: (_) => selected++,
+        ),
+      );
+      await pick(tester, 'My language', 'English');
+      await pick(tester, 'Language to learn', 'Russian');
+      expect(find.text('English → Russian'), findsOneWidget);
+      expect(find.textContaining('master.md'), findsWidgets);
+      await tester.tap(find.text('Open existing custom pair'));
+      await tester.pumpAndSettle();
+      expect(selected, 0);
+      expect(find.text('English → Russian is not finished'), findsOneWidget);
+      await tester.tap(find.text('Use it anyway'));
+      await tester.pumpAndSettle();
+      expect(selected, 1);
+    });
+
+    testWidgets('Create custom pair passes target and native in that order', (
+      tester,
+    ) async {
+      await tallSurface(tester);
+      String? gotTarget;
+      String? gotNative;
       await tester.pumpWidget(
         MaterialApp(
           home: PairPickerPage(
             pairs: [shipped()],
             currentId: 'eng-jp',
-            onSelected: (_) => selected++,
-            onCreateCustom: (_, _) async =>
-                const CustomPairResult(outcome: CustomPairOutcome.invalid),
+            onSelected: (_) =>
+                fail('a just-created empty pair must not activate'),
+            onCreateCustom: (target, native) async {
+              gotTarget = target;
+              gotNative = native;
+              return const CustomPairResult(
+                outcome: CustomPairOutcome.created,
+                message: 'Created en-fr.',
+              );
+            },
           ),
         ),
       );
+      await pick(tester, 'My language', 'English');
+      await pick(tester, 'Language to learn', 'French');
+      await tester.tap(find.text('Create custom pair'));
       await tester.pumpAndSettle();
-      await choose(tester, native: 'English', target: 'Japanese');
-      expect(selected, 0);
-      expect(
-        find.text('This pair is active'),
-        findsOneWidget,
-        reason: 're-picking the running pair must be a visible no-op',
-      );
+      expect(gotTarget, 'fr');
+      expect(gotNative, 'en');
     });
 
-    testWidgets('an incomplete pair is visibly marked', (tester) async {
+    testWidgets('the custom guide expands in place', (tester) async {
+      await tallSurface(tester);
       await tester.pumpWidget(
-        MaterialApp(
-          home: PairPickerPage(
-            pairs: [
-              shipped(),
-              AvailablePair(
-                pack: LanguagePack.discovered(target: 'ru', native: 'en'),
-                dir: '/tmp/ru-en',
-                missing: const ['master.md'],
-                shipped: false,
-              ),
-            ],
-            currentId: 'eng-jp',
-            onSelected: (_) {},
-            onCreateCustom: (_, _) async =>
-                const CustomPairResult(outcome: CustomPairOutcome.invalid),
-          ),
-        ),
+        page(pairs: [shipped()], currentId: 'eng-jp', onSelected: (_) {}),
       );
+      expect(find.textContaining('A good starting point'), findsNothing);
+      await tester.tap(find.text('How to make a custom pair'));
       await tester.pumpAndSettle();
-      await pick(tester, 'I am learning', 'Russian');
-      // A warning icon, not a checkmark: the state is legible before selection.
-      expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
-      expect(find.textContaining('master.md'), findsOneWidget);
-    });
-
-    testWidgets('the current pair is shown as selected', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: PairPickerPage(
-            pairs: [
-              AvailablePair(
-                pack: LanguagePack.engJp,
-                dir: '/tmp/eng-jp',
-                missing: const [],
-                shipped: true,
-              ),
-            ],
-            currentId: 'eng-jp',
-            onSelected: (_) {},
-            onCreateCustom: (_, _) async =>
-                const CustomPairResult(outcome: CustomPairOutcome.invalid),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('built in'), findsOneWidget);
-      expect(find.text('This pair is active'), findsOneWidget);
+      expect(find.textContaining('A good starting point'), findsOneWidget);
     });
   });
 }

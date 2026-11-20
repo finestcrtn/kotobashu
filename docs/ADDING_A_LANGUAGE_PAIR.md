@@ -85,12 +85,22 @@ language the app has never heard of.
 
 ### A1. Create it
 
-Settings → language pair. The picker is a two-step flow, not a list of every
-installed pair: choose **I speak** (native) and **I am learning** (target), each
-from a searchable 31-language list, then **Use this pair**. If a pack for that
-combination exists it is switched to; if not, an empty folder is created. The
-folder is `references/<native>-<target>/`; the app refuses to create one that
-already ships.
+Settings → language pair. The picker has two separate sections:
+
+- **Ready-made pairs** — choose **I speak** then **I am learning** from the
+  languages that actually occur in shipped pairs. Selecting the target activates
+  that pair immediately. No scrolling through every installed combination, and
+  no invalid combinations in the list.
+- **Custom language pairs** — two selectors over all 31 languages, a
+  **Create custom pair** button, and an expandable guide. A combination that
+  already ships is refused here with a pointer to the section above. Creating a
+  pair writes an empty folder under `references/<native>-<target>/`; it is not
+  activated until its files are written and it is selected again.
+
+A pair belongs to a **chat**, not to the app globally. Changing the pair in
+settings starts a new chat with that pair (an empty chat is simply retagged),
+and switching back to an older chat reapplies the pair it was created with. This
+is why a Japanese transcript never silently continues in German.
 
 ### A2. Fill in the 12 files
 

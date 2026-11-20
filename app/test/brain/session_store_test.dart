@@ -57,11 +57,40 @@ void main() {
 
   test('id round-trips through persistence', () async {
     final s = SessionStore(storage, 'cafe');
-    await s.append(StoredTurn(
-        role: 'assistant', text: 'answer', id: 'msg-123'));
+    await s.append(
+      StoredTurn(role: 'assistant', text: 'answer', id: 'msg-123'),
+    );
     final s2 = SessionStore(storage, 'cafe');
     await s2.load();
     expect(s2.turns.single.id, 'msg-123');
+  });
+
+  test('the chat language pair round-trips through persistence', () async {
+    final s = SessionStore(storage, 'japanese-chat')..languagePairId = 'eng-jp';
+    await s.append(StoredTurn(role: 'user', text: 'こんにちは'));
+    await s.append(StoredTurn(role: 'assistant', text: 'こんにちは！'));
+
+    final s2 = SessionStore(storage, 'japanese-chat');
+    await s2.load();
+    expect(s2.languagePairId, 'eng-jp');
+    expect(s2.turns, hasLength(2));
+
+    // Retagging does not lose the transcript or re-date the chat.
+    final before = s2.updatedAt;
+    await s2.setLanguagePair('en-de');
+    final s3 = SessionStore(storage, 'japanese-chat');
+    await s3.load();
+    expect(s3.languagePairId, 'en-de');
+    expect(s3.turns, hasLength(2));
+    expect(s3.updatedAt, before);
+  });
+
+  test('a legacy chat without a stored pair stays null', () async {
+    final s = SessionStore(storage, 'legacy');
+    await s.append(StoredTurn(role: 'user', text: 'hello'));
+    final s2 = SessionStore(storage, 'legacy');
+    await s2.load();
+    expect(s2.languagePairId, isNull);
   });
 
   test('mode round-trips through persistence', () async {

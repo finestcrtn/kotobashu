@@ -9,22 +9,21 @@ import '../../core/theme/app_theme.dart';
 ///
 /// **The pair is not a UI preference.** It decides which pack folder every
 /// prompt is read from, which script the corrections and translate tools gate
-/// on, and which blocklist STT checks transcripts against. Getting it wrong is
-/// not a cosmetic mistake, which is why a pack with a missing prompt file is
-/// called out before it is selected — see [_confirmUnfinished].
+/// on, and which blocklist STT checks transcripts against.
 ///
-/// The old design listed every installed pair in one long, scrolling column.
-/// A language is a much better index than a list of pairs: two short pickers
-/// ("I speak" / "I am learning") reach any combination in two taps, and a
-/// search box removes the scrolling entirely. This page is the same route as
-/// before; only the way into a pair changed, not what happens on the way out
-/// (the callback still goes straight to `ChatPage._applyPack`).
+/// There are two distinct jobs here, and they are deliberately separate:
 ///
-/// **Stateful on purpose**, for the same reason the level and voice pages are:
-/// this is pushed as a route, so its widget is built once and is not rebuilt
-/// when the route underneath calls `setState`. A stateless picker would fire its
-/// callback, write config.json, and immediately render the old selection, which
-/// reads as a dead control.
+/// * **Built-in pairs** are a small, fixed set. Pick what you speak, then what
+///   you are learning; each selector only offers languages that actually occur
+///   in a shipped pair, so every combination you can build is ready to use and
+///   selecting the target activates it immediately.
+/// * **Custom pairs** are anything else. Both selectors offer all 31 languages,
+///   but a combination that already ships is refused with a pointer to the
+///   section above. Creating one writes an empty pack folder; it is not
+///   activated until its files are written.
+///
+/// Stateful because this is a pushed route: a stateless picker would fire its
+/// callback, write config.json, then immediately render the old selection.
 class PairPickerPage extends StatefulWidget {
   const PairPickerPage({
     super.key,
@@ -41,12 +40,7 @@ class PairPickerPage extends StatefulWidget {
 
   final ValueChanged<LanguagePack> onSelected;
 
-  /// Creates the folder for a new pair and returns it, or null on failure.
-  ///
-  /// A callback rather than a registry reference so this page does no disk IO
-  /// and can be tested with a fixed list. It also cannot be a `const` pair
-  /// selector that fakes success: the caller owns the filesystem, so the caller
-  /// owns the failure.
+  /// Creates the folder for a new pair. (target, native) argument order.
   final Future<CustomPairResult> Function(String target, String native)
   onCreateCustom;
 
@@ -55,102 +49,176 @@ class PairPickerPage extends StatefulWidget {
 }
 
 class _PairPickerPageState extends State<PairPickerPage> {
-  late String _native;
-  late String _target;
+  /// The shipped pairs are the only source for section A's language lists.
+  static final List<LanguagePack> _shipped = LanguagePack.all;
+
   late String _currentId;
+
+  // Built-in selection.
+  late String _builtNative;
+  late String _builtTarget;
+
+  // Custom selection.
+  late String _customNative;
+  late String _customTarget;
+
+  bool _guideOpen = false;
 
   @override
   void initState() {
     super.initState();
     _currentId = widget.currentId;
-    // Start on the pair that is actually running, so simply opening the page
-    // and tapping "Use this pair" is a no-op rather than a surprise change.
-    AvailablePair? current;
-    for (final a in widget.pairs) {
-      if (a.id == widget.currentId) {
-        current = a;
-        break;
-      }
+
+    final current = _packById(widget.currentId);
+    if (current != null && current.shipped) {
+      _builtNative = current.pack.native;
+      _builtTarget = current.pack.target;
+    } else {
+      _builtNative = _shipped.first.native;
+      _builtTarget = _shipped.first.target;
     }
-    _native = current?.native ?? LanguagePair.engJpFallbackNative;
-    _target = current?.target ?? LanguagePair.engJpFallbackTarget;
+
+    // Start the custom side on a combination that is definitely not built in.
+    _customNative = LanguagePair.supportedLanguages.first;
+    _customTarget = LanguagePair.supportedLanguages.last;
+    if (LanguagePack.shippedFor(_customTarget, _customNative) != null) {
+      _customTarget = LanguagePair.supportedLanguages.firstWhere(
+        (c) =>
+            c != _customNative &&
+            LanguagePack.shippedFor(c, _customNative) == null,
+      );
+    }
   }
 
-  /// The installed pack for the two chosen languages, if there is one.
-  ///
-  /// Match on the pack's language FIELDS, never on its id: shipped packs use
-  /// human-readable ids (`eng-jp`) while a discovered one is `<native>-<target>`
-  /// (`en-ja`). Those two describe the same English→Japanese pair and must not
-  /// create two folders or ask the user to choose between them.
-  AvailablePair? get _matched {
+  AvailablePair? _packById(String id) {
     for (final a in widget.pairs) {
-      if (a.pack.native == _native && a.pack.target == _target) return a;
+      if (a.id == id) return a;
     }
     return null;
   }
 
-  bool get _isCurrent {
-    final m = _matched;
-    return m != null && m.id == widget.currentId;
+  // ------------------------------------------------------------ section A
+
+  /// Languages that occur as the native side of a shipped pair.
+  List<String> get _builtNatives {
+    final out = <String>{};
+    for (final p in _shipped) {
+      out.add(p.native);
+    }
+    return out.toList();
   }
 
-  /// Changing one side to the other's language swaps them. Two pickers that
-  /// can end up on the same language are a trap: the pair id would be rejected
-  /// by [PairRegistry.createCustom] and the button would silently do nothing.
-  void _setNative(String v) {
-    if (v == _native) return;
+  /// Targets available for a given native, from shipped pairs only.
+  List<String> _builtTargetsFor(String native) {
+    final out = <String>{};
+    for (final p in _shipped) {
+      if (p.native == native) out.add(p.target);
+    }
+    return out.toList();
+  }
+
+  LanguagePack? get _builtPack =>
+      LanguagePack.shippedFor(_builtTarget, _builtNative);
+
+  bool get _builtIsActive => _builtPack != null && _builtPack!.id == _currentId;
+
+  void _setBuiltNative(String v) {
+    if (v == _builtNative) return;
     setState(() {
-      if (v == _target) _target = _native;
-      _native = v;
+      _builtNative = v;
+      final targets = _builtTargetsFor(v);
+      if (!targets.contains(_builtTarget)) _builtTarget = targets.first;
     });
   }
 
-  void _setTarget(String v) {
-    if (v == _target) return;
-    setState(() {
-      if (v == _native) _native = _target;
-      _target = v;
-    });
-  }
+  Future<void> _pick({required bool builtIn, required bool native}) async {
+    final allowed = builtIn
+        ? (native ? _builtNatives : _builtTargetsFor(_builtNative))
+        : LanguagePair.supportedLanguages;
+    final current = builtIn
+        ? (native ? _builtNative : _builtTarget)
+        : (native ? _customNative : _customTarget);
+    final exclude = builtIn ? null : (native ? _customTarget : _customNative);
 
-  Future<void> _pick({required bool native}) async {
     final code = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       builder: (_) => _LanguageSheet(
-        title: native ? 'Language you speak' : 'Language you are learning',
-        selected: native ? _native : _target,
-        exclude: native ? _target : _native,
+        title: builtIn
+            ? (native ? 'Language you speak' : 'Language you are learning')
+            : (native
+                  ? 'Custom: language you speak'
+                  : 'Custom: language to learn'),
+        selected: current,
+        allowed: allowed,
+        exclude: exclude,
       ),
     );
     if (code == null || !mounted) return;
-    native ? _setNative(code) : _setTarget(code);
+
+    if (builtIn) {
+      if (native) {
+        _setBuiltNative(code);
+      } else {
+        setState(() => _builtTarget = code);
+        // Picking the target completes a built-in pair — activate it now.
+        final pack = LanguagePack.shippedFor(_builtTarget, _builtNative);
+        if (pack != null) await _activate(pack);
+      }
+    } else {
+      if (native) {
+        if (code == _customTarget) {
+          _customTarget = _customNative;
+        }
+        _customNative = code;
+      } else {
+        if (code == _customNative) {
+          _customNative = _customTarget;
+        }
+        _customTarget = code;
+      }
+      setState(() {});
+    }
   }
 
-  Future<void> _usePair() async {
-    final matched = _matched;
-    if (matched != null) {
-      await _select(matched);
+  // ------------------------------------------------------------ section B
+
+  AvailablePair? get _customMatch {
+    for (final a in widget.pairs) {
+      if (a.shipped) continue;
+      if (a.pack.native == _customNative && a.pack.target == _customTarget) {
+        return a;
+      }
+    }
+    return null;
+  }
+
+  bool get _customAlreadyBuiltIn =>
+      LanguagePack.shippedFor(_customTarget, _customNative) != null;
+
+  Future<void> _useCustom() async {
+    if (_customAlreadyBuiltIn) return;
+    final existing = _customMatch;
+    if (existing != null) {
+      // A folder already exists: activating it is the useful action.
+      await _activate(existing.pack);
       return;
     }
-    // No pack for this combination yet. Creating it used to live behind a
-    // separate "Add a custom pair…" tile; now it is just what happens when you
-    // pick a language the install does not ship. The folder starts with TODO
-    // placeholders, so it is deliberately NOT activated here.
-    final result = await widget.onCreateCustom(_target, _native);
+    final result = await widget.onCreateCustom(_customTarget, _customNative);
     if (!mounted) return;
     if (result.outcome == CustomPairOutcome.alreadyShipped &&
         result.pack != null) {
-      widget.onSelected(result.pack!);
+      await _activate(result.pack!);
     }
     final message = result.message ?? 'Created ${result.pack?.id ?? ""}.';
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           result.outcome == CustomPairOutcome.created
-              ? '$message It stays unselected until master.md, suggest.md, '
-                    'translate.md and correct.md exist — see the README in the '
-                    'folder.'
+              ? '$message It stays unselected until its prompt files are '
+                    'written — see the expandable guide above and the README in '
+                    'the folder.'
               : message,
         ),
         duration: const Duration(seconds: 6),
@@ -158,18 +226,31 @@ class _PairPickerPageState extends State<PairPickerPage> {
     );
   }
 
-  Future<void> _select(AvailablePair a) async {
-    if (a.id == _currentId) return;
-    // An UNFINISHED pack is selectable — the app falls back to the shipped pack
-    // per file, so it still produces a working conversation, which is what the
-    // plan asked for. But those replies will partly follow another language's
-    // rules, so the user is told which files, and by name, before it happens.
-    if (!a.isComplete) {
-      final ok = await _confirmUnfinished(a);
+  // ------------------------------------------------------------ shared
+
+  Future<void> _activate(LanguagePack pack) async {
+    // Find the freshest AvailablePair for this pack: a custom folder may have
+    // been created during this page's lifetime.
+    AvailablePair? pair;
+    for (final a in widget.pairs) {
+      if (a.pack.native == pack.native && a.pack.target == pack.target) {
+        pair = a;
+        break;
+      }
+    }
+    pair ??= AvailablePair(
+      pack: pack,
+      dir: '',
+      missing: const [],
+      shipped: pack.shipped,
+    );
+    if (pair.id == _currentId) return;
+    if (!pair.isComplete) {
+      final ok = await _confirmUnfinished(pair);
       if (ok != true || !mounted) return;
     }
-    _currentId = a.id;
-    widget.onSelected(a.pack);
+    _currentId = pair.id;
+    widget.onSelected(pair.pack);
     if (mounted) setState(() {});
   }
 
@@ -200,7 +281,6 @@ class _PairPickerPageState extends State<PairPickerPage> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final matched = _matched;
     return Scaffold(
       appBar: AppBar(title: const Text('Language pair')),
       body: SettingsPageFrame(
@@ -209,50 +289,83 @@ class _PairPickerPageState extends State<PairPickerPage> {
           padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
           children: [
             Text(
-              'Pick the language you already speak, then the one you want to '
-              'learn. Kotobashu keeps a separate pack of prompts for every '
-              'combination, so changing this changes what the model is told to '
-              'be — not just the words it uses.',
+              'A chat is tied to the pair it was created with. Choose a ready '
+              'pair below to switch this chat, or make a custom one further '
+              'down. Each pair owns its prompts, levels and topics.',
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: cs.onSurfaceVariant),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
+            _sectionTitle(Icons.auto_awesome_outlined, 'Ready-made pairs', cs),
+            const SizedBox(height: 10),
             _axisTile(
               label: 'I speak',
-              code: _native,
+              code: _builtNative,
               icon: Icons.record_voice_over_outlined,
               cs: cs,
-              onTap: () => _pick(native: true),
+              onTap: () => _pick(builtIn: true, native: true),
             ),
             const SizedBox(height: 10),
             _axisTile(
               label: 'I am learning',
-              code: _target,
+              code: _builtTarget,
               icon: Icons.school_outlined,
               cs: cs,
-              onTap: () => _pick(native: false),
-            ),
-            const SizedBox(height: 20),
-            _status(matched, cs),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: _usePair,
-              icon: const Icon(Icons.check_rounded, size: 18),
-              label: Text(_isCurrent ? 'This pair is active' : 'Use this pair'),
+              onTap: () => _pick(builtIn: true, native: false),
             ),
             const SizedBox(height: 12),
-            Text(
-              'No scrolling through pairs: choose any two languages above. If '
-              'this build does not ship a pack for them, an empty one is '
-              'created for you to fill in.',
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: cs.onSurfaceVariant),
+            _builtStatus(cs),
+            const Divider(height: 32),
+            _sectionTitle(Icons.tune_rounded, 'Custom language pairs', cs),
+            const SizedBox(height: 10),
+            _axisTile(
+              label: 'My language',
+              code: _customNative,
+              icon: Icons.record_voice_over_outlined,
+              cs: cs,
+              onTap: () => _pick(builtIn: false, native: true),
             ),
+            const SizedBox(height: 10),
+            _axisTile(
+              label: 'Language to learn',
+              code: _customTarget,
+              icon: Icons.school_outlined,
+              cs: cs,
+              onTap: () => _pick(builtIn: false, native: false),
+            ),
+            const SizedBox(height: 12),
+            _customStatus(cs),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _customAlreadyBuiltIn ? null : _useCustom,
+              icon: const Icon(Icons.add_circle_outline, size: 18),
+              label: Text(
+                _customAlreadyBuiltIn
+                    ? 'Already built in — choose it above'
+                    : (_customMatch != null
+                          ? 'Open existing custom pair'
+                          : 'Create custom pair'),
+              ),
+            ),
+            const SizedBox(height: 12),
+            _guide(cs),
           ],
         ),
       ),
     );
   }
+
+  Widget _sectionTitle(IconData icon, String text, ColorScheme cs) => Row(
+    children: [
+      Icon(icon, size: 18, color: cs.primary),
+      const SizedBox(width: 8),
+      Text(
+        text,
+        style: Theme.of(context).textTheme.titleSmall
+            ?.copyWith(color: cs.primary, fontWeight: FontWeight.w700),
+      ),
+    ],
+  );
 
   Widget _axisTile({
     required String label,
@@ -279,64 +392,142 @@ class _PairPickerPageState extends State<PairPickerPage> {
     ),
   );
 
-  Widget _status(AvailablePair? matched, ColorScheme cs) {
-    if (matched == null) {
+  Widget _builtStatus(ColorScheme cs) {
+    final pack = _builtPack;
+    if (pack == null) return const SizedBox.shrink();
+    return Card(
+      child: ListTile(
+        leading: Icon(
+          _builtIsActive
+              ? Icons.check_circle_outline
+              : Icons.arrow_forward_rounded,
+          color: cs.primary,
+        ),
+        title: Text(pack.title),
+        subtitle: Text(
+          _builtIsActive
+              ? 'Active in this chat'
+              : 'Tap a language above to switch',
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: cs.onSurfaceVariant),
+        ),
+        trailing: Text(
+          'built in',
+          style: Theme.of(context).textTheme.labelSmall
+              ?.copyWith(color: cs.onSurfaceVariant),
+        ),
+      ),
+    );
+  }
+
+  Widget _customStatus(ColorScheme cs) {
+    if (_customAlreadyBuiltIn) {
       return Card(
         child: ListTile(
-          leading: Icon(Icons.add_circle_outline, color: cs.tertiary),
+          leading: Icon(Icons.info_outline, color: cs.tertiary),
           title: Text(
-            '${LanguagePair.nameOf(_native)} → ${LanguagePair.nameOf(_target)}',
+            '${LanguagePair.nameOf(_customNative)} → '
+            '${LanguagePair.nameOf(_customTarget)}',
           ),
           subtitle: Text(
-            'No pack yet — "Use this pair" creates an empty one.',
+            'This combination already ships — select it in Ready-made pairs.',
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: cs.tertiary),
           ),
         ),
       );
     }
-    final warn = matched.isComplete ? null : cs.tertiary;
+    final existing = _customMatch;
+    if (existing != null) {
+      final warn = existing.isComplete ? null : cs.tertiary;
+      return Card(
+        child: ListTile(
+          leading: Icon(
+            existing.isComplete
+                ? Icons.check_circle_outline
+                : Icons.warning_amber_rounded,
+            color: warn ?? cs.primary,
+          ),
+          title: Text(existing.title),
+          subtitle: Text(
+            existing.isComplete ? existing.id : existing.blockedReason,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: warn ?? cs.onSurfaceVariant),
+          ),
+        ),
+      );
+    }
     return Card(
       child: ListTile(
-        leading: Icon(
-          matched.isComplete
-              ? Icons.check_circle_outline
-              : Icons.warning_amber_rounded,
-          color: warn ?? cs.primary,
+        leading: Icon(Icons.add_circle_outline, color: cs.tertiary),
+        title: Text(
+          '${LanguagePair.nameOf(_customNative)} → '
+          '${LanguagePair.nameOf(_customTarget)}',
         ),
-        title: Text(matched.title),
         subtitle: Text(
-          matched.isComplete ? matched.id : matched.blockedReason,
+          'No pack yet — the button creates an empty one.',
           style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: warn ?? cs.onSurfaceVariant),
+              ?.copyWith(color: cs.tertiary),
         ),
-        trailing: matched.shipped && matched.isComplete
-            ? Text(
-                'built in',
-                style: Theme.of(context).textTheme.labelSmall
-                    ?.copyWith(color: cs.onSurfaceVariant),
-              )
-            : null,
       ),
     );
   }
+
+  Widget _guide(ColorScheme cs) => Card(
+    clipBehavior: Clip.antiAlias,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          leading: Icon(Icons.help_outline, color: cs.primary),
+          title: const Text('How to make a custom pair'),
+          trailing: Icon(
+            _guideOpen ? Icons.expand_less : Icons.expand_more,
+            color: cs.primary,
+          ),
+          onTap: () => setState(() => _guideOpen = !_guideOpen),
+        ),
+        if (_guideOpen)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+            child: Text(
+              'Creating a pair makes an empty folder under the app\'s references '
+              'directory. Fill it with the prompt files listed there '
+              '(master.md, suggest.md, translate.md, explain.md, correct.md) '
+              'plus the JSON seed files. Until a file is written, that part '
+              'falls back to the built-in English → Japanese rules and the app '
+              'logs the fallback.\n\n'
+              'A good starting point is to copy the matching file from one of '
+              'the built-in pairs and translate it carefully — do not leave '
+              'Japanese instructions in a German pack. The guide bundled with '
+              'the source, ADDING_A_LANGUAGE_PAIR.md, walks through a full '
+              'example and lists the traps we have hit before.\n\n'
+              'A custom pair is not activated until you select it again after '
+              'its files are in place.',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: cs.onSurfaceVariant, height: 1.45),
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
-/// A searchable list of the 31 supported languages.
-///
-/// A `DropdownButton` would still mean scrolling through 31 entries to reach
-/// the one you want. A filter box turns that into two keystrokes, which is the
-/// whole point of this redesign.
+/// A searchable list of languages. [allowed] bounds the choices (built-in
+/// sections pass only the languages that occur in shipped pairs); [exclude]
+/// additionally removes the other axis, so the two cannot be the same.
 class _LanguageSheet extends StatefulWidget {
   const _LanguageSheet({
     required this.title,
     required this.selected,
-    required this.exclude,
+    required this.allowed,
+    this.exclude,
   });
 
   final String title;
   final String selected;
-  final String exclude;
+  final Iterable<String> allowed;
+  final String? exclude;
 
   @override
   State<_LanguageSheet> createState() => _LanguageSheetState();
@@ -353,16 +544,13 @@ class _LanguageSheetState extends State<_LanguageSheet> {
 
   List<String> get _codes {
     final q = _query.text.trim().toLowerCase();
-    final codes =
-        LanguagePair.supportedLanguages
-            .where((c) => c != widget.exclude)
-            .toList()
-          ..sort(
-            (a, b) =>
-                LanguagePair.nameOf(a)
-                    .toLowerCase()
-                    .compareTo(LanguagePair.nameOf(b).toLowerCase()),
-          );
+    final codes = widget.allowed.where((c) => c != widget.exclude).toList()
+      ..sort(
+        (a, b) =>
+            LanguagePair.nameOf(a)
+                .toLowerCase()
+                .compareTo(LanguagePair.nameOf(b).toLowerCase()),
+      );
     if (q.isEmpty) return codes;
     return codes
         .where(

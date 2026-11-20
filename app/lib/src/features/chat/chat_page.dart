@@ -899,6 +899,24 @@ class _ChatPageState extends State<ChatPage>
         // chat UI is shown.
         _needsStartChoice = true;
       }
+      // The reopened chat owns its pair. It wins over the global config: a chat
+      // whose transcript is Japanese must not continue in the pair last picked
+      // in settings. Legacy chats with no stored pair keep the config value.
+      final storedPair = opened?.languagePairId;
+      if (storedPair != null && storedPair != _configuredPair.id) {
+        final pack = PairRegistry.resolve(storedPair);
+        _configuredPair = LanguagePair(
+          target: pack.target,
+          native_: pack.native,
+        );
+        _configuredPackId = pack.id;
+        _speech.setConfiguredLanguagePair(_configuredPair);
+        DebugLog.log(
+          'BOOT',
+          'session pair $storedPair overrides global setting '
+              '${_configuredPair.id}',
+        );
+      }
       final cfg = await _storage.readJson(_storage.configFile());
       AppThemeController.setFromConfig(cfg?['themeMode'], cfg?['themePreset']);
       _provider =
@@ -1265,7 +1283,10 @@ class _ChatPageState extends State<ChatPage>
   ///  4. **Then the system prompt**, so the very next reply uses them.
   ///  5. **Then the profile's language lines**, so a wiped references folder
   ///     does not re-seed a Japanese profile under a Russian session.
-  Future<void> _applyPack(LanguagePack pack) async {
+  /// Applies a pair to the app's global state only: config, resolver, prompts,
+  /// levels, profile and dictionary. Does NOT touch the current chat — callers
+  /// decide whether a chat should be retagged or replaced.
+  Future<void> _applyPairToApp(LanguagePack pack) async {
     final pair = LanguagePair(target: pack.target, native_: pack.native);
     DebugLog.log('LANGPACK', 'switching to ${pack.id}');
 
@@ -1337,6 +1358,31 @@ class _ChatPageState extends State<ChatPage>
 
     if (mounted) setState(() {});
     DebugLog.log('LANGPACK', 'now running ${pack.id}');
+  }
+
+  /// Pair changed from the picker/settings. A chat is tied to the pair it was
+  /// created with: retagging a transcript that is full of another language's
+  /// context would make the next reply silently continue in the wrong language.
+  /// An empty chat has nothing to corrupt, so it is simply retagged; a chat with
+  /// history gets a NEW chat with the selected pair.
+  Future<void> _applyPack(LanguagePack pack) async {
+    if (_pack.id == pack.id) return;
+    await _applyPairToApp(pack);
+    if (!mounted) return;
+    final store = _sessionStore;
+    if (store.turns.isEmpty) {
+      await store.setLanguagePair(pack.id);
+      return;
+    }
+    DebugLog.log(
+      'SESSION-PAIR',
+      'pair changed to ${pack.id} — starting a new chat '
+          'instead of retagging «${_sessionId}»',
+    );
+    _resetSession();
+    // Persist the empty chat now, so switching away before the first message
+    // does not lose it (and its pair) entirely.
+    unawaited(_sessionStore.setLanguagePair(pack.id));
   }
 
   /// Opens the pair picker. A pack with a missing prompt file cannot be chosen
@@ -1587,7 +1633,10 @@ class _ChatPageState extends State<ChatPage>
       }
       _profile = UserProfileFile('$_referencesDir/user.md');
       await _profile.load();
-      _speech.updateLanguagePair(_profile.languagePair);
+      // At boot the reopened CHAT's pair wins over the profile's saved lines:
+      // the latter track the pair last used, which may belong to another chat.
+      await _profile.setLanguagePair(_configuredPair);
+      _speech.updateLanguagePair(_configuredPair);
       _refsReady = true;
 
       // The pack is resolved and the pair reconciled above, so this is the first
@@ -3292,9 +3341,22 @@ class _ChatPageState extends State<ChatPage>
       id: id,
       brain: _brain,
     );
+    // A chat owns its pair. Reapply the stored one BEFORE rebuilding the bubbles
+    // so the translate/explain gates, prompts and dictionary all match this
+    // transcript. Legacy chats with no stored pair keep the global setting.
+    final storedPair = _sessionStore.languagePairId;
+    if (storedPair != null && storedPair != _pack.id) {
+      final pack = PairRegistry.resolve(storedPair);
+      DebugLog.log(
+        'SESSION-PAIR',
+        '«$id» stored pair $storedPair — reapplying ${pack.id}',
+      );
+      await _applyPairToApp(pack);
+    }
     DebugLog.log(
       'SESSION-SWITCH',
       '«$id» turns=${_sessionStore.turns.length} '
+          'pair=${_sessionStore.languagePairId ?? "(legacy)"} '
           'context=${_brain.contextUsage.messageCount}',
     );
 

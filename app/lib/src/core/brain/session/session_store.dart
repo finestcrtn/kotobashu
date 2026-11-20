@@ -49,32 +49,32 @@ class StoredTurn {
   bool get isAssistant => role == 'assistant';
 
   Map<String, dynamic> toJson() => {
-        'role': role,
-        'text': text,
-        if (id != null) 'id': id,
-        if (meta != null) 'meta': meta!.toJson(),
-        if (raw != null) 'raw': raw,
-        if (contextText != null) 'context_text': contextText,
-        if (sceneName != null) 'scene_name': sceneName,
-        if (mode != null) 'mode': mode,
-        'ts': timestamp.millisecondsSinceEpoch,
-      };
+    'role': role,
+    'text': text,
+    if (id != null) 'id': id,
+    if (meta != null) 'meta': meta!.toJson(),
+    if (raw != null) 'raw': raw,
+    if (contextText != null) 'context_text': contextText,
+    if (sceneName != null) 'scene_name': sceneName,
+    if (mode != null) 'mode': mode,
+    'ts': timestamp.millisecondsSinceEpoch,
+  };
 
   factory StoredTurn.fromJson(Map<String, dynamic> json) => StoredTurn(
-        role: json['role'] as String? ?? 'user',
-        text: json['text'] as String? ?? '',
-        id: json['id'] as String?,
-        meta: json['meta'] is Map
-            ? ReplyMeta.fromJson(json['meta'] as Map<String, dynamic>)
-            : null,
-        raw: json['raw'] as String?,
-        contextText: json['context_text'] as String?,
-        sceneName: json['scene_name'] as String?,
-        mode: json['mode'] as String?,
-        timestamp: json['ts'] is int
-            ? DateTime.fromMillisecondsSinceEpoch(json['ts'] as int)
-            : DateTime.now(),
-      );
+    role: json['role'] as String? ?? 'user',
+    text: json['text'] as String? ?? '',
+    id: json['id'] as String?,
+    meta: json['meta'] is Map
+        ? ReplyMeta.fromJson(json['meta'] as Map<String, dynamic>)
+        : null,
+    raw: json['raw'] as String?,
+    contextText: json['context_text'] as String?,
+    sceneName: json['scene_name'] as String?,
+    mode: json['mode'] as String?,
+    timestamp: json['ts'] is int
+        ? DateTime.fromMillisecondsSinceEpoch(json['ts'] as int)
+        : DateTime.now(),
+  );
 }
 
 /// [StoredTurn.mode] value marking a turn the APP authored and deliberately put
@@ -152,7 +152,8 @@ List<Map<String, dynamic>> contextFromTurns(List<StoredTurn> turns) {
   // models. EXCEPT when the app authored it as an opener (see
   // [kAppOpenerTurn]) — that one leads the history deliberately and the model
   // has to keep believing it asked the question.
-  final isAppOpener = turns.isNotEmpty &&
+  final isAppOpener =
+      turns.isNotEmpty &&
       turns.first.isAssistant &&
       turns.first.mode == kAppOpenerTurn;
   if (!isAppOpener) {
@@ -186,17 +187,21 @@ class SessionStore {
   /// not re-date the session (that would change which chat a launch reopens).
   int updatedAt = 0;
 
-  /// The language pair in effect when this session was created, as `target-native`.
+  /// The language pair this chat is tied to, as the pack id (`eng-jp`, `en-ru`,
+  /// ...). Persisted with the transcript and reapplied when the chat is opened,
+  /// so one chat stays Japanese while another stays German.
   ///
-  /// Phase 21 Stage 4. Recorded but deliberately NOT used to filter anything:
-  /// sessions are `s<millis>.json` with no other metadata, and a session list
-  /// that silently hid a user's chats would look exactly like data loss. The
-  /// point of writing it down is that after a pair switch it becomes possible to
-  /// tell which pack produced a transcript, which is otherwise unknowable.
-  ///
-  /// Null on every session written before this field existed — which is all
-  /// existing sessions — and read back as null rather than guessed.
+  /// Never used to HIDE chats from the list: a session written before this field
+  /// existed has null here, and it must still be visible. Such a legacy chat
+  /// keeps whatever pair global config selects until the user gives it one.
   String? languagePairId;
+
+  /// Sets the pair and persists it, without re-dating the transcript.
+  Future<void> setLanguagePair(String id) async {
+    if (!_loaded) await load();
+    languagePairId = id;
+    await save(touchUpdatedAt: false);
+  }
 
   bool _loaded = false;
 
@@ -239,7 +244,7 @@ class SessionStore {
     DebugLog.log(
       'SESSION-APPEND',
       '«$id» ${turn.role} turns=${turns.length} '
-      'tokens=${estimateTokens({'turns': turns.map((t) => t.toJson()).toList()})}',
+          'tokens=${estimateTokens({'turns': turns.map((t) => t.toJson()).toList()})}',
     );
     await save();
   }
@@ -262,9 +267,11 @@ class SessionStore {
     if (index < 0 || index >= turns.length) return 0;
     final dropped = turns.length - index;
     turns.removeRange(index, turns.length);
-    DebugLog.log('SESSION-TRUNCATE',
-        '«$id» dropped $dropped turn(s) from index $index, '
-        'keeping ${turns.length}');
+    DebugLog.log(
+      'SESSION-TRUNCATE',
+      '«$id» dropped $dropped turn(s) from index $index, '
+          'keeping ${turns.length}',
+    );
     return dropped;
   }
 
@@ -283,20 +290,21 @@ class SessionStore {
       'id': id,
       'updatedAt': updatedAt,
       if (name != null) 'name': name,
+      // The chat's own pair. Without this, switching chats silently kept the
+      // app-level pair and a Japanese transcript continued in German.
+      if (languagePairId != null) 'language_pair': languagePairId,
       'turns': turns.map((t) => t.toJson()).toList(),
     });
   }
 
-  int get charSize => jsonCharSize(
-        {'turns': turns.map((t) => t.toJson()).toList()},
-      );
+  int get charSize =>
+      jsonCharSize({'turns': turns.map((t) => t.toJson()).toList()});
 
   /// The messages to hand the LLM when this session is resumed — the in-memory
   /// context, before compaction. Empty until [load] has run.
   List<Map<String, dynamic>> get contextMessages => contextFromTurns(turns);
 
   /// Token estimate of the whole transcript, used by the compaction trigger.
-  int get tokenSize => estimateTokens(
-        {'turns': turns.map((t) => t.toJson()).toList()},
-      );
+  int get tokenSize =>
+      estimateTokens({'turns': turns.map((t) => t.toJson()).toList()});
 }
