@@ -1,0 +1,16 @@
+{
+  "roleplay": [
+    "Ciao, come stai?",
+    "Quanto costa?",
+    "Puoi aiutarmi, per favore?",
+    "Va bene, grazie. A dopo.",
+    "Prendo questo, per favore.",
+    "Cosa mi consiglia?"
+  ],
+  "free": [
+    "Tell me more, please.",
+    "Really? Why?",
+    "What do you think?",
+    "That sounds interesting — what happens next?"
+  ]
+}

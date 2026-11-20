@@ -101,6 +101,15 @@ const Map<String, List<String>> kTargetLanguageHints = {
     'pourquoi', 'quand', "aujourd'hui", 'demain', 'hier', 'ça', 'voilà',
     'allez', 'ouais', 'cuisiner', 'café', 'thé', 'temps', 'voulez', 'avez',
   ],
+  // Italian. Ordinary English words like "come", "no" and "si" are excluded:
+  // a shared word would let an English-only message through to the proofreader.
+  'it': [
+    'il', 'lo', 'gli', 'le', 'un', 'una', 'del', 'della', 'di', 'da', 'per',
+    'con', 'in', 'su', 'è', 'sono', 'ho', 'hai', 'non', 'che', 'perché',
+    'dove', 'quando', 'mi', 'ti', "c'è", 'ci sono', 'molto', 'bene',
+    'grazie', 'ciao', 'prego', 'sì', 'ma', 'oggi', 'domani', 'ieri',
+    'beh', 'cioè', 'insomma', 'dai', 'allora',
+  ],
   'en': [
     'the',
     'you',

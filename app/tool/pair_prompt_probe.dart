@@ -109,7 +109,15 @@ const specs = <String, _Spec>{
   ),
   'en-it': _Spec(
     name: 'Italian',
-    cues: ['il', 'la', 'è', 'non', 'io', 'grazie', 'ciao', 'molto'],
+    cues: [
+      'il', 'lo', 'gli', 'le', 'un', 'una', 'del', 'della', 'di', 'da', 'per',
+      'con', 'su', 'è', 'sono', 'ho', 'hai', 'ha', 'non', 'che', 'perché',
+      'dove', 'quando', 'quanto', 'mi', 'ti', 'si', "c'è", 'molto', 'bene',
+      'grazie', 'ciao', 'prego', 'sì', 'ma', 'oggi', 'domani', 'ieri', 'beh',
+      'cioè', 'dai', 'allora', 'tempo', 'fa', 'fai', 'piace', 'piacciono',
+      'caffè', 'puoi', 'sei', 'italiano', 'mercato', 'stanco', 'gomma',
+      'più',
+    ],
     foreign: ['guten tag', 'hola', 'bonjour', 'obrigado', 'привет', 'こんにちは', '안녕하세요'],
     targetWithError: 'Io è stanco oggi.',
     englishSentence: 'I went to the shop yesterday.',

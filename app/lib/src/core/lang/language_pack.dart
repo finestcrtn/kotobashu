@@ -805,8 +805,36 @@ class LanguagePack {
     lookupBackend: LookupBackend.google,
   );
 
+  /// English native, learning Italian. API lookup, no dictionary.
+  static const LanguagePack enIt = LanguagePack(
+    id: 'en-it',
+    title: 'English → Italiano',
+    target: 'it',
+    native: 'en',
+    masterPrompt: '',
+    suggestPrompt: '',
+    translatePrompt: '',
+    explainPrompt: '',
+    correctPrompt: '',
+    correctPromptFallback: '',
+    topicSeedJsonl: '',
+    scenarioSeedJsonl: '',
+    activeInitiator: '',
+    roleplayIntroTemplate: '',
+    approvalToolPromptActive: '',
+    createSettingToolPromptActive: '',
+    approvalWords: const {},
+    roleplayPhrases: const [],
+    userVoicePool: const [],
+    genericFallbackPool: const [],
+    warmupProbe: 'Ciao, come stai?',
+    levelsAsset: 'assets/packs/en-it/levels.json',
+    assetsDir: 'assets/packs/en-it',
+    lookupBackend: LookupBackend.google,
+  );
+
   static const List<LanguagePack> all = [
-    engJp, ruEn, enDe, ruJp, enEs, enFr, enKo,
+    engJp, ruEn, enDe, ruJp, enEs, enFr, enKo, enIt,
   ];
 
   /// The pack used when the selected one is unknown or has no folder.
