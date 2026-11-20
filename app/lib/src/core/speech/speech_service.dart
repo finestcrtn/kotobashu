@@ -14,6 +14,7 @@ import '../storage/app_paths.dart';
 import '../models/model_downloader.dart' show formatBytes;
 import '../models/tts_model_catalog.dart';
 import '../stt/language_pair.dart';
+import '../stt/script_check.dart';
 import '../stt/stt_model_locator.dart';
 import '../stt/stt_service.dart';
 import '../stt/whisper_engine.dart';
@@ -28,6 +29,25 @@ import 'ordered_segment_queue.dart';
 import 'pcm_silence_trimmer.dart';
 import 'tts_segmenter.dart';
 import 'speech_worker.dart';
+
+/// TTS reads kana/Han (Japanese) and Hangul (Korean) noticeably faster than
+/// Latin text at the same speed setting. Multiply the user's global speed by
+/// this factor for those scripts. 0.8 means 20% slower; change this ONE value
+/// to tune the slowdown. The settings UI and the stored config keep showing
+/// the user's own speed — only the synthesis call is adjusted.
+const double kCjkTtsSpeedFactor = 0.8;
+
+/// The speed to hand to the TTS worker for one text chunk.
+///
+/// The result is always clamped to the model's accepted range, so a user who
+/// picks the slowest setting still gets a valid speed after the CJK slowdown.
+double ttsSpeedForChunk(double globalSpeed, String chunk) {
+  final scripts = ScriptCheck.profileOf(chunk);
+  final adjusted = scripts.hasJapanese || scripts.hasHangul
+      ? globalSpeed * kCjkTtsSpeedFactor
+      : globalSpeed;
+  return clampSpeechSpeed(adjusted);
+}
 
 class SpeakResult {
   final String path;
@@ -1371,9 +1391,18 @@ class SpeechService {
       // looking at. The reply's stream id is the same for all of them, so it
       // cannot do that job.
       _enqueuedSegments++;
+      // Per-chunk speed, not per reply: a mixed reply can contain a Latin
+      // sentence and a Japanese one, and only the latter needs slowing down.
+      final chunkSpeed = ttsSpeedForChunk(_activeSpeed, seg);
+      DebugLog.log(
+        'TTS-SPEED',
+        'global=${_activeSpeed.toStringAsFixed(2)} '
+        'chunk=${chunkSpeed.toStringAsFixed(2)} '
+        'text=«${_truncate(seg)}»',
+      );
       _worker!.synthesizeStream(seg,
           index: _nextSegmentIndex++,
-          sid: _activeSpeakerId, speed: _activeSpeed, id: _replySessionId);
+          sid: _activeSpeakerId, speed: chunkSpeed, id: _replySessionId);
     }
   }
 
