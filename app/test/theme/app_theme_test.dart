@@ -19,6 +19,22 @@ void main() {
     });
   });
 
+  group('word lookup source setting', () {
+    test('is Google by default and notifies listeners when changed', () {
+      WordLookupSourceController.setFromConfig(null);
+      expect(WordLookupSourceController.source.value, 'google');
+      var changes = 0;
+      void listener() => changes++;
+      WordLookupSourceController.source.addListener(listener);
+      WordLookupSourceController.setFromConfig('llm');
+      expect(WordLookupSourceController.source.value, 'llm');
+      expect(changes, 1);
+      WordLookupSourceController.setFromConfig('nonsense');
+      expect(WordLookupSourceController.source.value, 'google');
+      WordLookupSourceController.source.removeListener(listener);
+    });
+  });
+
   group('Kotobashu theme system', () {
     test('the default palette uses the documented indigo colors', () {
       expect(AppColors.canvas, const Color(0xFFF5F5FA));

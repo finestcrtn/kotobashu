@@ -36,6 +36,30 @@ void main() {
         ),
       );
 
+  testWidgets('API pairs get a word-lookup source choice', (tester) async {
+    final chosen = <String>[];
+    await tester.pumpWidget(MaterialApp(
+      home: LlmSettingsPage(
+        mode: 'local',
+        providerStore: store,
+        selectedModel: LocalModelCatalog.fallback.id,
+        onSelectModel: (_) async {},
+        onModeChanged: (_) async {},
+        onProvidersChanged: () async {},
+        pairUsesApi: true,
+        wordLookupSource: 'google',
+        onWordLookupSourceChanged: (source) async => chosen.add(source),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('lookup-source-google')), findsOneWidget);
+    expect(find.byKey(const ValueKey('lookup-source-llm')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('lookup-source-llm')));
+    await tester.pumpAndSettle();
+    expect(chosen, ['llm']);
+  });
+
   testWidgets('the Local/Online choice is on top and the matching settings below',
       (tester) async {
     await tester.pumpWidget(hub([]));

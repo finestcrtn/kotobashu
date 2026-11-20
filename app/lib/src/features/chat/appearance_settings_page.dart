@@ -3,6 +3,7 @@
 // callbacks, and the active MaterialApp rebuilds through AppThemeController.
 import 'package:flutter/material.dart';
 
+import '../../core/lang/pair_config.dart';
 import '../../core/theme/app_theme.dart';
 
 class AppearanceSettingsPage extends StatefulWidget {
@@ -73,6 +74,35 @@ class OnlineTranslationsSwitch extends StatelessWidget {
         value: enabled,
         onChanged: onChanged,
       ),
+    );
+  }
+}
+
+/// Quick switch for the tap-to-translate backend. The full choice also lives
+/// in AI Settings → Word lookup; this compact version listens to the same
+/// notifier so it flips inside the open popup menu without a page rebuild.
+class WordLookupSourceSwitch extends StatelessWidget {
+  const WordLookupSourceSwitch({super.key, required this.onChanged});
+
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<String>(
+      valueListenable: WordLookupSourceController.source,
+      builder: (context, source, _) {
+        final isLlm = source == kWordLookupSourceLlm;
+        return SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: const Text('LLM word lookup'),
+          secondary: const Icon(Icons.psychology_outlined),
+          value: isLlm,
+          onChanged: (value) => onChanged(
+            value ? kWordLookupSourceLlm : kWordLookupSourceGoogle,
+          ),
+        );
+      },
     );
   }
 }

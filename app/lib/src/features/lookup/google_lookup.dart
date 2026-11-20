@@ -15,7 +15,6 @@ import 'boundary_oracle.dart';
 import 'dictionary_data.dart';
 import 'google_translation.dart';
 import 'lookup_engine.dart';
-import 'lookup_text.dart';
 import 'word_resolver.dart';
 
 /// Reserved key in the shared cache file for target-language-scoped misses.
@@ -68,7 +67,11 @@ class GoogleLookupResolver implements WordResolver {
     this.boundaryEngine,
     this.maxEntries = 3000,
     this.ttl = const Duration(days: 30),
-  }) : _fetcher = fetcher ?? HttpGoogleFetcher();
+  }) : _fetcher = fetcher ?? HttpGoogleFetcher() {
+    _taps = WordTapFinder(boundaryEngine?.resolve);
+  }
+
+  late final WordTapFinder _taps;
 
   /// `target|native`, e.g. `ja|ru` — target first, native second.
   final String langPair;
@@ -101,28 +104,18 @@ class GoogleLookupResolver implements WordResolver {
     String text,
     int tapIndex,
   ) {
-    final engine = boundaryEngine;
-    if (engine == null) {
-      final t = tappedWord(text, tapIndex);
-      if (t == null)
-        return (
-          tapped: (word: '', start: tapIndex, end: tapIndex),
-          query: '',
-          key: '',
-        );
-      return (tapped: t, query: t.word, key: _key(t.word));
-    }
-    final r = engine.resolve(text, tapIndex);
-    if (r == null) {
-      // Native-language text and punctuation are not lookup targets.
-      return (
-        tapped: (word: '', start: tapIndex, end: tapIndex),
-        query: '',
-        key: '',
-      );
-    }
-    final t = (word: r.source, start: r.start, end: r.end);
-    return (tapped: t, query: t.word, key: _key(t.word));
+    final info = _taps.find(text, tapIndex);
+    return (
+      tapped: info.tapped,
+      query: info.tapped.word,
+      key: info.key,
+    );
+  }
+
+  @override
+  TappedWord? tappedAt(String text, int tapIndex) {
+    final info = _taps.find(text, tapIndex);
+    return info.tapped.word.isEmpty ? null : info.tapped;
   }
 
   Future<void> loadCache() async {

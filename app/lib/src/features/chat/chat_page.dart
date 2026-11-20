@@ -16,6 +16,7 @@ import '../lookup/dictionary_store.dart';
 import '../lookup/fuzzy.dart';
 import '../lookup/lookup_engine.dart';
 import '../lookup/google_lookup.dart';
+import '../lookup/llm_lookup.dart';
 import '../lookup/google_translation.dart';
 import '../lookup/popup_placement.dart';
 import '../lookup/word_lookup_popup.dart';
@@ -40,6 +41,8 @@ import '../../core/lang/pack_resolver.dart';
 import '../../core/lang/pair_registry.dart';
 import '../../core/lang/pack_store.dart';
 import '../../core/brain/llm_client.dart';
+import '../../core/brain/lookup_reply.dart';
+import '../../core/brain/prompts/word_lookup_prompt.dart';
 import '../../core/brain/memory/user_profile_file.dart';
 import '../../core/brain/mode.dart';
 import '../../core/brain/output/json_reply.dart';
@@ -291,6 +294,14 @@ class _ChatPageState extends State<ChatPage>
   /// Read-only Jitendex lexicon opened for Japanese API pairs' word boundaries.
   DictionaryStore? _lexiconStore;
   GoogleLookupResolver? _apiResolver;
+
+  /// Context-aware, locally generated lookup answers. Kept in its own cache
+  /// file so Google and LLM answers never overwrite each other.
+  LlmLookupResolver? _llmResolver;
+
+  /// The user's choice for API-backed pairs: `google` (default) or `llm`.
+  /// The notifier serves the settings UI; this mirror drives resolver choice.
+  String _wordLookupSource = kWordLookupSourceGoogle;
 
   /// Reused for whole-reply online translation; one keep-alive HTTP client.
   HttpGoogleFetcher? _onlineTranslator;
@@ -649,15 +660,70 @@ class _ChatPageState extends State<ChatPage>
       final backend = packs.pack.lookupBackend;
 
       // Pairs that ship no dictionary (and custom pairs) resolve taps through
-      // the translation API. No SQLite, no bundled asset: just a small cache
-      // file in the app's support directory.
-      if (backend == LookupBackend.google) {
+      // one of two translation backends: the fast Google API, or the local
+      // LLM's context-aware tool. Both are cached, and neither needs SQLite or
+      // a bundled dictionary. The choice is a user setting, not a pack field.
+      if (backend == LookupBackend.google || backend == LookupBackend.llm) {
         _apiResolver?.dispose();
+        _llmResolver?.dispose();
+        _apiResolver = null;
+        _llmResolver = null;
         // Japanese has no spaces: without the lexicon a tap would send a whole
-        // clause to the API. Other API pairs keep the simple character-run rule.
+        // clause to the translator. Other API pairs keep the character-run rule.
         final japaneseLexicon = packs.pack.target == 'ja'
             ? await _japaneseBoundaryEngine(support)
             : null;
+        final useLlm = backend == LookupBackend.llm ||
+            _wordLookupSource == kWordLookupSourceLlm;
+        if (useLlm) {
+          final resolver = LlmLookupResolver(
+            langPair: packs.pack.translationLangPair,
+            languageName: LanguagePair.nameOf(packs.pack.target),
+            // Separate from the Google cache: an LLM answer can be more
+            // accurate but must never replace an API answer, or vice versa.
+            cacheFile: File('${support.path}/llm_translation_cache.json'),
+            boundaryEngine: japaneseLexicon,
+            lookup: (word, sentence) async {
+              final gen = _tools.generation;
+              final token = _tools.start();
+              try {
+                final answer = await lookupWordInContext(
+                  client: _brain.client,
+                  systemPrompt: wordLookupPrompt,
+                  word: word,
+                  sentence: sentence,
+                  nativeLang: packs.pack.native,
+                  targetLang: packs.pack.target,
+                  cancelToken: token,
+                );
+                if (_tools.isStale(gen)) throw LookupCancelled();
+                return answer;
+              } finally {
+                _tools.done(token);
+              }
+            },
+          );
+          await resolver.loadCache();
+          final seedRaw = await _bundleSeederFor(packs.pack)
+              ?.call('translation_seed.json');
+          if (seedRaw != null) {
+            final seeds = parseTranslationSeed(jsonDecode(seedRaw));
+            final added = await resolver.seedTranslations(
+              seeds.map((k, v) => MapEntry(k, v.translations)),
+            );
+            DebugLog.log('LLM-LOOKUP', 'seeded $added curated words for $packId');
+          }
+          _llmResolver = resolver;
+          _lookupResolver = resolver;
+          _lookupStore = null;
+          _lookupEngine = null;
+          _lookupReady = true;
+          DebugLog.log(
+            'LLM-LOOKUP',
+            'pair $packId uses local context lookup (${resolver.langPair})',
+          );
+          return;
+        }
         final resolver = GoogleLookupResolver(
           langPair: packs.pack.translationLangPair,
           languageName: LanguagePair.nameOf(packs.pack.target),
@@ -1014,6 +1080,8 @@ class _ChatPageState extends State<ChatPage>
         cfg?[kConfigOnlineTranslations],
       );
       _onlineTranslations = OnlineTranslationsController.enabled.value;
+      WordLookupSourceController.setFromConfig(cfg?[kConfigWordLookupSource]);
+      _wordLookupSource = WordLookupSourceController.source.value;
       _provider =
           (cfg?['provider'] is String &&
               (cfg!['provider'] == _providerLocal ||
@@ -1122,6 +1190,7 @@ class _ChatPageState extends State<ChatPage>
     String? themeMode,
     String? themePreset,
     bool? onlineTranslations,
+    String? wordLookupSource,
     int? level,
     LanguagePair? languagePair,
     String? packId,
@@ -1138,6 +1207,9 @@ class _ChatPageState extends State<ChatPage>
     if (themePreset != null) cfg['themePreset'] = themePreset;
     if (onlineTranslations != null) {
       cfg[kConfigOnlineTranslations] = onlineTranslations;
+    }
+    if (wordLookupSource != null) {
+      cfg[kConfigWordLookupSource] = wordLookupSource;
     }
     if (level != null) cfg['level'] = level;
     if (lookupFuzzyThreshold != null) {
@@ -2033,6 +2105,7 @@ class _ChatPageState extends State<ChatPage>
     _lookupStore?.close();
     _lexiconStore?.close();
     _apiResolver?.dispose();
+    _llmResolver?.dispose();
     _onlineTranslator?.dispose();
     _srsStore?.close();
     _historyAnimCtrl.dispose();
@@ -3248,6 +3321,11 @@ class _ChatPageState extends State<ChatPage>
           },
           onModeChanged: (mode) => _switchProvider(mode),
           onProvidersChanged: _reloadAfterLlmSettings,
+          pairUsesApi:
+              _packs?.pack.lookupBackend == LookupBackend.google ||
+              _packs?.pack.lookupBackend == LookupBackend.llm,
+          wordLookupSource: _wordLookupSource,
+          onWordLookupSourceChanged: _setWordLookupSource,
         ),
       ),
     );
@@ -4001,6 +4079,27 @@ class _ChatPageState extends State<ChatPage>
     );
   }
 
+  /// Changes the tap-to-translate backend for API-backed pairs and rebuilds the
+  /// resolver immediately — no restart. The notifier is set first so a switch
+  /// living in an open settings surface flips in place.
+  Future<void> _setWordLookupSource(String source) async {
+    final value = wordLookupSourceFromConfig(source);
+    if (value == _wordLookupSource) return;
+    WordLookupSourceController.source.value = value;
+    _wordLookupSource = value;
+    setState(() {});
+    await _writeConfig(wordLookupSource: value);
+    await _ensureDictionary();
+    if (!mounted) return;
+    showAppToast(
+      context,
+      value == kWordLookupSourceLlm
+          ? 'Word lookup: LLM — context-aware and accurate, but slower.'
+          : 'Word lookup: online translation — fast and cached.',
+      icon: Icons.translate_outlined,
+    );
+  }
+
   /// Always-visible vertical icon rail pinned to the left edge: the hamburger
   /// (which opens the labelled side menu) plus the three destinations, which
   /// can be tapped directly WITHOUT opening anything. This is the "minimized"
@@ -4138,6 +4237,18 @@ class _ChatPageState extends State<ChatPage>
                       unawaited(_setOnlineTranslations(value)),
                 ),
               ),
+              // Shown only for API-backed pairs: dictionary pairs have no
+              // choice to make here.
+              if (_packs?.pack.lookupBackend == LookupBackend.google ||
+                  _packs?.pack.lookupBackend == LookupBackend.llm)
+                PopupMenuItem<String>(
+                  enabled: false,
+                  height: 56,
+                  child: WordLookupSourceSwitch(
+                    onChanged: (value) =>
+                        unawaited(_setWordLookupSource(value)),
+                  ),
+                ),
               if (!_settingsReady)
                 const PopupMenuItem<String>(
                   enabled: false,

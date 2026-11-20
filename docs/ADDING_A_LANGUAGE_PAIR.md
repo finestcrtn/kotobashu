@@ -383,6 +383,7 @@ like en-de has Latin headwords on both sides, so script detection cannot decide.
 |---|---|---|---|
 | Local Yomitan dictionary (default) | `LookupBackend.dictionary` | yes | always |
 | Translation API fallback | `LookupBackend.google` | no | cached words work; new words need network |
+| Local/active LLM lookup | `LookupBackend.llm` (user setting) | no | always works with the active AI model; slower |
 
 The API fallback is Google Translate via the unofficial `translate_a/single`
 endpoint — no key, no glossary round trip, no MyMemory. See "Translation API
@@ -477,6 +478,56 @@ static const LanguagePack enDe = LanguagePack(
 - This path needs network for the first lookup of a word. Dictionary-backed
   pairs (`eng-jp`, `ru-en`, any pair with a bundled or user dictionary) never
   enter this code path and remain fully offline.
+
+### Context-aware LLM lookup (user choice on API pairs)
+
+Pairs with no dictionary offer a second lookup backend, selected in
+**AI Settings → Word lookup** and in the quick menu switch:
+
+- **Online API** (`wordLookupSource: 'google'`, the default) — the Google
+  endpoint described above.
+- **LLM lookup** (`'llm'`) — a hidden tool asks the active AI model to translate
+  the tapped word **using the message it came from**. It is slower but often
+  more accurate, especially where context decides the sense.
+
+The implementation deliberately reuses everything else: the same tap geometry,
+the same instant spinner card, the same `TermEntry` with POS + senses, the same
+"Add to deck" behaviour, and the same Yomitan boundary oracle for Japanese.
+
+Key files:
+
+| File | Role |
+|---|---|
+| `core/brain/prompts/word_lookup_prompt.dart` | **Universal** prompt with `{native}`, `{target}`, `{sentence}`, `{word}`. Not in a pack folder — it works for every pair, including custom ones. |
+| `core/brain/lookup_reply.dart` | Hidden call (`stream: false`, low temperature, tool-harness cancellation), labelled plain-text parser, and the app-side gate for native taps. |
+| `features/lookup/llm_lookup.dart` | `LlmLookupResolver`: same `WordResolver` contract, separate cache file, context-scoped keys. |
+| `features/lookup/word_resolver.dart` | `WordTapFinder`, shared by both API backends so headword boundaries cannot drift. |
+| `features/chat/llm_settings_page.dart` | The Word lookup section. |
+
+Important invariants, all covered by tests:
+
+- The cache file is `llm_translation_cache.json`, **never** the Google one, so
+  the two backends cannot overwrite each other's answers.
+- Cache keys include a hash of the sentence. A word can mean different things
+  in different messages, so an answer from one sentence must not be reused in
+  another. Curated `translation_seed.json` answers use the plain-word key and
+  therefore work in every sentence.
+- A cancelled lookup is never cached as a miss.
+- Native-language taps are silent: different-script pairs are gated in the app
+  (`shouldLookupWord`), same-script pairs are handled by the prompt's
+  `(none)` rule. `(none)` is also stripped from parsed senses as a guard.
+- Dictionary-backed pairs never enter this code path.
+
+Evaluate prompt changes with:
+
+```sh
+dart run tool/llm_lookup_probe.dart
+```
+
+It compares prompt variants and prints real replies for many pairs, words and
+sentences. Known limitation: on rare look-alike Latin words the model may add
+a wrong `ALSO` sense borrowed from English; the primary translation has been
+correct in every probe. Prefer omitting `ALSO` when unsure.
 
 ### Curated grammar seeds (API pairs only)
 

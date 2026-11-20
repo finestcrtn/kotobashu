@@ -34,6 +34,38 @@ void main() {
     });
   });
 
+  group('word lookup source setting', () {
+    test('is Google by default and persisted under its own config key', () {
+      expect(kConfigWordLookupSource, 'wordLookupSource');
+      expect(kWordLookupSourceGoogle, 'google');
+      expect(kWordLookupSourceLlm, 'llm');
+      expect(wordLookupSourceFromConfig(null), kWordLookupSourceGoogle);
+      expect(wordLookupSourceFromConfig('llm'), kWordLookupSourceLlm);
+      // A hand-edited or truncated config must not half-configure the resolver.
+      expect(wordLookupSourceFromConfig('garbage'), kWordLookupSourceGoogle);
+
+      final src =
+          File('lib/src/features/chat/chat_page.dart').readAsStringSync();
+      expect(src, contains('cfg?[kConfigWordLookupSource]'));
+      expect(src, contains('cfg[kConfigWordLookupSource] = wordLookupSource'));
+      expect(src, contains('_setWordLookupSource'));
+      expect(src, contains('LlmLookupResolver('));
+      expect(src, contains('llm_translation_cache.json'));
+      expect(src, contains('translation_cache.json'));
+    });
+
+    test('the two backends never share a cache bucket', () {
+      final google = File('lib/src/features/lookup/google_lookup.dart')
+          .readAsStringSync();
+      final llm =
+          File('lib/src/features/lookup/llm_lookup.dart').readAsStringSync();
+      expect(google, contains('const String kNotTargetCacheKey'));
+      expect(llm, contains('const String kLlmNotTargetCacheKey'));
+      expect(llm, isNot(contains("'translation_cache.json'")),
+          reason: 'the LLM resolver must get its own file from the host');
+    });
+  });
+
   group('configuredPair — reading config', () {
     test('no config at all gives the shipped pair', () {
       // The NORMAL state for every existing install: config.json predates the

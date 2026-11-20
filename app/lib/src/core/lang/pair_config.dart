@@ -53,6 +53,18 @@ const String kConfigPackId = 'packId';
 /// hidden LLM call. On by default; absent on older installs means enabled.
 const String kConfigOnlineTranslations = 'onlineTranslations';
 
+/// Which backend resolves tap-to-translate for pairs with no dictionary:
+/// `google` (default, fast, cached) or `llm` (slower, context-aware, offline).
+/// Only meaningful for API-backed packs; dictionary packs ignore it.
+const String kConfigWordLookupSource = 'wordLookupSource';
+const String kWordLookupSourceGoogle = 'google';
+const String kWordLookupSourceLlm = 'llm';
+
+/// Reads the setting defensively: an unknown or hand-edited value means the
+/// original Google backend, never a half-configured LLM resolver.
+String wordLookupSourceFromConfig(Object? raw) =>
+    raw == kWordLookupSourceLlm ? kWordLookupSourceLlm : kWordLookupSourceGoogle;
+
 /// Reconciles the stored pack id against the stored pair, returning the id the
 /// app should actually load.
 ///

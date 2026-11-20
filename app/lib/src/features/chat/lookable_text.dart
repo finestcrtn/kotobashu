@@ -99,7 +99,9 @@ class WordLookupTap {
     // UI never feels dead while the request is in flight.
     final pending = onLookupPending;
     if (pending != null && resolver.showsLoadingCard) {
-      final tapped = tappedWord(text, idx);
+      // A boundary-aware backend (Japanese) gives the real headword span here;
+      // otherwise fall back to the Unicode word run as before.
+      final tapped = resolver.tappedAt(text, idx) ?? tappedWord(text, idx);
       if (tapped == null) {
         onMissedTap();
         return;

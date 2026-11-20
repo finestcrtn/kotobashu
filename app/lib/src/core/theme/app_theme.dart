@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../lang/pair_config.dart';
+
 /// A complete color palette for one brightness of one theme preset.
 ///
 /// Only base colors are stored here. Containers and "on container" colors are
@@ -786,6 +788,19 @@ abstract final class OnlineTranslationsController {
 
   static void setFromConfig(Object? value) =>
       enabled.value = value is bool ? value : false;
+}
+
+/// App-wide choice of tap-to-translate backend for API-backed pairs.
+///
+/// The same static-notifier pattern as [OnlineTranslationsController]: the
+/// choice is displayed in the settings hub and in the open popup menu, neither
+/// of which the chat page can rebuild, so both listen to this notifier.
+abstract final class WordLookupSourceController {
+  static final ValueNotifier<String> source =
+      ValueNotifier(kWordLookupSourceGoogle);
+
+  static void setFromConfig(Object? value) =>
+      source.value = wordLookupSourceFromConfig(value);
 }
 
 abstract final class AppTheme {

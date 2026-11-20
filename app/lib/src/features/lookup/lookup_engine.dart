@@ -167,6 +167,12 @@ class LookupEngine implements WordResolver, WordBoundaryOracle {
   bool isKnownMiss(String text, int tapIndex) => false;
 
   @override
+  TappedWord? tappedAt(String text, int tapIndex) {
+    final r = resolve(text, tapIndex);
+    return r == null ? null : (word: r.source, start: r.start, end: r.end);
+  }
+
+  @override
   LookupResult? resolveSync(String text, int tapIndex) =>
       resolve(text, tapIndex);
 

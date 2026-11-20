@@ -32,6 +32,9 @@ class LlmSettingsPage extends StatefulWidget {
     this.initialSection,
     this.downloader,
     this.hfToken,
+    this.pairUsesApi = false,
+    this.wordLookupSource = 'google',
+    this.onWordLookupSourceChanged,
   });
 
   /// The provider the app is actually running on right now.
@@ -52,6 +55,11 @@ class LlmSettingsPage extends StatefulWidget {
 
   final ModelDownloader? downloader;
   final String? hfToken;
+
+  /// Word lookup has a user choice only for pairs with no bundled dictionary.
+  final bool pairUsesApi;
+  final String wordLookupSource;
+  final Future<void> Function(String source)? onWordLookupSourceChanged;
 
   @override
   State<LlmSettingsPage> createState() => _LlmSettingsPageState();
@@ -197,6 +205,44 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
                           ),
                         ],
                       ),
+                      if (widget.pairUsesApi) ...[
+                        const SizedBox(height: 18),
+                        Text(
+                          'Word lookup',
+                          style: tt.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _sourceCard(
+                                key: const ValueKey('lookup-source-google'),
+                                source: 'google',
+                                icon: Icons.flash_on_outlined,
+                                title: 'Online API',
+                                subtitle: 'Fast · cached · needs internet',
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _sourceCard(
+                                key: const ValueKey('lookup-source-llm'),
+                                source: 'llm',
+                                icon: Icons.psychology_outlined,
+                                title: 'LLM lookup',
+                                subtitle: 'Context-aware · slower than API',
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Only used for pairs without a bundled dictionary.',
+                          style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -218,6 +264,69 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sourceCard({
+    required Key key,
+    required String source,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    final selected = widget.wordLookupSource == source;
+    return InkWell(
+      key: key,
+      onTap: widget.onWordLookupSourceChanged == null
+          ? null
+          : () => widget.onWordLookupSourceChanged!(source),
+      borderRadius: BorderRadius.circular(AppRadii.control),
+      child: AnimatedContainer(
+        duration: AppMotion.durationFor(context, AppMotion.tap),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? cs.primaryContainer : cs.surface,
+          borderRadius: BorderRadius.circular(AppRadii.control),
+          border: Border.all(
+            color: selected ? cs.primary : cs.outlineVariant,
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: selected ? cs.primary : cs.outline),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      color: selected ? cs.onPrimaryContainer : cs.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+            if (selected)
+              Icon(Icons.check_circle_rounded, size: 16, color: cs.primary),
+          ],
         ),
       ),
     );
