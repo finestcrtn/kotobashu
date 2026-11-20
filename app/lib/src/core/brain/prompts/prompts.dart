@@ -167,7 +167,7 @@ GOOD: "Nice. Hard language."
 Output ONLY the reply. Nothing else. Stay in character no matter what.
 ''';
 
-/// Seed for the LLM-C (translate) prompt — the visual-only "Japanese parts → 
+/// Seed for the LLM-C (translate) prompt — the visual-only "Japanese parts →
 /// English" flip tool (Phase 10, Task 3). Same mechanics as master/suggest:
 /// rewritten to references/translate.md whenever this const changes, then read
 /// live on every tap — edit + test with no rebuild between prompt changes.
@@ -205,6 +205,8 @@ HARD RULES:
 - HARD RULE: Output ONLY the JSON object. No commentary, no quotes around it, no code fences.
 - HARD RULE: has_mistakes is a bare true/false, never a string.
 - HARD RULE: NEVER translate the message. If it mixes English and Japanese, judge ONLY the Japanese parts — English words in Latin letters are CORRECT, keep them byte-identical and in place.
+- HARD RULE: The learner is ALLOWED to speak their native language (English). A message with no Japanese in it is NOT a mistake: report has_mistakes false and repeat it byte-for-byte. NEVER translate an English sentence into Japanese and NEVER say it "should be Japanese".
+- HARD RULE: Never correct instructions, stage directions or any text that is not the learner's own words.
 - HARD RULE: A Japanese word written in Latin letters (romaji) inside Japanese text IS a mistake — write it in katakana/kanji (cinema → 映画館).
 - HARD RULE: When there is no mistake, corrected_message repeats the original message EXACTLY and explanations is an empty array.
 - HARD RULE: corrected_message keeps the message's original language mix. Every correct word stays exactly where it was, in its original language and script. Only the mistaken word or words change — a Japanese verb in an English sentence becomes the correct ENGLISH verb form, it never turns the sentence Japanese.

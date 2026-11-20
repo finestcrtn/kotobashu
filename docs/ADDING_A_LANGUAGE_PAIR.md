@@ -123,13 +123,28 @@ Drop a Yomitan **v3** zip into `references/<id>/dictionaries/`. No settings, no
 registration, no rebuild:
 
 ```
-references/en-de/dictionaries/wty-de-en.zip
+references/en-de/dictionaries/en-de.zip
 ```
 
-Direction matters and is not checked: for `en-de` the learner reads German and
-needs English, so the archive needs **German headwords and English glosses**
-(`sourceLanguage: de`, `targetLanguage: en` in `index.json`). The app will load
-the wrong one happily and then find nothing.
+Direction matters and is not checked. A German-headword / English-gloss archive
+answers taps on German chat text with English meanings; an English-headword /
+German-gloss archive does the reverse. Pick the one matching the text you want
+to tap. The app loads either one happily, so the wrong direction simply finds
+nothing — check `index.json` (`sourceLanguage` / `targetLanguage` when present)
+and sample a headword before trusting it.
+
+`index.json` must sit at the archive **root**, with `term_bank_N.json` files
+beside it. Archives that wrap everything in a top-level folder are rejected.
+
+**Replacing a dictionary:** a zip in the user folder overrides the bundled one
+with no rebuild, but the SQLite is cached by *zip filename*. Dropping a new zip
+under the same name silently reuses the old database. Give the replacement a
+**different filename**, or delete
+`<data-dir>/dictionaries/<pair>/<old-name>.db` (and its `-wal`/`-shm` files),
+to force a fresh import. For a **bundled** dictionary you must also rebuild the
+app, and delete the previously extracted copy from
+`<data-dir>/dictionaries/<pair>/`, since bundled zips are extracted only when
+absent.
 
 ### A4. Check it
 
@@ -225,7 +240,7 @@ in `all` instead.
 
 Both lines are needed. `assets/packs/` alone silently includes nothing, and
 Flutter does not recurse into a declared directory — `assets/packs/en-de/`
-bundles immediate children only and drops `dictionaries/wty-de-en.zip`. No unit
+bundles immediate children only and drops `dictionaries/en-de.zip`. No unit
 test catches this: pack tests read the source tree, which is present whether or
 not pubspec declares it. A wrong entry only shows up in the built bundle.
 
@@ -287,31 +302,80 @@ open build/macos/Build/Products/Release/kotoba.app   # macOS
 
 ## Dictionaries
 
-A pair's dictionary is optional, and the pair decides it. Nothing is written in
-Dart and no language is declared.
+A pair resolves a tapped word through one of **two backends**. The choice is a
+flag on the `LanguagePack` (`LookupBackend`), never guessed from a tap: a pair
+like en-de has Latin headwords on both sides, so script detection cannot decide.
 
-- Shipped: `assets/packs/<pair>/dictionaries/*.zip` — a **Yomitan v3** archive
-  (`index.json` at the root, `term_bank_N.json` rows in 8 positional columns).
-- The learner's own: `references/<pair>/dictionaries/*.zip`, which wins over the
-  bundled one.
-- Neither folder present: **lookup is inert and the tap does nothing.** That is
-  a supported state, not an error.
+| Backend | Pack flag | Needs a dictionary? | Offline? |
+|---|---|---|---|
+| Local Yomitan dictionary (default) | `LookupBackend.dictionary` | yes | always |
+| Translation API fallback | `LookupBackend.myMemory` | no | cached words work; new words need network |
 
-The archive's own headwords decide what can be looked up. Its `sourceLanguage`
-is the language the learner reads; `targetLanguage` is the gloss language. The
-engine derives the alphabet from the headwords, so no per-language script table
-or deinflector gate is needed.
+Both backends implement the same `WordResolver` interface, so the popup, the
+tap geometry and "add to deck" are shared. Adding a backend never changes how
+an older pair looks up words.
 
-Two things that will bite:
+### Local Yomitan dictionary (default)
 
-- **Declare the leaf folder in `pubspec.yaml`, not the pack folder** (see step 4).
-- **Ship the zip, not the database.** SQLite is roughly 16× the archive and is
-  built on the learner's machine on first launch.
-
-To check a dictionary before shipping it:
+A zip with `index.json` at the root and `term_bank_N.json` rows in 8 positional
+columns. Shipped at `assets/packs/<pair>/dictionaries/*.zip`, or dropped by the
+learner at `references/<pair>/dictionaries/*.zip` (which wins). The headwords
+decide what can be looked up: a native-language word absent from the target
+lexicon simply gives no result. Check a dictionary with:
 
 ```sh
 dart run tool/dict_pair_probe.dart path/to/dictionary.zip
+```
+
+Declare the **leaf** folder in `pubspec.yaml`, not the pack folder (see step 4),
+and ship the zip rather than the database: SQLite is roughly 16× the source and
+is built on the learner's machine on first launch.
+
+### Translation API fallback
+
+Pairs that ship no dictionary — and every custom pair — use the MyMemory API
+instead of leaving lookup inert. No bundled asset and no SQLite are involved.
+
+```dart
+static const LanguagePack enDe = LanguagePack(
+  // ...
+  assetsDir: 'assets/packs/en-de',
+  lookupBackend: LookupBackend.myMemory,
+);
+```
+
+- The request is `https://api.mymemory.translated.net/get?q=<word>&langpair=<target>|<native>`,
+  e.g. `de|en` for an English speaker learning German. The direction comes from
+  `LanguagePack.translationLangPair`. `kMyMemoryLanguageCodes` maps all 31 app
+  codes to the API's codes (they are identical ISO 639-1 codes today); one line
+  there handles any future exception.
+- **The card appears on the same tap, before the answer.** For this backend only,
+  `WordResolver.showsLoadingCard` makes the host open the card with a spinner.
+  It then becomes one of three states: the word + up to five distinct
+  translations from `responseData.translatedText` and `matches[]`; a small
+  "No definition for <target language>" message; or a friendly offline/error
+  message. Only a real definition offers "Add to deck".
+- A response that only echoes the query ("strawberry" for `de|en`) counts as no
+  definition — that is how the API says it has nothing useful. Self-translations,
+  warnings, duplicates and low-quality public-corpus matches (quality < 50)
+  are filtered before anything reaches the card.
+- Every result, **including a miss**, is cached in
+  `<data-dir>/translation_cache.json`, keyed by pair + lowercased word. A repeat
+  tap is answered from memory (instant, offline); a cached miss opens no card at
+  all. A miss stays cached for 30 days; the file is capped at 3,000 words.
+  Network failures are deliberately **not** cached, so a later tap retries.
+- One `HttpClient` is kept alive for the session (keep-alive connections, 60 s
+  idle timeout) so repeated lookups avoid a fresh DNS/TLS handshake. The server
+  round-trip itself is still a few hundred milliseconds; the instant spinner
+  removes the perceived delay.
+- This path needs network for the first lookup of a word. Dictionary-backed
+  pairs (`eng-jp`, `ru-en`, any pair with a bundled or user dictionary) never
+  enter this code path and remain fully offline.
+
+Verify with:
+
+```sh
+flutter test test/lookup/mymemory_lookup_test.dart
 ```
 
 ---
@@ -347,6 +411,44 @@ app.
   native speaker read the topics and scenarios; a test cannot do this part.
 - **"It is a small model" as an explanation for an unrun prompt.** Run the QA
   tools; they settle in minutes what an argument cannot.
+- **The proofreader corrected a roleplay initiator / native-language text.**
+  This appeared with `en-de`, the first pair where BOTH languages use the Latin
+  script. The initiator is an English instruction sent to the model as the
+  user turn while the learner only sees their own "yes, let's do it" line. The
+  script gate (`hasAnyTarget` → "contains a Latin letter") let that instruction
+  through to a *German* proofreader, which then "corrected" English into German.
+  Fixes, all required:
+  1. Never proofread hidden text. `_sendText` gets the initiator as `text` and
+     the learner's line as `displayText`; `shouldCorrectUserTurn` in
+     `core/brain/correction_gate.dart` skips correction whenever they differ (or
+     `hidden` is true), and the caller passes the **display** text, never the
+     raw sent text.
+  2. For a same-script pair, a Latin letter is not a language test.
+     `hasTargetLanguageText` uses per-target function-word hints (and umlauts
+     for German) so an all-native message is skipped with no LLM call. Add a
+     hint list to `kTargetLanguageHints` when you add another same-script pair.
+  3. Harden `correct.md`: native-only messages are never mistakes, never
+     translated, and instructions / stage directions are never corrected. Add
+     explicit WRONG/RIGHT examples for the new pair.
+  Evaluate with the real model, not by reading the prompt: feed a German sentence
+  with a real error, an English-only sentence, a mixed sentence, and the raw
+  initiator. Expected: corrected; skipped; checked with the English part
+  untouched; skipped. `tool/correct_perf.dart` shows how to start the local
+  server for such manual probes.
+
+### Dictionary experiments that did not survive
+
+An earlier iteration bundled a word2word-derived text lexicon for `en-de`. It
+was removed: word2word's precomputed lexicons have **no confidence scores**, and
+they fail systematically on high-frequency function words (`du → Did, Are, Do`
+instead of `you`; `ich → thought, am, never` instead of `I`). No filter or
+reranking can recover a translation that is not in the data. The reusable part
+of that work is the **two-backend lookup architecture** (`WordResolver`): local
+Yomitan dictionaries stay the default, and pairs without one use the cached
+translation API described above. Its cache also records *negative* results —
+per pair, plus a target-language-scoped "not in this language" set — so a word
+that is not German stays silent while the native side changes, but the same
+word becomes lookable again when the target changes.
 
 ---
 
@@ -358,7 +460,8 @@ Do not touch these when adding a pair:
 - voice previews — the voices are language-neutral style vectors;
 - the UI chrome — English whatever the pair, a product decision;
 - TTS, STT and the SRS scheduler — already pair-agnostic;
-- the lookup engine — it derives everything from the dictionary.
+- the Yomitan lookup engine — it derives everything from the dictionary. Pairs
+  without a dictionary use the translation backend instead (see above).
 
 ## Reference
 

@@ -44,26 +44,32 @@ void main() {
       // register: the folder the user already edits for prompts is the one read
       // here.
       final dir = userDictionaryDir(refs, 'de-en');
-      expect(dir.path.replaceAll(r'\', '/'), endsWith('references/de-en/dictionaries'));
+      expect(
+        dir.path.replaceAll(r'\', '/'),
+        endsWith('references/de-en/dictionaries'),
+      );
     });
 
-    test('a zip dropped there is found, for a pair that shipped with nothing', () {
-      final zip = dropZip('de-en', 'de-en.zip');
-      final plan = planDictionary(
-        packId: 'de-en',
-        userZips: [zip],
-        bundledZips: const <String>[],
-      );
-      expect(plan.hasDictionary, isTrue);
-      expect(plan.source, DictionarySource.user);
-      expect(plan.zipPath, zip);
-    });
+    test(
+      'a zip dropped there is found, for a pair that shipped with nothing',
+      () {
+        final zip = dropZip('de-en', 'de-en.zip');
+        final plan = planDictionary(
+          packId: 'de-en',
+          userFiles: [zip],
+          bundledFiles: const <String>[],
+        );
+        expect(plan.hasDictionary, isTrue);
+        expect(plan.source, DictionarySource.user);
+        expect(plan.filePath, zip);
+      },
+    );
 
     test('a custom pair with no dictionary is inert, not broken', () {
       final plan = planDictionary(
         packId: 'xx-yy',
-        userZips: const <String>[],
-        bundledZips: const <String>[],
+        userFiles: const <String>[],
+        bundledFiles: const <String>[],
       );
       expect(plan.hasDictionary, isFalse);
       expect(plan.source, DictionarySource.none);
@@ -76,22 +82,25 @@ void main() {
       final mine = dropZip('ru-en', 'mine.zip');
       final plan = planDictionary(
         packId: 'ru-en',
-        userZips: [mine],
-        bundledZips: const <String>['/bundle/shipped.zip'],
+        userFiles: [mine],
+        bundledFiles: const <String>['/bundle/shipped.zip'],
       );
-      expect(plan.zipPath, mine);
+      expect(plan.filePath, mine);
       expect(plan.source, DictionarySource.user);
-      expect(plan.candidates, contains('/bundle/shipped.zip'),
-          reason: 'the loser is still reported, so a user knows it is ignored');
+      expect(
+        plan.candidates,
+        contains('/bundle/shipped.zip'),
+        reason: 'the loser is still reported, so a user knows it is ignored',
+      );
     });
 
     test('a shipped one is used when the folder is empty', () {
       final plan = planDictionary(
         packId: 'eng-jp',
-        userZips: const <String>[],
-        bundledZips: const <String>['/bundle/jitendex.zip'],
+        userFiles: const <String>[],
+        bundledFiles: const <String>['/bundle/jitendex.zip'],
       );
-      expect(plan.zipPath, '/bundle/jitendex.zip');
+      expect(plan.filePath, '/bundle/jitendex.zip');
       expect(plan.source, DictionarySource.bundled);
     });
 
@@ -102,10 +111,10 @@ void main() {
       final first = dropZip('ru-en', 'a-first.zip');
       final plan = planDictionary(
         packId: 'ru-en',
-        userZips: [first, '${refs.path}/ru-en/dictionaries/b-second.zip'],
-        bundledZips: const <String>[],
+        userFiles: [first, '${refs.path}/ru-en/dictionaries/b-second.zip'],
+        bundledFiles: const <String>[],
       );
-      expect(plan.zipPath, first);
+      expect(plan.filePath, first);
       expect(plan.candidates, hasLength(2));
       expect(plan.reason, contains('several dictionaries'));
     });
@@ -113,8 +122,8 @@ void main() {
     test('a missing folder is not an error', () {
       final plan = planDictionary(
         packId: 'never-used',
-        userZips: const <String>[],
-        bundledZips: const <String>[],
+        userFiles: const <String>[],
+        bundledFiles: const <String>[],
       );
       expect(plan.hasDictionary, isFalse);
     });
@@ -130,13 +139,12 @@ void main() {
       final dbDir = databaseDir(support, 'ru-en')..createSync(recursive: true);
       final db = File('${dbDir.path}/same-name.db')..writeAsStringSync('old');
       // Make the database clearly older than the archive.
-      db.setLastModifiedSync(
-          DateTime.now().subtract(const Duration(hours: 2)));
+      db.setLastModifiedSync(DateTime.now().subtract(const Duration(hours: 2)));
 
       final stale = planDictionary(
         packId: 'ru-en',
-        userZips: [zip],
-        bundledZips: const <String>[],
+        userFiles: [zip],
+        bundledFiles: const <String>[],
         db: db,
       );
       expect(stale.rebuild, isTrue);
@@ -144,11 +152,13 @@ void main() {
       // A database NEWER than its archive is reused — re-importing 435k rows on
       // every launch would be its own kind of wrong.
       final current = File('${dbDir.path}/current.db')..writeAsStringSync('x');
-      current.setLastModifiedSync(DateTime.now().add(const Duration(minutes: 1)));
+      current.setLastModifiedSync(
+        DateTime.now().add(const Duration(minutes: 1)),
+      );
       final fresh = planDictionary(
         packId: 'ru-en',
-        userZips: [zip],
-        bundledZips: const <String>[],
+        userFiles: [zip],
+        bundledFiles: const <String>[],
         db: current,
       );
       expect(fresh.rebuild, isFalse);
@@ -159,8 +169,8 @@ void main() {
       final dbDir = databaseDir(support, 'ru-en')..createSync(recursive: true);
       final plan = planDictionary(
         packId: 'ru-en',
-        userZips: [zip],
-        bundledZips: const <String>[],
+        userFiles: [zip],
+        bundledFiles: const <String>[],
         db: File('${dbDir.path}/new.db'),
       );
       expect(plan.rebuild, isTrue);
@@ -168,10 +178,14 @@ void main() {
 
     test('the database lives under its own pair', () {
       // Two pairs must not share one database — that is the original bug.
-      expect(databaseDir(support, 'ru-en').path.replaceAll(r'\', '/'),
-          endsWith('dictionaries/ru-en'.replaceAll(r'\', '/')));
-      expect(databaseDir(support, 'eng-jp').path.replaceAll(r'\', '/'),
-          endsWith('dictionaries/eng-jp'.replaceAll(r'\', '/')));
+      expect(
+        databaseDir(support, 'ru-en').path.replaceAll(r'\', '/'),
+        endsWith('dictionaries/ru-en'.replaceAll(r'\', '/')),
+      );
+      expect(
+        databaseDir(support, 'eng-jp').path.replaceAll(r'\', '/'),
+        endsWith('dictionaries/eng-jp'.replaceAll(r'\', '/')),
+      );
     });
   });
 
@@ -188,7 +202,8 @@ void main() {
     test('the shipped archives are actually in the bundle', () {
       for (final pair in ['ru-en', 'eng-jp']) {
         final dir = Directory(
-            'build/linux/x64/release/bundle/data/flutter_assets/${bundledAssetPrefix(pair)}');
+          'build/linux/x64/release/bundle/data/flutter_assets/${bundledAssetPrefix(pair)}',
+        );
         if (!dir.existsSync()) continue; // not built yet
         final zips = dir
             .listSync()

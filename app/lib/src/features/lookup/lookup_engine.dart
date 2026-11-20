@@ -32,6 +32,11 @@ import 'inflection.dart';
 import 'dictionary_store.dart';
 import 'japanese_deinflector.dart';
 import 'word_characters.dart';
+import 'word_resolver.dart';
+
+/// What the popup should show. Local dictionary hits are always [definition];
+/// the translation backend can also be waiting, missing or offline.
+enum LookupCardPresentation { definition, loading, noDefinition, error }
 
 /// A resolved lookup: the matched [source] text at [start..end) plus ranked
 /// entries.
@@ -43,7 +48,51 @@ class LookupResult {
     required this.entries,
     this.nearMatch,
     this.viaInflection = false,
+    this.presentation = LookupCardPresentation.definition,
+    this.presentationDetail,
   });
+
+  /// The word + translations from a dictionary (the default).
+  factory LookupResult.loading(String word, int start, int end) => LookupResult(
+    source: word,
+    start: start,
+    end: end,
+    entries: const [],
+    presentation: LookupCardPresentation.loading,
+  );
+
+  factory LookupResult.noDefinition(
+    String word,
+    int start,
+    int end,
+    String languageName,
+  ) => LookupResult(
+    source: word,
+    start: start,
+    end: end,
+    entries: const [],
+    presentation: LookupCardPresentation.noDefinition,
+    presentationDetail: languageName,
+  );
+
+  factory LookupResult.lookupError(
+    String word,
+    int start,
+    int end,
+    String message,
+  ) => LookupResult(
+    source: word,
+    start: start,
+    end: end,
+    entries: const [],
+    presentation: LookupCardPresentation.error,
+    presentationDetail: message,
+  );
+
+  /// Non-definition cards have no entry; the popup branches on this before
+  /// touching [primary].
+  final LookupCardPresentation presentation;
+  final String? presentationDetail;
 
   final String source;
   final int start;
@@ -73,7 +122,7 @@ class LookupResult {
   TermEntry get primary => entries.first;
 }
 
-class LookupEngine {
+class LookupEngine implements WordResolver {
   const LookupEngine(
     this.store, {
     this.fuzzyThreshold = kDefaultFuzzyThreshold,
@@ -110,6 +159,19 @@ class LookupEngine {
 
   bool get fuzzyEnabled => _fuzzyEnabled ?? store.hasDelimitedWords;
 
+  @override
+  bool get showsLoadingCard => false;
+
+  @override
+  bool isKnownMiss(String text, int tapIndex) => false;
+
+  @override
+  LookupResult? resolveSync(String text, int tapIndex) =>
+      resolve(text, tapIndex);
+
+  @override
+  Future<LookupResult?> resolveAsync(String text, int tapIndex) async =>
+      resolve(text, tapIndex);
 
   LookupResult? resolve(String text, int tapIndex) {
     if (text.isEmpty || tapIndex < 0 || tapIndex >= text.length) return null;
@@ -163,11 +225,12 @@ class LookupEngine {
     // it says nothing about its script, but the sentence around the tap plainly
     // does, so fragment suppression still applies. Relying on the dictionary
     // alone let a two-word fixture answer "at" for "athelete".
-    final delimited = store.hasDelimitedWords ||
-        text.substring(start, runEnd).contains(' ');
+    final delimited =
+        store.hasDelimitedWords || text.substring(start, runEnd).contains(' ');
     for (var len = runEnd - start; len >= minLen; len--) {
       final to = start + len;
-      if (delimited && to < runEnd && text.codeUnitAt(to) != kSpaceCodeUnit) continue;
+      if (delimited && to < runEnd && text.codeUnitAt(to) != kSpaceCodeUnit)
+        continue;
       add(start, to);
     }
     for (final span in _wordSpans(text, start, runEnd, tapIndex)) {
@@ -300,7 +363,11 @@ class LookupEngine {
   /// Longest-first preserves the priority: the longest phrase covering the tap
   /// beats the bare word inside it.
   Iterable<List<int>> _wordSpans(
-      String text, int start, int end, int tapIndex) sync* {
+    String text,
+    int start,
+    int end,
+    int tapIndex,
+  ) sync* {
     final words = <List<int>>[];
     var i = start;
     while (i < end) {

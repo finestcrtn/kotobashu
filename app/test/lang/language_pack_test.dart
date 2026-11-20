@@ -20,6 +20,7 @@ import 'package:kotoba/src/core/brain/roleplay/scenario.dart';
 import 'package:kotoba/src/core/brain/suggest_reply.dart';
 import 'package:kotoba/src/core/brain/topic/topic.dart';
 import 'package:kotoba/src/core/lang/language_pack.dart';
+import 'package:kotoba/src/core/lang/lookup_backend.dart';
 import 'package:kotoba/src/core/stt/language_pair.dart';
 
 void main() {
@@ -35,6 +36,18 @@ void main() {
       expect(LanguagePack.byId('eng-jp'), same(LanguagePack.engJp));
       expect(LanguagePack.byId('ru-en'), same(LanguagePack.ruEn));
       expect(LanguagePack.byId('fr-ru'), isNull);
+    });
+
+    test('lookup backend is per pair and defaults to the local dictionary', () {
+      expect(LanguagePack.engJp.lookupBackend, LookupBackend.dictionary);
+      expect(LanguagePack.ruEn.lookupBackend, LookupBackend.dictionary);
+      expect(LanguagePack.enDe.lookupBackend, LookupBackend.myMemory);
+      expect(
+        LanguagePack.discovered(target: 'fr', native: 'en').lookupBackend,
+        LookupBackend.myMemory,
+      );
+      // The API direction is target|native, never the pack id.
+      expect(LanguagePack.enDe.translationLangPair, 'de|en');
     });
 
     test('its codes are ones the language layer already knows', () {
@@ -65,18 +78,18 @@ void main() {
     // Updated when the personality feature moved the baked-in trait block out
     // of this master prompt into a `{personality}` placeholder (the active
     // personality's text is injected at runtime). Only masterPrompt changed:
-    // 5276 -> 4789, total 15451 -> 14964. The other three are untouched.
+    // 5276 -> 4789, total 15451 -> 15344. The other three are untouched.
     test('the four prompt consts', () {
       expect(LanguagePack.engJp.masterPrompt.length, 4789);
       expect(LanguagePack.engJp.suggestPrompt.length, 3252);
       expect(LanguagePack.engJp.translatePrompt.length, 995);
-      expect(LanguagePack.engJp.correctPrompt.length, 5928);
+      expect(LanguagePack.engJp.correctPrompt.length, 6308);
       expect(
         LanguagePack.engJp.masterPrompt.length +
             LanguagePack.engJp.suggestPrompt.length +
             LanguagePack.engJp.translatePrompt.length +
             LanguagePack.engJp.correctPrompt.length,
-        14964,
+        15344,
         reason: 'total prompt characters shipped',
       );
     });

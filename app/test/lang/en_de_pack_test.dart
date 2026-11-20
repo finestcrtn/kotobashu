@@ -8,9 +8,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/lang/language_pack.dart';
+import 'package:kotoba/src/core/lang/lookup_backend.dart';
 import 'package:kotoba/src/core/lang/pack_store.dart';
 import 'package:kotoba/src/core/stt/language_pair.dart';
 
@@ -148,22 +148,15 @@ void main() {
     });
   });
 
-  group('dictionary direction', () {
-    test('the bundled zip has German headwords and English glosses', () {
-      final path = '$_src/dictionaries/wty-de-en.zip';
-      expect(File(path).existsSync(), isTrue);
-      final archive = ZipDecoder().decodeBytes(File(path).readAsBytesSync());
-      final index = archive.findFile('index.json');
-      expect(index, isNotNull);
-      final meta = jsonDecode(utf8.decode(index!.content as List<int>)) as Map;
-      expect(meta['format'], 3);
-      expect(meta['sourceLanguage'], 'de');
-      expect(meta['targetLanguage'], 'en');
+  group('lookup setup', () {
+    test('ships no local dictionary — lookup uses the translation backend', () {
+      expect(LanguagePack.enDe.lookupBackend, LookupBackend.myMemory);
+      expect(LanguagePack.enDe.translationLangPair, 'de|en');
+      final dir = Directory('$_src/dictionaries');
       expect(
-        archive.files
-            .map((f) => f.name)
-            .where((n) => RegExp(r'^term_bank_\d+\.json$').hasMatch(n)),
-        isNotEmpty,
+        dir.existsSync(),
+        isFalse,
+        reason: 'en-de must not bundle a dictionary file any more',
       );
     });
   });

@@ -10,8 +10,9 @@
 // `explanations` holds ONE short plain-English sentence PER mistake — every
 // mistake in the message must be explained, not just the first one.
 // App-side rules (enforced here, not by the model):
-// - Empty or full-English input (no kana/kanji per the translate gate) →
-//   return null WITHOUT any LLM call (nothing to correct).
+// - Empty input, native-only input, or a different-script message with no
+//   target-language text → return null WITHOUT any LLM call. For same-script
+//   pairs (e.g. en-de) a Latin letter is not enough: see correction_gate.dart.
 // - Malformed output (missing/invalid keys) → null → the app shows a plain
 //   bubble with NO tick and saves nothing.
 // - has_mistakes=true with an empty `explanations` → null (an unbacked
@@ -19,8 +20,8 @@
 import 'dart:convert';
 
 import '../debug/debug_log.dart';
+import 'correction_gate.dart';
 import 'llm_client.dart';
-import 'translate_reply.dart' show hasAnyTarget;
 
 /// Parsed correction verdict. `correctedMessage` is the mistake-free version
 /// of the user's line (== original when [hasMistakes] is false).
@@ -68,13 +69,20 @@ Future<CorrectionResult?> correctUserMessage({
   required String message,
   required String systemPrompt,
   required String targetLang,
+  String nativeLang = 'en',
   double temperature = 0.2,
   CancelToken? cancelToken,
 }) async {
   // App-side skip: empty, or nothing in the TARGET language → no LLM call at
   // all. Without this gate a Russian pack runs a proofreader over every English
   // message the user types, pays for it, and concludes there is nothing to fix.
-  if (message.trim().isEmpty || !hasAnyTarget(message, targetLang)) return null;
+  if (!hasTargetLanguageText(
+    text: message,
+    target: targetLang,
+    native: nativeLang,
+  )) {
+    return null;
+  }
 
   final sys = systemPrompt.trim().isEmpty
       ? correctPromptFallback
@@ -95,11 +103,13 @@ Future<CorrectionResult?> correctUserMessage({
       stream: false,
       temperature: temperature,
       cancelToken: cancelToken,
-    ))
-        .trim();
+    )).trim();
     DebugLog.log('CORRECT-RAW', '«$raw»');
     final parsed = parseCorrectionJson(raw);
-    DebugLog.log('CORRECT-OUT', parsed == null ? 'null (skip visual)' : '$parsed');
+    DebugLog.log(
+      'CORRECT-OUT',
+      parsed == null ? 'null (skip visual)' : '$parsed',
+    );
     return parsed;
   } on LlmCancelledException {
     // Retired at a turn boundary — expected, not an error.
@@ -181,8 +191,7 @@ List<String> _coerceExplanations(Object? v) {
   if (v is String) return _splitExplanationBlob(v);
   if (v is List) {
     return [
-      for (final e in v)
-        ..._splitExplanationBlob(e is String ? e : '$e'),
+      for (final e in v) ..._splitExplanationBlob(e is String ? e : '$e'),
     ];
   }
   return const [];
@@ -298,8 +307,10 @@ List<String> _extractJsonObjects(String text) {
 }
 
 bool? _grabBool(String raw, String key) {
-  final re = RegExp('"$key"\\s*:\\s*(true|false|"true"|"false")',
-      caseSensitive: false);
+  final re = RegExp(
+    '"$key"\\s*:\\s*(true|false|"true"|"false")',
+    caseSensitive: false,
+  );
   final m = re.firstMatch(raw);
   if (m == null) return null;
   return _coerceBool(m.group(1));
@@ -321,8 +332,10 @@ String? _grabString(String raw, String key) {
 /// jsonDecode. Reads the `explanations` array, else the legacy singular
 /// `explanation` string.
 List<String> _grabExplanations(String raw) {
-  final arr =
-      RegExp(r'"explanations"\s*:\s*\[(.*?)\]', dotAll: true).firstMatch(raw);
+  final arr = RegExp(
+    r'"explanations"\s*:\s*\[(.*?)\]',
+    dotAll: true,
+  ).firstMatch(raw);
   if (arr != null) {
     final items = RegExp(r'"((?:[^"\\]|\\.)*)"')
         .allMatches(arr.group(1) ?? '')

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../lookup/lookup_engine.dart';
+import '../lookup/word_resolver.dart';
 import 'lookable_text.dart';
 
 /// Main-page reply bubble: shows the finished reply as wrapped, readable text
@@ -31,6 +32,7 @@ class ReplySubtitles extends StatefulWidget {
     this.lookupEngine,
     this.onLookup,
     this.onMissedTap,
+    this.onLookupPending,
   });
 
   /// Sentences of the reply, joined with no separator for display. A
@@ -47,7 +49,7 @@ class ReplySubtitles extends StatefulWidget {
   final double minHeight;
 
   /// When set, the text becomes tap-aware (word lookup).
-  final LookupEngine? lookupEngine;
+  final WordResolver? lookupEngine;
 
   /// Fired on a clean tap that resolved a word: the resolved [LookupResult],
   /// the word's bounding rect in GLOBAL coordinates (popup anchoring), the
@@ -64,6 +66,13 @@ class ReplySubtitles extends StatefulWidget {
 
   /// Fired on a clean tap that resolved nothing (dismiss any open popup).
   final VoidCallback? onMissedTap;
+  final void Function(
+    String word,
+    Rect anchorGlobal,
+    Offset tapGlobal,
+    String bubbleText,
+  )?
+  onLookupPending;
 
   @override
   State<ReplySubtitles> createState() => _ReplySubtitlesState();
@@ -120,6 +129,7 @@ class _ReplySubtitlesState extends State<ReplySubtitles> {
                   lookupEngine: widget.lookupEngine,
                   onLookup: widget.onLookup,
                   onMissedTap: widget.onMissedTap,
+                  onLookupPending: widget.onLookupPending,
                 ),
               ),
             ),

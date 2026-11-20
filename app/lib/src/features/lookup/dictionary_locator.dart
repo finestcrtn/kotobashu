@@ -1,16 +1,18 @@
 // Where a pair's dictionary lives, and which one to use.
 //
 // This exists as its own file because the answer is a CONTRACT with the user —
-// "put a zip in your pair's folder and it is used" — and a contract that lives
-// inside a private method of a widget cannot be tested. The folder layout, the
-// precedence between a shipped and a personal dictionary, and the staleness rule
-// are all decided here, where a test can reach them.
+// "put a dictionary in your pair's folder and it is used" — and a contract that
+// lives inside a private method of a widget cannot be tested. The folder layout,
+// the precedence between a shipped and a personal dictionary, and the staleness
+// rule are all decided here, where a test can reach them. Whether a pair uses
+// this local path at all is the caller's job (it reads the pack's LookupBackend);
+// this file only picks a dictionary file when there is one.
 //
 // The layout is the same for shipped and discovered pairs, deliberately:
 //
-//     references/<pack id>/dictionaries/*.zip     the learner's own
-//     assets/packs/<pack id>/dictionaries/*.zip    shipped with a pack
-//     <support>/dictionaries/<pack id>/*.db        built from whichever wins
+//     references/<pack id>/dictionaries/*        the learner's own
+//     assets/packs/<pack id>/dictionaries/*       shipped with a pack
+//     <support>/dictionaries/<pack id>/*.db       built from whichever wins
 //
 // A discovered pair IS the folder `references/<target>-<native>/`, so the folder a
 // user already edits for prompts is the folder the dictionary goes in. Nothing
@@ -38,7 +40,7 @@ String bundledAssetPrefix(String packId) => 'assets/packs/$packId/dictionaries';
 class DictionaryPlan {
   const DictionaryPlan({
     required this.packId,
-    this.zipPath,
+    this.filePath,
     this.source = DictionarySource.none,
     this.candidates = const <String>[],
     this.rebuild = false,
@@ -47,41 +49,42 @@ class DictionaryPlan {
 
   final String packId;
 
-  /// The archive to import, or null when the pair simply has no dictionary. That
-  /// is a supported state, not an error: lookup is inert and the tap does nothing.
-  final String? zipPath;
+  /// The Yomitan archive to import, or null when the pair has no local
+  /// dictionary. For those pairs the caller may use the translation backend.
+  final String? filePath;
 
   final DictionarySource source;
 
-  /// Every zip found, so a user who dropped two learns which one won instead of
-  /// wondering why the other is ignored.
+  /// Every dictionary file found, so a user who dropped two learns which one won
+  /// instead of wondering why the other is ignored.
   final List<String> candidates;
 
   /// True when the database on disk is older than the archive and must be rebuilt.
   final bool rebuild;
 
-  /// Why this plan, in one line. Always set when there is no zip.
+  /// Why this plan, in one line. Always set when there is no dictionary.
   final String? reason;
 
-  bool get hasDictionary => zipPath != null;
+  bool get hasDictionary => filePath != null;
 }
 
 enum DictionarySource { user, bundled, none }
 
-/// Chooses the archive for [packId].
+/// Chooses the dictionary file for [packId].
 ///
-/// [userZips] and [bundledZips] are gathered by the caller, which owns the IO;
-/// this decides. A learner's own dictionary wins over a shipped one, so a pack can
-/// be corrected without touching the install, and the first by filename wins
-/// within a folder, which is stable rather than filesystem-order dependent.
+/// [userFiles] and [bundledFiles] are gathered by the caller, which owns the IO
+/// and filters by file extension; this decides. A learner's own
+/// dictionary wins over a shipped one, so a pack can be corrected without
+/// touching the install, and the first by filename wins within a folder, which
+/// is stable rather than filesystem-order dependent.
 DictionaryPlan planDictionary({
   required String packId,
-  required List<String> userZips,
-  required List<String> bundledZips,
+  required List<String> userFiles,
+  required List<String> bundledFiles,
   DatabaseDir? db,
 }) {
-  final user = _sorted(userZips);
-  final bundled = _sorted(bundledZips);
+  final user = _sorted(userFiles);
+  final bundled = _sorted(bundledFiles);
 
   if (user.isEmpty && bundled.isEmpty) {
     return DictionaryPlan(
@@ -91,7 +94,9 @@ DictionaryPlan planDictionary({
   }
 
   final chosen = user.isNotEmpty ? user.first : bundled.first;
-  final source = user.isNotEmpty ? DictionarySource.user : DictionarySource.bundled;
+  final source = user.isNotEmpty
+      ? DictionarySource.user
+      : DictionarySource.bundled;
 
   // A replaced archive with the SAME filename must not keep serving the old
   // database. That is not hypothetical: "drop a zip in the folder" is the whole
@@ -111,13 +116,13 @@ DictionaryPlan planDictionary({
 
   return DictionaryPlan(
     packId: packId,
-    zipPath: chosen,
+    filePath: chosen,
     source: source,
     candidates: [...user, ...bundled],
     rebuild: rebuild,
     reason: user.length + bundled.length > 1
         ? 'several dictionaries present; using $chosen '
-            '(${user.length + bundled.length} found)'
+              '(${user.length + bundled.length} found)'
         : null,
   );
 }
@@ -132,10 +137,11 @@ List<String> _sorted(List<String> paths) {
   // from forward slashes (ASCII 47). Two paths in the same directory with
   // different separators would sort by separator, not by filename — which is
   // how "a-first.zip" ended up after "b-second.zip" on Windows.
-  final out = [...paths]..sort((a, b) {
-    final na = a.split(RegExp(r'[/\\]')).last;
-    final nb = b.split(RegExp(r'[/\\]')).last;
-    return na.compareTo(nb);
-  });
+  final out = [...paths]
+    ..sort((a, b) {
+      final na = a.split(RegExp(r'[/\\]')).last;
+      final nb = b.split(RegExp(r'[/\\]')).last;
+      return na.compareTo(nb);
+    });
   return out;
 }

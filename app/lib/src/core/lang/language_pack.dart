@@ -12,6 +12,7 @@ import '../brain/roleplay/tool_prompts.dart' as toolp;
 import '../brain/suggest_reply.dart' as voice;
 import '../brain/topic/topic.dart' as topic;
 import '../stt/language_pair.dart';
+import 'lookup_backend.dart';
 import 'pack_checks.dart' show PackChecks;
 import 'pack_store.dart' show PackMeta;
 
@@ -97,6 +98,7 @@ class LanguagePack {
     this.approvalToolPromptActive = '',
     this.createSettingToolPromptActive = '',
     this.assetsDir,
+    this.lookupBackend = LookupBackend.dictionary,
   });
 
   /// Folder name, e.g. `eng-jp`. Doubles as the id in config.json and in logs.
@@ -587,6 +589,8 @@ class LanguagePack {
     warmupProbe: 'Guten Tag.',
     levelsAsset: 'assets/packs/en-de/levels.json',
     assetsDir: 'assets/packs/en-de',
+    // No dictionary ships: taps use the cached translation API fallback.
+    lookupBackend: LookupBackend.myMemory,
   );
 
   /// Hashes of every OTHER shipped pack's seed files.
@@ -653,6 +657,9 @@ class LanguagePack {
     genericFallbackPool: const [],
     warmupProbe: '',
     levelsAsset: '',
+    // A custom pair has no bundled dictionary; make its taps useful via the
+    // translation API instead of leaving lookup permanently inert.
+    lookupBackend: LookupBackend.myMemory,
   );
 
   /// Every pack the app knows how to seed. A second shipped pair is added here
@@ -690,6 +697,20 @@ class LanguagePack {
   /// read from there from then on. After the first launch the asset is irrelevant,
   /// exactly as it already is for `eng-jp`.
   final String? assetsDir;
+
+  /// The language code the translation API expects: `target|native`.
+  ///
+  /// The learner taps TARGET-language text and wants it in their NATIVE
+  /// language, so `en-de` (English speaker learning German) asks the API for
+  /// `de|en`. Keeping the order here prevents a reversal bug.
+  String get translationLangPair => '$target|$native';
+
+  /// How this pair resolves a tapped word.
+  ///
+  /// Defaults to the local dictionary so every pre-existing pair is unchanged.
+  /// Pairs that ship no dictionary -- and custom pairs -- use the cached
+  /// translation API instead.
+  final LookupBackend lookupBackend;
 
   /// True when this pack is one the app ships.
   ///

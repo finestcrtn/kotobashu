@@ -1,0 +1,158 @@
+// App-side gates for the "correct mistakes" tool.
+//
+// Two rules that the model cannot be trusted to enforce on its own:
+//  * hidden, model-facing text (the roleplay initiator) is never learner input;
+//  * for a same-script pair, "contains a Latin letter" is not a language test —
+//    a native-language sentence must not be sent to the proofreader at all.
+library;
+
+import '../lang/pack_checks.dart';
+import '../stt/language_pair.dart';
+
+/// The roleplay initiator reaches the send pipeline as [sent] while the user
+/// only sees [shown]. A differing pair is the app's marker for hidden text.
+bool shouldCorrectUserTurn({
+  required bool hidden,
+  required String sent,
+  required String shown,
+}) => !hidden && sent.trim() == shown.trim();
+
+/// Distinctive function words for same-script pairs. Only words that are not
+/// ordinary English are listed: a word overlapping the native language would
+/// let a native-only sentence through to the proofreader.
+const Map<String, List<String>> kTargetLanguageHints = {
+  'de': [
+    'ich',
+    'der',
+    'den',
+    'dem',
+    'des',
+    'und',
+    'ist',
+    'nicht',
+    'ein',
+    'eine',
+    'einen',
+    'einem',
+    'einer',
+    'für',
+    'sich',
+    'mir',
+    'mich',
+    'dir',
+    'dich',
+    'wir',
+    'ihr',
+    'wird',
+    'werden',
+    'haben',
+    'hat',
+    'kann',
+    'muss',
+    'möchte',
+    'heute',
+    'morgen',
+    'gestern',
+    'warum',
+    'weil',
+    'dass',
+    'obwohl',
+    'jedoch',
+    'sondern',
+    'doch',
+    'halt',
+    'eben',
+    'wirklich',
+    'vielleicht',
+    'danke',
+    'bitte',
+    'nein',
+    'mein',
+    'dein',
+    'unser',
+    'mit',
+    'auf',
+    'zum',
+    'zur',
+    'beim',
+    'dort',
+    'schon',
+    'auch',
+    'aber',
+  ],
+  'en': [
+    'the',
+    'you',
+    'we',
+    'they',
+    'is',
+    'are',
+    'was',
+    'were',
+    'have',
+    'has',
+    'does',
+    'did',
+    'will',
+    'would',
+    'can',
+    'could',
+    'should',
+    'and',
+    'this',
+    'that',
+    'my',
+    'your',
+    'our',
+    'their',
+    'with',
+    'not',
+    'yes',
+    'please',
+    'thanks',
+    'today',
+    'tomorrow',
+    'yesterday',
+    'because',
+    'but',
+    'if',
+    'there',
+    'here',
+    'what',
+    'when',
+    'why',
+    'how',
+    'who',
+    'which',
+  ],
+};
+
+/// True when [text] plausibly contains the TARGET language.
+///
+/// Different scripts use the existing script check. Same-script pairs use the
+/// hint lists above: without them, an all-English sentence would pass a German
+/// proofreader just because it contains Latin letters.
+bool hasTargetLanguageText({
+  required String text,
+  required String target,
+  required String native,
+}) {
+  if (text.trim().isEmpty) return false;
+  final targetFamily = LanguagePair.scriptFamily[target];
+  final nativeFamily = LanguagePair.scriptFamily[native];
+  if (targetFamily != nativeFamily) {
+    return PackChecks.forTarget(target, native).hasAnyTarget(text);
+  }
+  if (target == 'de' && RegExp(r'[äöüßÄÖÜ]').hasMatch(text)) return true;
+  final hints = kTargetLanguageHints[target];
+  if (hints == null || hints.isEmpty) {
+    // Pair not covered yet: leave the decision to the (hardened) prompt.
+    return true;
+  }
+  final words = text
+      .toLowerCase()
+      .split(RegExp(r'[^\p{L}]+', unicode: true))
+      .where((w) => w.isNotEmpty)
+      .toSet();
+  return words.any(hints.contains);
+}

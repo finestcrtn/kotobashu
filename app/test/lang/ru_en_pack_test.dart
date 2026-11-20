@@ -574,7 +574,7 @@ void main() {
       expect(LanguagePack.engJp.masterPrompt.length, 4789);
       expect(LanguagePack.engJp.suggestPrompt.length, 3252);
       expect(LanguagePack.engJp.translatePrompt.length, 995);
-      expect(LanguagePack.engJp.correctPrompt.length, 5928);
+      expect(LanguagePack.engJp.correctPrompt.length, 6308);
     });
 
     test('the eng-jp rules are still there', () {

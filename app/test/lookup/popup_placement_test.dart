@@ -1,5 +1,5 @@
 // The lookup card must ALWAYS be fully visible. These tests pin the geometry:
-//  - it shrinks uniformly (one scale factor for the whole card)
+//  - it keeps one uniform scale for the whole card (full size normally)
 //  - it prefers above the word, flips below near the top edge
 //  - it is clamped into the safe area near every screen edge, even when the
 //    word sits where neither side has full room.
@@ -13,8 +13,8 @@ void main() {
   const noPadding = EdgeInsets.zero;
   const natural = Size(kWordLookupPopupWidth, kWordLookupPopupHeight);
   const scale = kWordLookupPopupScale;
-  const w = kWordLookupPopupWidth * scale; // 208
-  const h = kWordLookupPopupHeight * scale; // 240
+  const w = kWordLookupPopupWidth * scale; // 260
+  const h = kWordLookupPopupHeight * scale; // 300
   const gap = 10.0;
   const margin = 8.0;
 
@@ -42,10 +42,30 @@ void main() {
     );
   }
 
-  test('the card is scaled to exactly 80% of its natural size', () {
-    expect(scale, 0.8);
-    expect(w, 208);
-    expect(h, 240);
+  test('the card is shown at its original full size', () {
+    expect(scale, 1.0);
+    expect(w, 260);
+    expect(h, 300);
+  });
+
+  test('fitScale only reduces the card on a window too small for it', () {
+    expect(
+      PopupPlacement.fitScale(
+        screen: screen,
+        padding: noPadding,
+        naturalSize: natural,
+        scale: scale,
+      ),
+      1.0,
+    );
+    final tinyScale = PopupPlacement.fitScale(
+      screen: const Size(400, 300),
+      padding: noPadding,
+      naturalSize: natural,
+      scale: scale,
+    );
+    expect(tinyScale, lessThan(1.0));
+    expect(natural.height * tinyScale, lessThanOrEqualTo(300 - 16));
   });
 
   test('word near the bottom -> card ABOVE it, fully visible', () {
@@ -100,12 +120,12 @@ void main() {
   test(
     'neither side fits -> larger side chosen, card clamped fully on-screen',
     () {
-      // Short screen: the word sits where neither 240px side fits, so the
+      // Short screen: the word sits where neither 300px side fits, so the
       // fallback (larger side + clamp) must keep the whole card visible.
       final anchor = const Rect.fromLTRB(150, 150, 250, 170);
-      final pos = place(anchor, size: const Size(400, 300));
+      final pos = place(anchor, size: const Size(400, 340));
       expect(pos.dy, greaterThanOrEqualTo(margin));
-      expect(pos.dy + h, lessThanOrEqualTo(300 - margin));
+      expect(pos.dy + h, lessThanOrEqualTo(340 - margin));
     },
   );
 

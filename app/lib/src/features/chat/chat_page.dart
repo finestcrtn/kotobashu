@@ -14,15 +14,19 @@ import '../lookup/dictionary_locator.dart';
 import '../lookup/dictionary_store.dart';
 import '../lookup/fuzzy.dart';
 import '../lookup/lookup_engine.dart';
+import '../lookup/mymemory_lookup.dart';
 import '../lookup/popup_placement.dart';
 import '../lookup/word_lookup_popup.dart';
+import '../lookup/word_resolver.dart';
 import '../srs/deck_page.dart';
 import '../srs/srs_store.dart';
 
 import '../../core/brain/brain.dart';
 import '../../core/brain/context/brain_context.dart';
 import '../../core/brain/context_budget.dart';
+import '../../core/brain/correction_gate.dart';
 import '../../core/lang/language_pack.dart';
+import '../../core/lang/lookup_backend.dart';
 import '../../core/lang/pair_config.dart';
 import '../../core/stt/language_pair.dart';
 import '../../core/lang/pack_checks.dart';
@@ -263,7 +267,12 @@ class _ChatPageState extends State<ChatPage>
   /// and serves exact-key reads on the UI isolate via [_lookupStore].
   DictionaryStore? _lookupStore;
   LookupEngine? _lookupEngine;
-  bool _dictionaryReady = false;
+  MyMemoryResolver? _apiResolver;
+  bool _lookupReady = false;
+
+  /// What the tappable bubbles actually use: the local engine or the cached
+  /// translation backend. Both implement [WordResolver].
+  WordResolver? _lookupResolver;
 
   /// The term currently shown in the word popup (null → popup hidden), plus
   /// its anchor box in GLOBAL coordinates.
@@ -532,7 +541,7 @@ class _ChatPageState extends State<ChatPage>
   /// Data lives next to the reference files: `<support>/dictionaries/`. The
   /// import (≈435k Jitendex terms, ~25s) runs entirely on a background
   /// isolate; only the resulting DB file is then opened on the UI isolate.
-  /// Lookups stay inert until [_dictionaryReady] — taps simply resolve
+  /// Lookups stay inert until [_lookupReady] — taps simply resolve
   /// nothing while the dictionary is unavailable.
   Future<void> _ensureDictionary() async {
     try {
@@ -548,6 +557,33 @@ class _ChatPageState extends State<ChatPage>
         return;
       }
       final packId = packs.pack.id;
+      final backend = packs.pack.lookupBackend;
+
+      // Pairs that ship no dictionary (and custom pairs) resolve taps through
+      // the translation API. No SQLite, no bundled asset: just a small cache
+      // file in the app's support directory.
+      if (backend == LookupBackend.myMemory) {
+        _apiResolver?.dispose();
+        final resolver = MyMemoryResolver(
+          langPair: packs.pack.translationLangPair,
+          languageName: LanguagePair.nameOf(packs.pack.target),
+          cacheFile: File('${support.path}/translation_cache.json'),
+        );
+        await resolver.loadCache();
+        _apiResolver = resolver;
+        _lookupResolver = resolver;
+        _lookupStore = null;
+        _lookupEngine = null;
+        _lookupReady = true;
+        DebugLog.log(
+          'TRANSLATE',
+          'pair $packId uses cached translation API (${resolver.langPair})',
+        );
+        return;
+      }
+
+      // Local Yomitan dictionary. Kept byte-for-byte for the shipped pairs.
+      const suffix = '.zip';
       // Per pair. Dictionaries used to be one hardcoded file for the whole app,
       // so the Japanese dictionary answered every lookup in every pair -- and in a
       // pair whose headwords are Latin it answered nothing, because the scanner
@@ -558,17 +594,20 @@ class _ChatPageState extends State<ChatPage>
       final dictDir = databaseDir(support, packId);
       await dictDir.create(recursive: true);
 
-      // The decision -- which archive, and whether the database on disk is
-      // stale -- lives in dictionary_locator.dart, where it is tested. This method
-      // only gathers the candidates and does the IO.
-      final bundled = await _bundledDictionaries(packId, dictDir);
+      // The decision -- which dictionary file, and whether the database on disk
+      // is stale -- lives in dictionary_locator.dart, where it is tested. This
+      // method only gathers the candidates (of the pair's format) and does IO.
+      final bundled = await _bundledDictionaries(packId, dictDir, suffix);
       final plan = planDictionary(
         packId: packId,
-        userZips: _zipsIn(userDictionaryDir(Directory(_referencesDir), packId)),
-        bundledZips: bundled,
+        userFiles: _dictionaryFilesIn(
+          userDictionaryDir(Directory(_referencesDir), packId),
+          suffix,
+        ),
+        bundledFiles: bundled,
       );
-      final zip = plan.zipPath;
-      if (zip == null) {
+      final dictFile = plan.filePath;
+      if (dictFile == null) {
         DebugLog.log('DICT', plan.reason!);
         return;
       }
@@ -577,10 +616,10 @@ class _ChatPageState extends State<ChatPage>
         'DICT',
         'pair $packId uses '
             '${plan.source == DictionarySource.user ? "the learner's" : "a shipped"} '
-            'dictionary: ${p.basename(zip)}',
+            'Yomitan dictionary: ${p.basename(dictFile)}',
       );
 
-      final base = p.basenameWithoutExtension(zip);
+      final base = p.basenameWithoutExtension(dictFile);
       final dbPath = '${dictDir.path}/$base.db';
       if (!plan.rebuild && File(dbPath).existsSync()) {
         // Always open once in a background isolate first, even when nothing looks
@@ -649,7 +688,7 @@ class _ChatPageState extends State<ChatPage>
         final store = DictionaryStore.open(partialDb);
         try {
           return importDictionaryZip(
-            zip,
+            dictFile,
             store,
             onProgress: (done, total) {
               DebugLog.log('DICT', 'importing $base $done/$total');
@@ -683,34 +722,37 @@ class _ChatPageState extends State<ChatPage>
   /// The reference folder for [packId] — where a learner edits the pack's
   /// prompts, and therefore where they add their own dictionaries.
 
-  /// First `*.zip` in [dir], or null.
-  /// Every `*.zip` in [dir], sorted by filename.
-  List<String> _zipsIn(Directory dir) {
+  /// Every dictionary file of the pair's format in [dir], sorted by filename.
+  List<String> _dictionaryFilesIn(Directory dir, String suffix) {
     if (!dir.existsSync()) return const <String>[];
     final out = <String>[];
     for (final e in dir.listSync()) {
-      if (e is File && e.path.toLowerCase().endsWith('.zip')) {
+      if (e is File && e.path.toLowerCase().endsWith(suffix)) {
         out.add(e.path);
       }
     }
     return out;
   }
 
-  /// The shipped archives for [packId], copied out of the bundle on first use.
+  /// The shipped dictionary files for [packId], copied out of the bundle on
+  /// first use.
   ///
-  /// Zips rather than the built SQLite: the database is an order of magnitude
-  /// larger than the archive it is built from (38 MB in, 617 MB out for Jitendex),
-  /// so bundling the database would tax every install to make one lookup fast.
+  /// The source lexicon rather than the built SQLite: the database is an order
+  /// of magnitude larger than the file it is built from (38 MB in, 617 MB out
+  /// for Jitendex), so bundling the database would tax every install to make one
+  /// lookup fast. [suffix] restricts discovery to the pair's format so a pack
+  /// can never be handed the other format's dictionary.
   Future<List<String>> _bundledDictionaries(
     String packId,
     Directory dest,
+    String suffix,
   ) async {
     final prefix = bundledAssetPrefix(packId);
     final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
     final names =
         manifest
             .listAssets()
-            .where((a) => a.startsWith('$prefix/') && a.endsWith('.zip'))
+            .where((a) => a.startsWith('$prefix/') && a.endsWith(suffix))
             .toList()
           ..sort();
     final out = <String>[];
@@ -733,7 +775,8 @@ class _ChatPageState extends State<ChatPage>
       final previous = _lookupStore;
       _lookupStore = null;
       _lookupEngine = null;
-      _dictionaryReady = false;
+      _lookupResolver = null;
+      _lookupReady = false;
       try {
         previous?.close();
       } catch (_) {}
@@ -771,7 +814,8 @@ class _ChatPageState extends State<ChatPage>
         'fuzzy ${fuzzyOk ? 'on' : 'off'} '
             '(threshold ${_lookupFuzzyThreshold.toStringAsFixed(2)})',
       );
-      _dictionaryReady = true;
+      _lookupResolver = _lookupEngine;
+      _lookupReady = true;
       DebugLog.log('DICT', 'ready: ${store.info}');
     } catch (e) {
       DebugLog.log('DICT', 'open failed: $e');
@@ -1009,6 +1053,7 @@ class _ChatPageState extends State<ChatPage>
         fuzzyThreshold: clamped,
         fuzzyEnabled: store.hasDelimitedWords,
       );
+      _lookupResolver = _lookupEngine;
     }
     _writeConfig(lookupFuzzyThreshold: clamped);
   }
@@ -1817,6 +1862,7 @@ class _ChatPageState extends State<ChatPage>
     _brain.client.dispose();
     _speech.dispose();
     _lookupStore?.close();
+    _apiResolver?.dispose();
     _srsStore?.close();
     _historyAnimCtrl.dispose();
     super.dispose();
@@ -2096,10 +2142,18 @@ class _ChatPageState extends State<ChatPage>
           _statusText = 'Speaking...';
         });
 
-        // 3. Correction runs AFTER assistant bubble is shown (no flickering)
-        if (!hidden && addedUserMsg != null) {
+        // 3. Correction runs AFTER assistant bubble is shown (no flickering).
+        // Roleplay sends the initiator as `text` while the user only sees
+        // `shown`: that hidden, model-facing line is NOT user input and must
+        // never be proofread. Use the display text and skip when they differ.
+        if (shouldCorrectUserTurn(
+              hidden: hidden,
+              sent: trimmed,
+              shown: shown,
+            ) &&
+            addedUserMsg != null) {
           final userMsgId = addedUserMsg!.id;
-          final userText = trimmed;
+          final userText = shown;
           final gen = _tools.generation;
           unawaited(
             _checkCorrection(
@@ -2320,6 +2374,22 @@ class _ChatPageState extends State<ChatPage>
     });
   }
 
+  /// A network-backed tap: open the card immediately with a spinner, then let
+  /// [_handleLookup] replace it with the answer when it arrives.
+  void _handleLookupPending(
+    String word,
+    Rect anchorGlobal,
+    Offset tapGlobal,
+    String bubbleText,
+  ) {
+    _handleLookup(
+      LookupResult.loading(word, 0, word.length),
+      anchorGlobal,
+      tapGlobal,
+      bubbleText,
+    );
+  }
+
   /// A bubble tap resolved a word → show the popup anchored above it.
   ///
   /// Taps that land inside the CURRENTLY OPEN popup (e.g. its ✕ button) are
@@ -2334,7 +2404,11 @@ class _ChatPageState extends State<ChatPage>
     String bubbleText,
   ) {
     final popupBox = _popupKey.currentContext?.findRenderObject() as RenderBox?;
-    if (popupBox != null && popupBox.attached && _lookupActive != null) {
+    // An in-flight answer must always replace its own loading/status card.
+    // The guard is only for taps that land on a finished card's ✕ button.
+    final finishedCardOpen =
+        _lookupActive?.presentation == LookupCardPresentation.definition;
+    if (popupBox != null && popupBox.attached && finishedCardOpen) {
       if (popupBox.paintBounds.contains(popupBox.globalToLocal(tapGlobal))) {
         return;
       }
@@ -2352,27 +2426,45 @@ class _ChatPageState extends State<ChatPage>
   /// never hit-test — which is exactly why the ✕ button was dead. The Overlay
   /// covers the whole screen so every pixel of the popup is tappable.
   ///
-  /// The card is scaled to 80% and placed by [PopupPlacement]: above the word
+  /// The card is placed by [PopupPlacement] at its full size: above the word
   /// when there is room, below it near the top edge, and always clamped inside
   /// the safe area so the whole card is visible regardless of where the word
-  /// sits. Scaling the whole widget (not just its width) keeps all proportions.
+  /// sits. On a window too small for the full card, [PopupPlacement.fitScale]
+  /// reduces it uniformly. Scaling the whole widget (not just its width) keeps
+  /// all proportions.
   void _refreshLookupOverlay() {
     _lookupOverlay?.remove();
     _lookupOverlay = null;
     final result = _lookupActive;
     final anchor = _lookupAnchorGlobal;
-    if (result == null || anchor == null || !_dictionaryReady) return;
+    if (result == null || anchor == null || !_lookupReady) return;
     if (!mounted) return;
     final media = MediaQuery.of(context);
+    final naturalSize = const Size(
+      kWordLookupPopupWidth,
+      kWordLookupPopupHeight,
+    );
+    final effectiveScale = PopupPlacement.fitScale(
+      screen: media.size,
+      padding: media.padding,
+      naturalSize: naturalSize,
+      scale: kWordLookupPopupScale,
+    );
     final pos = PopupPlacement.place(
       anchor: anchor,
       screen: media.size,
       padding: media.padding,
-      naturalSize: const Size(kWordLookupPopupWidth, kWordLookupPopupHeight),
-      scale: kWordLookupPopupScale,
+      naturalSize: naturalSize,
+      scale: effectiveScale,
     );
+    // Loading / "no definition" / offline cards have no entry and cannot be
+    // added to the deck. Only a real definition gets the button.
+    final isDefinition =
+        result.presentation == LookupCardPresentation.definition &&
+        result.entries.isNotEmpty;
     final alreadyInDeck =
-        _srsStore?.findByExpression(result.primary.expression) != null;
+        isDefinition &&
+        _srsStore?.findByExpression(result.primary.expression) == true;
     final bubbleText = _lookupBubbleText;
     _lookupOverlay = OverlayEntry(
       builder: (_) => Stack(
@@ -2395,7 +2487,7 @@ class _ChatPageState extends State<ChatPage>
               builder: (context, scale, child) => Opacity(
                 opacity: scale.clamp(0.0, 1.0),
                 child: Transform.scale(
-                  scale: kWordLookupPopupScale * scale,
+                  scale: effectiveScale * scale,
                   alignment: Alignment.topLeft,
                   child: child,
                 ),
@@ -2407,7 +2499,7 @@ class _ChatPageState extends State<ChatPage>
                   result: result,
                   onClose: _dismissLookup,
                   alreadyInDeck: alreadyInDeck,
-                  onAddToDeck: alreadyInDeck
+                  onAddToDeck: !isDefinition || alreadyInDeck
                       ? null
                       : () {
                           final srs = _srsStore;
@@ -3220,9 +3312,10 @@ class _ChatPageState extends State<ChatPage>
                             translateLoadingId: _translateLoadingId,
                             onTranslateToggle: _toggleTranslate,
                             targetLang: _configuredPair.target,
-                            lookupEngine: _lookupEngine,
+                            lookupEngine: _lookupResolver,
                             onLookup: _handleLookup,
                             onMissedTap: _handleLookupMiss,
+                            onLookupPending: _handleLookupPending,
                           ),
                         ),
                       ),
@@ -4070,9 +4163,10 @@ class _ChatPageState extends State<ChatPage>
                 key: ValueKey('user-${lastUser.id}'),
                 text: lastUser.text,
                 correction: lastUser.correction,
-                lookupEngine: _lookupEngine,
+                lookupEngine: _lookupResolver,
                 onLookup: _handleLookup,
                 onMissedTap: _handleLookupMiss,
+                onLookupPending: _handleLookupPending,
               ),
             ),
             const SizedBox(height: 6),
@@ -4163,9 +4257,10 @@ class _ChatPageState extends State<ChatPage>
                         maxWidth: double.infinity,
                         fontSize: 22,
                         minHeight: 110,
-                        lookupEngine: _lookupEngine,
+                        lookupEngine: _lookupResolver,
                         onLookup: _handleLookup,
                         onMissedTap: _handleLookupMiss,
+                        onLookupPending: _handleLookupPending,
                       ),
                     ),
                   ),
@@ -4566,6 +4661,7 @@ class _ChatPageState extends State<ChatPage>
         message: userText,
         systemPrompt: _correctPrompt,
         targetLang: _configuredPair.target,
+        nativeLang: _configuredPair.native_,
         cancelToken: token,
       );
     } finally {

@@ -4,6 +4,7 @@ import '../../core/brain/correct_reply.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/text/diff_words.dart';
 import '../lookup/lookup_engine.dart';
+import '../lookup/word_resolver.dart';
 import 'lookable_text.dart';
 
 /// Git-style segments of a message's original → corrected text, for rendering.
@@ -38,6 +39,7 @@ class UserTurnCard extends StatefulWidget {
     this.lookupEngine,
     this.onLookup,
     this.onMissedTap,
+    this.onLookupPending,
   });
 
   final String text;
@@ -45,7 +47,7 @@ class UserTurnCard extends StatefulWidget {
 
   /// When set, the user's text becomes tappable for word lookup — the same
   /// behaviour as the AI reply bubble, driven by the shared [LookableText].
-  final LookupEngine? lookupEngine;
+  final WordResolver? lookupEngine;
   final void Function(
     LookupResult result,
     Rect anchorGlobal,
@@ -54,6 +56,13 @@ class UserTurnCard extends StatefulWidget {
   )?
   onLookup;
   final VoidCallback? onMissedTap;
+  final void Function(
+    String word,
+    Rect anchorGlobal,
+    Offset tapGlobal,
+    String bubbleText,
+  )?
+  onLookupPending;
 
   @override
   State<UserTurnCard> createState() => _UserTurnCardState();
@@ -227,9 +236,10 @@ class _UserTurnCardState extends State<UserTurnCard>
       root: _diffKey.currentContext?.findRenderObject(),
       text: displayedText,
       globalPosition: globalPosition,
-      engine: engine,
+      resolver: engine,
       onLookup: onLookup,
       onMissedTap: widget.onMissedTap ?? () {},
+      onLookupPending: widget.onLookupPending,
     );
   }
 
@@ -268,6 +278,7 @@ class _UserTurnCardState extends State<UserTurnCard>
                   lookupEngine: widget.lookupEngine,
                   onLookup: widget.onLookup,
                   onMissedTap: widget.onMissedTap,
+                  onLookupPending: widget.onLookupPending,
                 ),
               ),
             ],
@@ -288,6 +299,7 @@ class _UserTurnCardState extends State<UserTurnCard>
         lookupEngine: widget.lookupEngine,
         onLookup: widget.onLookup,
         onMissedTap: widget.onMissedTap,
+        onLookupPending: widget.onLookupPending,
       ),
       Theme.of(context).colorScheme,
     );

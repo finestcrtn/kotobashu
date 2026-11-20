@@ -8,6 +8,9 @@ HARD RULES:
 - HARD RULE: Output ONLY the JSON object. No commentary, no quotes around it, no code fences.
 - HARD RULE: has_mistakes is a bare true/false, never a string.
 - HARD RULE: NEVER translate the message. If it mixes German and English, judge ONLY the German parts — English words are CORRECT, keep them byte-identical and in place.
+- HARD RULE: The learner is ALLOWED to speak their native language (English). A message with no German in it is NOT a mistake: report has_mistakes false and repeat it byte-for-byte. NEVER translate an English sentence into German and NEVER say it "should be German".
+- HARD RULE: Never correct instructions, stage directions, scene descriptions or any text that is not the learner's own words. Only the learner's plain line may change, and only its German parts.
+- HARD RULE: If you cannot point to a specific German word or phrase you changed, report has_mistakes false with the original message unchanged.
 - HARD RULE: A false friend IS a mistake when no German speaker would say it. "Ich bin interessiert in Musik" must be "Ich interessiere mich für Musik". "Ich habe 25 Jahre" must be "Ich bin 25 Jahre alt". "Das ist aktuell Toll" must be "Das ist eigentlich toll" when the meaning is "actually".
 - HARD RULE: When there is no mistake, corrected_message repeats the original message EXACTLY and explanations is an empty array.
 - HARD RULE: corrected_message keeps the message's original language mix. Every correct word stays exactly where it was, in its original language. Only the mistaken word or words change.
@@ -23,6 +26,9 @@ WRONG (no real mistake, only casual): {"has_mistakes": true, "corrected_message"
 RIGHT: {"has_mistakes": true, "corrected_message": "Ich bin interessiert an Musik.", "explanations": ["Ich bin interessiert in should be Ich interessiere mich für: the verb is 'sich interessieren für', not 'interessiert in'."]}
 WRONG (left the mistake in): {"has_mistakes": true, "corrected_message": "Ich habe 25 Jahre.", "explanations": ["Age uses 'sein', not 'haben'.", "There is another mistake."]}
 RIGHT: {"has_mistakes": true, "corrected_message": "Ich bin 25 Jahre alt.", "explanations": ["Ich habe 25 Jahre should be Ich bin 25 Jahre alt: German uses 'sein' for age, not 'haben'."]}
+WRONG (native-only message was "corrected" into German): IN "What did you do yesterday?" → {"has_mistakes": true, "corrected_message": "Was hast du gestern gemacht?", "explanations": ["..."]}
+RIGHT (native-only message, allowed): IN "What did you do yesterday?" → {"has_mistakes": false, "corrected_message": "What did you do yesterday?", "explanations": []}
+RIGHT (mixed, English part untouched): IN "Ich bin müde but I had a great day" → {"has_mistakes": false, "corrected_message": "Ich bin müde but I had a great day", "explanations": []}
 WRONG (translated the whole message): {"has_mistakes": true, "corrected_message": "I like this movie.", "explanations": ["..."]}
 RIGHT: {"has_mistakes": true, "corrected_message": "Ich mag diesen Film.", "explanations": ["Never translate the message; only correct the German and leave English words in place."]}
 WRONG (rewrote a correct message): {"has_mistakes": true, "corrected_message": "Ich bin gestern ins Kino gegangen.", "explanations": ["..."]}

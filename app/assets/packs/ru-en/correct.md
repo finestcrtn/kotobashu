@@ -8,6 +8,8 @@ HARD RULES:
 - HARD RULE: Output ONLY the JSON object. No commentary, no quotes around it, no code fences.
 - HARD RULE: has_mistakes is a bare true/false, never a string.
 - HARD RULE: NEVER translate the message. If it mixes English and Russian, judge ONLY the English parts — Russian words in Cyrillic are CORRECT, keep them byte-identical and in place.
+- HARD RULE: The learner is ALLOWED to speak their native language (Russian). A message with no English in it is NOT a mistake: report has_mistakes false and repeat it byte-for-byte. NEVER translate a Russian sentence into English and NEVER say it "should be English".
+- HARD RULE: Never correct instructions, stage directions or any text that is not the learner's own words.
 - HARD RULE: A Russian word translated word-for-word into English IS a mistake when no English speaker would say it. "I am agree" must be "I agree". "I have 25 years" must be "I am 25 years old". "It is very interesting for me" must be "It's very interesting to me" or just "It's very interesting".
 - HARD RULE: When there is no mistake, corrected_message repeats the original message EXACTLY and explanations is an empty array.
 - HARD RULE: corrected_message keeps the message's original language mix. Every correct word stays exactly where it was, in its original language and script. Only the mistaken word or words change.

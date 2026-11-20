@@ -5,6 +5,8 @@ import 'package:flutter/rendering.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../lookup/lookup_engine.dart';
+import '../lookup/lookup_text.dart';
+import '../lookup/word_resolver.dart';
 
 /// Word-lookup plumbing shared by every tappable text bubble.
 ///
@@ -17,18 +19,19 @@ class WordLookupTap {
   const WordLookupTap._();
 
   /// Maps [globalPosition] to a character in [text] as rendered by [root],
-  /// resolves the word there through [engine], and reports it through
+  /// resolves the word there through [resolver], and reports it through
   /// [onLookup] together with the word's GLOBAL bounding box, the tap's GLOBAL
   /// position (lets the host ignore taps on UI drawn over the bubble) and the
   /// full [text] (for SRS context-sentence extraction).
   ///
-  /// Returns `true` when a lookup was reported, `false` on any miss — in which
-  /// case [onMissedTap] is called so the host can dismiss an open popup.
-  static bool resolve({
+  /// A local-dictionary hit is delivered synchronously. Only a cache miss on
+  /// the translation backend defers, in which case [onLookup] fires when the
+  /// answer arrives. A miss calls [onMissedTap] so the popup can be dismissed.
+  static void resolve({
     required RenderObject? root,
     required String text,
     required Offset globalPosition,
-    required LookupEngine engine,
+    required WordResolver resolver,
     required void Function(
       LookupResult result,
       Rect anchorGlobal,
@@ -37,11 +40,21 @@ class WordLookupTap {
     )
     onLookup,
     required VoidCallback onMissedTap,
+    void Function(
+      String word,
+      Rect anchorGlobal,
+      Offset tapGlobal,
+      String bubbleText,
+    )?
+    onLookupPending,
   }) {
     // SelectionArea wraps the paragraph in RenderMouseRegion wrappers, so walk
     // down from the keyed render object to the actual RenderParagraph.
     final para = firstParagraph(root);
-    if (para == null || !para.attached) return false;
+    if (para == null || !para.attached) {
+      onMissedTap();
+      return;
+    }
     final local = para.globalToLocal(globalPosition);
 
     // getPositionForOffset snaps to the nearest CARET boundary, which at a glyph
@@ -64,24 +77,57 @@ class WordLookupTap {
     if (idx >= text.length) {
       // Point resolved past the last character — nothing to look up.
       onMissedTap();
-      return false;
+      return;
     }
     // idx 0 (first character) proceeds to resolve(), which handles word-start.
 
-    final result = engine.resolve(text, idx);
-    if (result == null) {
+    // The local engine answers here, so existing behaviour (and tests) stay
+    // synchronous. A cached API translation does too. Only an uncached API
+    // lookup defers.
+    final sync = resolver.resolveSync(text, idx);
+    if (sync != null) {
+      _report(para, sync, globalPosition, text, onLookup, onMissedTap);
+      return;
+    }
+    if (resolver.isKnownMiss(text, idx)) {
+      // Previously cached as having no definition: stay silent this time.
       onMissedTap();
-      return false;
+      return;
     }
 
-    // Bounding box of the resolved word, converted to global coordinates.
-    final boxes = para.getBoxesForSelection(
-      TextSelection(baseOffset: result.start, extentOffset: result.end),
-    );
-    if (boxes.isEmpty) {
-      onMissedTap();
-      return false;
+    // Network-backed resolvers open a "looking up…" card on the same tap so the
+    // UI never feels dead while the request is in flight.
+    final pending = onLookupPending;
+    if (pending != null && resolver.showsLoadingCard) {
+      final tapped = tappedWord(text, idx);
+      if (tapped == null) {
+        onMissedTap();
+        return;
+      }
+      final anchor = _anchor(para, tapped.start, tapped.end);
+      if (anchor == null) {
+        onMissedTap();
+        return;
+      }
+      pending(tapped.word, anchor, globalPosition, text);
     }
+
+    resolver.resolveAsync(text, idx).then((result) {
+      if (result == null) {
+        onMissedTap();
+        return;
+      }
+      // The bubble may have been rebuilt while the request was in flight.
+      if (!para.attached) return;
+      _report(para, result, globalPosition, text, onLookup, onMissedTap);
+    });
+  }
+
+  static Rect? _anchor(RenderParagraph para, int start, int end) {
+    final boxes = para.getBoxesForSelection(
+      TextSelection(baseOffset: start, extentOffset: end),
+    );
+    if (boxes.isEmpty) return null;
     var left = boxes.first.left, top = boxes.first.top;
     var right = boxes.first.right, bottom = boxes.first.bottom;
     for (final b in boxes.skip(1)) {
@@ -90,14 +136,34 @@ class WordLookupTap {
       right = math.max(right, b.right);
       bottom = math.max(bottom, b.bottom);
     }
-    final anchor = Rect.fromLTRB(
+    return Rect.fromLTRB(
       left,
       top,
       right,
       bottom,
     ).shift(para.localToGlobal(Offset.zero));
+  }
+
+  static void _report(
+    RenderParagraph para,
+    LookupResult result,
+    Offset globalPosition,
+    String text,
+    void Function(
+      LookupResult result,
+      Rect anchorGlobal,
+      Offset tapGlobal,
+      String bubbleText,
+    )
+    onLookup,
+    VoidCallback onMissedTap,
+  ) {
+    final anchor = _anchor(para, result.start, result.end);
+    if (anchor == null) {
+      onMissedTap();
+      return;
+    }
     onLookup(result, anchor, globalPosition, text);
-    return true;
   }
 
   /// Depth-first search for the first [RenderParagraph] under [root].
@@ -129,6 +195,7 @@ class LookableText extends StatefulWidget {
     this.lookupEngine,
     this.onLookup,
     this.onMissedTap,
+    this.onLookupPending,
   });
 
   final String text;
@@ -138,8 +205,9 @@ class LookableText extends StatefulWidget {
   final TextOverflow? overflow;
   final bool? softWrap;
 
-  /// When set, the text becomes tap-aware (word lookup).
-  final LookupEngine? lookupEngine;
+  /// When set, the text becomes tap-aware (word lookup). A [LookupEngine]
+  /// resolves locally; a translation resolver answers from its cache or API.
+  final WordResolver? lookupEngine;
 
   /// Fired on a clean tap that resolved a word.
   final void Function(
@@ -152,6 +220,16 @@ class LookableText extends StatefulWidget {
 
   /// Fired on a clean tap that resolved nothing (dismiss any open popup).
   final VoidCallback? onMissedTap;
+
+  /// Fired immediately on tap for network-backed resolvers, before the answer
+  /// is known, so the host can show a card with a spinner.
+  final void Function(
+    String word,
+    Rect anchorGlobal,
+    Offset tapGlobal,
+    String bubbleText,
+  )?
+  onLookupPending;
 
   @override
   State<LookableText> createState() => _LookableTextState();
@@ -174,8 +252,8 @@ class _LookableTextState extends State<LookableText> {
       overflow: widget.overflow,
       softWrap: widget.softWrap,
     );
-    final engine = widget.lookupEngine;
-    if (engine == null) return text;
+    final resolver = widget.lookupEngine;
+    if (resolver == null) return text;
 
     return SelectionArea(
       child: GestureDetector(
@@ -190,7 +268,7 @@ class _LookableTextState extends State<LookableText> {
         },
         onTapUp: (d) {
           if (_pressed) setState(() => _pressed = false);
-          _handleTap(globalPosition: d.globalPosition, engine: engine);
+          _handleTap(globalPosition: d.globalPosition, resolver: resolver);
         },
         child: AnimatedOpacity(
           duration: AppMotion.durationFor(context, AppMotion.tap),
@@ -203,7 +281,7 @@ class _LookableTextState extends State<LookableText> {
 
   void _handleTap({
     required Offset globalPosition,
-    required LookupEngine engine,
+    required WordResolver resolver,
   }) {
     final onLookup = widget.onLookup;
     final onMissedTap = widget.onMissedTap ?? () {};
@@ -212,9 +290,10 @@ class _LookableTextState extends State<LookableText> {
       root: _textKey.currentContext?.findRenderObject(),
       text: widget.text,
       globalPosition: globalPosition,
-      engine: engine,
+      resolver: resolver,
       onLookup: onLookup,
       onMissedTap: onMissedTap,
+      onLookupPending: widget.onLookupPending,
     );
   }
 }

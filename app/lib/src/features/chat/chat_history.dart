@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../../core/brain/output/reply_parser.dart';
 import '../../core/brain/translate_reply.dart';
 import '../lookup/lookup_engine.dart';
+import '../lookup/word_resolver.dart';
 import 'lookable_text.dart';
 
 class ChatHistoryView extends StatefulWidget {
@@ -26,6 +27,7 @@ class ChatHistoryView extends StatefulWidget {
     this.lookupEngine,
     this.onLookup,
     this.onMissedTap,
+    this.onLookupPending,
   });
 
   final List<ChatMessage> messages;
@@ -55,7 +57,7 @@ class ChatHistoryView extends StatefulWidget {
 
   /// Word lookup for every bubble in the full-session list — both the user's
   /// own messages and the assistant replies. Forwarded to each [LookableText].
-  final LookupEngine? lookupEngine;
+  final WordResolver? lookupEngine;
   final void Function(
     LookupResult result,
     Rect anchorGlobal,
@@ -64,6 +66,13 @@ class ChatHistoryView extends StatefulWidget {
   )?
   onLookup;
   final VoidCallback? onMissedTap;
+  final void Function(
+    String word,
+    Rect anchorGlobal,
+    Offset tapGlobal,
+    String bubbleText,
+  )?
+  onLookupPending;
 
   @override
   State<ChatHistoryView> createState() => _ChatHistoryViewState();
@@ -156,6 +165,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView> {
                 lookupEngine: widget.lookupEngine,
                 onLookup: widget.onLookup,
                 onMissedTap: widget.onMissedTap,
+                onLookupPending: widget.onLookupPending,
               ),
             ),
           ),
@@ -205,6 +215,7 @@ class _MessageBubble extends StatelessWidget {
     this.lookupEngine,
     this.onLookup,
     this.onMissedTap,
+    this.onLookupPending,
   });
 
   final ChatMessage message;
@@ -228,7 +239,7 @@ class _MessageBubble extends StatelessWidget {
   final String targetLang;
 
   /// When set, this bubble's text becomes tappable for word lookup.
-  final LookupEngine? lookupEngine;
+  final WordResolver? lookupEngine;
   final void Function(
     LookupResult result,
     Rect anchorGlobal,
@@ -237,6 +248,13 @@ class _MessageBubble extends StatelessWidget {
   )?
   onLookup;
   final VoidCallback? onMissedTap;
+  final void Function(
+    String word,
+    Rect anchorGlobal,
+    Offset tapGlobal,
+    String bubbleText,
+  )?
+  onLookupPending;
 
   @override
   Widget build(BuildContext context) {
@@ -299,6 +317,7 @@ class _MessageBubble extends StatelessWidget {
                     lookupEngine: lookupEngine,
                     onLookup: onLookup,
                     onMissedTap: onMissedTap,
+                    onLookupPending: onLookupPending,
                   ),
                 ),
               ),

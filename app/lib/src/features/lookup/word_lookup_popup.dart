@@ -17,14 +17,15 @@ import 'plain_entry.dart';
 /// Max senses shown across all groups (Jitendex entries can have many).
 const _maxSenses = 6;
 
-/// The card's natural, unscaled size. Placement scales these by
-/// [kWordLookupPopupScale]; the widget keeps its own layout at this size so
-/// fonts, padding and buttons shrink together instead of being cramped.
+/// The card's natural, unscaled size. Placement uses these directly at the
+/// full-size scale; the widget keeps its own layout at this size so fonts,
+/// padding and buttons all scale together instead of being cramped.
 const kWordLookupPopupWidth = 260.0;
 const kWordLookupPopupHeight = 300.0;
 
-/// 20% smaller than the original card, uniformly — proportions are preserved.
-const kWordLookupPopupScale = 0.8;
+/// The card is shown at its original full size. [PopupPlacement.fitScale] may
+/// reduce it only on a window too small to contain the whole card.
+const kWordLookupPopupScale = 1.0;
 
 class WordLookupPopup extends StatelessWidget {
   const WordLookupPopup({
@@ -44,9 +45,105 @@ class WordLookupPopup extends StatelessWidget {
   final VoidCallback? onAddToDeck;
   final bool alreadyInDeck;
 
+  /// Instant, self-contained card for the translation backend: a spinner while
+  /// the request is in flight, and a small friendly message for a miss or when
+  /// the device is offline. No definitions means no deck button.
+  Widget _statusCard(ColorScheme cs) {
+    final loading = result.presentation == LookupCardPresentation.loading;
+    final icon = switch (result.presentation) {
+      LookupCardPresentation.noDefinition => Icons.translate_outlined,
+      LookupCardPresentation.error => Icons.cloud_off_outlined,
+      _ => Icons.travel_explore_outlined,
+    };
+    final message = switch (result.presentation) {
+      LookupCardPresentation.noDefinition =>
+        'No definition for ${result.presentationDetail ?? 'this language'}',
+      LookupCardPresentation.error =>
+        result.presentationDetail ?? 'Could not reach the service',
+      _ => 'Looking up…',
+    };
+    return Material(
+      elevation: 8,
+      borderRadius: BorderRadius.circular(AppRadii.card),
+      color: cs.surface,
+      child: Container(
+        width: width,
+        height: height,
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppRadii.card),
+          border: Border.all(color: cs.outlineVariant),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  child: Text(
+                    result.source.isEmpty ? 'Lookup' : result.source,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                ),
+                if (onClose != null)
+                  InkWell(
+                    onTap: onClose,
+                    borderRadius: BorderRadius.circular(12),
+                    child: const Padding(
+                      padding: EdgeInsets.all(4),
+                      child: Icon(Icons.close, size: 18),
+                    ),
+                  ),
+              ],
+            ),
+            Expanded(
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (loading)
+                      SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: cs.primary,
+                        ),
+                      )
+                    else
+                      Icon(icon, size: 26, color: cs.onSurfaceVariant),
+                    const SizedBox(height: 10),
+                    Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    if (result.presentation != LookupCardPresentation.definition) {
+      return _statusCard(cs);
+    }
     final primary = result.primary;
     final segments = distributeFurigana(primary.expression, primary.reading);
     final groups = parseJitendexGroups(primary.glossary);
