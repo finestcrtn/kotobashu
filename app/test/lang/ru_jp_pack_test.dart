@@ -124,17 +124,23 @@ void main() {
       expect(rp['initiator'], isNot(contains(cyrillic)));
     });
 
-    test('scenario values are Russian and quoted into the intro', () {
-      final first = jsonDecode(
-        File('$_src/scenarios.jsonl').readAsStringSync().split('\n').first,
-      ) as Map<String, dynamic>;
-      for (final key in [
-        'setting',
-        'llm_role',
-        'user_role',
-        'setting_description',
-      ]) {
-        expect(first[key], contains(cyrillic), reason: key);
+    test('EVERY scenario is Russian and names no third language', () {
+      final lines = File('$_src/scenarios.jsonl')
+          .readAsStringSync()
+          .split('\n')
+          .where((l) => l.trim().isNotEmpty)
+          .toList();
+      for (final line in lines) {
+        final s = jsonDecode(line) as Map<String, dynamic>;
+        for (final key in [
+          'setting',
+          'llm_role',
+          'user_role',
+          'setting_description',
+        ]) {
+          expect(s[key], contains(cyrillic), reason: '$key in $line');
+          expect('$s[key]', isNot(contains('английск')), reason: line);
+        }
       }
     });
 
@@ -149,27 +155,116 @@ void main() {
         final t = jsonDecode(line) as Map<String, dynamic>;
         expect(t['question'], contains(cyrillic));
         expect(t['target'], contains(japanese));
+        expect('${t['question']}', isNot(contains('английск')), reason: line);
       }
     });
 
-    test('user voice: free is Russian, roleplay is Japanese', () {
+    test('EVERY user-voice line is Russian free speech or Japanese practice',
+        () {
       final v = jsonDecode(read('user-voice.json')) as Map<String, dynamic>;
-      expect((v['free'] as List).first, contains(cyrillic));
-      expect((v['roleplay'] as List).first, contains(japanese));
+      for (final line in v['free'] as List) {
+        expect('$line', contains(cyrillic), reason: 'free: $line');
+        expect('$line', isNot(contains('английск')));
+      }
+      for (final line in v['roleplay'] as List) {
+        expect('$line', contains(japanese), reason: 'roleplay: $line');
+      }
     });
 
-    test('checks carry Russian approval words and Japanese romaji', () {
+    test('approval words are Russian only; romaji stays for STT', () {
       final c = jsonDecode(read('checks.json')) as Map<String, dynamic>;
-      expect(
-        (c['approval_words'] as List).any((w) => cyrillic.hasMatch('$w')),
-        isTrue,
-      );
+      const english = {
+        'yes', 'yeah', 'yep', 'ok', 'okay', 'sure', 'go', 'start', 'begin',
+        'approve', 'perfect', 'done',
+      };
+      for (final w in c['approval_words'] as List) {
+        expect(english.contains('$w'.toLowerCase()), isFalse, reason: '$w');
+      }
       expect(c['romaji'], contains('konnichiwa'));
     });
 
     test('the target gate recognizes kana and kanji', () {
       expect(ScriptCheck.profileOf('こんにちは').hasJapanese, isTrue);
       expect(LanguagePair.scriptFamily[LanguagePack.ruJp.target], 'cjk');
+    });
+  });
+
+  // Regression group for the bug where ru-jp inherited English-native prompts
+  // from eng-jp/ru-en. English is instruction prose ONLY for this pair; any
+  // English that looks like speech, an example, a chip or a level rule is wrong.
+  group('NO THIRD LANGUAGE — English never appears as speech', () {
+    const englishSpeech = [
+      'Can you say that slower?',
+      'What does that mean?',
+      'I watched it yesterday',
+      'Yeah,',
+      'kinda',
+      'wanna know more?',
+      'I\'m doing well',
+      'Do you like cola?',
+      'What did you do last weekend?',
+      'Can I see the menu?',
+      'yeah', 'nah', 'idk', 'anyway',
+      'Latin letters ONLY',
+      'yesterday vchera',
+    ];
+
+    test('level rules name Russian as the fallback, never English', () {
+      final levels = jsonDecode(read('levels.json')) as Map<String, dynamic>;
+      for (final level in levels['levels'] as List) {
+        final text = '${level['text']}';
+        expect(text, contains('RUSSIAN'), reason: '${level['level']}');
+        expect(text, isNot(contains('speak mostly in English')));
+        expect(text, isNot(contains('fall back to English')));
+        expect(text, isNot(contains('plain English')));
+        expect(text, isNot(contains('drop to English')));
+        expect('${level['summary']}', isNot(contains('English')));
+      }
+    });
+
+    test('master prompt has no English example replies', () {
+      final master = read('master.md');
+      for (final phrase in englishSpeech) {
+        expect(master, isNot(contains(phrase)), reason: phrase);
+      }
+      expect(master, contains('EXAMPLES (every example is Russian and/or Japanese'));
+    });
+
+    test('suggest prompt produces Japanese chips, not English replies', () {
+      final s = read('suggest.md');
+      for (final phrase in englishSpeech) {
+        expect(s, isNot(contains(phrase)), reason: phrase);
+      }
+      expect(s, contains('Every chip must be JAPANESE'));
+      expect(s, contains('メニューを見せてください'));
+      for (final line in s.split('\n')) {
+        if (line.startsWith('GOOD:') || line.startsWith('Friend:')) {
+          expect(line, anyOf(contains(cyrillic), contains(japanese)),
+              reason: line);
+        }
+      }
+    });
+
+    test('correction and seed POS notes contain no English calques', () {
+      expect(read('correct.md'), isNot(contains('interested in')));
+      final seeds =
+          jsonDecode(read('translation_seed.json')) as Map<String, dynamic>;
+      for (final entry in (seeds['words'] as Map).values) {
+        final pos = '${entry['pos'] ?? ''}';
+        if (pos.isEmpty) continue;
+        expect(pos, contains(cyrillic), reason: 'POS tag $pos must be Russian');
+      }
+    });
+
+    test('tool prompts and roleplay approval data refuse English tokens', () {
+      final tools = jsonDecode(read('tool-prompts.json')) as Map<String, dynamic>;
+      for (final token in ['"yes"', '"ok"', '"go"', '"let\'s do it"']) {
+        expect(tools['approval'], isNot(contains(token)), reason: token);
+      }
+      final rp = jsonDecode(read('roleplay.json')) as Map<String, dynamic>;
+      for (final reply in rp['approve_replies'] as List) {
+        expect('$reply', contains(cyrillic));
+      }
     });
   });
 }

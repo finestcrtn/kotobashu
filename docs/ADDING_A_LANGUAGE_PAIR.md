@@ -207,6 +207,36 @@ Start from `assets/packs/ru-en/` or `assets/packs/en-de/`. Every file has a
 Name the other languages inside the English text. `translate.md` is
 "Translate each **German** portion … into **English**" — target → native, always.
 
+**THE TRAP THAT BROKE `ru-jp` — read this before copying anything.** "Instruction
+file in English" means the *prose that tells the model what to do* is English.
+It does **not** mean the examples, the language the model is told to speak, or
+the level rules may be English. For a Russian-native pair:
+
+- `levels.json` is **pair-specific**, even though eng-jp happens to use
+  `assets/levels.json`. The root file says "speak mostly in English", which is
+  correct only for English-native pairs. A Russian-native pair MUST ship its own
+  `levels.json` saying "speak mostly in RUSSIAN … fall back to RUSSIAN". The level
+  block is injected into `{level}` AFTER the master prompt's own rules, so a
+  copied English level block silently overrides the pair and makes the model
+  answer in the wrong language.
+- `suggest.md` chips are what the learner taps to SPEAK: they must be in the
+  TARGET language (Japanese for ru-jp), with kana/kanji only. Every `Friend:`,
+  `BAD:`, `GOOD:` example must be in the native or target language. A blind
+  English→Japanese replace leaves "Use contractions: yeah, nah, idk" and
+  "When writing Japanese, use Latin letters ONLY" behind — both are wrong.
+- `master.md` examples of what the user or assistant says must be Russian and/or
+  Japanese. Keep the English strings only in the "NEVER say things like …"
+  rule lists, where they are explicitly negative examples.
+- `correct.md` explanations, `explain.md`, `roleplay.json` intro/approve chips,
+  `topics.jsonl.question`, `scenarios.jsonl`, `user-voice.json.free`,
+  `checks.json` approval words and `translation_seed.json` POS tags all follow
+  the native/target rule. A "some Cyrillic somewhere" test is not enough: a
+  Russian question asking "Why are you learning English?" passes such a test
+  while being wrong. Check EVERY row and assert the third language is absent.
+
+No language other than native and target is allowed in anything the user can
+see or the model can speak. English is permitted only as instruction prose.
+
 **Native file:** `explain.md` — instructions AND worked examples in the native
 language. The other four prompts stay in English. Its shape is a list of
 meaningful **chunks** from the TARGET parts of the last assistant line, each on
@@ -296,6 +326,14 @@ with nothing to inflect"*.
 flutter test test/lang/
 dart run tool/user_pair_check.dart <references-dir> <id>
 ```
+
+The pack test is not optional: copy the `ru_jp_pack_test.dart` pattern and assert
+the **absence** of the third language in every row of `topics.jsonl`,
+`scenarios.jsonl`, `user-voice.json`, `checks.json` and in every `GOOD:`/`BAD:`/
+`Friend:`/`User:` example line of the prompts. Also assert the pair-specific
+`levels.json` names the correct native fallback language. The `ru-jp` bug existed
+for exactly as long as the tests only checked "contains some Cyrillic" on the
+first row and never read the level file.
 
 The second command drives the real resolver and dictionary. Rename the roleplay
 QA tools (`tool/roleplay_ru_check.dart`, `tool/roleplay_approve_check.dart`) to
