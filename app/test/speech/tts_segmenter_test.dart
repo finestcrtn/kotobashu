@@ -356,7 +356,7 @@ void main() {
     }
   });
 
-  group('same-script pairs split at language changes', () {
+  group('Latin-script pairs split at every sentence', () {
     List<String> checkPair(String text, {required String target, required String native}) {
       final segs = TtsSegmenter.segments(text, target: target, native: native);
       expect(segs.join(), text.trim(),
@@ -367,10 +367,10 @@ void main() {
       return segs;
     }
 
-    test('a monolingual German reply stays ONE segment', () {
-      // The efficiency rule is as important as the accent fix: paying three
-      // synthesis calls for three German sentences is the regression that made
-      // replies start five seconds late.
+    test('a monolingual German reply is split per sentence', () {
+      // For two Latin languages the sentence seam IS the only usable language
+      // boundary, so every sentence gets its own synthesis — even when this
+      // particular reply happens to be monolingual.
       expect(
         checkPair(
           'Ja, ich gehe heute ins Kino. Das Wetter ist schön. '
@@ -378,18 +378,18 @@ void main() {
           target: 'de',
           native: 'en',
         ).length,
-        1,
+        3,
       );
     });
 
-    test('a monolingual English reply stays ONE segment for a German pair', () {
+    test('a monolingual English reply is split per sentence too', () {
       expect(
         checkPair(
           'I think the weather is nice today. We should go outside.',
           target: 'de',
           native: 'en',
         ).length,
-        1,
+        2,
       );
     });
 
@@ -400,19 +400,50 @@ void main() {
         target: 'de',
         native: 'en',
       );
-      expect(segs.length, 2, reason: 'found: $segs');
+      expect(segs.length, 4, reason: 'found: $segs');
       expect(segs.first, contains('It means tire problem'));
-      expect(segs.last, contains('Du hast einen flachen Reifen'));
+      expect(segs.last, contains('Hast du eine Pumpe'));
     });
 
-    test('no cues means the old script-only behaviour', () {
-      // A pair without cue tables (or only one code supplied) must not start
-      // guessing. This is also the guard for pairs added before their cues.
+    for (final pair in [
+      ('fr', 'en', "C'est intéressant. I think so too."),
+      ('es', 'en', 'El banco está cerrado. That is annoying.'),
+      ('it', 'en', 'Vado in banca stamattina. I need some cash first.'),
+      ('pt', 'en', 'Vou ao banco esta manhã. That should be quick.'),
+    ]) {
+      test('${pair.$1}-${pair.$2} splits at the sentence boundary', () {
+        final segs = checkPair(
+          pair.$3,
+          target: pair.$1,
+          native: pair.$2,
+        );
+        expect(segs.length, 2, reason: 'found: $segs');
+        expect(segs.first, isNot(contains('I ')));
+        expect(segs.last, contains(' '));
+      });
+    }
+
+    test('a single code does not enable the Latin sentence rule', () {
+      // The rule needs a PAIR: one language alone has nothing to separate.
       final text = 'It means tire problem. Du hast einen flachen Reifen.';
       expect(
-        TtsSegmenter.segments(text, target: 'de', native: 'de'),
+        TtsSegmenter.segments(text, target: 'de'),
         TtsSegmenter.segments(text),
       );
+    });
+
+    test('non-Latin mono-script replies stay one segment with pair codes', () {
+      for (final pair in [
+        ('ja', 'en', '今日はいい天気ですね。映画を見に行きましょう。'),
+        ('ko', 'en', '오늘 날씨가 좋아요. 영화를 볼까요?'),
+        ('ru', 'en', 'Сегодня хорошая погода. Давай смотреть фильм.'),
+      ]) {
+        expect(
+          checkPair(pair.$3, target: pair.$1, native: pair.$2).length,
+          1,
+          reason: '${pair.$1} mono-script reply must stay whole',
+        );
+      }
     });
 
     test('different-script pairs are unaffected by the new parameters', () {

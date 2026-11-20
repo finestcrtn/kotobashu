@@ -24,6 +24,24 @@
 /// trimming are one change, never one without the other; see
 /// `PcmSilenceTrimmer`.
 ///
+/// ## Two layers, chosen by script
+///
+/// 1. **Script changes** cut a mixed reply at the exact point the writing
+///    system changes (Latin → Cyrillic → kana/Han → Hangul …). This is what
+///    makes ru-en and ru-jp sound right.
+/// 2. **Sentence terminators** are the ONLY cut for a reply whose two languages
+///    share the Latin script. Models separate English from French/Spanish/
+///    Italian/Portuguese/German at `. `, `! `, `? ` and newlines — almost never
+///    inside one sentence — so each sentence is handed to TTS as its own run.
+///    No word lists, no per-pair setup, no language detection: the rule is the
+///    same for every Latin-script pair, including custom ones.
+///
+/// A mono-script reply in a NON-Latin script (Russian, Japanese, Korean,
+/// Arabic, Greek, Devanagari) is one language by construction — there is only
+/// one language per such script in this app — so its terminator cuts are merged
+/// back and it stays a single synthesis. Splitting it would add padding and
+/// latency for no accent benefit.
+///
 /// ## The contract
 ///
 /// `segments(text).join()` is `text.trim()` — nothing dropped, reordered or
@@ -34,7 +52,6 @@
 /// lets the subtitle path reuse this and stay in sync with what is spoken.
 library;
 
-import '../lang/language_hints.dart';
 import '../stt/language_pair.dart';
 
 /// A script family, which is what "one language" means to the TTS.
@@ -59,10 +76,7 @@ class _Boundary {
   final _Reason reason;
 }
 
-/// `languageChange` is a terminator seam that separates two different
-/// languages written in the SAME script. It must survive merging: that is the
-/// whole reason it exists.
-enum _Reason { terminator, scriptChange, cap, languageChange }
+enum _Reason { terminator, scriptChange, cap }
 
 /// Splits [text] into synthesis units.
 ///
@@ -79,10 +93,9 @@ enum _Reason { terminator, scriptChange, cap, languageChange }
 ///  3. **Script changes** cut, at the nearest legal boundary. This is the rule
 ///     that does the actual work for a mixed reply whose languages use
 ///     different scripts.
-///  4. **Language changes within one script** cut too, when the active pair's
-///     two languages share a script (en-de is the case that matters). Script
-///     alone cannot see these, so [target] and [native] enable the language cue
-///     table at sentence seams. Without them the behaviour is exactly as before.
+///  4. For a pair whose two languages are both Latin, **every sentence** is a
+///     hard boundary — see the two-layer note above. For every other pair the
+///     terminator cuts are merged back into one synthesis.
 ///  5. **A hard cap** on segment length, cut at a word boundary, so one
 ///     runaway segment cannot ask the model for a minute of audio.
 class TtsSegmenter {
@@ -149,17 +162,16 @@ class TtsSegmenter {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return const [];
     final text_ = trimmed;
-    var cuts = _boundaries(text_);
+    final cuts = _boundaries(text_);
 
-    // Different scripts already produce a cut at every change, so cues are only
-    // needed when the two languages of the active pair share a script. Passing
-    // just one of the two codes is a no-op: there is no "other side" to compare.
-    if (target != null &&
+    // Two Latin languages cannot be told apart by script, so the sentence
+    // seams found in layer 1 become the real split. Every other pair —
+    // cross-script or mono-script non-Latin — merges those seams back.
+    final latinPair =
+        target != null &&
         native != null &&
-        LanguagePair.scriptFamily[target] ==
-            LanguagePair.scriptFamily[native]) {
-      cuts = _languageCuts(text_, cuts, target, native);
-    }
+        LanguagePair.scriptFamily[target] == 'latin' &&
+        LanguagePair.scriptFamily[native] == 'latin';
 
     if (cuts.isEmpty) return _isSpeakable(text_) ? [text_] : const [];
 
@@ -192,64 +204,12 @@ class TtsSegmenter {
         i < reasons.length ? reasons[i] : _Reason.terminator,
       );
     }
+    // For a Latin/Latin pair the sentence seams ARE the language seams: keep
+    // every one, so each sentence gets its own synthesis and cannot inherit the
+    // previous sentence's accent. No word detection is involved — the rule is
+    // identical for en-fr, en-es, en-it, en-pt, en-de and custom pairs.
+    if (latinPair) return speakable;
     return _mergeSameLanguage(speakable, speakableReasons);
-  }
-
-  /// Marks terminator seams that separate the two languages of a same-script
-  /// pair as `languageChange` so they survive merging.
-  ///
-  /// The seams already exist — this only decides which ones are worth keeping.
-  /// A language is detected per span from short, high-frequency cues; when two
-  /// neighbouring spans clearly differ, the seam between them is promoted. A
-  /// span with no cue is treated as the other language only when it is long
-  /// enough to actually carry an accent, so a one-word interjection does not
-  /// turn one German sentence into three synthesis calls.
-  static List<_Boundary> _languageCuts(
-    String text,
-    List<_Boundary> cuts,
-    String target,
-    String native,
-  ) {
-    if (cuts.length < 2) return cuts;
-    final candidates = {target, native};
-    final spans = <String>[];
-    var from = 0;
-    for (final c in cuts) {
-      spans.add(text.substring(from, c.at));
-      from = c.at;
-    }
-    spans.add(text.substring(from));
-
-    final detected = [
-      for (final span in spans) detectLanguage(span, candidates),
-    ];
-    final out = <_Boundary>[...cuts];
-    for (var j = 0; j < cuts.length - 1; j++) {
-      final a = detected[j];
-      final b = detected[j + 1];
-      final changes = _isLanguageChange(
-        a: a,
-        b: b,
-        leftLength: spans[j].trim().length,
-        rightLength: spans[j + 1].trim().length,
-      );
-      if (changes) out[j] = _Boundary(cuts[j].at, _Reason.languageChange);
-    }
-    return out;
-  }
-
-  static bool _isLanguageChange({
-    required ({String code, int score})? a,
-    required ({String code, int score})? b,
-    required int leftLength,
-    required int rightLength,
-  }) {
-    if (a != null && b != null) return a.code != b.code;
-    // A blank span gives no evidence. Only promote it when the other side is a
-    // strong signal and the blank side is long enough to matter to the voice.
-    final known = a ?? b;
-    final blankLength = a == null ? leftLength : rightLength;
-    return known != null && known.score >= 2 && blankLength >= 4;
   }
 
   /// Joins neighbours written in the same language.
@@ -262,10 +222,9 @@ class TtsSegmenter {
   /// single-language reply was paying 3x for nothing — the regression that made
   /// replies start five seconds late.
   ///
-  /// So the cut points stay cheap to find, and this is where they are only kept
-  /// where they change the language. Adjacent segments merge when the script
-  /// their boundary runs across is the same on both sides, which also means a
-  /// boundary that produced no script change is undone.
+  /// This path is used only when the two languages do NOT share the Latin
+  /// script: a script change already produced a hard boundary, and the
+  /// terminator seams inside each single-language run are undone here.
   ///
   /// Merging concatenates without touching the text, so the round trip holds.
   static List<String> _mergeSameLanguage(
@@ -280,12 +239,11 @@ class TtsSegmenter {
     for (var i = 1; i < parts.length; i++) {
       final prev = out.last;
       // A CAP cut exists because the model cannot be handed an unbounded amount
-      // of text in one generation, so it is never merged away — that would put
-      // the whole run back in one call and delay the first sound for the entire
-      // reply. A LANGUAGE cut is the same kind of hard boundary: merging it
-      // would put two languages back in one synthesis and restore the accent.
+      // of text in one generation, so it is never merged away. A script change
+      // is also a hard boundary: merging it would put two languages back in one
+      // synthesis and restore the accent.
       final reason = i < reasons.length ? reasons[i] : _Reason.terminator;
-      if (reason == _Reason.cap || reason == _Reason.languageChange) {
+      if (reason == _Reason.cap || reason == _Reason.scriptChange) {
         out.add(parts[i]);
         outReasons.add(reason);
         continue;
@@ -440,8 +398,6 @@ class TtsSegmenter {
     }
     return b;
   }
-
-  static int _lastCut(List<_Boundary> b) => b.isEmpty ? 0 : b.last.at;
 
   /// Whether the terminator run at [i]..[end] should cut.
   ///

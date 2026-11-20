@@ -865,23 +865,28 @@ itself uses (filled system prompt + one user turn, `stream: false`).
 
 ### TTS splitting and same-script pairs
 
-TTS already splits a reply into separate synthesis passes at **script**
-boundaries (Latin → Cyrillic → kana/Han → Hangul …), which is what stops a
-foreign accent carrying across languages. That mechanism is generic and needs
-no pair-specific wiring. But script cannot separate two languages that share
-one — English and German are both Latin — so `TtsSegmenter.segments()` is given
-the configured pair and, when the two languages share a script, promotes the
-terminator seam between two detected languages to a hard boundary.
+`TtsSegmenter.segments()` is universal and needs no per-pair wiring:
 
-Language detection uses small high-frequency cue lists in
-`core/lang/language_hints.dart`. Every same-script language in
-`supportedLanguages` has a table. When you add a language that shares a script
-with another one, add a cue table too: a handful of distinctive function words
-plus any characteristic letters. Detection compares only the two languages of
-the active pair, so words shared by both are harmless. If no cue fires, the
-segmenter behaves exactly as before — no guessing, no extra synthesis calls.
-A monolingual reply always stays in ONE segment, which preserves the latency
-that the original splitter was tuned for.
+1. **Script layer.** A mixed reply is cut exactly where the writing system
+   changes (Latin → Cyrillic → kana/Han → Hangul …). This is what makes ru-en
+   and ru-jp sound right. It applies to every pair automatically.
+2. **Sentence layer, only for two Latin languages.** Script cannot separate
+   English from French, so for a pair whose two codes are both `latin`, every
+   sentence terminator seam (`.!?…。！？`, newline, with abbreviation/decimal
+   guards) becomes a hard boundary: one sentence = one synthesis pass. Models
+   put the two languages in separate sentences, so this is enough, and it needs
+   no word lists or language detection for any language. A monolingual Latin
+   reply is split too — more short TTS calls are an acceptable price for never
+   carrying an accent across languages.
+
+A mono-script reply in a **non-Latin** script (Russian, Japanese, Korean,
+Arabic, Greek, Devanagari) is one language by construction in this app, so its
+terminator seams are merged back and it stays a single synthesis. Never add
+pair-specific splitting for those scripts.
+
+Verify changes with `dart run tool/tts_split_latin_probe.dart`: it feeds mixed
+and mono replies to the isolated splitter and prints the parts, with no TTS or
+model involvement. `test/speech/tts_segmenter_test.dart` pins the contract.
 
 ---
 
