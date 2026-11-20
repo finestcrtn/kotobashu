@@ -9,10 +9,11 @@ import '../../core/models/model_downloader.dart';
 import '../../core/models/resource_manifest.dart';
 import '../../core/storage/app_paths.dart';
 
-const int stepModel = 0;
-const int stepPreferences = 1;
-const int stepDownload = 2;
-const int stepDone = 3;
+const int stepTheme = 0;
+const int stepModel = 1;
+const int stepPreferences = 2;
+const int stepDownload = 3;
+const int stepDone = 4;
 
 /// First-launch setup, as **a small sequence of questions**.
 ///
@@ -148,14 +149,16 @@ class OnboardingChoices {
 }
 
 class _OnboardingPageState extends State<OnboardingPage> {
-  int _step = stepModel;
+  int _step = stepTheme;
   late String _modelId = widget.selectedModelId;
   bool _online = false;
 
   bool _onlineTranslations = false;
   String _wordLookupSource = kWordLookupSourceGoogle;
-  String _themeMode = 'light';
-  String _themePreset = kDefaultThemePresetId;
+  // Start from whatever Startup already applied from config.json, so a user
+  // who does not care about theme can just tap Continue.
+  String _themeMode = AppThemeController.isDark ? 'dark' : 'light';
+  String _themePreset = AppThemeController.preset.value.id;
 
   final Map<String, DownloadProgress> _progress = {};
 
@@ -181,11 +184,127 @@ class _OnboardingPageState extends State<OnboardingPage> {
   @override
   Widget build(BuildContext context) {
     return switch (_step) {
+      stepTheme => _chooseTheme(context),
       stepModel => _choose(context),
       stepPreferences => _preferences(context),
       stepDownload => _download(context),
       _ => _done(context),
     };
+  }
+
+  // ---------- step 0: theme (full page, applies live) ----------
+
+  Widget _chooseTheme(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 28, 20, 8),
+                children: [
+                  Icon(Icons.palette_outlined, size: 44, color: cs.primary),
+                  const SizedBox(height: 14),
+                  Text('Choose a theme', style: tt.headlineSmall),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Changes apply as you tap. Pick what feels right — or just '
+                    'continue to keep the current one.',
+                    style: tt.bodyMedium
+                        ?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 20),
+                  SegmentedButton<ThemeMode>(
+                    key: const ValueKey('onboarding-theme-mode'),
+                    segments: const [
+                      ButtonSegment(
+                        value: ThemeMode.light,
+                        label: Text('Light'),
+                        icon: Icon(Icons.light_mode_outlined),
+                      ),
+                      ButtonSegment(
+                        value: ThemeMode.dark,
+                        label: Text('Dark'),
+                        icon: Icon(Icons.dark_mode_outlined),
+                      ),
+                    ],
+                    selected: {
+                      _themeMode == 'dark' ? ThemeMode.dark : ThemeMode.light,
+                    },
+                    onSelectionChanged: (values) {
+                      final dark = values.first == ThemeMode.dark;
+                      setState(() => _themeMode = dark ? 'dark' : 'light');
+                      // Live feedback: main.dart rebuilds MaterialApp from
+                      // this notifier, so the whole screen repaints now rather
+                      // than only after onboarding finishes.
+                      AppThemeController.themeMode.value =
+                          dark ? ThemeMode.dark : ThemeMode.light;
+                    },
+                  ),
+                  const SizedBox(height: 20),
+                  for (final preset in kThemePresets) ...[
+                    Card(
+                      key: ValueKey('onboarding-theme-preset-${preset.id}'),
+                      color: preset.id == _themePreset
+                          ? cs.primaryContainer
+                          : cs.surface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(
+                          color: preset.id == _themePreset
+                              ? cs.primary
+                              : cs.outlineVariant,
+                          width: preset.id == _themePreset ? 2 : 1,
+                        ),
+                      ),
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: preset
+                              .paletteFor(Brightness.light)
+                              .primary,
+                          radius: 14,
+                        ),
+                        title: Text(
+                          preset.label,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: preset.id == _themePreset
+                                ? cs.onPrimaryContainer
+                                : cs.onSurface,
+                          ),
+                        ),
+                        subtitle: Text(
+                          preset.description,
+                          style: tt.bodySmall
+                              ?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                        trailing: preset.id == _themePreset
+                            ? Icon(Icons.check_circle_rounded,
+                                color: cs.primary)
+                            : null,
+                        onTap: () {
+                          setState(() => _themePreset = preset.id);
+                          AppThemeController.preset.value = preset;
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                ],
+              ),
+            ),
+            _footer(context, [
+              FilledButton(
+                onPressed: () => setState(() => _step = stepModel),
+                child: const Text('Continue'),
+              ),
+            ]),
+          ],
+        ),
+      ),
+    );
   }
 
   // ---------- step 1: which model ----------
@@ -350,48 +469,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     'in settings.',
                     style: tt.bodyMedium
                         ?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                  const SizedBox(height: 22),
-                  // Appearance FIRST: in the old order it sat at the bottom of
-                  // a tall list, below the fold of every phone, so users
-                  // reasonably reported that onboarding had no theme choice.
-                  Text('Theme', style: tt.titleSmall),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final preset in kThemePresets)
-                        ChoiceChip(
-                          key: ValueKey('onboarding-preset-${preset.id}'),
-                          label: Text(preset.label),
-                          selected: preset.id == _themePreset,
-                          onSelected: (_) =>
-                              setState(() => _themePreset = preset.id),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  SegmentedButton<ThemeMode>(
-                    key: const ValueKey('onboarding-theme-mode'),
-                    segments: const [
-                      ButtonSegment(
-                        value: ThemeMode.light,
-                        label: Text('Light'),
-                        icon: Icon(Icons.light_mode_outlined),
-                      ),
-                      ButtonSegment(
-                        value: ThemeMode.dark,
-                        label: Text('Dark'),
-                        icon: Icon(Icons.dark_mode_outlined),
-                      ),
-                    ],
-                    selected: {
-                      _themeMode == 'dark' ? ThemeMode.dark : ThemeMode.light,
-                    },
-                    onSelectionChanged: (values) => setState(() =>
-                        _themeMode = values.first == ThemeMode.dark
-                            ? 'dark'
-                            : 'light'),
                   ),
                   const SizedBox(height: 22),
                   Text('Translate replies', style: tt.titleSmall),

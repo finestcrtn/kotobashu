@@ -29,8 +29,19 @@ void main() {
     expect(startup, contains('AppThemeController.setFromConfig('));
 
     expect(onboarding, contains('class OnboardingChoices'));
+    expect(onboarding, contains('stepTheme'));
     expect(onboarding, contains('stepPreferences'));
     expect(onboarding, contains('How should it work?'));
     expect(onboarding, contains('Starting values only'));
+    // Theme is its own first full page and applies live, not at the end.
+    expect(onboarding, contains("'Choose a theme'"));
+    expect(
+      onboarding,
+      contains('AppThemeController.preset.value = preset'),
+    );
+    expect(
+      onboarding,
+      contains('AppThemeController.themeMode.value ='),
+    );
   });
 }

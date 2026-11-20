@@ -57,9 +57,14 @@ void main() {
     ),
   );
 
-  /// Model list → preferences → download screen.
+  /// Theme → model list → preferences → download screen.
   Future<void> openDownloadScreen(WidgetTester tester) async {
     await pumpScreen(tester);
+    final themeContinue = find.widgetWithText(FilledButton, 'Continue');
+    if (themeContinue.evaluate().isNotEmpty) {
+      await tester.tap(themeContinue);
+      await tester.pumpAndSettle();
+    }
     final next = find.widgetWithText(FilledButton, 'Next');
     if (next.evaluate().isNotEmpty) {
       await tester.tap(next);

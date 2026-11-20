@@ -617,15 +617,7 @@ class _ChatPageState extends State<ChatPage>
       final dbPath = '${dictDir.path}/${p.basenameWithoutExtension(file)}.db';
       if (!File(dbPath).existsSync()) {
         final partial = '$dbPath.partial';
-        await Isolate.run(() {
-          DictionaryStore.removeDatabaseFiles(partial);
-          final store = DictionaryStore.open(partial);
-          try {
-            importDictionaryZip(file, store);
-          } finally {
-            store.close();
-          }
-        });
+        await importDictionaryInBackground(file, partial);
         DictionaryStore.removeDatabaseFiles(dbPath);
         for (final s in const ['-wal', '-shm', '-journal']) {
           final side = File('$partial$s');
@@ -825,18 +817,7 @@ class _ChatPageState extends State<ChatPage>
         //
         // So the isolate does the schema work and any repair; the UI's own open
         // then finds everything in place and does no DDL at all.
-        final report = await Isolate.run(() {
-          final store = DictionaryStore.open(dbPath);
-          try {
-            return (
-              rebuilt: store.ensureLookupIndexes(),
-              chars: store.hasAlphabet ? 0 : store.repairAlphabet(),
-              complete: store.hasDictionary,
-            );
-          } finally {
-            store.close();
-          }
-        });
+        final report = await inspectDictionaryInBackground(dbPath);
         if (report.chars > 0) {
           DebugLog.log(
             'DICT',
@@ -873,21 +854,11 @@ class _ChatPageState extends State<ChatPage>
       // interrupted import leaves the previous database untouched instead of a
       // partial one that looks complete.
       final partialDb = '$dbPath.partial';
-      final result = await Isolate.run(() {
-        DictionaryStore.removeDatabaseFiles(partialDb);
-        final store = DictionaryStore.open(partialDb);
-        try {
-          return importDictionaryZip(
-            dictFile,
-            store,
-            onProgress: (done, total) {
-              DebugLog.log('DICT', 'importing $base $done/$total');
-            },
-          );
-        } finally {
-          store.close();
-        }
-      });
+      final result = await importDictionaryInBackground(
+        dictFile,
+        partialDb,
+        label: base,
+      );
       // The isolate is done with the file: swap it in. The sidecars of BOTH
       // databases go, or a stale `-wal`/`-shm` beside the new database would
       // be read as if it belonged to it.
@@ -5894,4 +5865,106 @@ class _MainExplainChip extends StatelessWidget {
       ),
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+// Dictionary isolate entry points.
+//
+// These MUST be top-level, and the isolate MUST be started with
+// [Isolate.spawn], not [Isolate.run] from an instance method: in AOT builds an
+// `Isolate.run` closure captures `this`, whose fields (SpeechService, the LLM
+// service, the tool harness) are unsendable. The spawn throws before doing any
+// work and dictionary-backed pairs silently have NO lookup at all. A top-level
+// entry point plus a message of only ports and strings cannot capture the page.
+
+ImportResult importDictionaryInIsolate(
+  String zipPath,
+  String partialDb, {
+  String? label,
+}) {
+  DictionaryStore.removeDatabaseFiles(partialDb);
+  final store = DictionaryStore.open(partialDb);
+  try {
+    return importDictionaryZip(
+      zipPath,
+      store,
+      onProgress: label == null
+          ? null
+          : (done, total) {
+              DebugLog.log('DICT', 'importing $label $done/$total');
+            },
+    );
+  } finally {
+    store.close();
+  }
+}
+
+({int chars, bool complete, bool rebuilt}) inspectDictionaryInIsolate(
+  String dbPath,
+) {
+  final store = DictionaryStore.open(dbPath);
+  try {
+    return (
+      rebuilt: store.ensureLookupIndexes(),
+      chars: store.hasAlphabet ? 0 : store.repairAlphabet(),
+      complete: store.hasDictionary,
+    );
+  } finally {
+    store.close();
+  }
+}
+
+Future<({int chars, bool complete, bool rebuilt})>
+    inspectDictionaryInBackground(String dbPath) async {
+  final port = ReceivePort();
+  await Isolate.spawn(
+    _inspectDictionaryEntry,
+    (port: port.sendPort, path: dbPath),
+  );
+  try {
+    return await port.first
+        as ({int chars, bool complete, bool rebuilt});
+  } finally {
+    port.close();
+  }
+}
+
+void _inspectDictionaryEntry(
+  ({SendPort port, String path}) message,
+) {
+  message.port.send(inspectDictionaryInIsolate(message.path));
+}
+
+Future<ImportResult> importDictionaryInBackground(
+  String zipPath,
+  String partialDb, {
+  String? label,
+}) async {
+  final port = ReceivePort();
+  await Isolate.spawn(
+    _importDictionaryEntry,
+    (
+      port: port.sendPort,
+      zip: zipPath,
+      partial: partialDb,
+      label: label,
+    ),
+  );
+  try {
+    return await port.first as ImportResult;
+  } finally {
+    port.close();
+  }
+}
+
+void _importDictionaryEntry(
+  ({SendPort port, String zip, String partial, String? label}) message,
+) {
+  message.port.send(
+    importDictionaryInIsolate(
+      message.zip,
+      message.partial,
+      label: message.label,
+    ),
+  );
 }

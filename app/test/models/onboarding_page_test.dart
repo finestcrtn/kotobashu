@@ -17,6 +17,7 @@ import 'package:kotoba/src/core/models/resource_manifest.dart';
 import 'package:kotoba/src/core/models/stt_model_catalog.dart';
 import 'package:kotoba/src/core/models/tts_model_catalog.dart';
 import 'package:kotoba/src/core/storage/app_paths.dart';
+import 'package:kotoba/src/core/theme/app_theme.dart';
 import 'package:kotoba/src/features/onboarding/onboarding_page.dart';
 import 'package:path/path.dart' as p;
 
@@ -55,8 +56,14 @@ void main() {
     } catch (_) {}
   });
 
-  /// The model screen is followed by the preferences screen, then download.
+  /// Theme is its own first full page, then model → preferences → download.
+  Future<void> goToModel(WidgetTester tester) async {
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+  }
+
   Future<void> goToDownload(WidgetTester tester) async {
+    await goToModel(tester);
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continue'));
@@ -64,6 +71,7 @@ void main() {
   }
 
   Future<void> goOnlineToDownload(WidgetTester tester) async {
+    await goToModel(tester);
     await tester.tap(find.text('Use an online model instead'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continue'));
@@ -112,6 +120,7 @@ void main() {
   group('screen 1: which model', () {
     testWidgets('offers exactly the three models, with sizes', (tester) async {
       await tester.pumpWidget(host());
+      await goToModel(tester);
       expect(find.text('Which model?'), findsOneWidget);
       for (final m in LocalModelCatalog.all) {
         expect(find.text(m.displayName), findsOneWidget);
@@ -127,6 +136,7 @@ void main() {
 
     testWidgets('the recommendation is preselected', (tester) async {
       await tester.pumpWidget(host(selected: 'gemma-4-e4b'));
+      await goToModel(tester);
       final row = tester.widget<Card>(
         find
             .ancestor(of: find.text('Gemma 4 E4B'), matching: find.byType(Card))
@@ -136,7 +146,11 @@ void main() {
       // Tapping a different one moves the selection.
       await tester.tap(find.text('LFM2.5 1.2B'));
       await tester.pumpAndSettle();
-      await goToDownload(tester);
+      // Already on the model screen: go straight through preferences.
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
       expect(find.textContaining('1.07 GB'), findsWidgets);
     });
 
@@ -165,6 +179,7 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(host());
+      await goToModel(tester);
       await tester.tap(
         find.text('Developer: use files already on this machine'),
       );
@@ -208,20 +223,58 @@ void main() {
     });
   });
 
-  group('screen 2: preferences', () {
-    testWidgets('asks about translation, lookup and appearance', (tester) async {
+  group('screen 1: theme (full page, first)', () {
+    testWidgets('is a full page shown before any other choice', (tester) async {
       await tester.pumpWidget(host());
+      expect(find.text('Choose a theme'), findsOneWidget);
+      expect(find.text('Which model?'), findsNothing);
+      expect(find.byKey(const ValueKey('onboarding-theme-mode')),
+          findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('onboarding-theme-preset-indigo')),
+        findsOneWidget,
+      );
+      // Every preset is a full-width card, not a cramped chip.
+      final presetCards = find.byWidgetPredicate(
+        (w) => w is Card && w.key is ValueKey && '${w.key}'.contains('onboarding-theme-preset-'),
+      );
+      expect(presetCards, findsWidgets);
+    });
+
+    testWidgets('live-applies preset and mode before Continue', (tester) async {
+      await tester.pumpWidget(host());
+      final before = AppThemeController.preset.value;
+      final modeButton = tester.widget<SegmentedButton<ThemeMode>>(
+        find.byKey(const ValueKey('onboarding-theme-mode')),
+      );
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('onboarding-theme-preset-sage')),
+        200,
+      );
+      await tester.tap(
+          find.byKey(const ValueKey('onboarding-theme-preset-sage')));
+      await tester.pumpAndSettle();
+      expect(AppThemeController.preset.value.id, 'sage');
+      expect(AppThemeController.preset.value, isNot(before));
+
+      // Invoke the captured segment callback: the control scrolled offscreen
+      // when we reached the preset cards, but its callback is still live.
+      modeButton.onSelectionChanged!({ThemeMode.dark});
+      await tester.pumpAndSettle();
+      expect(AppThemeController.themeMode.value, ThemeMode.dark);
+    });
+  });
+
+  group('screen 3: preferences', () {
+    testWidgets('asks about translation and lookup only', (tester) async {
+      await tester.pumpWidget(host());
+      await goToModel(tester);
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
 
       expect(find.text('How should it work?'), findsOneWidget);
-      // Theme is FIRST now: visible without scrolling, which was the point of
-      // moving it above the translation groups.
-      expect(find.text('Theme'), findsOneWidget);
-      expect(find.byKey(const ValueKey('onboarding-theme-mode')),
-          findsOneWidget);
-      expect(find.byKey(const ValueKey('onboarding-preset-indigo')),
-          findsOneWidget);
+      // Theme has its OWN full page first; it is not part of this screen.
+      expect(find.text('Theme'), findsNothing);
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('onboarding-choice-Online translation')),
         200,
@@ -244,6 +297,7 @@ void main() {
 
     testWidgets('taps change each choice', (tester) async {
       await tester.pumpWidget(host());
+      await goToModel(tester);
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
 
@@ -253,24 +307,6 @@ void main() {
               matching: find.byType(Card),
             ).first,
           ).color!;
-
-      // Appearance is at the TOP, so it is testable without any scrolling.
-      await tester.tap(find.byKey(const ValueKey('onboarding-preset-sage')));
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<ChoiceChip>(
-          find.byKey(const ValueKey('onboarding-preset-sage')),
-        ).selected,
-        isTrue,
-      );
-      await tester.tap(find.text('Dark'));
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<SegmentedButton<ThemeMode>>(
-          find.byKey(const ValueKey('onboarding-theme-mode')),
-        ).selected,
-        {ThemeMode.dark},
-      );
 
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('onboarding-choice-Online translation')),
@@ -451,6 +487,7 @@ void main() {
       ..createSync(recursive: true)
       ..writeAsBytesSync([1]);
     await tester.pumpWidget(host());
+    await goToModel(tester);
     expect(
       find.byIcon(Icons.offline_pin_outlined),
       findsWidgets,
