@@ -19,7 +19,7 @@ import 'package:kotoba/src/core/brain/roleplay/scenario.dart';
 /// and records every request's messages so "0-context hidden call" is testable.
 class _ScriptedClient extends LlmClient {
   _ScriptedClient(this.replies)
-      : super(baseUrl: 'http://fake', streaming: false);
+    : super(baseUrl: 'http://fake', streaming: false);
   final List<String> replies;
   int calls = 0;
   final List<List<Map<String, dynamic>>> sentMessages = [];
@@ -58,9 +58,7 @@ void main() {
           .toList();
       expect(lines.length, 50);
       for (final line in lines) {
-        final json = RegExp(r'\{.*')
-            .firstMatch(line)!
-            .group(0)!;
+        final json = RegExp(r'\{.*').firstMatch(line)!.group(0)!;
         final sc = _parseLine(json);
         expect(sc, isNotNull, reason: 'invalid line: $line');
       }
@@ -95,24 +93,22 @@ void main() {
       expect(
         buildIntro(_cafe),
         "Let's role-play in a cafe. I'm the barista, you're the customer. "
-            'Does that work, or would you rather choose a different setting?',
+        'Does that work, or would you rather choose a different setting?',
       );
     });
 
-    test('initiator template is exact', () {
-      // Active template = L (round 8–10 winner, field-order anchor).
-      expect(
-        buildInitiator(_cafe),
-        "let's roleplay in japanese. setting: cafe. you are the barista, i am "
-            'the customer. a customer just walked in\n'
-            'reply only as barista in short natural spoken japanese.\n'
-            'In your JSON output, write the fields in THIS order: first '
-            '"suggested_reply" — the short japanese line I (customer) say next '
-            'to you (my answer, my question to you, or my request about the '
-            'cafe); then "reply" — your own line to me. my line must never be '
-            'your offering or your question to me.\n'
-            'you start now.',
-      );
+    test('initiator is speech-only framing, with no JSON field order', () {
+      // The active template changed from L (JSON field-order anchor) to M in
+      // Phase 9: suggestions come from the separate LLM-B call, so the
+      // initiator only governs the model's own speech. Assert the invariants,
+      // not a byte-exact paragraph that a wording tweak would invalidate.
+      final s = buildInitiator(_cafe);
+      expect(s, contains("let's roleplay in japanese. setting: cafe."));
+      expect(s, contains('you are the barista, I am the customer.'));
+      expect(s, contains('Reply ONLY as the barista'));
+      expect(s, contains('You never speak for me.'));
+      expect(s, isNot(contains('suggested_reply')));
+      expect(s, isNot(contains('In your JSON output')));
     });
   });
 
@@ -128,32 +124,60 @@ void main() {
       expect(RoleplayTools.parseApprovalVerdict(''), null);
     });
 
-    test('suggestion-signal guard: full eval set 34/34 (no false flags)',
-        () {
+    test('suggestion-signal guard: full eval set 34/34 (no false flags)', () {
       // Every ground-truth approval must carry NO suggestion signal; every
       // ground-truth suggestion must carry at least one.
       const approvals = [
-        'yes', 'ok', 'go', 'good', 'sure', "yes, let's do it", "ok let's go",
-        "sounds good, let's start", 'go ahead', 'yes I like it!', 'perfect',
-        "let's go", 'sure, start', 'yes please', "great, let's begin", 'OK!',
-        'いいよ', 'I approve',
+        'yes',
+        'ok',
+        'go',
+        'good',
+        'sure',
+        "yes, let's do it",
+        "ok let's go",
+        "sounds good, let's start",
+        'go ahead',
+        'yes I like it!',
+        'perfect',
+        "let's go",
+        'sure, start',
+        'yes please',
+        "great, let's begin",
+        'OK!',
+        'いいよ',
+        'I approve',
       ];
       const suggestions = [
-        'cafe', 'airport', "let's do an airport instead",
-        'how about a train station', "let's roleplay a divorcing couple",
-        'what about a pharmacy?', 'I want to do a doctor visit',
-        "let's pretend we're on a plane", 'how about astronauts in space?',
-        'a bank heist would be fun', "let's do a bookstore, you're the clerk",
-        'we could do a business meeting', "let's go to a museum",
-        'take a taxi scene', 'hotel', "let's do a sushi restaurant",
+        'cafe',
+        'airport',
+        "let's do an airport instead",
+        'how about a train station',
+        "let's roleplay a divorcing couple",
+        'what about a pharmacy?',
+        'I want to do a doctor visit',
+        "let's pretend we're on a plane",
+        'how about astronauts in space?',
+        'a bank heist would be fun',
+        "let's do a bookstore, you're the clerk",
+        'we could do a business meeting',
+        "let's go to a museum",
+        'take a taxi scene',
+        'hotel',
+        "let's do a sushi restaurant",
       ];
       for (final a in approvals) {
-        expect(RoleplayTools.classifySuggestionSignal(a), isFalse,
-            reason: 'approval flagged as suggestion: «$a»');
+        expect(
+          RoleplayTools.classifySuggestionSignal(a),
+          isFalse,
+          reason: 'approval flagged as suggestion: «$a»',
+        );
       }
       for (final s in suggestions) {
-        expect(RoleplayTools.classifySuggestionSignal(s), isTrue,
-            reason: 'suggestion not flagged: «$s»');
+        expect(
+          RoleplayTools.classifySuggestionSignal(s),
+          isTrue,
+          reason: 'suggestion not flagged: «$s»',
+        );
       }
     });
   });
@@ -161,8 +185,9 @@ void main() {
   group('scenario JSON parser', () {
     test('parses a clean JSON object', () {
       final sc = RoleplayTools.parseScenarioJson(
-          '{"setting": "bakery", "llm_role": "baker", "user_role": '
-          '"customer", "setting_description": "a customer wants bread"}');
+        '{"setting": "bakery", "llm_role": "baker", "user_role": '
+        '"customer", "setting_description": "a customer wants bread"}',
+      );
       expect(sc!.setting, 'bakery');
       expect(sc.llmRole, 'baker');
       expect(sc.userRole, 'customer');
@@ -171,28 +196,31 @@ void main() {
 
     test('tolerates markdown fences and trailing text', () {
       final sc = RoleplayTools.parseScenarioJson(
-          '```json\n{"setting": "airport", "llm_role": "agent", '
-          '"user_role": "passenger", "setting_description": "check-in"}\n```');
+        '```json\n{"setting": "airport", "llm_role": "agent", '
+        '"user_role": "passenger", "setting_description": "check-in"}\n```',
+      );
       expect(sc!.setting, 'airport');
     });
 
-    test('rejects single-quoted / unquoted-key garbage (double-quote only)',
-        () {
-      final sc = RoleplayTools.parseScenarioJson(
+    test(
+      'rejects single-quoted / unquoted-key garbage (double-quote only)',
+      () {
+        final sc = RoleplayTools.parseScenarioJson(
           "here's your json: setting: 'cafe', llm_role: \"barista\", "
-          'user_role:"customer", setting_description: "a customer walks in"');
-      expect(sc, isNull);
-    });
+          'user_role:"customer", setting_description: "a customer walks in"',
+        );
+        expect(sc, isNull);
+      },
+    );
 
     test('missing description is synthesized; missing setting is null', () {
       final sc = RoleplayTools.parseScenarioJson(
-          '{"setting": "taxi", "llm_role": "driver", "user_role": '
-          '"passenger"}');
-      expect(sc!.settingDescription,
-          'a passenger arrives at a taxi');
+        '{"setting": "taxi", "llm_role": "driver", "user_role": '
+        '"passenger"}',
+      );
+      expect(sc!.settingDescription, 'a passenger arrives at a taxi');
       expect(
-        RoleplayTools.parseScenarioJson(
-            '{"llm_role": "x", "user_role": "y"}'),
+        RoleplayTools.parseScenarioJson('{"llm_role": "x", "user_role": "y"}'),
         isNull,
       );
     });
@@ -201,18 +229,20 @@ void main() {
   group('controller', () {
     Future<List<RpScenario>> pool() async => const [_cafe];
 
-    test('startRoleplay picks + intro, awaitingChoice until handleReply',
-        () async {
-      final tools = RoleplayTools(_ScriptedClient(['yes']));
-      final c = RoleplayModeController(tools: tools, scenarios: pool);
-      expect(c.awaitingChoice, isFalse);
-      final intro = await c.startRoleplay();
-      expect(intro, buildIntro(_cafe));
-      expect(c.awaitingChoice, isTrue);
-      expect(c.pending!.setting, 'cafe');
-      await c.handleReply('yes');
-      expect(c.awaitingChoice, isFalse);
-    });
+    test(
+      'startRoleplay picks + intro, awaitingChoice until handleReply',
+      () async {
+        final tools = RoleplayTools(_ScriptedClient(['yes']));
+        final c = RoleplayModeController(tools: tools, scenarios: pool);
+        expect(c.awaitingChoice, isFalse);
+        final intro = await c.startRoleplay();
+        expect(intro, buildIntro(_cafe));
+        expect(c.awaitingChoice, isTrue);
+        expect(c.pending!.setting, 'cafe');
+        await c.handleReply('yes');
+        expect(c.awaitingChoice, isFalse);
+      },
+    );
 
     test('approve path: starts with the PICKED scenario', () async {
       final client = _ScriptedClient(['yes']);
@@ -246,8 +276,9 @@ void main() {
         scenarios: pool,
       );
       await c.startRoleplay();
-      final choice =
-          await c.handleReply("let's do an airport, you're the pilot");
+      final choice = await c.handleReply(
+        "let's do an airport, you're the pilot",
+      );
       expect(choice.usedSuggested, isTrue);
       expect(choice.scenario.setting, 'airport');
       expect(choice.initiator, contains('setting: airport'));
@@ -255,8 +286,7 @@ void main() {
       expect(client.calls, 2); // classify + extract
     });
 
-    test('classify unparseable + extract fails → fallback to picked',
-        () async {
+    test('classify unparseable + extract fails → fallback to picked', () async {
       final client = _ScriptedClient(['maybe', 'garbage output']);
       final c = RoleplayModeController(
         tools: RoleplayTools(client),

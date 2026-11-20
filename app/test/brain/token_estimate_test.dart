@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kotoba/src/core/brain/compaction/compactor.dart';
+import 'package:kotoba/src/core/brain/context_budget.dart';
 import 'package:kotoba/src/core/brain/token_estimate.dart';
 
 void main() {
@@ -29,41 +29,21 @@ void main() {
     });
   });
 
-  group('CompactionLimits', () {
-    test('usable window keeps headroom for the local model (16k - buffer)', () {
+  group('context budget', () {
+    // CompactionLimits and estimateServedTokens were part of the retired LLM
+    // summarisation feature. The live budget is these three constants, used by
+    // context_budget.dart and ChatSession.compactIfNeeded.
+    test('local and online windows keep their documented sizes', () {
+      expect(kLocalContextTokens, 8192);
+      expect(kOnlineContextTokens, greaterThan(kLocalContextTokens));
+      expect(kCompactionThreshold, inInclusiveRange(0.5, 0.9));
+    });
+
+    test('token estimates grow with the text they measure', () {
       expect(
-        CompactionLimits.usableTokens(
-          contextTokens: CompactionLimits.localContextTokens,
-        ),
-        CompactionLimits.localContextTokens - CompactionLimits.sessionBufferTokens,
+        estimateTokens('a short line ' * 20),
+        lessThan(estimateTokens('a short line ' * 200)),
       );
-    });
-
-    test('usable window for the big online model is large', () {
-      final usable = CompactionLimits.usableTokens(
-        contextTokens: CompactionLimits.onlineContextTokens,
-      );
-      expect(usable, greaterThan(100000));
-    });
-
-    test('estimateServedTokens measures system + messages + pending user', () {
-      final tokens = estimateServedTokens(
-        systemPrompt: 'You are Kotobashu' * 100,
-        messages: [
-          {'role': 'user', 'content': 'おはよう'},
-          {'role': 'assistant', 'content': 'こんにちは！' * 40},
-        ],
-        pendingText: '何をしているの？',
-      );
-      final noPending = estimateServedTokens(
-        systemPrompt: 'You are Kotobashu' * 100,
-        messages: [
-          {'role': 'user', 'content': 'おはよう'},
-          {'role': 'assistant', 'content': 'こんにちは！' * 40},
-        ],
-      );
-      expect(tokens, greaterThan(noPending));
-      expect(noPending, greaterThan(0));
     });
   });
 }

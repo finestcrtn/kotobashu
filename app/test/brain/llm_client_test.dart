@@ -6,7 +6,10 @@ import 'package:kotoba/src/core/brain/llm_client.dart';
 
 /// Starts a throwaway HTTP server that records the request headers and streams
 /// back the given SSE `data:` lines, then returns its base URL.
-Future<_Stub> _startStub(List<String> sseDataLines, {bool recordHeaders = true}) async {
+Future<_Stub> _startStub(
+  List<String> sseDataLines, {
+  bool recordHeaders = true,
+}) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   final port = server.port;
   final headers = <String>[];
@@ -25,15 +28,21 @@ Future<_Stub> _startStub(List<String> sseDataLines, {bool recordHeaders = true})
         (jsonDecode(utf8.decode(body))['stream'] ?? true) == true;
     request.response.statusCode = 200;
     if (wantsStream) {
-      request.response.headers.contentType =
-          ContentType('text', 'event-stream', charset: 'utf-8');
+      request.response.headers.contentType = ContentType(
+        'text',
+        'event-stream',
+        charset: 'utf-8',
+      );
       for (final line in sseDataLines) {
         request.response.write('data: $line\n\n');
       }
       request.response.write('data: [DONE]\n\n');
     } else {
-      request.response.headers.contentType =
-          ContentType('application', 'json', charset: 'utf-8');
+      request.response.headers.contentType = ContentType(
+        'application',
+        'json',
+        charset: 'utf-8',
+      );
       request.response.write(
         '{"choices":[{"message":{"content":"non-stream fallback"}}]}',
       );
@@ -49,8 +58,11 @@ Future<_Stub> _startJsonStub(String jsonBody) async {
   final port = server.port;
   server.listen((request) async {
     request.response.statusCode = 200;
-    request.response.headers.contentType =
-        ContentType('application', 'json', charset: 'utf-8');
+    request.response.headers.contentType = ContentType(
+      'application',
+      'json',
+      charset: 'utf-8',
+    );
     request.response.write(jsonBody);
     await request.response.close();
   });
@@ -70,26 +82,30 @@ class _Stub {
 }
 
 void main() {
-  test('streaming sends only content-type/accept, no auth or identity headers',
-      () async {
-    final stub = await _startStub([
-      '{"choices":[{"delta":{"content":"こんにちは"}}]}',
-    ]);
-    addTearDown(stub.close);
+  test(
+    'streaming sends only content-type/accept, no auth or identity headers',
+    () async {
+      final stub = await _startStub([
+        '{"choices":[{"delta":{"content":"こんにちは"}}]}',
+      ]);
+      addTearDown(stub.close);
 
-    final client = LlmClient(baseUrl: stub.baseUrl);
-    final text = await client.chatCompletion(
-      messages: [{'role': 'user', 'content': 'hi'}],
-      stream: true,
-    );
+      final client = LlmClient(baseUrl: stub.baseUrl);
+      final text = await client.chatCompletion(
+        messages: [
+          {'role': 'user', 'content': 'hi'},
+        ],
+        stream: true,
+      );
 
-    expect(text, 'こんにちは');
-    final joined = stub.headers.join('\n');
-    expect(joined, contains('content-type: application/json'));
-    expect(joined, contains('accept: text/event-stream'));
-    expect(joined.toLowerCase(), isNot(contains('authorization:')));
-    expect(joined.toLowerCase(), isNot(contains('x-opencode')));
-  });
+      expect(text, 'こんにちは');
+      final joined = stub.headers.join('\n');
+      expect(joined, contains('content-type: application/json'));
+      expect(joined, contains('accept: text/event-stream'));
+      expect(joined.toLowerCase(), isNot(contains('authorization:')));
+      expect(joined.toLowerCase(), isNot(contains('x-opencode')));
+    },
+  );
 
   test('non-streaming returns the message content', () async {
     final stub = await _startJsonStub(
@@ -99,33 +115,43 @@ void main() {
 
     final client = LlmClient(baseUrl: stub.baseUrl);
     final text = await client.chatCompletion(
-      messages: [{'role': 'user', 'content': 'hi'}],
+      messages: [
+        {'role': 'user', 'content': 'hi'},
+      ],
       stream: false,
     );
 
     expect(text, 'hello');
   });
 
-  test('online mode sends OpenCode CLI-identity headers for opencode.ai URLs', () async {
-    final stub = await _startStub([
-      '{"choices":[{"delta":{"content":"こんにちは"}}]}',
-    ]);
-    addTearDown(stub.close);
+  test(
+    'online mode sends OpenCode CLI-identity headers for opencode.ai URLs',
+    () async {
+      final stub = await _startStub([
+        '{"choices":[{"delta":{"content":"こんにちは"}}]}',
+      ]);
+      addTearDown(stub.close);
 
-    // Use an opencode.ai URL so OpenCode headers are sent.
-    final client = LlmClient(baseUrl: 'https://opencode.ai/zen/v1', online: true);
-    // Point the client to our stub for the actual request.
-    client.baseUrl = stub.baseUrl;
-    // But the original URL contained opencode.ai, so OpenCode headers should be sent.
-    await client.chatCompletion(
-      messages: [{'role': 'user', 'content': 'hi'}],
-      stream: true,
-    );
+      // Use an opencode.ai URL so OpenCode headers are sent.
+      final client = LlmClient(
+        baseUrl: 'https://opencode.ai/zen/v1',
+        online: true,
+      );
+      // Point the client to our stub for the actual request.
+      client.baseUrl = stub.baseUrl;
+      // But the original URL contained opencode.ai, so OpenCode headers should be sent.
+      await client.chatCompletion(
+        messages: [
+          {'role': 'user', 'content': 'hi'},
+        ],
+        stream: true,
+      );
 
-    final joined = stub.headers.join('\n').toLowerCase();
-    expect(joined, contains('user-agent: kotoba/1.0'));
-    expect(joined, isNot(contains('x-opencode-client')));
-  });
+      final joined = stub.headers.join('\n').toLowerCase();
+      expect(joined, contains('user-agent: kotoba/1.0'));
+      expect(joined, isNot(contains('x-opencode-client')));
+    },
+  );
 
   test('custom provider sends kotoba headers', () async {
     final stub = await _startStub([
@@ -135,7 +161,9 @@ void main() {
 
     final client = LlmClient(baseUrl: stub.baseUrl, online: true);
     await client.chatCompletion(
-      messages: [{'role': 'user', 'content': 'hi'}],
+      messages: [
+        {'role': 'user', 'content': 'hi'},
+      ],
       stream: true,
     );
 
@@ -163,7 +191,9 @@ void main() {
 
     final client = LlmClient(baseUrl: stub.baseUrl);
     final text = await client.chatCompletion(
-      messages: [{'role': 'user', 'content': 'hi'}],
+      messages: [
+        {'role': 'user', 'content': 'hi'},
+      ],
       stream: false,
     );
 
@@ -178,7 +208,9 @@ void main() {
 
     final client = LlmClient(baseUrl: stub.baseUrl);
     final text = await client.chatCompletion(
-      messages: [{'role': 'user', 'content': 'hi'}],
+      messages: [
+        {'role': 'user', 'content': 'hi'},
+      ],
       stream: false,
     );
 
@@ -193,45 +225,51 @@ void main() {
 
     final client = LlmClient(baseUrl: stub.baseUrl);
     final text = await client.chatCompletion(
-      messages: [{'role': 'user', 'content': 'hi'}],
+      messages: [
+        {'role': 'user', 'content': 'hi'},
+      ],
       stream: false,
     );
 
     expect(text, 'おはようございます。');
   });
 
-  test('accepts Qwen3 sampling params in the request and strips wrapper',
-      () async {
-    final bodySeen = <String, dynamic>{};
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    server.listen((request) async {
-      final raw = await request.fold<List<int>>(
-        <int>[],
-        (acc, chunk) => acc..addAll(chunk),
-      );
-      bodySeen.addAll(
-        jsonDecode(utf8.decode(raw)) as Map<String, dynamic>,
-      );
-      request.response.statusCode = 200;
-      request.response.headers.contentType = ContentType.json;
-      request.response.write('{"choices":[{"message":{"content":"ok"}}]}');
-      await request.response.close();
-    });
-    addTearDown(() => server.close(force: true));
+  test(
+    'accepts Qwen3 sampling params in the request and strips wrapper',
+    () async {
+      final bodySeen = <String, dynamic>{};
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        final raw = await request.fold<List<int>>(
+          <int>[],
+          (acc, chunk) => acc..addAll(chunk),
+        );
+        bodySeen.addAll(jsonDecode(utf8.decode(raw)) as Map<String, dynamic>);
+        request.response.statusCode = 200;
+        request.response.headers.contentType = ContentType.json;
+        request.response.write('{"choices":[{"message":{"content":"ok"}}]}');
+        await request.response.close();
+      });
+      addTearDown(() => server.close(force: true));
 
-    final client = LlmClient(baseUrl: 'http://127.0.0.1:${server.port}');
-    await client.chatCompletion(
-      messages: [{'role': 'user', 'content': 'hi'}],
-      stream: false,
-    );
+      final client = LlmClient(baseUrl: 'http://127.0.0.1:${server.port}');
+      await client.chatCompletion(
+        messages: [
+          {'role': 'user', 'content': 'hi'},
+        ],
+        stream: false,
+      );
 
-    expect(bodySeen['temperature'], 0.4);
-    expect(bodySeen['top_p'], 0.9);
-    expect(bodySeen['top_k'], 40);
-    expect(bodySeen['min_p'], 0.05);
-    expect(bodySeen.containsKey('presence_penalty'), isFalse);
-    expect(bodySeen['max_tokens'], 256);
-  });
+      expect(bodySeen['temperature'], 0.4);
+      expect(bodySeen['top_p'], 0.9);
+      expect(bodySeen['top_k'], 40);
+      expect(bodySeen['min_p'], 0.05);
+      expect(bodySeen.containsKey('presence_penalty'), isFalse);
+      // Raised from 256 to 512 so a thinking model has room to finish reasoning
+      // plus the answer; the thinking block is stripped from the speech text.
+      expect(bodySeen['max_tokens'], 512);
+    },
+  );
 
   test('re-pairs a surrogate pair split across two SSE events', () async {
     // High surrogate at the end of one content string, low at the start of the
@@ -244,7 +282,9 @@ void main() {
 
     final client = LlmClient(baseUrl: stub.baseUrl);
     final text = await client.chatCompletion(
-      messages: [{'role': 'user', 'content': 'hi'}],
+      messages: [
+        {'role': 'user', 'content': 'hi'},
+      ],
       stream: true,
     );
 
@@ -259,7 +299,9 @@ void main() {
 
     final client = LlmClient(baseUrl: stub.baseUrl);
     final text = await client.chatCompletion(
-      messages: [{'role': 'user', 'content': 'hi'}],
+      messages: [
+        {'role': 'user', 'content': 'hi'},
+      ],
       stream: true,
     );
 
@@ -281,7 +323,9 @@ void main() {
     final client = LlmClient(baseUrl: 'http://127.0.0.1:$port');
     await expectLater(
       client.chatCompletion(
-        messages: [{'role': 'user', 'content': 'hi'}],
+        messages: [
+          {'role': 'user', 'content': 'hi'},
+        ],
         stream: true,
       ),
       throwsA(isA<ProviderError>()),
@@ -310,38 +354,44 @@ void main() {
       expect(textSeen, ['こん', 'にちは']);
     });
 
-test('accumulates a tool call split across SSE deltas', () async {
+    test('accumulates a tool call split across SSE deltas', () async {
       Map<String, dynamic> delta(Map<String, dynamic> d) => {
-            'choices': [
-              {'delta': d}
-            ],
-          };
+        'choices': [
+          {'delta': d},
+        ],
+      };
       final stub = await _startStub([
-        jsonEncode(delta({
-          'tool_calls': [
-            {
-              'index': 0,
-              'id': 'call_1',
-              'function': {'name': 'read_reference', 'arguments': ''},
-            },
-          ],
-        })),
-        jsonEncode(delta({
-          'tool_calls': [
-            {
-              'index': 0,
-              'function': {'arguments': '{"file":'},
-            },
-          ],
-        })),
-        jsonEncode(delta({
-          'tool_calls': [
-            {
-              'index': 0,
-              'function': {'arguments': '"grammar.json"}'},
-            },
-          ],
-        })),
+        jsonEncode(
+          delta({
+            'tool_calls': [
+              {
+                'index': 0,
+                'id': 'call_1',
+                'function': {'name': 'read_reference', 'arguments': ''},
+              },
+            ],
+          }),
+        ),
+        jsonEncode(
+          delta({
+            'tool_calls': [
+              {
+                'index': 0,
+                'function': {'arguments': '{"file":'},
+              },
+            ],
+          }),
+        ),
+        jsonEncode(
+          delta({
+            'tool_calls': [
+              {
+                'index': 0,
+                'function': {'arguments': '"grammar.json"}'},
+              },
+            ],
+          }),
+        ),
         jsonEncode(delta({'content': 'one sec'})),
       ]);
       addTearDown(stub.close);
@@ -369,14 +419,10 @@ test('accumulates a tool call split across SSE deltas', () async {
           <int>[],
           (acc, chunk) => acc..addAll(chunk),
         );
-        bodySeen.addAll(
-          jsonDecode(utf8.decode(raw)) as Map<String, dynamic>,
-        );
+        bodySeen.addAll(jsonDecode(utf8.decode(raw)) as Map<String, dynamic>);
         request.response.statusCode = 200;
         request.response.headers.contentType = ContentType.json;
-        request.response.write(
-          '{"choices":[{"message":{"content":"hi"}}]}',
-        );
+        request.response.write('{"choices":[{"message":{"content":"hi"}}]}');
         await request.response.close();
       });
       addTearDown(() => server.close(force: true));

@@ -33,7 +33,7 @@ import 'dart:io';
 import 'package:kotoba/src/core/brain/correct_reply.dart';
 import 'package:kotoba/src/core/brain/llm_client.dart';
 import 'package:kotoba/src/core/brain/prompts/prompts.dart' show correctPrompt;
-import 'package:kotoba/src/core/brain/translate_reply.dart' show hasAnyJapanese;
+import 'package:kotoba/src/core/brain/translate_reply.dart' show hasAnyTarget;
 import 'package:kotoba/src/core/llm/local_llm_service.dart';
 
 const _devModelPath =
@@ -852,7 +852,7 @@ void main(List<String> args) async {
       final probe = m.value;
       // Gate probes: assert the app-side skip, never call the model.
       if (probe.gateOnly) {
-        final skipped = !hasAnyJapanese(probe.full);
+        final skipped = !hasAnyTarget(probe.full, 'ja');
         score[pname]![name] = skipped ? [] : ['gate-sent-to-model'];
         dump.writeln('\n«$pname|$name»');
         dump.writeln('  IN : ${probe.full}');

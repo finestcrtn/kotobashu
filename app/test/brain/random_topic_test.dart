@@ -74,29 +74,40 @@ void main() {
       expect(File('${dir.path}/topics.jsonl').existsSync(), isTrue);
     });
 
-    test('the seed is valid: every line parses and has both languages',
-        () async {
-      final pool = await loadTopics(dir.path);
-      expect(pool.length, greaterThan(20));
-      for (final t in pool) {
-        expect(t.question.trim(), isNotEmpty, reason: '${t.topic} has no question');
-        expect((t.target).trim(), isNotEmpty,
-            reason: '${t.topic} has no Japanese — the bubble shows both');
-      }
-    });
+    test(
+      'the seed is valid: every line parses and has both languages',
+      () async {
+        final pool = await loadTopics(dir.path);
+        expect(pool.length, greaterThan(20));
+        for (final t in pool) {
+          expect(
+            t.question.trim(),
+            isNotEmpty,
+            reason: '${t.topic} has no question',
+          );
+          expect(
+            (t.target).trim(),
+            isNotEmpty,
+            reason: '${t.topic} has no Japanese — the bubble shows both',
+          );
+        }
+      },
+    );
 
     test('the message is the question then the Japanese', () async {
       final t = const RpTopic(
-          topic: 'movies',
-          question: 'What movies do you like?',
-          japanese: 'どんな映画が好きですか');
+        topic: 'movies',
+        question: 'What movies do you like?',
+        japanese: 'どんな映画が好きですか',
+      );
       expect(t.message, 'What movies do you like? どんな映画が好きですか');
     });
 
     test('a user-edited file wins over the seed', () async {
       await loadTopics(dir.path); // seed
       await File('${dir.path}/topics.jsonl').writeAsString(
-          '{"topic":"only","question":"How are you?","japanese":"元気ですか"}\n');
+        '{"topic":"only","question":"How are you?","japanese":"元気ですか"}\n',
+      );
 
       final pool = await loadTopics(dir.path);
       expect(pool.length, 1);
@@ -104,12 +115,14 @@ void main() {
     });
 
     test('malformed lines are skipped, valid ones survive', () async {
-      await File('${dir.path}/topics.jsonl').writeAsString([
-        '{"topic":"a","question":"One?","japanese":"いち?"}',
-        'not json at all',
-        '{"topic":"broken"}', // no question
-        '{"topic":"b","question":"Two?","japanese":"に?"}',
-      ].join('\n'));
+      await File('${dir.path}/topics.jsonl').writeAsString(
+        [
+          '{"topic":"a","question":"One?","japanese":"いち?"}',
+          'not json at all',
+          '{"topic":"broken"}', // no question
+          '{"topic":"b","question":"Two?","japanese":"に?"}',
+        ].join('\n'),
+      );
 
       final pool = await loadTopics(dir.path);
       expect(pool.map((t) => t.topic), ['a', 'b']);
@@ -122,8 +135,7 @@ void main() {
     });
 
     test('a line without a topic label still works', () {
-      final t = RpTopic.tryParse(
-          {'question': 'Ready?', 'japanese': 'いい？'});
+      final t = RpTopic.tryParse({'question': 'Ready?', 'japanese': 'いい？'});
       expect(t, isNotNull);
       expect(t!.topic, 'Ready?', reason: 'falls back to the question');
     });
@@ -139,10 +151,14 @@ void main() {
       expect(pickRandomTopic(pool, _First()).topic, 'a');
     });
 
-    test('an unreadable directory yields an empty pool, not a crash', () async {
-      // A path that cannot hold a file: loadTopics must swallow it, because the
-      // caller shows a toast rather than dying.
-      final pool = await loadTopics('/proc/definitely/not/writable');
+    test('an unwritable topics path yields an empty pool, not a crash', () async {
+      // A directory where loadTopics expects a FILE makes writeAsString fail on
+      // every platform. The old '/proc/...' path was writable on Windows, so
+      // the seed succeeded and the test asserted the wrong thing.
+      final tmp = await Directory.systemTemp.createTemp('kotoba_topics_bad_');
+      addTearDown(() => tmp.delete(recursive: true));
+      await Directory('${tmp.path}/topics.jsonl').create();
+      final pool = await loadTopics(tmp.path);
       expect(pool, isEmpty);
     });
   });
@@ -180,8 +196,7 @@ void main() {
     test('a tagged opener in the middle is unaffected', () {
       final ctx = contextFromTurns([
         StoredTurn(role: 'user', text: 'hi'),
-        StoredTurn(
-            role: 'assistant', text: 'Q?', mode: kAppOpenerTurn),
+        StoredTurn(role: 'assistant', text: 'Q?', mode: kAppOpenerTurn),
         StoredTurn(role: 'user', text: 'A'),
       ]);
       expect(ctx.length, 3);
@@ -202,16 +217,20 @@ void main() {
       final brain = Brain(client: client, systemPrompt: 'SYS')
         ..contextLimit = 100000;
 
-      brain.recordAppAssistantTurn(
-          'What movies do you like? どんな映画が好きですか');
+      brain.recordAppAssistantTurn('What movies do you like? どんな映画が好きですか');
       await brain.send('I like horror movies');
 
       final sent = client.requests.single;
-      expect(sent.map((m) => m['role']).toList(),
-          ['system', 'assistant', 'user']);
-      expect(sent[1]['content'],
-          'What movies do you like? どんな映画が好きですか',
-          reason: 'the model must believe it asked this');
+      expect(sent.map((m) => m['role']).toList(), [
+        'system',
+        'assistant',
+        'user',
+      ]);
+      expect(
+        sent[1]['content'],
+        'What movies do you like? どんな映画が好きですか',
+        reason: 'the model must believe it asked this',
+      );
       expect(sent[2]['content'], 'I like horror movies');
     });
 
@@ -226,9 +245,13 @@ void main() {
 
       // opener + 2 user turns + 2 replies
       expect(brain.messages.length, 5);
-      expect(
-          client.requests.last.map((m) => m['role']).toList(),
-          ['system', 'assistant', 'user', 'assistant', 'user']);
+      expect(client.requests.last.map((m) => m['role']).toList(), [
+        'system',
+        'assistant',
+        'user',
+        'assistant',
+        'user',
+      ]);
     });
 
     test('the opener is dropped by a reset, like everything else', () {
@@ -241,23 +264,23 @@ void main() {
       expect(brain.messages, isEmpty);
     });
 
-    test('it seeds the repeat guard, so the model cannot just repeat it',
-        () async {
+    test('it seeds the repeat guard, so the model cannot just repeat it', () async {
       // The opener is an assistant turn, so it belongs in the guard's memory of
       // "things I already said". Observable through the guard: a model that
       // echoes the question back is treated as repeating itself and the brain
       // asks again.
-      final client = _CapturingClient(
-        replies: ['How was your day?', 'Busy!'],
-      );
+      final client = _CapturingClient(replies: ['How was your day?', 'Busy!']);
       final brain = Brain(client: client, systemPrompt: 'SYS')
         ..contextLimit = 100000;
 
       brain.recordAppAssistantTurn('How was your day?');
       await brain.send('ok');
 
-      expect(client.requests.length, 2,
-          reason: 'the first answer was a repeat, so it was regenerated');
+      expect(
+        client.requests.length,
+        2,
+        reason: 'the first answer was a repeat, so it was regenerated',
+      );
       expect(brain.messages.last['content'], 'Busy!');
     });
   });
@@ -278,11 +301,13 @@ void main() {
 
     test('the opener round-trips through the transcript', () async {
       final s = SessionStore(storage, 'main');
-      await s.append(StoredTurn(
-        role: 'assistant',
-        text: 'What movies do you like?',
-        mode: kAppOpenerTurn,
-      ));
+      await s.append(
+        StoredTurn(
+          role: 'assistant',
+          text: 'What movies do you like?',
+          mode: kAppOpenerTurn,
+        ),
+      );
       await s.append(StoredTurn(role: 'user', text: 'I like horror movies'));
 
       final json = await storage.readJson(storage.sessionTranscript('main'));
@@ -297,16 +322,21 @@ void main() {
 
     test('a session with only the opener restores it', () async {
       final s = SessionStore(storage, 'main');
-      await s.append(StoredTurn(
-        role: 'assistant',
-        text: 'How was your day?',
-        mode: kAppOpenerTurn,
-      ));
+      await s.append(
+        StoredTurn(
+          role: 'assistant',
+          text: 'How was your day?',
+          mode: kAppOpenerTurn,
+        ),
+      );
 
       final back = SessionStore(storage, 'main');
       await back.load();
-      expect(back.contextMessages.single['content'], 'How was your day?',
-          reason: 'the user has not answered yet — the question must survive');
+      expect(
+        back.contextMessages.single['content'],
+        'How was your day?',
+        reason: 'the user has not answered yet — the question must survive',
+      );
     });
   });
 }

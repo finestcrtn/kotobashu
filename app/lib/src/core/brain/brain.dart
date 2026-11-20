@@ -20,7 +20,9 @@ String sanitizeSpeech(String raw) {
   for (final r in withoutCraft.runes) {
     if ((r >= 0x1F000 && r <= 0x1FAFF) ||
         (r >= 0x2600 && r <= 0x27BF) ||
-        r == 0xFE0F || r == 0x200D) continue;
+        r == 0xFE0F ||
+        r == 0x200D)
+      continue;
     buf.writeCharCode(r);
   }
   return buf.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -60,16 +62,13 @@ class StaleTurnException implements Exception {
 }
 
 class Brain {
-  Brain({
-    LlmClient? client,
-    String? systemPrompt,
-  }) : _session = ChatSession(
-          client: client ?? LlmClient(),
-          systemPrompt: systemPrompt ?? masterPrompt,
-        ) {
+  Brain({LlmClient? client, String? systemPrompt})
+    : _session = ChatSession(
+        client: client ?? LlmClient(),
+        systemPrompt: systemPrompt ?? masterPrompt,
+      ) {
     // Disable streaming — the local model doesn't stream well.
     _session.client.streaming = false;
-    _rememberPromptExamples(_session.systemPrompt);
   }
 
   final ChatSession _session;
@@ -79,33 +78,19 @@ class Brain {
   /// guard to catch the small model copying its own earlier line.
   final List<String> _recentSpeeches = [];
 
-  /// "reply" values quoted in the system prompt (the FORMAT example) — copied
-  /// verbatim by the model when it stalls; treated like an earlier line.
-  final List<String> _promptExampleReplies = [];
-
   /// Lower-folds text for repetition comparison: case + punctuation stripped
   /// so "Alright, let's pick…" vs "Let's pick…" compare as the same line.
-  static String _fold(String s) => s
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
+  static String _fold(String s) =>
+      s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
 
-  void _rememberPromptExamples(String prompt) {
-    _promptExampleReplies..clear();
-    final re = RegExp(r'"reply"\s*:\s*"((?:[^"\\]|\\.)*)"');
-    for (final m in re.allMatches(prompt)) {
-      final v = m.group(1);
-      if (v != null && v.isNotEmpty && !v.contains('<')) {
-        _promptExampleReplies.add(v);
-      }
-    }
-  }
-
-  /// True when [candidate] repeats an earlier line (including the prompt's
-  /// example) closely enough to be a degeneration loop, not a coincidence.
+  /// True when [candidate] repeats an earlier line closely enough to be a
+  /// degeneration loop, not a coincidence. The old JSON "reply" example in the
+  /// system prompt is gone with the pure-text pipeline, so only accepted
+  /// speeches are compared.
   bool _isRepeat(String candidate) {
     final nc = _fold(candidate);
     if (nc.length < 10) return false; // too short to judge
-    for (final prev in [..._recentSpeeches, ..._promptExampleReplies]) {
+    for (final prev in _recentSpeeches) {
       final np = _fold(prev);
       if (np.length < 10) continue;
       if (nc == np) return true;
@@ -127,12 +112,12 @@ class Brain {
   /// How full the context is right now, measured exactly the way the compaction
   /// rule measures it. Read by the temporary context meter and by tests.
   ContextUsage get contextUsage => measureUsage(
-        history: _session.messages,
-        fixedTokens: _fixedTokens,
-        limit: contextLimit,
-        threshold: compactionThreshold,
-        tokenOf: (m) => estimateTokens(m['content'] ?? ''),
-      );
+    history: _session.messages,
+    fixedTokens: _fixedTokens,
+    limit: contextLimit,
+    threshold: compactionThreshold,
+    tokenOf: (m) => estimateTokens(m['content'] ?? ''),
+  );
 
   /// Context window the request must fit in. Set by the app to the local
   /// server's window (or the cloud provider's larger one) so the history is
@@ -145,7 +130,8 @@ class Brain {
   /// Token overhead compaction may not reclaim: the system prompt plus the room
   /// reserved for this turn's reply.
   int get _fixedTokens =>
-      estimateTokens(_session.systemPrompt) + (_session.client.maxTokens ?? 512);
+      estimateTokens(_session.systemPrompt) +
+      (_session.client.maxTokens ?? 512);
 
   /// Drops the older half of the history when the request approaches
   /// [contextLimit]. No LLM involved — pure truncation, invisible to the user,
@@ -168,8 +154,8 @@ class Brain {
 
   void setSystemPrompt(String prompt) {
     _session.systemPrompt = prompt;
-    _rememberPromptExamples(prompt);
   }
+
   void setCurrentMode(String mode) {}
 
   /// Puts a persisted conversation BACK INTO the brain, replacing whatever is
@@ -224,7 +210,6 @@ class Brain {
 
     try {
       _session.addUserMessage(text);
-      _rememberPromptExamples(_session.systemPrompt);
 
       // Compaction runs AFTER the new user message is recorded (so the newest
       // turn is always inside the budget) and BEFORE the request is built, so
@@ -251,11 +236,12 @@ class Brain {
       final sysContent = apiMessages.isNotEmpty
           ? (apiMessages.first['content'] as String? ?? '')
           : '';
-      DebugLog.log('LLM-SYS',
-          'chars=${sysContent.length}\n$sysContent');
+      DebugLog.log('LLM-SYS', 'chars=${sysContent.length}\n$sysContent');
       DebugLog.log('LLM-REQ', 'messages=${apiMessages.length} (non-streaming)');
-      DebugLog.log('LLM-CTX',
-          'everything LLM-A was given:\n${apiMessages.map((m) => '[${m['role']}] ${m['content']}').join('\n')}');
+      DebugLog.log(
+        'LLM-CTX',
+        'everything LLM-A was given:\n${apiMessages.map((m) => '[${m['role']}] ${m['content']}').join('\n')}',
+      );
 
       var rawReply = await _session.client.chatCompletion(
         messages: apiMessages,
@@ -269,7 +255,9 @@ class Brain {
       // regenerating for a conversation the user has already taken back.
       if (isStale?.call() == true) {
         _session.truncateTo(before);
-        throw const StaleTurnException('reply arrived after the turn was undone');
+        throw const StaleTurnException(
+          'reply arrived after the turn was undone',
+        );
       }
 
       // Pure-text pipeline (Phase 9): the raw model output IS the speech. No
@@ -291,15 +279,18 @@ class Brain {
       while (_isRepeat(reply) && guardAttempts < 2) {
         guardAttempts++;
         repeatedThenCorrected = true;
-        DebugLog.log('BRAIN-REP',
-            '#$sendId attempt=$guardAttempts repeat-flagged «$reply»');
+        DebugLog.log(
+          'BRAIN-REP',
+          '#$sendId attempt=$guardAttempts repeat-flagged «$reply»',
+        );
         final userForNudge = text.length > 200
             ? '${text.substring(0, 200)}…'
             : text;
         final nudge = <Map<String, dynamic>>[
           {
             'role': 'system',
-            'content': 'You just repeated an earlier reply almost '
+            'content':
+                'You just repeated an earlier reply almost '
                 'word-for-word. The user\u2019s latest message is: '
                 '«$userForNudge». Produce a completely NEW reply that answers '
                 'it and moves the conversation forward. Do NOT copy or reuse '
@@ -321,8 +312,10 @@ class Brain {
         if (reply.trim().isEmpty) break;
       }
       if (guardAttempts > 0) {
-        DebugLog.log('BRAIN-REP',
-            '#$sendId accepted after $guardAttempts retries «$reply»');
+        DebugLog.log(
+          'BRAIN-REP',
+          '#$sendId accepted after $guardAttempts retries «$reply»',
+        );
       }
 
       // The authoritative check, immediately before the turn becomes visible to
@@ -342,9 +335,11 @@ class Brain {
       _recentSpeeches.add(reply);
       if (_recentSpeeches.length > 4) _recentSpeeches.removeAt(0);
       DebugLog.log('BRAIN-REPLY', '#$sendId «$reply»');
-      DebugLog.log('BRAIN-PARSE',
-          '#$sendId speech=${reply.length}c'
-          '${repeatedThenCorrected ? ' repeat-guard=yes' : ''}');
+      DebugLog.log(
+        'BRAIN-PARSE',
+        '#$sendId speech=${reply.length}c'
+            '${repeatedThenCorrected ? ' repeat-guard=yes' : ''}',
+      );
 
       return AssistantTurn(
         speakText: reply,
@@ -376,9 +371,11 @@ class Brain {
     _session.reset();
     _recentSpeeches.clear();
   }
+
   List<Map<String, dynamic>> get messages => _session.messages;
 
-  Future<String> sendBare(String text, {
+  Future<String> sendBare(
+    String text, {
     void Function(String partial)? onSpeak,
   }) async {
     final before = _session.messageCount;

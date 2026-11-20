@@ -21,5 +21,3 @@ enum ChatMode {
     return null;
   }
 }
-
-ChatMode? detectMode(String text) => null;
