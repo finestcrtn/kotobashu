@@ -80,6 +80,17 @@ const Map<String, List<String>> kTargetLanguageHints = {
     'auch',
     'aber',
   ],
+  // Spanish. Only words that never occur in ordinary English: a shared word
+  // such as "no" or "son" would let an English-only message through to the
+  // proofreader, which is the bug this table exists to prevent.
+  'es': [
+    'el', 'los', 'las', 'un', 'una', 'que', 'por', 'para', 'con', 'pero',
+    'porque', 'sí', 'vale', 'gracias', 'hola', 'bueno', 'estoy', 'está',
+    'es', 'muy', 'más', 'bien', 'casa', 'amigo', 'amiga', 'tiempo',
+    'hoy', 'ayer', 'mañana', 'aquí', 'cómo', 'dónde', 'cuándo', 'quién',
+    'entonces', 'también', 'nada', 'solo', 'qué', 'cómo', 'cuál', 'dónde',
+    'cuándo', 'cuánto', 'te', 'gustan', 'hay', 'tienes', 'con', 'en',
+  ],
   'en': [
     'the',
     'you',

@@ -382,7 +382,11 @@ like en-de has Latin headwords on both sides, so script detection cannot decide.
 | Backend | Pack flag | Needs a dictionary? | Offline? |
 |---|---|---|---|
 | Local Yomitan dictionary (default) | `LookupBackend.dictionary` | yes | always |
-| Translation API fallback | `LookupBackend.myMemory` | no | cached words work; new words need network |
+| Translation API fallback | `LookupBackend.google` | no | cached words work; new words need network |
+
+The API fallback is Google Translate via the unofficial `translate_a/single`
+endpoint — no key, no glossary round trip, no MyMemory. See "Translation API
+fallback" below for the cache, the card states and the curated seed.
 
 Both backends implement the same `WordResolver` interface, so the popup, the
 tap geometry and "add to deck" are shared. Adding a backend never changes how
@@ -512,6 +516,132 @@ Verify with:
 ```sh
 flutter test test/lookup/google_lookup_test.dart
 ```
+
+---
+
+## Shipping an English-native API pair: the repeatable checklist
+
+The four shipped pairs were added one at a time and each one taught a lesson the
+next pair had to rediscover. This checklist is the accumulated result. Use it
+for **every** new `en-<lang>` pair, in this order, and do not start pair N+1
+until pair N passes all of it.
+
+### B0. Before writing any content
+
+1. Confirm the target code is in `LanguagePair.supportedLanguages`,
+   `languageNames` and `scriptFamily` (all three). All codes in the five
+   supported English-native pairs already are.
+2. **Add correction hints for a Latin-script target** to
+   `core/brain/correction_gate.dart` → `kTargetLanguageHints`. Without them a
+   native-only English message passes the proofreader just because it contains
+   Latin letters — the en-de bug. Use words that never occur in English.
+   `core/lang/language_hints.dart` already has TTS cue tables for every Latin
+   language; those are separate and already complete.
+3. Decide the language roles *before* writing, from the table at the top of
+   this guide. For an English-native pair: **user-facing = English, lesson =
+   target, instructions = English**. The round trip is easiest to get wrong in
+   `suggest.md` (chips are the target language the learner practises) and
+   `translation_seed.json` (keys are target, glosses and POS tags are English).
+
+### B1. The 13 files — write them, do not blind-replace a sibling pack
+
+Copying `en-de` and running a find/replace is the mistake that broke `ru-jp`.
+Write each file with the language roles above and these pair-specific decisions:
+
+- `master.md` — name the target throughout; rewrite the language-quality
+  section with **real false friends and grammar traps for this language**, not
+  German ones. The examples must be in English and the target only.
+- `suggest.md` — every `Friend:`, `BAD:`, `GOOD:` line and every chip must be in
+  the target language; the fillers must be target fillers. No English "yeah /
+  nah / idk" as *output* examples.
+- `correct.md` — English instruction; explanations are English; WRONG/RIGHT
+  examples are target sentences with an error and its fix. State explicitly
+  that an English-only message is never a mistake and is never translated.
+- `translate.md` — "Translate each **<Target>** portion … into **English**",
+  target → native, always. The WRONG/RIGHT examples must name the target's
+  distinctive characters only if the target has any (German umlauts do; shared
+  Latin letters do not — a strict "any Latin letter" validator throws away
+  correct output for Spanish/French/Italian/Portuguese).
+- `explain.md` — two worked examples, `CHUNK - meaning; role` lines, no
+  summary/skeleton, target chunks only, native-only sentinel `(none)`.
+- `levels.json` — **independent**, never a copy of `assets/levels.json` or of
+  another pair's file. A1–C1 wording naming the target.
+- `tool-prompts.json`, `roleplay.json.initiator` — English instructions that
+  name the target; scenario values stay English.
+- `roleplay.json.intro` / `approve_replies`, `topics.jsonl.question`,
+  `scenarios.jsonl` (all four fields), `user-voice.json.free` — English.
+- `topics.jsonl.target`, `user-voice.json.roleplay` — target language.
+- `checks.json` — `approval_words` and `suggestion_phrases` in **both** English
+  and the target; verify no substring collision between the two lists.
+- `translation_seed.json` — function words an API cannot explain (articles,
+  prepositions, particles, high-frequency irregulars). Keys are target,
+  `translations` and `pos` are English. The seed is read from the bundle at
+  activation and merged only for missing keys — see `google_lookup.dart`.
+
+### B2. Registration and wiring
+
+Add the `LanguagePack` const (all prompt fields empty, `assetsDir`,
+`levelsAsset`, target-language `warmupProbe`, `lookupBackend: google`) and append
+it to `LanguagePack.all`. Add one `- assets/packs/<id>/` line to `pubspec.yaml`.
+**No dictionary folder** for these pairs. Then update the four test files that
+pin the exact `all` list (`language_pack_test.dart`, `ru_en_pack_test.dart`,
+`ru_jp_pack_test.dart`, and the new pack's own test) — the guide used to omit
+this and each pair broke those tests until someone noticed.
+
+### B3. Tests — one harness, every tool, every edge case
+
+`test/lang/api_pair_checks.dart` is the shared harness. A new pair's test file
+defines one `ApiPairSpec` and calls `checkApiPair(spec)`. It checks, for the
+pair and only the pair:
+
+- registration, codes, warmup probe, Google backend, no dictionary, all files
+  seeded non-empty;
+- every language role from the table, **including the absence of a third
+  language** in every row and every example line;
+- every tool prompt's shape (direction, chunk format, sentinel, hard rules);
+- approval/suggestion routing, no substring collisions, one approve chip;
+- the correction gate with English-only, target-only and mixed sentences;
+- seed keys and English glosses.
+
+Add language-specific tests on top (false-friend examples, the expected first
+topic, distinctive function words). A test that only asserts "contains some
+target text on the first row" is explicitly not enough — that is the test that
+let `ru-jp` ship English prompts.
+
+### B4. Real-model QA — mandatory, not optional
+
+`dart run tool/pair_prompt_probe.dart <id>` drives the **installed local model**
+through the same call shapes the app uses, for master / suggest / correct /
+translate / explain and for the edge cases in B3. It writes a report file and
+fails when a reply contains a third language or when a tool's shape is wrong.
+Read the output — do not just count matches. A prompt that passes unit tests
+but makes the model answer in the wrong language is still a broken pair.
+
+### Lessons from `en-es` (read before writing pair 2)
+
+- **Cue matching must be whole-word.** A substring test treats the "es" in
+  "movies" as Spanish and fails a correct English topic question. The harness
+  and the probe now match cues on Unicode word boundaries.
+- **The probe's cue lists must be at least as broad as the harness's.** A
+  correct reply such as "Ayer fui al cine..." was reported as FAIL because
+  the probe only knew `el/la/que/es/no`. When adding a pair, copy the full cue
+  list from its test spec into `tool/pair_prompt_probe.dart`.
+- **A ban list must not quote the banned phrase.** Writing `no "Key points:"`
+  in `explain.md` makes a test that asserts the phrase is absent fail on the
+  ban itself. State the ban without reproducing the string.
+- **The initiator names the target in full lowercase** ("roleplay in spanish"),
+  not by its two-letter code. Mirror `en-de` exactly.
+- **Correction hints need to cover the pair's own example sentences**, not just
+  the obvious function words. The harness feeds the first topic target through
+  `hasTargetLanguageText`; if none of your hints appear in it, the gate test
+  fails even though the prompt is fine. Keep the hints free of ordinary English
+  words, or an English-only message will reach the proofreader.
+
+### B5. Finish the pair before starting the next one
+
+Full `flutter test`, analyzer, Windows release build with engines re-staged,
+then a commit (`[skip ci]`, no tags). Only then begin the next language. Record
+any new lesson in this guide *before* moving on, so the next pair benefits.
 
 ---
 

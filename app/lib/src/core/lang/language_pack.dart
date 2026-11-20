@@ -718,7 +718,37 @@ class LanguagePack {
     lookupBackend: LookupBackend.google,
   );
 
-  static const List<LanguagePack> all = [engJp, ruEn, enDe, ruJp];
+  /// English native, learning Spanish. No dictionary ships: taps use the
+  /// cached translation API. Same Latin script as English, so the pack's own
+  /// prompts and the correction hints carry the language distinction.
+  static const LanguagePack enEs = LanguagePack(
+    id: 'en-es',
+    title: 'English → Español',
+    target: 'es',
+    native: 'en',
+    masterPrompt: '',
+    suggestPrompt: '',
+    translatePrompt: '',
+    explainPrompt: '',
+    correctPrompt: '',
+    correctPromptFallback: '',
+    topicSeedJsonl: '',
+    scenarioSeedJsonl: '',
+    activeInitiator: '',
+    roleplayIntroTemplate: '',
+    approvalToolPromptActive: '',
+    createSettingToolPromptActive: '',
+    approvalWords: const {},
+    roleplayPhrases: const [],
+    userVoicePool: const [],
+    genericFallbackPool: const [],
+    warmupProbe: 'Hola, ¿cómo estás?',
+    levelsAsset: 'assets/packs/en-es/levels.json',
+    assetsDir: 'assets/packs/en-es',
+    lookupBackend: LookupBackend.google,
+  );
+
+  static const List<LanguagePack> all = [engJp, ruEn, enDe, ruJp, enEs];
 
   /// The pack used when the selected one is unknown or has no folder.
   static const LanguagePack fallback = engJp;
