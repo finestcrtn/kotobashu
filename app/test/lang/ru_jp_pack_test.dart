@@ -209,6 +209,15 @@ void main() {
       'yesterday vchera',
     ];
 
+    test('the bundled level seed is pair-specific, not the eng-jp file', () {
+      final own = read('levels.json');
+      final engJp = File('assets/levels.json').readAsStringSync();
+      expect(own, isNot(engJp),
+          reason: 'copying the English-native levels would make the model '
+              'speak English despite the pair being Russian-native');
+      expect(PackMeta.hashOf(own), isNot(PackMeta.hashOf(engJp)));
+    });
+
     test('level rules name Russian as the fallback, never English', () {
       final levels = jsonDecode(read('levels.json')) as Map<String, dynamic>;
       for (final level in levels['levels'] as List) {

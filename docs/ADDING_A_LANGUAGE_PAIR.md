@@ -237,6 +237,15 @@ the level rules may be English. For a Russian-native pair:
 No language other than native and target is allowed in anything the user can
 see or the model can speak. English is permitted only as instruction prose.
 
+**Fixing a shipped file after release:** the first launch copies each bundled
+file into `references/<pack>/`, and `meta.json` records that copy's hash. The
+file then belongs to the user. If you correct a bundled prompt later, the copy
+is only replaced on the next app launch, and only when `meta.json` still records
+that the on-disk file matches the old shipped text. To verify a fix locally, run
+the app once (or call `PackStore.ensure` with the new seed) and inspect both the
+file and `meta.json`. A fix that only changes `assets/` has NOT reached an
+installed app until that sync happens.
+
 **Native file:** `explain.md` — instructions AND worked examples in the native
 language. The other four prompts stay in English. Its shape is a list of
 meaningful **chunks** from the TARGET parts of the last assistant line, each on

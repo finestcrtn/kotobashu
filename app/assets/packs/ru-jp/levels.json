@@ -1,5 +1,5 @@
 {
-  "_comment": "Pair-specific level rules for a RUSSIAN speaker learning JAPANESE. The instruction prose is English, but the languages named as spoken must be Russian (native fallback) and Japanese (target). NEVER copy the eng-jp levels file: its 'speak mostly in English' rules would override this pair's master prompt.",
+  "_comment": "Pair-specific level rules for a RUSSIAN speaker learning JAPANESE. The instruction prose is English, but the languages named as spoken must be Russian (native fallback) and Japanese (target). NEVER copy the eng-jp levels file: an English-native rule block would override this pair's master prompt.",
   "levels": [
     {
       "level": 1,
