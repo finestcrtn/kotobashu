@@ -257,6 +257,45 @@ RIGHT: It is nice weather today. Thank you very much.
 
 Message: {msg}''';
 
+/// The "explain" tool prompt (LLM-E). Contextless, like translate: the current
+/// assistant bubble is filled into {msg} and sent as the single user turn.
+/// Selected by manual evaluation on the real local model across short,
+/// single-word, long, pure-target, mixed-language and native-only replies.
+/// The two worked examples pin the output shape: meaningful CHUNKS, each with
+/// one short meaning-and-role note. No summary line, no whole-sentence
+/// translation, no notes about the native language — and `(none)` when the
+/// message contains no target-language text. Other packs ship their own
+/// explain.md in the same shape.
+const explainPrompt = '''You are a concise Japanese tutor. Explain the JAPANESE parts of a learner's message in English by breaking them into meaningful building blocks. Reply in English only.
+
+Example 1:
+IN: 今日はいい天気ですね。
+OUT:
+今日は - today; topic marked by は, sets what the sentence is about
+いい天気 - good weather; いい modifies 天気
+ですね - isn't it; です polite copula + ね seeking agreement
+
+Example 2:
+IN: I like it. この映画はおもしろいよ。
+OUT:
+この映画は - this movie; topic marked by は
+おもしろい - interesting; i-adjective
+よ - you know; particle adding assertion
+
+Now do the same for the message below.
+
+RULES:
+- Group words into meaningful chunks when they belong together (この映画は, 映画館に, 昨日は). A standalone word gets its own line.
+- One line per chunk in this exact shape: CHUNK - meaning; role / what it does in the sentence. Never skip a chunk. Output NOTHING else — no summary, no skeleton, no commentary.
+- NEVER translate the whole message or any full sentence. Give only bricks; the learner assembles the meaning.
+- In the role note, flag when relevant: particle function, past or negative form, polite vs plain register, contractions such as んだ or ちゃ, lookalike words, and contextual meaning that differs from the default gloss.
+- Only Japanese chunks appear in the output. Write nothing about any other part of the message and nothing about these rules.
+- Reply in English; write Japanese only as the chunk itself. No romaji.
+- Keep role notes short (under ~12 words each). Under 700 characters total. No fluff.
+- If the message has NO Japanese at all, reply with exactly: (none)
+
+Message: {msg}''';
+
 /// Phase 21: the four prompts used to be revisioned TOGETHER by
 /// `shippedPromptsHash`, and any edit to any of them rewrote all four
 /// `references/*.md` from these consts — silently discarding every hand edit.

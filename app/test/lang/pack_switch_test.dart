@@ -55,37 +55,60 @@ void main() {
       await act.run(LanguagePack.ruEn);
       for (final f in LanguagePack.files) {
         final file = File('${tmp.path}/ru-en/${f.name}');
-        expect(file.existsSync(), isTrue,
-            reason: '${f.name} was not created by the switch');
-        expect(file.readAsStringSync().trim(), isNotEmpty,
-            reason: '${f.name} is empty after the switch');
+        expect(
+          file.existsSync(),
+          isTrue,
+          reason: '${f.name} was not created by the switch',
+        );
+        expect(
+          file.readAsStringSync().trim(),
+          isNotEmpty,
+          reason: '${f.name} is empty after the switch',
+        );
       }
     });
 
-    test('and the prompts read back are the RUSSIAN ones, not English', () async {
-      final act = activationFor(tmp.path);
-      final content = await act.run(LanguagePack.ruEn);
-      final p = await act.prompts();
-      for (final role in ['master', 'suggest', 'translate', 'correct']) {
-        expect(p[role], await content.prompt(role));
-        expect(p[role], isNot(LanguagePack.engJp.shippedPrompt(role)),
-            reason: '$role fell back to eng-jp instead of being written');
-      }
-      expect(p['master'], contains('learning English'));
-      expect(p['master'], isNot(contains('NEVER add romaji')));
-    });
+    test(
+      'and the prompts read back are the RUSSIAN ones, not English',
+      () async {
+        final act = activationFor(tmp.path);
+        final content = await act.run(LanguagePack.ruEn);
+        final p = await act.prompts();
+        for (final role in [
+          'master',
+          'suggest',
+          'translate',
+          'explain',
+          'correct',
+        ]) {
+          expect(p[role], await content.prompt(role));
+          expect(
+            p[role],
+            isNot(LanguagePack.engJp.shippedPrompt(role)),
+            reason: '$role fell back to eng-jp instead of being written',
+          );
+        }
+        expect(p['master'], contains('learning English'));
+        expect(p['master'], isNot(contains('NEVER add romaji')));
+      },
+    );
 
     test('the roleplay and tool texts are the RU ones too', () async {
       final act = activationFor(tmp.path);
       final content = await act.run(LanguagePack.ruEn);
       // The intro the user reads must be Russian, not the English pack's line.
-      expect(content.introTemplate(),
-          isNot(LanguagePack.engJp.roleplayIntroTemplate));
+      expect(
+        content.introTemplate(),
+        isNot(LanguagePack.engJp.roleplayIntroTemplate),
+      );
       expect(content.introTemplate(), contains(RegExp(r'[А-Яа-я]')));
       // The chips the user says must be English, not Japanese.
       for (final chip in content.userVoicePool()) {
-        expect(chip, isNot(contains(RegExp(r'[ぁ-んァ-ン]'))),
-            reason: 'a Japanese chip in a Russian pack');
+        expect(
+          chip,
+          isNot(contains(RegExp(r'[ぁ-んァ-ン]'))),
+          reason: 'a Japanese chip in a Russian pack',
+        );
       }
       // And the approval words must include Russian.
       expect(content.checks().approvalWords, contains('да'));
@@ -96,8 +119,11 @@ void main() {
       await act.run(LanguagePack.ruEn);
       final levels = await act.levels(bundleSeed: bundleSeed);
       expect(levels, hasLength(5));
-      expect(levels.last.text, contains('C1'),
-          reason: 'the CEFR ladder, not the JLPT one');
+      expect(
+        levels.last.text,
+        contains('C1'),
+        reason: 'the CEFR ladder, not the JLPT one',
+      );
       expect(levels.last.text, isNot(contains('N3')));
     });
 
@@ -110,10 +136,16 @@ void main() {
       final topics = await loadTopics(act.contentDir);
       expect(topics, hasLength(45));
       final first = topics.first;
-      expect(first.question, contains(RegExp(r'[А-Яа-я]')),
-          reason: 'the question the user reads must be Russian');
-      expect(first.target, contains(RegExp(r'[A-Za-z]')),
-          reason: 'and the target text must be English');
+      expect(
+        first.question,
+        contains(RegExp(r'[А-Яа-я]')),
+        reason: 'the question the user reads must be Russian',
+      );
+      expect(
+        first.target,
+        contains(RegExp(r'[A-Za-z]')),
+        reason: 'and the target text must be English',
+      );
       expect(first.question, isNot(first.target));
     });
   });
@@ -141,10 +173,16 @@ void main() {
         final a = File('$bootRefs/ru-en/${f.name}');
         final b = File('$switchRefs/ru-en/${f.name}');
         expect(a.existsSync(), isTrue, reason: 'boot did not write ${f.name}');
-        expect(b.existsSync(), isTrue,
-            reason: 'switch did not write ${f.name}');
-        expect(b.readAsStringSync(), a.readAsStringSync(),
-            reason: '${f.name} differs between boot and switch');
+        expect(
+          b.existsSync(),
+          isTrue,
+          reason: 'switch did not write ${f.name}',
+        );
+        expect(
+          b.readAsStringSync(),
+          a.readAsStringSync(),
+          reason: '${f.name} differs between boot and switch',
+        );
       }
     });
 
@@ -163,6 +201,7 @@ void main() {
         'master': await boot.prompt('master'),
         'suggest': await boot.prompt('suggest'),
         'translate': await boot.prompt('translate'),
+        'explain': await boot.prompt('explain'),
         'correct': await boot.prompt('correct'),
       };
 
@@ -173,8 +212,11 @@ void main() {
       expect(sp, bp, reason: 'the two paths disagree on the prompts');
       final sl = await act.levels(bundleSeed: bundleSeed);
       final bl = await boot.levels();
-      expect(sl.map((l) => l.text), bl.map((l) => l.text),
-          reason: 'the two paths disagree on the levels');
+      expect(
+        sl.map((l) => l.text),
+        bl.map((l) => l.text),
+        reason: 'the two paths disagree on the levels',
+      );
     });
   });
 
@@ -194,8 +236,11 @@ void main() {
       await f.writeAsString('MY OWN RUSSIAN PROMPT');
       await act.run(LanguagePack.engJp);
       await act.run(LanguagePack.ruEn);
-      expect(f.readAsStringSync(), 'MY OWN RUSSIAN PROMPT',
-          reason: 'the userOwned rule must survive a pair switch');
+      expect(
+        f.readAsStringSync(),
+        'MY OWN RUSSIAN PROMPT',
+        reason: 'the userOwned rule must survive a pair switch',
+      );
     });
 
     test('switching does not touch the other pack', () async {
@@ -208,8 +253,11 @@ void main() {
 
       final other = activationFor(tmp.path);
       await other.run(LanguagePack.ruEn);
-      expect(File('${tmp.path}/eng-jp/master.md').readAsStringSync(), before,
-          reason: 'switching to ru-en modified the eng-jp pack');
+      expect(
+        File('${tmp.path}/eng-jp/master.md').readAsStringSync(),
+        before,
+        reason: 'switching to ru-en modified the eng-jp pack',
+      );
     });
   });
 
@@ -219,8 +267,11 @@ void main() {
       // theirs; writing bundled content into it would destroy their work.
       final pack = LanguagePack.discovered(target: 'fr', native: 'ru');
       final act = PackActivation(
-        resolver: PackResolver(tmp.path, pack: pack,
-            fallbackPack: LanguagePack.fallback),
+        resolver: PackResolver(
+          tmp.path,
+          pack: pack,
+          fallbackPack: LanguagePack.fallback,
+        ),
         refsDir: tmp.path,
         seedFromBundle: bundleSeed, // deliberately still present
       );
@@ -234,8 +285,11 @@ void main() {
           ? dir.listSync().map((e) => e.uri.pathSegments.last).toSet()
           : <String>{};
       for (final f in LanguagePack.files) {
-        expect(names, isNot(contains(f.name)),
-            reason: '${f.name} was written into a user pack from the bundle');
+        expect(
+          names,
+          isNot(contains(f.name)),
+          reason: '${f.name} was written into a user pack from the bundle',
+        );
       }
       // And its reads fall back rather than returning the ru-en text.
       final p = await act.prompts();

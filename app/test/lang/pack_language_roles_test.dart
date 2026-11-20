@@ -59,62 +59,82 @@ void main() {
 
   group('ru-en: instructions are English', () {
     test('every prompt file is free of Cyrillic', () {
-      const files = [
-        'master.md',
-        'suggest.md',
-        'translate.md',
-        'correct.md',
-      ];
+      // explain.md is deliberately excluded: unlike the other tools, its
+      // OUTPUT is in the learner's native language (Russian here), so its
+      // instructions and worked examples are Russian too. That is the feature,
+      // not a leaked prompt language.
+      const files = ['master.md', 'suggest.md', 'translate.md', 'correct.md'];
       for (final f in files) {
         final text = File('assets/packs/ru-en/$f').readAsStringSync();
-        expect(cyr(unquoted(text)), isEmpty,
-            reason: '$f instructs the model, so its prose is English; the only '
-                'Russian allowed is inside quotes, naming the words the model '
-                'must recognise. Found "${first80(cyr(unquoted(text)))}"');
+        expect(
+          cyr(unquoted(text)),
+          isEmpty,
+          reason:
+              '$f instructs the model, so its prose is English; the only '
+              'Russian allowed is inside quotes, naming the words the model '
+              'must recognise. Found "${first80(cyr(unquoted(text)))}"',
+        );
       }
     });
 
     test('the level rules are English', () {
       final d = jsonDecode(
-          File('assets/packs/ru-en/levels.json').readAsStringSync())
-          as Map<String, dynamic>;
+        File('assets/packs/ru-en/levels.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
       for (final l in d['levels'] as List) {
         final level = l as Map<String, dynamic>;
         for (final k in ['name', 'text', 'summary', 'blurb']) {
           final v = level[k];
           if (v is! String || v.isEmpty) continue;
-          expect(cyr(unquoted(v)), isEmpty,
-              reason: 'levels.json L${level['level']} $k instructs the model');
+          expect(
+            cyr(unquoted(v)),
+            isEmpty,
+            reason: 'levels.json L${level['level']} $k instructs the model',
+          );
         }
       }
     });
 
     test('the tool prompts are English', () {
       final d = jsonDecode(
-              File('assets/packs/ru-en/tool-prompts.json').readAsStringSync())
-          as Map<String, dynamic>;
+        File('assets/packs/ru-en/tool-prompts.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
       for (final e in d.entries) {
-        expect(cyr(unquoted(e.value as String)), isEmpty,
-            reason: '${e.key} is a hidden instruction; its prose is English and '
-                'its Russian appears only inside quotes');
+        expect(
+          cyr(unquoted(e.value as String)),
+          isEmpty,
+          reason:
+              '${e.key} is a hidden instruction; its prose is English and '
+              'its Russian appears only inside quotes',
+        );
       }
     });
 
     test('the initiator is English, once the placeholders are stripped', () {
       final rp = jsonDecode(
-              File('assets/packs/ru-en/roleplay.json').readAsStringSync())
-          as Map<String, dynamic>;
+        File('assets/packs/ru-en/roleplay.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
       // Only the DATA slots may hold Russian: the scenario values. The
       // instruction around them must be English, which is why the slots are
       // removed rather than the values.
       final bare = (rp['initiator'] as String).replaceAll(
-          RegExp(r'\{[a-z_]+\}'), '');
-      expect(cyr(unquoted(bare)), isEmpty,
-          reason: 'we talk to the model in English and name Russian inside the '
-              'instruction');
-      expect(rp['initiator'], contains('roleplay in english'),
-          reason: 'the target language is named in English, as "in japanese" '
-              'is for eng-jp');
+        RegExp(r'\{[a-z_]+\}'),
+        '',
+      );
+      expect(
+        cyr(unquoted(bare)),
+        isEmpty,
+        reason:
+            'we talk to the model in English and name Russian inside the '
+            'instruction',
+      );
+      expect(
+        rp['initiator'],
+        contains('roleplay in english'),
+        reason:
+            'the target language is named in English, as "in japanese" '
+            'is for eng-jp',
+      );
     });
 
     test('any Russian left outside quotes is example data and nothing else', () {
@@ -122,8 +142,7 @@ void main() {
       // "English prose" rule is being satisfied by something that is neither a
       // glossary entry nor a labelled example. Both kinds are DATA the model is
       // meant to see — which one means English prose does not.
-      final text =
-          File('assets/packs/ru-en/master.md').readAsStringSync();
+      final text = File('assets/packs/ru-en/master.md').readAsStringSync();
       final offenders = <String>[];
       for (final line in text.split('\n')) {
         if (!line.contains(RegExp(r'[А-Яа-яЁё]'))) continue;
@@ -135,9 +154,13 @@ void main() {
           offenders.add(line.trim());
         }
       }
-      expect(offenders, isEmpty,
-          reason: 'unquoted Russian that is neither a glossary entry nor a '
-              'labelled example');
+      expect(
+        offenders,
+        isEmpty,
+        reason:
+            'unquoted Russian that is neither a glossary entry nor a '
+            'labelled example',
+      );
     });
 
     test('and the data-line exception covers the ru-en prompts it is for', () {
@@ -146,15 +169,18 @@ void main() {
       // exception absent for no visible reason.
       for (final f in ['master.md', 'translate.md', 'correct.md']) {
         final text = File('assets/packs/ru-en/$f').readAsStringSync();
-        expect(RegExp(_dataLine, multiLine: true).hasMatch(text), isTrue,
-            reason: '$f is expected to contain at least one data line');
+        expect(
+          RegExp(_dataLine, multiLine: true).hasMatch(text),
+          isTrue,
+          reason: '$f is expected to contain at least one data line',
+        );
       }
     });
 
     test('and it names the TARGET language, not the native one', () {
       final rp = jsonDecode(
-              File('assets/packs/ru-en/roleplay.json').readAsStringSync())
-          as Map<String, dynamic>;
+        File('assets/packs/ru-en/roleplay.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
       expect(rp['initiator'], isNot(contains('in russian')));
     });
   });
@@ -162,14 +188,17 @@ void main() {
   group('ru-en: what the user sees is Russian', () {
     test('the intro and the approve chips', () {
       final rp = jsonDecode(
-              File('assets/packs/ru-en/roleplay.json').readAsStringSync())
-          as Map<String, dynamic>;
+        File('assets/packs/ru-en/roleplay.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
       expect(cyr(rp['intro'] as String), isNotEmpty);
       final chips = rp['approve_replies'] as List;
       expect(chips, isNotEmpty);
       for (final c in chips) {
-        expect(cyr(c as String), isNotEmpty,
-            reason: '"$c" is a line the USER would say');
+        expect(
+          cyr(c as String),
+          isNotEmpty,
+          reason: '"$c" is a line the USER would say',
+        );
       }
     });
 
@@ -180,8 +209,11 @@ void main() {
           .map((l) => jsonDecode(l) as Map<String, dynamic>);
       for (final t in topics) {
         expect(cyr(t['question'] as String), isNotEmpty);
-        expect(_latin.hasMatch(t['target'] as String), isTrue,
-            reason: 'the target text is the English being practised');
+        expect(
+          _latin.hasMatch(t['target'] as String),
+          isTrue,
+          reason: 'the target text is the English being practised',
+        );
       }
       final scen = File('assets/packs/ru-en/scenarios.jsonl')
           .readAsLinesSync()
@@ -189,37 +221,51 @@ void main() {
           .map((l) => jsonDecode(l) as Map<String, dynamic>);
       for (final s in scen) {
         for (final v in s.values) {
-          expect(cyr(v as String), isNotEmpty,
-              reason: 'scenario values are quoted in the intro the user reads');
+          expect(
+            cyr(v as String),
+            isNotEmpty,
+            reason: 'scenario values are quoted in the intro the user reads',
+          );
         }
       }
     });
 
-    test('the free-mode chips, which the user taps when chatting as itself', () {
-      final v = jsonDecode(
-              File('assets/packs/ru-en/user-voice.json').readAsStringSync())
-          as Map<String, dynamic>;
-      for (final c in v['free'] as List) {
-        expect(cyr(c as String), isNotEmpty);
-      }
-      for (final c in v['roleplay'] as List) {
-        expect(_latin.hasMatch(c as String), isTrue,
-            reason: 'roleplay chips are what the user PRACTISES, so they are '
-                'the target language');
-      }
-    });
+    test(
+      'the free-mode chips, which the user taps when chatting as itself',
+      () {
+        final v = jsonDecode(
+          File('assets/packs/ru-en/user-voice.json').readAsStringSync(),
+        ) as Map<String, dynamic>;
+        for (final c in v['free'] as List) {
+          expect(cyr(c as String), isNotEmpty);
+        }
+        for (final c in v['roleplay'] as List) {
+          expect(
+            _latin.hasMatch(c as String),
+            isTrue,
+            reason:
+                'roleplay chips are what the user PRACTISES, so they are '
+                'the target language',
+          );
+        }
+      },
+    );
 
     test('the approval and suggestion phrases contain native words', () {
       // Bilingual on purpose — a learner code-switches — so this asks only that
       // the native language is represented, not that English is absent.
       final d = jsonDecode(
-              File('assets/packs/ru-en/checks.json').readAsStringSync())
-          as Map<String, dynamic>;
+        File('assets/packs/ru-en/checks.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
       for (final key in ['approval_words', 'suggestion_phrases']) {
         final list = d[key] as List;
-        expect(list.where((e) => cyr(e as String).isNotEmpty), isNotEmpty,
-            reason: '$key is matched against what the user types, so it must '
-                'contain native words');
+        expect(
+          list.where((e) => cyr(e as String).isNotEmpty),
+          isNotEmpty,
+          reason:
+              '$key is matched against what the user types, so it must '
+              'contain native words',
+        );
       }
     });
   });
@@ -253,8 +299,11 @@ void main() {
       // reaches a model.
       final intro = LanguagePack.engJp.roleplayIntroTemplate;
       expect(_latin.hasMatch(intro), isTrue);
-      expect(_kanaOrKanji.hasMatch(intro), isFalse,
-          reason: 'the intro is read by the user, who does not read Japanese');
+      expect(
+        _kanaOrKanji.hasMatch(intro),
+        isFalse,
+        reason: 'the intro is read by the user, who does not read Japanese',
+      );
     });
 
     test('its topic questions are native and its targets are the language '
@@ -270,10 +319,16 @@ void main() {
         // the name it resolves to. Accepting only one of them would fail on a
         // rename rather than on a language error, which is the wrong reason.
         final target = (r['target'] ?? r['japanese']) as String;
-        expect(_kanaOrKanji.hasMatch(target), isTrue,
-            reason: 'target is Japanese for this pair');
-        expect(_kanaOrKanji.hasMatch(r['question'] as String), isFalse,
-            reason: 'the question the user reads must be native — English');
+        expect(
+          _kanaOrKanji.hasMatch(target),
+          isTrue,
+          reason: 'target is Japanese for this pair',
+        );
+        expect(
+          _kanaOrKanji.hasMatch(r['question'] as String),
+          isFalse,
+          reason: 'the question the user reads must be native — English',
+        );
         n++;
       }
       expect(n, 45);
@@ -285,9 +340,13 @@ void main() {
       // The table above is the enforcement. This is the documentation, in the
       // place someone adding a pack will actually read: the shipped folder.
       final readme = File('assets/packs/ru-en/README.md');
-      expect(readme.existsSync(), isTrue,
-          reason: 'a pack folder must say which of its files are instructions '
-              'and which are shown to the user');
+      expect(
+        readme.existsSync(),
+        isTrue,
+        reason:
+            'a pack folder must say which of its files are instructions '
+            'and which are shown to the user',
+      );
       final body = readme.readAsStringSync();
       expect(body, contains('English'));
       expect(body, contains('Russian'));

@@ -83,6 +83,7 @@ class LanguagePack {
     required this.masterPrompt,
     required this.suggestPrompt,
     required this.translatePrompt,
+    required this.explainPrompt,
     required this.correctPrompt,
     required this.correctPromptFallback,
     required this.topicSeedJsonl,
@@ -116,6 +117,7 @@ class LanguagePack {
   final String masterPrompt;
   final String suggestPrompt;
   final String translatePrompt;
+  final String explainPrompt;
   final String correctPrompt;
 
   /// Shorter corrections prompt, used when the pack's `correct.md` is unreadable.
@@ -221,6 +223,15 @@ class LanguagePack {
       stub:
           'Used only for the translate button on a bubble. May contain '
           '{msg}, which is replaced by the message being translated.',
+    ),
+    PackFile(
+      'explain.md',
+      required: true,
+      stub:
+          'The "Explain" tool behind the minimizable bubble. Breaks the '
+          'TARGET-language words of the current reply into one line each, in '
+          'the native language, then Key points. Never translates the whole '
+          'sentence. May contain {msg}.',
     ),
     PackFile(
       'correct.md',
@@ -360,6 +371,7 @@ class LanguagePack {
     'master' => masterPrompt,
     'suggest' => suggestPrompt,
     'translate' => translatePrompt,
+    'explain' => explainPrompt,
     'correct' => correctPrompt,
     _ => '',
   };
@@ -461,6 +473,7 @@ class LanguagePack {
       'master.md' => masterPrompt,
       'suggest.md' => suggestPrompt,
       'translate.md' => translatePrompt,
+      'explain.md' => explainPrompt,
       'correct.md' => correctPrompt,
       'topics.jsonl' => topicSeedJsonl,
       'scenarios.jsonl' => scenarioSeedJsonl,
@@ -479,6 +492,7 @@ class LanguagePack {
     'master.md': masterPrompt,
     'suggest.md': suggestPrompt,
     'translate.md': translatePrompt,
+    'explain.md': explainPrompt,
     'correct.md': correctPrompt,
   };
 
@@ -488,6 +502,7 @@ class LanguagePack {
     'master': 'master.md',
     'suggest': 'suggest.md',
     'translate': 'translate.md',
+    'explain': 'explain.md',
     'correct': 'correct.md',
   };
 
@@ -500,6 +515,7 @@ class LanguagePack {
     masterPrompt: prompts.masterPrompt,
     suggestPrompt: prompts.suggestPrompt,
     translatePrompt: prompts.translatePrompt,
+    explainPrompt: prompts.explainPrompt,
     correctPrompt: prompts.correctPrompt,
     correctPromptFallback: correct.correctPromptFallback,
     topicSeedJsonl: topic.topicSeedJsonl,
@@ -539,6 +555,7 @@ class LanguagePack {
     masterPrompt: '',
     suggestPrompt: '',
     translatePrompt: '',
+    explainPrompt: '',
     correctPrompt: '',
     correctPromptFallback: '',
     topicSeedJsonl: '',
@@ -573,6 +590,7 @@ class LanguagePack {
     masterPrompt: '',
     suggestPrompt: '',
     translatePrompt: '',
+    explainPrompt: '',
     correctPrompt: '',
     correctPromptFallback: '',
     topicSeedJsonl: '',
@@ -645,6 +663,7 @@ class LanguagePack {
     masterPrompt: '',
     suggestPrompt: '',
     translatePrompt: '',
+    explainPrompt: '',
     correctPrompt: '',
     correctPromptFallback: '',
     topicSeedJsonl: '',

@@ -18,6 +18,7 @@ import '../lookup/mymemory_lookup.dart';
 import '../lookup/popup_placement.dart';
 import '../lookup/word_lookup_popup.dart';
 import '../lookup/word_resolver.dart';
+import 'explain_bubble.dart';
 import '../srs/deck_page.dart';
 import '../srs/srs_store.dart';
 
@@ -25,6 +26,7 @@ import '../../core/brain/brain.dart';
 import '../../core/brain/context/brain_context.dart';
 import '../../core/brain/context_budget.dart';
 import '../../core/brain/correction_gate.dart';
+import '../../core/brain/explain_reply.dart';
 import '../../core/lang/language_pack.dart';
 import '../../core/lang/lookup_backend.dart';
 import '../../core/lang/pair_config.dart';
@@ -168,13 +170,18 @@ class _ChatPageState extends State<ChatPage>
   /// visual-only "Japanese parts → English" flip). Falls back to the seed.
   String _translatePrompt = translatePrompt;
 
+  /// Loaded from `references/explain.md` on every turn (edit live, no rebuild);
+  /// the system prompt for the LLM-E "explain" tool (per-word breakdown shown in
+  /// its own minimizable bubble). Falls back to the seed.
+  String _explainPrompt = explainPrompt;
+
   /// Loaded from `references/correct.md` on every turn (edit live, no
   /// rebuild); the system prompt for the LLM-D hidden corrections tool.
   /// Falls back to the seed.
   String _correctPrompt = correctPrompt;
 
-  /// Lifecycle owner for the three hidden, per-turn tool calls (LLM-B chips,
-  /// LLM-C translate, LLM-D corrections). One generation counter + one abort
+  /// Lifecycle owner for the four hidden, per-turn tool calls (LLM-B chips,
+  /// LLM-C translate, LLM-E explain, LLM-D corrections). One generation counter + one abort
   /// registry for all of them: [ToolHarness.cancelAll] invalidates every
   /// in-flight result AND aborts the HTTP requests, so a tool the user has moved
   /// past neither repaints stale UI nor keeps the server busy behind the next
@@ -256,6 +263,18 @@ class _ChatPageState extends State<ChatPage>
 
   /// Id of the message whose hidden translate call is in flight.
   String? _translateLoadingId;
+
+  /// LLM-E explain results keyed by assistant message id. PURELY VISUAL — the
+  /// breakdown never enters the session, the brain, TTS or the mistake bank.
+  final Map<String, String> _explainedById = {};
+
+  /// Ids whose explain bubble is HIDDEN. There is no minimized one-line state:
+  /// hidden means zero space, the UI as if Explain had never been tapped. The
+  /// result stays in [_explainedById], so showing it again never regenerates it.
+  final Set<String> _hiddenExplanations = {};
+
+  /// Id of the message whose hidden explain call is in flight.
+  String? _explainLoadingId;
 
   /// Manual hint (LLM-B suggestion on demand): id of the message whose hint
   /// call is in flight (null → idle). The chip itself lives in
@@ -1300,6 +1319,7 @@ class _ChatPageState extends State<ChatPage>
     _masterPrompt = p['master']!;
     _suggestPrompt = p['suggest']!;
     _translatePrompt = p['translate']!;
+    _explainPrompt = p['explain']!;
     _correctPrompt = p['correct']!;
     await _loadLevels(bundleSeed: _bundleSeederFor(pack));
     _brain.setSystemPrompt(_buildSystemPrompt());
@@ -1551,12 +1571,13 @@ class _ChatPageState extends State<ChatPage>
       _checksCache = null;
       _speech.setConfiguredChecks(_checks);
 
-      // The four prompts keep their own async path (the resolver reads them per
+      // The prompts keep their own async path (the resolver reads them per
       // turn, so a hand edit applies without a restart). Everything else is read
       // once, because it is only consulted when a feature is used.
       _masterPrompt = await packs.prompt('master');
       _suggestPrompt = await packs.prompt('suggest');
       _translatePrompt = await packs.prompt('translate');
+      _explainPrompt = await packs.prompt('explain');
       _correctPrompt = await packs.prompt('correct');
 
       // User profile — language pair only (STT cascade).
@@ -2059,6 +2080,7 @@ class _ChatPageState extends State<ChatPage>
       _masterPrompt = await _packs?.prompt('master') ?? _masterPrompt;
       _suggestPrompt = await _packs?.prompt('suggest') ?? _suggestPrompt;
       _translatePrompt = await _packs?.prompt('translate') ?? _translatePrompt;
+      _explainPrompt = await _packs?.prompt('explain') ?? _explainPrompt;
       _correctPrompt = await _packs?.prompt('correct') ?? _correctPrompt;
       await _profile.load();
       _speech.updateLanguagePair(_profile.languagePair);
@@ -2338,10 +2360,11 @@ class _ChatPageState extends State<ChatPage>
     return pool[_replyEpoch % pool.length];
   }
 
-  /// Kills any in-flight LLM-C translate call and resets the visual-only
-  /// translate state. Fired at the same seams as the LLM-B suggestion flip:
-  /// STT start, a newly typed user message, reset, and new session. Mutates
-  /// fields only — call inside an existing setState (or a new one) as needed.
+  /// Kills any in-flight hidden tool call and resets the visual-only tool
+  /// state (translate flip and explain bubbles). Fired at the same seams as the
+  /// LLM-B suggestion flip: STT start, a newly typed user message, reset, and
+  /// new session. Mutates fields only — call inside an existing setState (or a
+  /// new one) as needed.
   void _killTranslate() {
     // Kills ALL hidden tools, not just translate: every seam that calls this is
     // a turn boundary, and the server has one generation slot, so an abandoned
@@ -2350,6 +2373,9 @@ class _ChatPageState extends State<ChatPage>
     _showingTranslatedId = null;
     _translateLoadingId = null;
     _translatedById.clear();
+    _explainLoadingId = null;
+    _explainedById.clear();
+    _hiddenExplanations.clear();
   }
 
   /// Kills any in-flight hint (LLM-B) call and clears the suggestion chip.
@@ -2620,6 +2646,54 @@ class _ChatPageState extends State<ChatPage>
   /// derived from translate state at build time, so the swap is guaranteed.
   Future<void> _toggleMainTranslate(ChatMessage message) =>
       _toggleTranslate(message);
+
+  /// LLM-E explain: first tap runs the contextless breakdown of this assistant
+  /// message and shows it in its own bubble; later taps minimize/expand that
+  /// bubble. The result is visual-only state keyed by message id — it never
+  /// enters the session, TTS, or the mistake bank.
+  Future<void> _toggleExplain(ChatMessage message) async {
+    final id = message.id;
+    if (_explainedById.containsKey(id)) {
+      // Result is cached: only flip visibility. No LLM call, no regeneration.
+      setState(() {
+        if (_hiddenExplanations.contains(id)) {
+          _hiddenExplanations.remove(id);
+        } else {
+          _hiddenExplanations.add(id);
+        }
+      });
+      return;
+    }
+    if (_explainLoadingId == id) return;
+    final gen = _tools.generation;
+    setState(() => _explainLoadingId = id);
+    final token = _tools.start();
+    final String? explained;
+    try {
+      explained = await explainMessage(
+        client: _brain.client,
+        message: message.text,
+        systemPrompt: _explainPrompt,
+        targetLang: _configuredPair.target,
+        nativeLang: _configuredPair.native_,
+        cancelToken: token,
+      );
+    } finally {
+      _tools.done(token);
+    }
+    if (!mounted || _tools.isStale(gen)) return;
+    setState(() {
+      _explainLoadingId = null;
+      if (explained != null) {
+        _explainedById[id] = explained;
+        _hiddenExplanations.remove(id);
+      }
+    });
+  }
+
+  /// Same handler for the main reply card's Explain button.
+  Future<void> _toggleMainExplain(ChatMessage message) =>
+      _toggleExplain(message);
 
   Future<void> _handleReplay(
     String? path,
@@ -3311,7 +3385,12 @@ class _ChatPageState extends State<ChatPage>
                             showingTranslatedId: _showingTranslatedId,
                             translateLoadingId: _translateLoadingId,
                             onTranslateToggle: _toggleTranslate,
+                            explainedById: _explainedById,
+                            hiddenExplanations: _hiddenExplanations,
+                            explainLoadingId: _explainLoadingId,
+                            onExplainToggle: _toggleExplain,
                             targetLang: _configuredPair.target,
+                            nativeLang: _configuredPair.native_,
                             lookupEngine: _lookupResolver,
                             onLookup: _handleLookup,
                             onMissedTap: _handleLookupMiss,
@@ -4128,6 +4207,18 @@ class _ChatPageState extends State<ChatPage>
         !_awaitingUserTurn &&
         (_checks.hasAnyTarget(lastAssistant.text) ||
             _translatedById.containsKey(lastAssistant.id));
+    // The explain tool uses the same app-side gate as corrections: a Latin
+    // letter alone does not make a sentence German. Native-only bubbles get no
+    // Explain button and never make a call.
+    final showMainExplain =
+        lastAssistant != null &&
+        !_awaitingUserTurn &&
+        (hasTargetLanguageText(
+              text: lastAssistant.text,
+              target: _configuredPair.target,
+              native: _configuredPair.native_,
+            ) ||
+            _explainedById.containsKey(lastAssistant.id));
     // Card text is DERIVED from translate state at build time — when this
     // reply is showing its translation, the card displays the all-English
     // version; otherwise the original sentences. This is what makes the
@@ -4268,16 +4359,39 @@ class _ChatPageState extends State<ChatPage>
               );
             },
           ),
-          if (showMainTranslate) ...[
+          if (showMainTranslate || showMainExplain) ...[
             const SizedBox(height: 8),
             Center(
-              child: _MainTranslateChip(
-                isActive: _showingTranslatedId == lastAssistant.id,
-                isLoading: _translateLoadingId == lastAssistant.id,
-                onTap: () => _toggleMainTranslate(lastAssistant!),
-                nativeLanguageName: _nativeLanguageName,
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (showMainTranslate)
+                    _MainTranslateChip(
+                      isActive: _showingTranslatedId == lastAssistant.id,
+                      isLoading: _translateLoadingId == lastAssistant.id,
+                      onTap: () => _toggleMainTranslate(lastAssistant!),
+                      nativeLanguageName: _nativeLanguageName,
+                    ),
+                  if (showMainExplain)
+                    _MainExplainChip(
+                      isLoading: _explainLoadingId == lastAssistant.id,
+                      isVisible:
+                          _explainedById.containsKey(lastAssistant.id) &&
+                          !_hiddenExplanations.contains(lastAssistant.id),
+                      onTap: () => _toggleMainExplain(lastAssistant!),
+                    ),
+                ],
               ),
             ),
+            if (_explainedById[lastAssistant?.id] != null)
+              ExplainBubble(
+                text: _explainedById[lastAssistant!.id]!,
+                minimized: _hiddenExplanations.contains(lastAssistant.id),
+                onToggleMinimize: () => _toggleMainExplain(lastAssistant!),
+              ),
           ],
           const Spacer(flex: 1),
           if (_cannedReplies.isNotEmpty) ...[
@@ -5421,6 +5535,87 @@ class _MainTranslateChip extends StatelessWidget {
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The Explain button on the main reply card and in history.
+///
+/// Uses the "hint" semantic color: explaining is the reflective, teaching
+/// counterpart to the translate chip, not another navigation action.
+class _MainExplainChip extends StatelessWidget {
+  const _MainExplainChip({
+    required this.isLoading,
+    required this.isVisible,
+    required this.onTap,
+  });
+
+  final bool isLoading;
+  final bool isVisible;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final semanticColors =
+        Theme.of(context).extension<AppSemanticColors>() ??
+        AppSemanticColors.light;
+    final color = semanticColors.hint;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        child: InkWell(
+          onTap: isLoading ? null : onTap,
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+          child: Ink(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+              color: semanticColors.hintContainer,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedSwitcher(
+                    duration: AppMotion.durationFor(context, AppMotion.quick),
+                    child: isLoading
+                        ? SizedBox(
+                            key: const ValueKey('explain-loading'),
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: color,
+                            ),
+                          )
+                        : Icon(
+                            isVisible
+                                ? Icons.lightbulb_rounded
+                                : Icons.lightbulb_outlined,
+                            key: ValueKey('explain-$isVisible'),
+                            size: 15,
+                            color: color,
+                          ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    isVisible
+                        ? 'Hide explanation'
+                        : (isLoading ? 'Explain' : 'Show explanation'),
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],

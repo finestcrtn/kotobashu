@@ -29,7 +29,11 @@ void main() {
 
   PairRegistry reg() => PairRegistry(tmp.path);
 
-  Future<void> writePrompt(String pair, String file, [String body = 'PROMPT']) async {
+  Future<void> writePrompt(
+    String pair,
+    String file, [
+    String body = 'PROMPT',
+  ]) async {
     final f = File('${tmp.path}/$pair/$file');
     await f.parent.create(recursive: true);
     await f.writeAsString(body);
@@ -41,8 +45,10 @@ void main() {
   /// Under the old gate only the four prompts counted, so a test written this way
   /// would have passed while the pack was wrongly considered complete — which is
   /// the bug the user reported.
-  Future<void> writeAllRequired(String pair,
-      {List<String> skip = const []}) async {
+  Future<void> writeAllRequired(
+    String pair, {
+    List<String> skip = const [],
+  }) async {
     for (final n in LanguagePack.requiredFiles) {
       if (skip.contains(n)) continue;
       await writePrompt(pair, n, 'written: $n');
@@ -57,8 +63,11 @@ void main() {
       expect(ja.shipped, isTrue);
       // A shipped pack is never blocked: its text is in Dart, so a missing
       // folder is a cache miss, not a broken pack.
-      expect(ja.isComplete, isTrue,
-          reason: 'a shipped pack must never be unselectable');
+      expect(
+        ja.isComplete,
+        isTrue,
+        reason: 'a shipped pack must never be unselectable',
+      );
     });
 
     test('resolve maps every id the app might have stored', () {
@@ -78,8 +87,7 @@ void main() {
       expect(fr.shipped, isFalse);
     });
 
-    test('a nonsense stored id falls back rather than leaving no prompts',
-        () {
+    test('a nonsense stored id falls back rather than leaving no prompts', () {
       for (final bad in ['klingon', 'xx-yy', 'ja', 'ja-ja', '../etc', 'en-']) {
         final p = PairRegistry.resolve(bad);
         expect(p.id, 'eng-jp', reason: 'id "$bad" should fall back');
@@ -104,17 +112,27 @@ void main() {
       expect(ru.blockedReason, contains('master.md'));
     });
 
-    test('a partly-filled folder is still incomplete, and says what is left',
-        () async {
-      await writeAllRequired('fr-ru',
-          skip: ['roleplay.json', 'tool-prompts.json', 'user-voice.json']);
-      final ru = (await reg().discover()).firstWhere((a) => a.id == 'fr-ru');
-      expect(ru.isComplete, isFalse);
-      expect(ru.missing,
-          ['roleplay.json', 'tool-prompts.json', 'user-voice.json']);
-      expect(ru.blockedReason, isNot(contains('master.md')),
-          reason: 'a written file must stop being listed as missing');
-    });
+    test(
+      'a partly-filled folder is still incomplete, and says what is left',
+      () async {
+        await writeAllRequired(
+          'fr-ru',
+          skip: ['roleplay.json', 'tool-prompts.json', 'user-voice.json'],
+        );
+        final ru = (await reg().discover()).firstWhere((a) => a.id == 'fr-ru');
+        expect(ru.isComplete, isFalse);
+        expect(ru.missing, [
+          'roleplay.json',
+          'tool-prompts.json',
+          'user-voice.json',
+        ]);
+        expect(
+          ru.blockedReason,
+          isNot(contains('master.md')),
+          reason: 'a written file must stop being listed as missing',
+        );
+      },
+    );
 
     test('an EMPTY file counts as missing', () async {
       // Whitespace-only is the shape an editor saves an untouched new file in, so
@@ -146,7 +164,14 @@ void main() {
 
   group('discovery is narrow on purpose', () {
     test('a directory that is not <target>-<native> is ignored', () async {
-      for (final d in ['notes', 'backup', 'eng', 'ru', 'ru-en-extra', 'scratch']) {
+      for (final d in [
+        'notes',
+        'backup',
+        'eng',
+        'ru',
+        'ru-en-extra',
+        'scratch',
+      ]) {
         await Directory('${tmp.path}/$d').create();
       }
       final ids = (await reg().discover()).map((a) => a.id);
@@ -163,42 +188,60 @@ void main() {
       // A code the script check does not know would make every utterance fail
       // validation, so the folder is not offered at all.
       await Directory('${tmp.path}/klingon-en').create();
-      expect((await reg().discover()).map((a) => a.id),
-          LanguagePack.all.map((p) => p.id));
+      expect(
+        (await reg().discover()).map((a) => a.id),
+        LanguagePack.all.map((p) => p.id),
+      );
     });
 
     test('a same-language folder is not a pack', () async {
       await Directory('${tmp.path}/ru-ru').create();
-      expect((await reg().discover()).map((a) => a.id),
-          LanguagePack.all.map((p) => p.id));
+      expect(
+        (await reg().discover()).map((a) => a.id),
+        LanguagePack.all.map((p) => p.id),
+      );
     });
 
     test('a loose FILE is not a pack', () async {
       await File('${tmp.path}/fr-ru').writeAsString('not a directory');
-      expect((await reg().discover()).map((a) => a.id),
-          LanguagePack.all.map((p) => p.id));
+      expect(
+        (await reg().discover()).map((a) => a.id),
+        LanguagePack.all.map((p) => p.id),
+      );
     });
 
-    test('the shipped pair is not listed twice when its folder exists', () async {
-      await writePrompt('eng-jp', 'master.md', LanguagePack.engJp.masterPrompt);
-      await Directory('${tmp.path}/eng-jp').create();
-      final ids = (await reg().discover()).map((a) => a.id).toList();
-      expect(ids.where((i) => i == 'eng-jp'), hasLength(1));
-      // And the same for the other shipped pack, which is the case that actually
-      // happens once a user selects ru-en and its folder exists.
-      await Directory('${tmp.path}/fr-ru').create();
-      final again = (await reg().discover()).map((a) => a.id).toList();
-      expect(again.where((i) => i == 'ru-en'), hasLength(1));
-    });
+    test(
+      'the shipped pair is not listed twice when its folder exists',
+      () async {
+        await writePrompt(
+          'eng-jp',
+          'master.md',
+          LanguagePack.engJp.masterPrompt,
+        );
+        await Directory('${tmp.path}/eng-jp').create();
+        final ids = (await reg().discover()).map((a) => a.id).toList();
+        expect(ids.where((i) => i == 'eng-jp'), hasLength(1));
+        // And the same for the other shipped pack, which is the case that actually
+        // happens once a user selects ru-en and its folder exists.
+        await Directory('${tmp.path}/fr-ru').create();
+        final again = (await reg().discover()).map((a) => a.id).toList();
+        expect(again.where((i) => i == 'ru-en'), hasLength(1));
+      },
+    );
 
-    test('the codes are lowercased so RU-EN and ru-en are the same pack',
-        () async {
-      await Directory('${tmp.path}/FR-RU').create();
-      // 'FR-RU' is native French, learning Russian.
-      final fr = (await reg().discover()).firstWhere((a) => a.native == 'fr');
-      expect(fr.id, 'fr-ru',
-          reason: 'the id is derived from the folder name, lowercased');
-    });
+    test(
+      'the codes are lowercased so RU-EN and ru-en are the same pack',
+      () async {
+        await Directory('${tmp.path}/FR-RU').create();
+        // 'FR-RU' is native French, learning Russian.
+        final fr = (await reg().discover()).firstWhere((a) => a.native == 'fr');
+        expect(
+          fr.id,
+          'fr-ru',
+          reason: 'the id is derived from the folder name, lowercased',
+        );
+      },
+    );
   });
 
   group('creating a custom pack', () {
@@ -222,11 +265,18 @@ void main() {
       expect(files, containsAll(LanguagePack.files.map((f) => f.name)));
       expect(files, contains(PackMeta.metaFileName));
       for (final f in LanguagePack.files) {
-        expect(PairRegistry.isSkeleton(File('${dir.path}/${f.name}').readAsStringSync()),
-            isTrue, reason: '${f.name} should be a TODO placeholder');
+        expect(
+          PairRegistry.isSkeleton(
+            File('${dir.path}/${f.name}').readAsStringSync(),
+          ),
+          isTrue,
+          reason: '${f.name} should be a TODO placeholder',
+        );
       }
-      expect(File('${dir.path}/meta.json').readAsStringSync(),
-          contains('"ready": false'));
+      expect(
+        File('${dir.path}/meta.json').readAsStringSync(),
+        contains('"ready": false'),
+      );
     });
 
     test('NO Japanese prompt text is copied in', () async {
@@ -246,15 +296,20 @@ void main() {
       // never incomplete because its content lives in the bundle.
       await reg().createCustom(target: 'ru', native: 'fr');
       final ru = (await reg().discover()).firstWhere((a) => a.id == 'fr-ru');
-      expect(ru.isComplete, isFalse,
-          reason: 'a folder of placeholders must not look finished');
-      expect(ru.missing, LanguagePack.requiredFiles,
-          reason: 'all ten required files, not the four prompts');
+      expect(
+        ru.isComplete,
+        isFalse,
+        reason: 'a folder of placeholders must not look finished',
+      );
+      expect(
+        ru.missing,
+        LanguagePack.requiredFiles,
+        reason: 'all ten required files, not the four prompts',
+      );
     });
 
     test('refuses a pair it cannot run', () async {
-      final unknown =
-          await reg().createCustom(target: 'klingon', native: 'en');
+      final unknown = await reg().createCustom(target: 'klingon', native: 'en');
       expect(unknown.outcome, CustomPairOutcome.invalid);
       expect(unknown.pack, isNull);
       final same = await reg().createCustom(target: 'ru', native: 'ru');
@@ -272,8 +327,10 @@ void main() {
       await reg().createCustom(target: 'ru', native: 'fr');
       expect(f.readAsStringSync(), 'МОЙ ТЕКСТ');
       // And meta.json is not reset either.
-      expect(File('${tmp.path}/fr-ru/meta.json').readAsStringSync(),
-          contains('"ready": false'));
+      expect(
+        File('${tmp.path}/fr-ru/meta.json').readAsStringSync(),
+        contains('"ready": false'),
+      );
     });
   });
 
@@ -310,143 +367,198 @@ void main() {
       final pack = LanguagePack.discovered(target: 'ru', native: 'en');
       expect(pack.isDiscovered, isTrue);
       expect(pack.shipped, isFalse);
-      for (final f in ['master.md', 'suggest.md', 'translate.md', 'correct.md',
-        'levels.json', 'topics.jsonl', 'scenarios.jsonl']) {
+      for (final f in [
+        'master.md',
+        'suggest.md',
+        'translate.md',
+        'correct.md',
+        'levels.json',
+        'topics.jsonl',
+        'scenarios.jsonl',
+      ]) {
         expect(pack.seedFor(f), isNull, reason: '$f must have no seed');
       }
       expect(pack.masterPrompt, isEmpty);
     });
 
-    test('attaching a discovered pack writes nothing over existing files',
-        () async {
-      for (final f in ['master.md', 'suggest.md', 'translate.md', 'correct.md']) {
+    test('attaching a discovered pack writes nothing over existing files', () async {
+      for (final f in [
+        'master.md',
+        'suggest.md',
+        'translate.md',
+        'correct.md',
+      ]) {
         await writePrompt('fr-ru', f, 'MY TEXT $f');
       }
       // The store is what the app uses; go through it rather than the resolver
       // so the write path is the real one.
       final resolver = _resolver(tmp.path, 'fr-ru');
       await resolver.attach(levelSeed: null);
-      expect(await File('${tmp.path}/fr-ru/master.md').readAsString(),
-          'MY TEXT master.md',
-          reason: 'a discovered pack must never write over a user file');
+      expect(
+        await File('${tmp.path}/fr-ru/master.md').readAsString(),
+        'MY TEXT master.md',
+        reason: 'a discovered pack must never write over a user file',
+      );
     });
   });
 
   group('the picker UI', () {
     AvailablePair shipped() => AvailablePair(
-          pack: LanguagePack.engJp,
-          dir: '/tmp/eng-jp',
-          missing: const [],
-          shipped: true,
-        );
+      pack: LanguagePack.engJp,
+      dir: '/tmp/eng-jp',
+      missing: const [],
+      shipped: true,
+    );
 
-    testWidgets('a complete pair selects; an incomplete one does not',
-        (tester) async {
-      var selected = 0;
-      await tester.pumpWidget(MaterialApp(
-        home: PairPickerPage(
-          pairs: [
-            shipped(),
-            // Complete but NOT the current pair, so tapping it is a real change
-            // rather than the no-op that re-selecting the current pair is.
-            AvailablePair(
-              pack: LanguagePack.discovered(target: 'de', native: 'en'),
-              dir: '/tmp/de-en',
-              missing: const [],
-              shipped: false,
-            ),
-            AvailablePair(
-              pack: LanguagePack.discovered(target: 'ru', native: 'en'),
-              dir: '/tmp/ru-en',
-              missing: const ['master.md', 'correct.md'],
-              shipped: false,
-            ),
-          ],
-          currentId: 'eng-jp',
-          onSelected: (_) => selected++,
-          onCreateCustom: (_, _) async => const CustomPairResult(
-              outcome: CustomPairOutcome.invalid),
+    /// The new flow: two searchable language pickers, then "Use this pair".
+    Future<void> pick(WidgetTester tester, String label, String name) async {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), name);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.widgetWithText(ListTile, name),
         ),
-      ));
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> choose(
+      WidgetTester tester, {
+      required String native,
+      required String target,
+    }) async {
+      await pick(tester, 'I speak', native);
+      await pick(tester, 'I am learning', target);
+      await tester.tap(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a complete pair selects; an incomplete one does not', (
+      tester,
+    ) async {
+      var selected = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PairPickerPage(
+            pairs: [
+              shipped(),
+              // Complete but NOT the current pair, so tapping it is a real change
+              // rather than the no-op that re-selecting the current pair is.
+              AvailablePair(
+                pack: LanguagePack.discovered(target: 'de', native: 'en'),
+                dir: '/tmp/de-en',
+                missing: const [],
+                shipped: false,
+              ),
+              AvailablePair(
+                pack: LanguagePack.discovered(target: 'ru', native: 'en'),
+                dir: '/tmp/ru-en',
+                missing: const ['master.md', 'correct.md'],
+                shipped: false,
+              ),
+            ],
+            currentId: 'eng-jp',
+            onSelected: (_) => selected++,
+            onCreateCustom: (_, _) async =>
+                const CustomPairResult(outcome: CustomPairOutcome.invalid),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
 
       // A complete pair works.
-      await tester.tap(find.text('English → German'));
-      await tester.pumpAndSettle();
+      await choose(tester, native: 'English', target: 'German');
       expect(selected, 1);
 
-      // An incomplete one does not, and says why on the row.
+      // An incomplete one does not, and says why before selection.
+      await pick(tester, 'I am learning', 'Russian');
       expect(find.text('English → Russian'), findsOneWidget);
       expect(find.textContaining('master.md'), findsWidgets);
-      await tester.tap(find.text('English → Russian'));
+      await tester.tap(find.text('Use this pair'));
       await tester.pumpAndSettle();
       expect(selected, 1, reason: 'an incomplete pack must not be selectable');
+      expect(find.text('English → Russian is not finished'), findsOneWidget);
     });
 
-    testWidgets('tapping the CURRENT pair is a no-op, not a re-select',
-        (tester) async {
+    testWidgets('tapping the CURRENT pair is a no-op, not a re-select', (
+      tester,
+    ) async {
       // Worth pinning: the callback writes config.json, so firing it for the
       // pair already in effect would be a pointless disk write on every tap.
       var selected = 0;
-      await tester.pumpWidget(MaterialApp(
-        home: PairPickerPage(
-          pairs: [shipped()],
-          currentId: 'eng-jp',
-          onSelected: (_) => selected++,
-          onCreateCustom: (_, _) async => const CustomPairResult(
-              outcome: CustomPairOutcome.invalid),
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PairPickerPage(
+            pairs: [shipped()],
+            currentId: 'eng-jp',
+            onSelected: (_) => selected++,
+            onCreateCustom: (_, _) async =>
+                const CustomPairResult(outcome: CustomPairOutcome.invalid),
+          ),
         ),
-      ));
+      );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('English → Japanese'));
-      await tester.pumpAndSettle();
+      await choose(tester, native: 'English', target: 'Japanese');
       expect(selected, 0);
+      expect(
+        find.text('This pair is active'),
+        findsOneWidget,
+        reason: 're-picking the running pair must be a visible no-op',
+      );
     });
 
     testWidgets('an incomplete pair is visibly marked', (tester) async {
-      await tester.pumpWidget(MaterialApp(
-        home: PairPickerPage(
-          pairs: [
-            shipped(),
-            AvailablePair(
-              pack: LanguagePack.discovered(target: 'ru', native: 'en'),
-              dir: '/tmp/ru-en',
-              missing: const ['master.md'],
-              shipped: false,
-            ),
-          ],
-          currentId: 'eng-jp',
-          onSelected: (_) {},
-          onCreateCustom: (_, _) async => const CustomPairResult(
-              outcome: CustomPairOutcome.invalid),
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PairPickerPage(
+            pairs: [
+              shipped(),
+              AvailablePair(
+                pack: LanguagePack.discovered(target: 'ru', native: 'en'),
+                dir: '/tmp/ru-en',
+                missing: const ['master.md'],
+                shipped: false,
+              ),
+            ],
+            currentId: 'eng-jp',
+            onSelected: (_) {},
+            onCreateCustom: (_, _) async =>
+                const CustomPairResult(outcome: CustomPairOutcome.invalid),
+          ),
         ),
-      ));
+      );
       await tester.pumpAndSettle();
+      await pick(tester, 'I am learning', 'Russian');
       // A warning icon, not a checkmark: the state is legible before selection.
       expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
+      expect(find.textContaining('master.md'), findsOneWidget);
     });
 
     testWidgets('the current pair is shown as selected', (tester) async {
-      await tester.pumpWidget(MaterialApp(
-        home: PairPickerPage(
-          pairs: [
-            AvailablePair(
-              pack: LanguagePack.engJp,
-              dir: '/tmp/eng-jp',
-              missing: const [],
-              shipped: true,
-            ),
-          ],
-          currentId: 'eng-jp',
-          onSelected: (_) {},
-          onCreateCustom: (_, _) async => const CustomPairResult(
-              outcome: CustomPairOutcome.invalid),
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PairPickerPage(
+            pairs: [
+              AvailablePair(
+                pack: LanguagePack.engJp,
+                dir: '/tmp/eng-jp',
+                missing: const [],
+                shipped: true,
+              ),
+            ],
+            currentId: 'eng-jp',
+            onSelected: (_) {},
+            onCreateCustom: (_, _) async =>
+                const CustomPairResult(outcome: CustomPairOutcome.invalid),
+          ),
         ),
-      ));
+      );
       await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
       expect(find.text('built in'), findsOneWidget);
+      expect(find.text('This pair is active'), findsOneWidget);
     });
   });
 }

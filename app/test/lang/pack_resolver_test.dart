@@ -41,21 +41,29 @@ void main() {
         if (allowed.contains(rel)) continue;
         final src = f.readAsStringSync();
         // A filename that only the pack layer knows about.
-        for (final name in ['master.md', 'suggest.md', 'correct.md',
-          'translate.md', 'levels.json']) {
+        for (final name in [
+          'master.md',
+          'suggest.md',
+          'correct.md',
+          'translate.md',
+          'levels.json',
+        ]) {
           if (src.contains("'$name'") || src.contains('"$name"')) {
             offenders.add('$rel mentions $name');
           }
         }
       }
-      expect(offenders, isEmpty,
-          reason: 'these read a pack file without going through the '
-              'resolver, so a user editing it would see no effect:\n'
-              '${offenders.join("\n")}');
+      expect(
+        offenders,
+        isEmpty,
+        reason:
+            'these read a pack file without going through the '
+            'resolver, so a user editing it would see no effect:\n'
+            '${offenders.join("\n")}',
+      );
     });
 
-    test('every direct use of a shipped const is a FALLBACK, and only that',
-        () {
+    test('every direct use of a shipped const is a FALLBACK, and only that', () {
       // A blunt "no file mentions the const" check is wrong on both sides:
       // falling back to the shipped text IS correct when a pack file is missing
       // (an empty prompt would otherwise silently reach the model), and two
@@ -82,6 +90,7 @@ void main() {
           'String _masterPrompt = masterPrompt;',
           'String _suggestPrompt = suggestPrompt;',
           'String _translatePrompt = translatePrompt;',
+          'String _explainPrompt = explainPrompt;',
           'String _correctPrompt = correctPrompt;',
         ],
         // A session built without a system prompt.
@@ -89,15 +98,16 @@ void main() {
           'this.systemPrompt = masterPrompt,',
         ],
         // A brain handed no system prompt.
-        'lib/src/core/brain/brain.dart': [
-          'systemPrompt ?? masterPrompt,',
-        ],
+        'lib/src/core/brain/brain.dart': ['systemPrompt ?? masterPrompt,'],
         // An empty prompt, i.e. the caller supplied none.
         'lib/src/core/brain/suggest_reply.dart': [
           'systemPrompt.trim().isEmpty ? suggestPrompt : systemPrompt',
         ],
         'lib/src/core/brain/translate_reply.dart': [
           'systemPrompt.trim().isEmpty ? translatePrompt : systemPrompt',
+        ],
+        'lib/src/core/brain/explain_reply.dart': [
+          'systemPrompt.trim().isEmpty ? explainPrompt : systemPrompt',
         ],
         // The {level} injection: the master prompt the caller did NOT supply,
         // so a wiped references folder still produces a working prompt rather
@@ -121,6 +131,7 @@ void main() {
           "'master' => masterPrompt,",
           "'suggest' => suggestPrompt,",
           "'translate' => translatePrompt,",
+          "'explain' => explainPrompt,",
           "'correct' => correctPrompt,",
         ],
         'lib/src/core/lang/pack_content.dart': [
@@ -134,6 +145,7 @@ void main() {
           'const masterPrompt = ',
           'const suggestPrompt = ',
           'const translatePrompt = ',
+          'const explainPrompt = ',
           'const correctPrompt = ',
         ],
       };
@@ -142,15 +154,20 @@ void main() {
         'lib/src/core/lang/pack_content.dart', // the loader's fallback floor
         ...fallbacks.keys,
         ...otherAllowed.keys,
+        'lib/src/features/chat/explain_bubble.dart', // no prompt consts
       };
 
       for (final entry in {...fallbacks, ...otherAllowed}.entries) {
         final src = File(entry.key).readAsStringSync();
         for (final shape in entry.value) {
-          expect(src, contains(shape),
-              reason: '${entry.key} should still contain:\n  $shape\n'
-                  'If a prompt fallback is gone, a missing pack file now sends '
-                  'the model an EMPTY prompt instead.');
+          expect(
+            src,
+            contains(shape),
+            reason:
+                '${entry.key} should still contain:\n  $shape\n'
+                'If a prompt fallback is gone, a missing pack file now sends '
+                'the model an EMPTY prompt instead.',
+          );
         }
       }
 
@@ -170,49 +187,76 @@ void main() {
           'masterPrompt',
           'suggestPrompt',
           'translatePrompt',
+          'explainPrompt',
           'correctPrompt',
         ]) {
-          final use = RegExp('(^|[^A-Za-z_.])$name([^A-Za-z_]|\$)',
-                  multiLine: true)
-              .hasMatch(code);
+          final use = RegExp(
+            '(^|[^A-Za-z_.])$name([^A-Za-z_]|\$)',
+            multiLine: true,
+          ).hasMatch(code);
           if (!use) continue;
           final declaresParam = RegExp(
-                  r'(^|\(|,)\s*(this\.|final |const )?String\??\s+' + name +
-                      r'\s*[,)=]')
-              .hasMatch(code);
+            r'(^|\(|,)\s*(this\.|final |const )?String\??\s+' +
+                name +
+                r'\s*[,)=]',
+          ).hasMatch(code);
           if (declaresParam) continue; // a local parameter, not the const
           offenders.add('$rel uses $name');
         }
       }
-      expect(offenders, isEmpty,
-          reason: 'a PRIMARY use of a shipped const ignores the pack folder, '
-              'so a user who edited it would see no effect:\n'
-              '${offenders.join("\n")}');
+      expect(
+        offenders,
+        isEmpty,
+        reason:
+            'a PRIMARY use of a shipped const ignores the pack folder, '
+            'so a user who edited it would see no effect:\n'
+            '${offenders.join("\n")}',
+      );
     });
 
-    test('chat_page takes all four prompts from the resolver', () {
+    test('chat_page takes all five prompts from the resolver', () {
       // The positive half of the check above: the pack folder really is the
       // source, not merely the preferred one.
-      final src =
-          File('lib/src/features/chat/chat_page.dart').readAsStringSync();
-      for (final role in ['master', 'suggest', 'translate', 'correct']) {
-        expect(src, contains("prompt('$role')"),
-            reason: 'the $role prompt must come from the resolver');
+      final src = File('lib/src/features/chat/chat_page.dart')
+          .readAsStringSync();
+      for (final role in [
+        'master',
+        'suggest',
+        'translate',
+        'explain',
+        'correct',
+      ]) {
+        expect(
+          src,
+          contains("prompt('$role')"),
+          reason: 'the $role prompt must come from the resolver',
+        );
       }
-      expect(src, contains('_masterPrompt = await packs.prompt'),
-          reason: 'the resolver result must be assigned, not discarded');
+      expect(
+        src,
+        contains('_masterPrompt = await packs.prompt'),
+        reason: 'the resolver result must be assigned, not discarded',
+      );
     });
 
     test('the resolver is the only thing that knows a prompt filename', () {
       // The brain and the UI address prompts by ROLE. If the role→file map ever
       // lived somewhere else, two lookups could disagree and one would silently
       // read a different file.
-      expect(LanguagePack.promptFileOf.keys.toList(),
-          ['master', 'suggest', 'translate', 'correct']);
-      final src =
-          File('lib/src/core/lang/pack_resolver.dart').readAsStringSync();
-      expect(src, contains('LanguagePack.promptFileOf[role]'),
-          reason: 'the resolver must resolve roles through the shared map');
+      expect(LanguagePack.promptFileOf.keys.toList(), [
+        'master',
+        'suggest',
+        'translate',
+        'explain',
+        'correct',
+      ]);
+      final src = File('lib/src/core/lang/pack_resolver.dart')
+          .readAsStringSync();
+      expect(
+        src,
+        contains('LanguagePack.promptFileOf[role]'),
+        reason: 'the resolver must resolve roles through the shared map',
+      );
     });
   });
 
@@ -231,8 +275,11 @@ void main() {
 
     test('contentDir is the references root when no folder exists', () {
       final r = PackResolver('/refs');
-      expect(r.contentDir, '/refs',
-          reason: 'a half-installed pack still finds a pre-Phase-21 seed');
+      expect(
+        r.contentDir,
+        '/refs',
+        reason: 'a half-installed pack still finds a pre-Phase-21 seed',
+      );
     });
 
     test('select() swaps the pack and clears the directory', () {

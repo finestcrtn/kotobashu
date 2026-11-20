@@ -1343,9 +1343,17 @@ class SpeechService {
     // gapless: the segments queue behind each other and the existing two-player
     // crossfade joins them. Each unit's edge silence is removed by the trimmer
     // on the way through, so what meets at the seam is speech.
-    final segments = TtsSegmenter.segments(clean);
+    // The configured pair is passed so the segmenter can also split two
+    // languages that share a script (en-de). Without it, script alone cannot
+    // tell English from German and the mixed reply stays in one synthesis pass.
+    final segments = TtsSegmenter.segments(
+      clean,
+      target: _pendingPair.target,
+      native: _pendingPair.native_,
+    );
     DebugLog.log('TTS-SPLIT',
-        '${clean.length} chars -> ${segments.length} segment(s)'
+        '${clean.length} chars -> ${segments.length} segment(s) '
+        'pair=${_pendingPair.native_}-${_pendingPair.target}'
         '${segments.length > 1 ? ' «${_truncate(segments.join(" | "))}»' : ''}');
 
     for (final seg in segments) {

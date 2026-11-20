@@ -96,6 +96,21 @@ void main() {
     });
 
     test(
+      'explain breaks German words down in English, not whole sentences',
+      () {
+        final e = read('explain.md');
+        expect(e, contains('GERMAN parts'));
+        expect(e, contains('in English'));
+        expect(e, contains('One line per chunk'));
+        expect(e, contains('no summary, no skeleton, no commentary'));
+        expect(e, contains('NEVER translate the whole message'));
+        expect(e, isNot(contains('Key points:')));
+        expect(e, contains('sehen ... aus'));
+        expect(e, contains('(none)'));
+      },
+    );
+
+    test(
       'roleplay initiator instructs German, intro and approval are English',
       () {
         final rp = jsonDecode(read('roleplay.json')) as Map<String, dynamic>;

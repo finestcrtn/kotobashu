@@ -35,7 +35,7 @@ it for any new pack.
 
 ## What you are producing
 
-`references/<pack-id>/` — a folder of **11 files**, seeded into the user's data
+`references/<pack-id>/` — a folder of **12 files**, seeded into the user's data
 directory on first launch and read from there ever after. Users edit these files
 directly; that is the point. Never duplicate their content into Dart.
 
@@ -45,6 +45,7 @@ directly; that is the point. Never duplicate their content into Dart.
 | `correct.md` | model (proofreader) | **English** |
 | `suggest.md` | model (reply chips) | **English** |
 | `translate.md` | model (translate button) | **English** |
+| `explain.md` | model (explain button) | **native** — its output is the learner's language |
 | `levels.json` | model (level ladder) | **English** |
 | `tool-prompts.json` | model (two hidden calls) | **English** |
 | `roleplay.json` → `initiator` | model (first turn) | **English** |
@@ -84,11 +85,14 @@ language the app has never heard of.
 
 ### A1. Create it
 
-Settings → language pair → **Add a custom pair…**. Pick the two languages. The
+Settings → language pair. The picker is a two-step flow, not a list of every
+installed pair: choose **I speak** (native) and **I am learning** (target), each
+from a searchable 31-language list, then **Use this pair**. If a pack for that
+combination exists it is switched to; if not, an empty folder is created. The
 folder is `references/<native>-<target>/`; the app refuses to create one that
 already ships.
 
-### A2. Fill in the 11 files
+### A2. Fill in the 12 files
 
 The pair is unusable until the required files are written: an unwritten file
 falls back to the shipped English→Japanese text, which is worse than nothing.
@@ -101,6 +105,7 @@ For an English speaker learning German:
 |---|---|---|
 | `master.md` | **English** | model instruction |
 | `correct.md`, `suggest.md`, `translate.md` | **English** | model instructions |
+| `explain.md` | **native** | the breakdown is written for the learner |
 | `levels.json` | **English** | model instruction |
 | `tool-prompts.json` | **English** | model instructions |
 | `roleplay.json` → `initiator` | **English** | model instruction |
@@ -116,6 +121,9 @@ For an English speaker learning German:
 `master.md` describes the app chatting in **German** to an **English** speaker.
 `translate.md` says "Translate each **German** portion … into **English**" —
 source first, destination second; the direction is always **target → native**.
+`explain.md` is the exception to "instructions in English": it must both instruct
+and answer in the **native** language, because the user reads it and the target
+words appear only as the quoted words being explained.
 
 ### A3. Add a dictionary
 
@@ -179,7 +187,7 @@ the generic "other" bucket, and the translate button never appears with nothing
 in the log to say why. The list of offered codes is the intersection of all
 three engines — see the comment on `supportedLanguages` before extending it.
 
-### 2. Write the 11 files into `assets/packs/<id>/`
+### 2. Write the 12 files into `assets/packs/<id>/`
 
 Start from `assets/packs/ru-en/` or `assets/packs/en-de/`. Every file has a
 `stub` in `LanguagePack.files` describing its purpose; read those.
@@ -188,6 +196,14 @@ Start from `assets/packs/ru-en/` or `assets/packs/en-de/`. Every file has a
 `translate.md`, `levels.json`, `tool-prompts.json`, `roleplay.json.initiator`.
 Name the other languages inside the English text. `translate.md` is
 "Translate each **German** portion … into **English**" — target → native, always.
+
+**Native file:** `explain.md` — instructions AND worked examples in the native
+language. The other four prompts stay in English. Its shape is a list of
+meaningful **chunks** from the TARGET parts of the last assistant line, each on
+one line as `CHUNK - meaning; role in the sentence`. No summary, no skeleton, no
+whole-sentence translation (the translate tool owns that), and no mention of
+native-language words. A native-only reply yields the sentinel `(none)`, which
+the app turns into "no bubble".
 
 **Native files:** `roleplay.json` (`intro`, `approve_replies`),
 `topics.jsonl.question`, all four fields of `scenarios.jsonl`,
@@ -450,6 +466,77 @@ per pair, plus a target-language-scoped "not in this language" set — so a word
 that is not German stays silent while the native side changes, but the same
 word becomes lookable again when the target changes.
 
+### The "explain" tool: prompt recipe and how to tune it
+
+`explain.md` drives a contextless hidden call over the **current assistant
+message only** (`lib/src/core/brain/explain_reply.dart`). It is not a second
+translate button: it never translates whole sentences and never explains
+native-language words. Its result is shown in a bubble that is either fully
+visible or completely gone (`explain_bubble.dart`), held in page-level state
+keyed by message id so it cannot enter session context or TTS. Tapping Explain
+again only flips that cached visibility — it never regenerates the call.
+
+The breakdown is **bricks, not a finished translation**: the learner assembles
+the meaning. The winning prompt shape (validated against the real local model,
+not by reading it) is:
+
+1. **Two worked examples in the prompt.** A single example lets the model drift
+   into a different line format on longer replies. Use one simple sentence and
+   one that mixes the two languages, so "ignore the native part" is demonstrated
+   by the output — not by a note saying so. That note is an instruction leak and
+   must never reach the user interface.
+2. **Meaningful chunks, not word-by-word glosses.** Group words that belong
+   together (`einen flachen Reifen`, `この映画は`, `sehen ... aus`). A single word
+   that stands alone gets its own line. A glossary of isolated translated words
+   is explicitly NOT a breakdown.
+3. **An exact line shape:** `CHUNK - meaning; role in the sentence`. Examples
+   plus "in this exact shape" stop the model putting the word on one line and
+   its meaning on the next. Role notes flag grammar that changes understanding:
+   separable verbs, verb-second/inversion, case, particles, contractions,
+   register, contextual meaning.
+4. **Output NOTHING else.** No summary, no "Skeleton" reconstruction, no
+   commentary. Earlier iterations added a structure summary and users rightly
+   called it noise — the chunk lines already carry the structure.
+5. **Two hard bans:** never translate the whole message; never write about the
+   native part. The full-sentence translation is a separate tool.
+6. **A native-only sentinel:** "If the message has NO <target> at all, reply
+   with exactly `(none)`". The app-side gate normally skips the call for such
+   messages; the sentinel is the belt-and-braces guard. Mixed messages produce
+   target chunks only.
+7. **A length rule** (under 600 characters), a code-side cap
+   (`kMaxExplanationChars = 700`), and a scrollable, height-bounded bubble so a
+   runaway result cannot push the reply off screen.
+
+Evaluate prompts by READING the output, not by counting words. For each
+candidate prompt, run at least: a short everyday sentence, a single word, a
+long sentence with real grammar, a pure-target reply, a mixed native/target
+reply, and a fully native reply. Reject a prompt that: gives word-by-word
+glosses instead of chunks, emits a summary line, leaks instructions such as
+"Skip English words", outputs any full-sentence translation, or translates a
+fully native message. `tool/correct_perf.dart` shows how to start the local
+llama-server for such manual probes; use the same two-turn call shape the tool
+itself uses (filled system prompt + one user turn, `stream: false`).
+
+### TTS splitting and same-script pairs
+
+TTS already splits a reply into separate synthesis passes at **script**
+boundaries (Latin → Cyrillic → kana/Han → Hangul …), which is what stops a
+foreign accent carrying across languages. That mechanism is generic and needs
+no pair-specific wiring. But script cannot separate two languages that share
+one — English and German are both Latin — so `TtsSegmenter.segments()` is given
+the configured pair and, when the two languages share a script, promotes the
+terminator seam between two detected languages to a hard boundary.
+
+Language detection uses small high-frequency cue lists in
+`core/lang/language_hints.dart`. Every same-script language in
+`supportedLanguages` has a table. When you add a language that shares a script
+with another one, add a cue table too: a handful of distinctive function words
+plus any characteristic letters. Detection compares only the two languages of
+the active pair, so words shared by both are harmless. If no cue fires, the
+segmenter behaves exactly as before — no guessing, no extra synthesis calls.
+A monolingual reply always stays in ONE segment, which preserves the latency
+that the original splitter was tuned for.
+
 ---
 
 ## Things that need no work
@@ -459,7 +546,8 @@ Do not touch these when adding a pair:
 - the mistake bank — pair-scoped already;
 - voice previews — the voices are language-neutral style vectors;
 - the UI chrome — English whatever the pair, a product decision;
-- TTS, STT and the SRS scheduler — already pair-agnostic;
+- STT and the SRS scheduler — already pair-agnostic. TTS is pair-aware only
+  through the shared language-cue table (see above), not through per-pair code;
 - the Yomitan lookup engine — it derives everything from the dictionary. Pairs
   without a dictionary use the translation backend instead (see above).
 
@@ -467,11 +555,11 @@ Do not touch these when adding a pair:
 
 | Where | What |
 |---|---|
-| `assets/packs/ru-en/`, `assets/packs/en-de/` | worked examples, all 11 files |
+| `assets/packs/ru-en/`, `assets/packs/en-de/` | worked examples, all 12 files |
 | `assets/packs/en-de/README.md`-style file-by-file notes | language classification |
 | `lib/src/core/lang/language_pack.dart` | `LanguagePack`, `files`, `all` |
 | `lib/src/core/lang/pack_activation.dart` | the single activation function |
-| `lib/src/core/lang/pack_content.dart` | how the 11 files become usable content |
+| `lib/src/core/lang/pack_content.dart` | how the 12 files become usable content |
 | `lib/src/core/stt/language_pair.dart` | code names, scripts, picker list |
 | `test/lang/pack_language_roles_test.dart` | the language rule as tests |
 | `test/lang/roleplay_approval_test.dart` | approval-routing traps |

@@ -56,7 +56,9 @@ class PackActivation {
     // The seeder is passed in unconditionally, so the guard has to be here rather
     // than at the call site — otherwise the protection depends on every caller
     // remembering, which is the class of bug this whole file exists to catch.
-    final seeder = (pack.shipped && pack.assetsDir != null) ? seedFromBundle : null;
+    final seeder = (pack.shipped && pack.assetsDir != null)
+        ? seedFromBundle
+        : null;
     await resolver.attach(
       // `levels.json` is a pack file like any other, so it comes from the same
       // source as the rest. Null here leaves the new pack with NO levels, so the
@@ -78,13 +80,14 @@ class PackActivation {
     return content;
   }
 
-  /// The four prompts, read through the resolver so a hand edit applies.
+  /// The five prompts, read through the resolver so a hand edit applies.
   Future<Map<String, String>> prompts() async => {
-        'master': await resolver.prompt('master'),
-        'suggest': await resolver.prompt('suggest'),
-        'translate': await resolver.prompt('translate'),
-        'correct': await resolver.prompt('correct'),
-      };
+    'master': await resolver.prompt('master'),
+    'suggest': await resolver.prompt('suggest'),
+    'translate': await resolver.prompt('translate'),
+    'explain': await resolver.prompt('explain'),
+    'correct': await resolver.prompt('correct'),
+  };
 
   /// The level rules for [pack], or an empty list when neither the folder nor a
   /// bundled seed could supply a parseable file.
@@ -92,7 +95,9 @@ class PackActivation {
   /// Empty is a loud state, not a quiet one — the caller logs it, because "no
   /// level in the prompt" is otherwise indistinguishable from "the level wording
   /// does not matter much".
-  Future<List<LevelInfo>> levels({Future<String?> Function(String)? bundleSeed}) async {
+  Future<List<LevelInfo>> levels({
+    Future<String?> Function(String)? bundleSeed,
+  }) async {
     final fromPack = await resolver.levels();
     if (fromPack.isNotEmpty) return fromPack;
     // The bundle read goes through the store too, so the filename stays inside
@@ -104,12 +109,18 @@ class PackActivation {
     if (seed == null || seed.trim().isEmpty) return const [];
     try {
       final levels = parseLevels(seed);
-      DebugLog.log('LEVEL', 'loaded ${levels.length} from asset: '
-          '${levels.join(", ")}');
+      DebugLog.log(
+        'LEVEL',
+        'loaded ${levels.length} from asset: '
+            '${levels.join(", ")}',
+      );
       return levels;
     } catch (e) {
-      DebugLog.log('LEVEL', 'FAILED to load levels: $e — '
-          'the {level} slot will be left unfilled');
+      DebugLog.log(
+        'LEVEL',
+        'FAILED to load levels: $e — '
+            'the {level} slot will be left unfilled',
+      );
       return const [];
     }
   }

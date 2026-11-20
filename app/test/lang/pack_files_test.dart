@@ -46,8 +46,7 @@ void main() {
       // If these two ever disagree again, a pack can be missing a placeholder
       // for a file the app seeds — which is exactly what happened.
       final order = LanguagePack.fileOrder.toSet();
-      final placeholders =
-          LanguagePack.files.map((f) => f.name).toSet();
+      final placeholders = LanguagePack.files.map((f) => f.name).toSet();
       expect(placeholders, order);
       expect(order, hasLength(LanguagePack.files.length));
     });
@@ -55,12 +54,17 @@ void main() {
     test('and the required set is a subset of it', () {
       final order = LanguagePack.fileOrder.toSet();
       final required = LanguagePack.requiredFiles;
-      expect(order.containsAll(required), isTrue,
-          reason: 'a file cannot be required if it is not seeded');
+      expect(
+        order.containsAll(required),
+        isTrue,
+        reason: 'a file cannot be required if it is not seeded',
+      );
       // The two agree on WHICH are required, derived rather than restated, so
       // they cannot drift the way the three original lists did.
-      final derived =
-          LanguagePack.files.where((f) => f.required).map((f) => f.name).toList();
+      final derived = LanguagePack.files
+          .where((f) => f.required)
+          .map((f) => f.name)
+          .toList();
       expect(required, derived);
     });
 
@@ -72,13 +76,19 @@ void main() {
 
     test('every file has a placeholder that says what it is for', () {
       for (final f in LanguagePack.files) {
-        expect(f.placeholder, contains(PackFile.todoSentinel),
-            reason: '${f.name} placeholder must carry the sentinel');
+        expect(
+          f.placeholder,
+          contains(PackFile.todoSentinel),
+          reason: '${f.name} placeholder must carry the sentinel',
+        );
         // The stub must be substantial. A bare TODO tells a user nothing about
         // what goes in `tool-prompts.json`, which is the whole reason creating a
         // pack in the app is better than making the folder by hand.
-        expect(f.stub.length, greaterThan(60),
-            reason: '${f.name} needs a real description');
+        expect(
+          f.stub.length,
+          greaterThan(60),
+          reason: '${f.name} needs a real description',
+        );
       }
     });
   });
@@ -91,6 +101,7 @@ void main() {
         'master.md',
         'suggest.md',
         'translate.md',
+        'explain.md',
         'correct.md',
         'roleplay.json',
         'tool-prompts.json',
@@ -103,11 +114,17 @@ void main() {
     });
 
     test('levels.json is the only optional one, and says so', () {
-      final levels = LanguagePack.files.firstWhere((f) => f.name == 'levels.json');
+      final levels = LanguagePack.files.firstWhere(
+        (f) => f.name == 'levels.json',
+      );
       expect(levels.required, isFalse);
-      expect(levels.stub.toLowerCase(), contains('one optional file'),
-          reason: 'the user should be told it is safe to skip, not left to '
-              'wonder whether an empty levels.json is a bug');
+      expect(
+        levels.stub.toLowerCase(),
+        contains('one optional file'),
+        reason:
+            'the user should be told it is safe to skip, not left to '
+            'wonder whether an empty levels.json is a bug',
+      );
     });
 
     test('the four content files added later are all required', () {
@@ -120,13 +137,15 @@ void main() {
         'user-voice.json',
         'checks.json',
       ]) {
-        expect(LanguagePack.requiredFiles, contains(n),
-            reason: '$n missing means the app speaks the wrong language');
+        expect(
+          LanguagePack.requiredFiles,
+          contains(n),
+          reason: '$n missing means the app speaks the wrong language',
+        );
       }
     });
 
-    test('topics and scenarios are required because they self-seed in Japanese',
-        () async {
+    test('topics and scenarios are required because they self-seed in Japanese', () async {
       // The sharpest case. `loadTopics` writes the shipped JAPANIC topics when
       // the file is absent, so a pack missing topics.jsonl is not empty — it is
       // full of 45 Japanese questions offered to a Russian learner.
@@ -134,12 +153,21 @@ void main() {
       await dir.create(recursive: true);
       // Verify the claim against the real loader rather than asserting it.
       final loaded = await loadTopics(dir.path);
-      expect(loaded, isNotEmpty,
-          reason: 'confirm loadTopics self-seeds rather than returning empty');
-      expect(loaded.first.target, isNotEmpty,
-          reason: 'confirm what it self-seeds carries target-language text');
-      expect(loaded.first.target, isNot(equals(loaded.first.question)),
-          reason: 'and that the seeded pair really is two languages');
+      expect(
+        loaded,
+        isNotEmpty,
+        reason: 'confirm loadTopics self-seeds rather than returning empty',
+      );
+      expect(
+        loaded.first.target,
+        isNotEmpty,
+        reason: 'confirm what it self-seeds carries target-language text',
+      );
+      expect(
+        loaded.first.target,
+        isNot(equals(loaded.first.question)),
+        reason: 'and that the seeded pair really is two languages',
+      );
       expect(LanguagePack.requiredFiles, contains('topics.jsonl'));
       expect(LanguagePack.requiredFiles, contains('scenarios.jsonl'));
     });
@@ -157,11 +185,19 @@ void main() {
           .map((f) => f.uri.pathSegments.last)
           .toSet();
       for (final f in LanguagePack.files) {
-        expect(present, contains(f.name),
-            reason: '${f.name} has no placeholder in a newly created pack');
+        expect(
+          present,
+          contains(f.name),
+          reason: '${f.name} has no placeholder in a newly created pack',
+        );
       }
-      expect(present, containsAll([...LanguagePack.files.map((f) => f.name),
-        PackMeta.metaFileName]));
+      expect(
+        present,
+        containsAll([
+          ...LanguagePack.files.map((f) => f.name),
+          PackMeta.metaFileName,
+        ]),
+      );
     });
 
     test('each placeholder is recognised as unwritten', () async {
@@ -169,10 +205,16 @@ void main() {
       final dir = Directory('${tmp.path}/fr-ru');
       for (final f in LanguagePack.files) {
         final content = File('${dir.path}/${f.name}').readAsStringSync();
-        expect(PairRegistry.isSkeleton(content), isTrue,
-            reason: '${f.name} placeholder must read as unwritten');
-        expect(content, contains(f.stub.substring(0, 40)),
-            reason: '${f.name} must describe what goes in it');
+        expect(
+          PairRegistry.isSkeleton(content),
+          isTrue,
+          reason: '${f.name} placeholder must read as unwritten',
+        );
+        expect(
+          content,
+          contains(f.stub.substring(0, 40)),
+          reason: '${f.name} must describe what goes in it',
+        );
       }
     });
 
@@ -200,11 +242,13 @@ void main() {
     // The other half of the user's bug, and the one that was invisible.
     test('a fresh pack lists every required file as missing', () async {
       await reg().createCustom(target: 'ru', native: 'fr');
-      final entry =
-          (await reg().discover()).firstWhere((a) => a.id == 'fr-ru');
+      final entry = (await reg().discover()).firstWhere((a) => a.id == 'fr-ru');
       expect(entry.isComplete, isFalse);
-      expect(entry.missing, LanguagePack.requiredFiles,
-          reason: 'all ten required files are placeholders');
+      expect(
+        entry.missing,
+        LanguagePack.requiredFiles,
+        reason: 'all ten required files are placeholders',
+      );
       expect(entry.blockedReason, contains('roleplay.json'));
       expect(entry.blockedReason, contains('checks.json'));
     });
@@ -215,43 +259,60 @@ void main() {
       for (final f in LanguagePack.files) {
         await File('${dir.path}/${f.name}').writeAsString('written: ${f.name}');
       }
-      var entry =
-          (await reg().discover()).firstWhere((a) => a.id == 'fr-ru');
-      expect(entry.isComplete, isTrue,
-          reason: 'every required file has real content now');
+      var entry = (await reg().discover()).firstWhere((a) => a.id == 'fr-ru');
+      expect(
+        entry.isComplete,
+        isTrue,
+        reason: 'every required file has real content now',
+      );
 
       // Re-blank ONE of the four that were missed, and it must go back to
       // incomplete. With the old gate the pack stayed COMPLETE through this loop
       // and the app silently ran that file in English.
-      for (final n in ['roleplay.json', 'tool-prompts.json',
-        'user-voice.json', 'checks.json']) {
+      for (final n in [
+        'roleplay.json',
+        'tool-prompts.json',
+        'user-voice.json',
+        'checks.json',
+      ]) {
         final f = File('${dir.path}/$n');
         final good = f.readAsStringSync();
         await f.writeAsString('   '); // emptied, not deleted
         entry = (await reg().discover()).firstWhere((a) => a.id == 'fr-ru');
-        expect(entry.isComplete, isFalse,
-            reason: 'an emptied $n must block selection');
+        expect(
+          entry.isComplete,
+          isFalse,
+          reason: 'an emptied $n must block selection',
+        );
         expect(entry.missing, contains(n));
         await f.writeAsString(good);
         entry = (await reg().discover()).firstWhere((a) => a.id == 'fr-ru');
-        expect(entry.isComplete, isTrue, reason: 'restoring it completes the pack');
+        expect(
+          entry.isComplete,
+          isTrue,
+          reason: 'restoring it completes the pack',
+        );
       }
     });
 
-    test('a placeholder counts as missing even though the file EXISTS',
-        () async {
+    test('a placeholder counts as missing even though the file EXISTS', () async {
       // The subtle one: presence is not completion. Every one of these files is
       // on disk and non-empty.
       await reg().createCustom(target: 'ru', native: 'fr');
       final dir = Directory('${tmp.path}/fr-ru');
       for (final f in LanguagePack.files) {
         expect(File('${dir.path}/${f.name}').existsSync(), isTrue);
-        expect(File('${dir.path}/${f.name}').readAsStringSync().trim(),
-            isNotEmpty);
+        expect(
+          File('${dir.path}/${f.name}').readAsStringSync().trim(),
+          isNotEmpty,
+        );
       }
       final entry = (await reg().discover()).firstWhere((a) => a.id == 'fr-ru');
-      expect(entry.isComplete, isFalse,
-          reason: 'present but unwritten is still unwritten');
+      expect(
+        entry.isComplete,
+        isFalse,
+        reason: 'present but unwritten is still unwritten',
+      );
     });
 
     test('levels.json being a placeholder does NOT block selection', () async {
@@ -262,8 +323,11 @@ void main() {
         await File('${dir.path}/${f.name}').writeAsString('written');
       }
       final entry = (await reg().discover()).firstWhere((a) => a.id == 'fr-ru');
-      expect(entry.isComplete, isTrue,
-          reason: 'the one optional file must not gate the pack');
+      expect(
+        entry.isComplete,
+        isTrue,
+        reason: 'the one optional file must not gate the pack',
+      );
     });
   });
 
@@ -273,40 +337,47 @@ void main() {
     // five files added later are read by `PackContent._read`, which did NOT — so a
     // custom pair created in the app had its "TODO: this file has not been
     // written yet" text used as a real prompt.
-    test('every file falls back rather than returning the placeholder', () async {
-      await reg().createCustom(target: 'ru', native: 'fr');
-      final c = PackContent(
-        PackStore(tmp.path),
-        LanguagePack.discovered(target: 'ru', native: 'fr'),
-        isSkeleton: PairRegistry.isSkeleton,
-      );
-      await c.load();
+    test(
+      'every file falls back rather than returning the placeholder',
+      () async {
+        await reg().createCustom(target: 'ru', native: 'fr');
+        final c = PackContent(
+          PackStore(tmp.path),
+          LanguagePack.discovered(target: 'ru', native: 'fr'),
+          isSkeleton: PairRegistry.isSkeleton,
+        );
+        await c.load();
 
-      final s = _FakeScenario();
-      final checked = <String, String>{
-        'roleplay intro': c.introTemplate(),
-        'initiator': c.initiatorTemplate(),
-        'approval': c.approvalPrompt(s, 'да'),
-        'create_setting': c.createSettingPrompt('давай в кафе'),
-      };
-      checked.forEach((what, value) {
-        expect(value, isNot(contains(PackFile.todoSentinel)),
-            reason: '$what handed a placeholder to the model');
-        expect(value.trim(), isNotEmpty, reason: '$what is empty');
-      });
-      for (final pool in [c.userVoicePool(), c.genericFallbackPool()]) {
-        expect(pool, isNotEmpty);
-        for (final line in pool) {
-          expect(line, isNot(contains(PackFile.todoSentinel)));
+        final s = _FakeScenario();
+        final checked = <String, String>{
+          'roleplay intro': c.introTemplate(),
+          'initiator': c.initiatorTemplate(),
+          'approval': c.approvalPrompt(s, 'да'),
+          'create_setting': c.createSettingPrompt('давай в кафе'),
+        };
+        checked.forEach((what, value) {
+          expect(
+            value,
+            isNot(contains(PackFile.todoSentinel)),
+            reason: '$what handed a placeholder to the model',
+          );
+          expect(value.trim(), isNotEmpty, reason: '$what is empty');
+        });
+        for (final pool in [c.userVoicePool(), c.genericFallbackPool()]) {
+          expect(pool, isNotEmpty);
+          for (final line in pool) {
+            expect(line, isNot(contains(PackFile.todoSentinel)));
+          }
         }
-      }
-      expect(c.checks().approvalWords, isNotEmpty);
-    });
+        expect(c.checks().approvalWords, isNotEmpty);
+      },
+    );
 
     test('and a WRITTEN file in the same folder is used', () async {
       await reg().createCustom(target: 'ru', native: 'fr');
       await File('${tmp.path}/fr-ru/roleplay.json').writeAsString(
-          '{"intro":"Давай в {setting}","initiator":"Сыграй в {setting}"}');
+        '{"intro":"Давай в {setting}","initiator":"Сыграй в {setting}"}',
+      );
       final c = PackContent(
         PackStore(tmp.path),
         LanguagePack.discovered(target: 'ru', native: 'fr'),

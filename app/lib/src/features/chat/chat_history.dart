@@ -5,10 +5,12 @@ import 'message.dart';
 
 import 'package:intl/intl.dart';
 
+import '../../core/brain/correction_gate.dart' show hasTargetLanguageText;
 import '../../core/brain/output/reply_parser.dart';
 import '../../core/brain/translate_reply.dart';
 import '../lookup/lookup_engine.dart';
 import '../lookup/word_resolver.dart';
+import 'explain_bubble.dart';
 import 'lookable_text.dart';
 
 class ChatHistoryView extends StatefulWidget {
@@ -23,7 +25,12 @@ class ChatHistoryView extends StatefulWidget {
     this.showingTranslatedId,
     this.translateLoadingId,
     this.onTranslateToggle,
+    this.explainedById = const {},
+    this.hiddenExplanations = const {},
+    this.explainLoadingId,
+    this.onExplainToggle,
     required this.targetLang,
+    required this.nativeLang,
     this.lookupEngine,
     this.onLookup,
     this.onMissedTap,
@@ -48,6 +55,22 @@ class ChatHistoryView extends StatefulWidget {
 
   /// Tap handler for the bubble's translate button (visual-only flip).
   final Future<void> Function(ChatMessage message)? onTranslateToggle;
+
+  /// Visual-only LLM-E explain results keyed by assistant message id.
+  final Map<String, String> explainedById;
+
+  /// Ids whose explain bubble is hidden in history. The cached result remains,
+  /// so showing it again never makes a new LLM call.
+  final Set<String> hiddenExplanations;
+
+  /// Message id whose hidden explain call is in flight.
+  final String? explainLoadingId;
+
+  /// Tap handler for the explain chip: toggles the cached bubble's visibility.
+  final Future<void> Function(ChatMessage message)? onExplainToggle;
+
+  /// The language already spoken, needed for the same-script explain gate.
+  final String nativeLang;
 
   /// The language being learned, which decides whether a bubble is worth
   /// offering a translation of. Required rather than defaulted: the wrong value
@@ -161,7 +184,15 @@ class _ChatHistoryViewState extends State<ChatHistoryView> {
                 translateLoading:
                     widget.translateLoadingId == widget.messages[i].id,
                 onTranslateToggle: widget.onTranslateToggle,
+                explainedText: widget.explainedById[widget.messages[i].id],
+                explanationHidden: widget.hiddenExplanations.contains(
+                  widget.messages[i].id,
+                ),
+                explainLoading:
+                    widget.explainLoadingId == widget.messages[i].id,
+                onExplainToggle: widget.onExplainToggle,
                 targetLang: widget.targetLang,
+                nativeLang: widget.nativeLang,
                 lookupEngine: widget.lookupEngine,
                 onLookup: widget.onLookup,
                 onMissedTap: widget.onMissedTap,
@@ -211,7 +242,12 @@ class _MessageBubble extends StatelessWidget {
     this.showingTranslated = false,
     this.translateLoading = false,
     this.onTranslateToggle,
+    this.explainedText,
+    this.explanationHidden = false,
+    this.explainLoading = false,
+    this.onExplainToggle,
     required this.targetLang,
+    required this.nativeLang,
     this.lookupEngine,
     this.onLookup,
     this.onMissedTap,
@@ -236,7 +272,16 @@ class _MessageBubble extends StatelessWidget {
   /// Tap handler (visual-only flip, never touches TTS / context).
   final Future<void> Function(ChatMessage message)? onTranslateToggle;
 
+  /// LLM-E breakdown for this assistant message, if it has been requested.
+  final String? explainedText;
+  final bool explanationHidden;
+  final bool explainLoading;
+  final Future<void> Function(ChatMessage message)? onExplainToggle;
+
   final String targetLang;
+
+  /// Needed for the same-script explain gate (is this actually target text?).
+  final String nativeLang;
 
   /// When set, this bubble's text becomes tappable for word lookup.
   final WordResolver? lookupEngine;
@@ -329,6 +374,12 @@ class _MessageBubble extends StatelessWidget {
           ),
           if (message.isAssistant && (message.meta?.hasContent ?? false))
             _TeacherNotes(meta: message.meta!, cs: cs),
+          if (explainedText != null)
+            ExplainBubble(
+              text: explainedText!,
+              minimized: explanationHidden,
+              onToggleMinimize: () => onExplainToggle!(message),
+            ),
           _MessageMetaRow(
             message: message,
             onReplay: onReplay,
@@ -338,7 +389,11 @@ class _MessageBubble extends StatelessWidget {
             showingTranslated: showingTranslated,
             translateLoading: translateLoading,
             onTranslateToggle: onTranslateToggle,
+            explainedText: explainedText,
+            explainLoading: explainLoading,
+            onExplainToggle: onExplainToggle,
             targetLang: targetLang,
+            nativeLang: nativeLang,
             cs: cs,
           ),
         ],
@@ -472,7 +527,11 @@ class _MessageMetaRow extends StatelessWidget {
     this.showingTranslated = false,
     this.translateLoading = false,
     this.onTranslateToggle,
+    this.explainedText,
+    this.explainLoading = false,
+    this.onExplainToggle,
     required this.targetLang,
+    required this.nativeLang,
     required this.cs,
   });
 
@@ -485,7 +544,11 @@ class _MessageMetaRow extends StatelessWidget {
   final bool showingTranslated;
   final bool translateLoading;
   final Future<void> Function(ChatMessage message)? onTranslateToggle;
+  final String? explainedText;
+  final bool explainLoading;
+  final Future<void> Function(ChatMessage message)? onExplainToggle;
   final String targetLang;
+  final String nativeLang;
   final ColorScheme cs;
 
   @override
@@ -515,6 +578,21 @@ class _MessageMetaRow extends StatelessWidget {
                 onTap: () => onTranslateToggle!(message),
                 isActive: showingTranslated,
                 isLoading: translateLoading,
+                cs: cs,
+              ),
+              const SizedBox(width: 8),
+            ],
+            if ((onExplainToggle != null) &&
+                (explainedText != null ||
+                    hasTargetLanguageText(
+                      text: message.text,
+                      target: targetLang,
+                      native: nativeLang,
+                    ))) ...[
+              _ExplainButton(
+                onTap: () => onExplainToggle!(message),
+                isActive: explainedText != null,
+                isLoading: explainLoading,
                 cs: cs,
               ),
               const SizedBox(width: 8),
@@ -620,6 +698,52 @@ class _TranslateButton extends StatelessWidget {
             )
           : Icon(
               isActive ? Icons.translate_rounded : Icons.translate_outlined,
+              size: 16,
+            ),
+    );
+  }
+}
+
+/// Small explain toggle next to an LLM-A bubble's replay button. First tap:
+/// runs the hidden LLM-E breakdown and shows it in a minimizable bubble; later
+/// taps collapse/expand that bubble. VISUAL ONLY — TTS/context are untouched.
+class _ExplainButton extends StatelessWidget {
+  const _ExplainButton({
+    required this.onTap,
+    required this.cs,
+    this.isActive = false,
+    this.isLoading = false,
+  });
+
+  final VoidCallback onTap;
+  final ColorScheme cs;
+  final bool isActive;
+  final bool isLoading;
+
+  @override
+  Widget build(BuildContext context) {
+    final semanticColors =
+        Theme.of(context).extension<AppSemanticColors>() ??
+        AppSemanticColors.light;
+    final color = semanticColors.hint;
+    return IconButton(
+      onPressed: isLoading ? null : onTap,
+      tooltip: isActive ? 'Hide explanation' : 'Explain',
+      style: IconButton.styleFrom(
+        minimumSize: const Size.square(44),
+        padding: EdgeInsets.zero,
+        backgroundColor: semanticColors.hintContainer,
+        foregroundColor: color,
+        shape: const CircleBorder(),
+      ),
+      icon: isLoading
+          ? SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2, color: color),
+            )
+          : Icon(
+              isActive ? Icons.lightbulb_rounded : Icons.lightbulb_outlined,
               size: 16,
             ),
     );

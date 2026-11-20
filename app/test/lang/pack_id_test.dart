@@ -28,23 +28,32 @@ void main() {
     test('and that is deliberate', () {
       // Written down first, because a future reader will "fix" the mismatch
       // rather than reconcile it, and the fix is what broke it.
-      expect(LanguagePack.engJp.id, 'eng-jp',
-          reason: 'a pack is named the way a person says the pair');
+      expect(
+        LanguagePack.engJp.id,
+        'eng-jp',
+        reason: 'a pack is named the way a person says the pair',
+      );
       // Native FIRST: what the learner already speaks, then what they are learning.
       // A speaker of English learning Japanese is 'en-ja'. This said 'ja-en', and
       // the custom-pair feature was built on the reversal.
-      expect(const LanguagePair(target: 'ja', native_: 'en').id, 'en-ja',
-          reason: 'native first, then target — the order a person says it in');
+      expect(
+        const LanguagePair(target: 'ja', native_: 'en').id,
+        'en-ja',
+        reason: 'native first, then target — the order a person says it in',
+      );
     });
 
     test('the default pair id still resolves to the SHIPPED pack', () {
       // The exact string the real boot log produced.
-      final p = PairRegistry.resolve(
-          configuredPair(null).id);
-      expect(p.id, 'eng-jp',
-          reason: 'this is the line that was wrong: it resolved to a '
-              'discovered ja-en, created an empty folder, and fell back for '
-              'every prompt');
+      final p = PairRegistry.resolve(configuredPair(null).id);
+      expect(
+        p.id,
+        'eng-jp',
+        reason:
+            'this is the line that was wrong: it resolved to a '
+            'discovered ja-en, created an empty folder, and fell back for '
+            'every prompt',
+      );
       expect(p.shipped, isTrue);
       expect(p.masterPrompt, isNotEmpty);
     });
@@ -79,8 +88,11 @@ void main() {
       expect(p.id, 'fr-ru');
       expect(p.native, 'fr');
       expect(p.target, 'ru');
-      expect(p.shipped, isFalse,
-          reason: "fr-ru is the user's own folder, not ours");
+      expect(
+        p.shipped,
+        isFalse,
+        reason: "fr-ru is the user's own folder, not ours",
+      );
     });
 
     test('shippedFor finds a pack by its pair, not by its id', () {
@@ -103,9 +115,13 @@ void main() {
       final registry = PairRegistry(tmp.path);
       final found = await registry.discover();
       expect(found.map((a) => a.id), contains('eng-jp'));
-      expect(found.map((a) => a.id), isNot(contains('ja-en')),
-          reason: 'a ja-en folder would mean the pack resolver was handed a '
-              'pair id instead of a pack id');
+      expect(
+        found.map((a) => a.id),
+        isNot(contains('ja-en')),
+        reason:
+            'a ja-en folder would mean the pack resolver was handed a '
+            'pair id instead of a pack id',
+      );
       expect(pack.id, 'eng-jp');
 
       // And seeding writes into eng-jp, where the prompts actually are.
@@ -121,8 +137,11 @@ void main() {
       expect(kConfigPackId, 'packId');
       expect(kConfigTargetLang, 'targetLang');
       expect(kConfigNativeLang, 'nativeLang');
-      expect(<String>{kConfigPackId, kConfigTargetLang, kConfigNativeLang},
-          hasLength(3));
+      expect(<String>{
+        kConfigPackId,
+        kConfigTargetLang,
+        kConfigNativeLang,
+      }, hasLength(3));
     });
 
     test('a config with no packId is the NORMAL state and must still work', () {
@@ -130,8 +149,10 @@ void main() {
       // packId. It must read as the shipped pair with no error.
       final cfg = <String, dynamic>{};
       expect(cfg.containsKey(kConfigPackId), isFalse);
-      expect(configuredPair(cfg),
-          const LanguagePair(target: 'ja', native_: 'en'));
+      expect(
+        configuredPair(cfg),
+        const LanguagePair(target: 'ja', native_: 'en'),
+      );
       expect(PairRegistry.resolve(null).id, 'eng-jp');
     });
   });
@@ -144,7 +165,13 @@ class PackStoreForTest {
   Future<void> writePrompts(String packId) async {
     final d = Directory('$refsDir/$packId');
     await d.create(recursive: true);
-    for (final f in ['master.md', 'suggest.md', 'translate.md', 'correct.md']) {
+    for (final f in [
+      'master.md',
+      'suggest.md',
+      'translate.md',
+      'explain.md',
+      'correct.md',
+    ]) {
       await File('${d.path}/$f').writeAsString('content of $f');
     }
   }

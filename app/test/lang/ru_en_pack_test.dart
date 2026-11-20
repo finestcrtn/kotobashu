@@ -119,7 +119,13 @@ void main() {
     test('the content it serves is the content that shipped', () async {
       // Not "is non-empty" — is the SAME text. A loader that fell back to the
       // shipped eng-jp would still be non-empty.
-      for (final role in ['master', 'suggest', 'translate', 'correct']) {
+      for (final role in [
+        'master',
+        'suggest',
+        'translate',
+        'explain',
+        'correct',
+      ]) {
         final f = LanguagePack.promptFileOf[role]!;
         expect(await content.prompt(role), readSrc(f), reason: role);
       }
@@ -163,7 +169,13 @@ void main() {
     });
 
     test('and never says it is teaching Japanese', () async {
-      for (final role in ['master', 'suggest', 'translate', 'correct']) {
+      for (final role in [
+        'master',
+        'suggest',
+        'translate',
+        'explain',
+        'correct',
+      ]) {
         final p = await content.prompt(role);
         expect(p, isNot(contains('Japanese')), reason: role);
         expect(p, isNot(contains('practise Japanese')), reason: role);

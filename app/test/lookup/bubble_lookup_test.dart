@@ -230,6 +230,7 @@ void main() {
               onReplay: (_, _, _) async {},
               onClose: () {},
               targetLang: 'ja',
+              nativeLang: 'en',
               lookupEngine: eng,
               onLookup: (r, _, _, _) => resolved = r,
             ),

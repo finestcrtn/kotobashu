@@ -356,6 +356,75 @@ void main() {
     }
   });
 
+  group('same-script pairs split at language changes', () {
+    List<String> checkPair(String text, {required String target, required String native}) {
+      final segs = TtsSegmenter.segments(text, target: target, native: native);
+      expect(segs.join(), text.trim(),
+          reason: 'pair splitting must keep the round trip too');
+      for (final s in segs) {
+        expect(s.trim(), isNotEmpty);
+      }
+      return segs;
+    }
+
+    test('a monolingual German reply stays ONE segment', () {
+      // The efficiency rule is as important as the accent fix: paying three
+      // synthesis calls for three German sentences is the regression that made
+      // replies start five seconds late.
+      expect(
+        checkPair(
+          'Ja, ich gehe heute ins Kino. Das Wetter ist schön. '
+          'Morgen machen wir das wieder.',
+          target: 'de',
+          native: 'en',
+        ).length,
+        1,
+      );
+    });
+
+    test('a monolingual English reply stays ONE segment for a German pair', () {
+      expect(
+        checkPair(
+          'I think the weather is nice today. We should go outside.',
+          target: 'de',
+          native: 'en',
+        ).length,
+        1,
+      );
+    });
+
+    test('the real mixed en-de reply is split at the language change', () {
+      final segs = checkPair(
+        'It means tire problem. Reifenproblem. Du hast einen flachen Reifen, '
+        'oder? Hast du eine Pumpe dabei?',
+        target: 'de',
+        native: 'en',
+      );
+      expect(segs.length, 2, reason: 'found: $segs');
+      expect(segs.first, contains('It means tire problem'));
+      expect(segs.last, contains('Du hast einen flachen Reifen'));
+    });
+
+    test('no cues means the old script-only behaviour', () {
+      // A pair without cue tables (or only one code supplied) must not start
+      // guessing. This is also the guard for pairs added before their cues.
+      final text = 'It means tire problem. Du hast einen flachen Reifen.';
+      expect(
+        TtsSegmenter.segments(text, target: 'de', native: 'de'),
+        TtsSegmenter.segments(text),
+      );
+    });
+
+    test('different-script pairs are unaffected by the new parameters', () {
+      final text = 'Nice weather today. 今日はいい天気ですね。humid though.';
+      expect(
+        checkPair(text, target: 'ja', native: 'en'),
+        TtsSegmenter.segments(text),
+      );
+      expect(checkPair(text, target: 'ja', native: 'en').length, 3);
+    });
+  });
+
   group('re-splitting a segment never loses content', () {
     // The property that matters if anything ever splits an already-split reply:
     // a segment must not be cut shorter, or each pass would drop text.

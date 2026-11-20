@@ -109,6 +109,11 @@ void main() {
         identical(LanguagePack.engJp.correctPrompt, correctPrompt),
         isTrue,
       );
+      expect(
+        identical(LanguagePack.engJp.explainPrompt, explainPrompt),
+        isTrue,
+      );
+      expect(LanguagePack.engJp.explainPrompt.length, 1552);
     });
   });
 
@@ -148,6 +153,16 @@ void main() {
     test('translate stays Japanese-to-English directional', () {
       expect(translatePrompt, contains('Translate each Japanese portion'));
       expect(translatePrompt, contains('ZERO Japanese characters'));
+    });
+
+    test('explain gives chunks only, never a summary or a translation', () {
+      expect(explainPrompt, contains('concise Japanese tutor'));
+      expect(explainPrompt, contains('One line per chunk'));
+      expect(explainPrompt, contains('no summary, no skeleton, no commentary'));
+      expect(explainPrompt, contains('NEVER translate the whole message'));
+      expect(explainPrompt, isNot(contains('Key points:')));
+      expect(explainPrompt, contains('(none)'));
+      expect(explainPrompt, contains('{msg}'));
     });
 
     test('suggest still targets Japanese', () {
@@ -273,7 +288,7 @@ void main() {
               'not seed — the lookup would silently miss',
         );
       }
-      expect(LanguagePack.promptFileOf, hasLength(4));
+      expect(LanguagePack.promptFileOf, hasLength(5));
     });
   });
 }
