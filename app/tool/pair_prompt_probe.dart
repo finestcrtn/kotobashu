@@ -125,9 +125,19 @@ const specs = <String, _Spec>{
   ),
   'en-pt': _Spec(
     name: 'Portuguese',
-    cues: ['o', 'a', 'não', 'é', 'eu', 'obrigado', 'muito', 'você'],
-    foreign: ['guten tag', 'hola', 'bonjour', 'ciao', 'привет', 'こんにちは', '안녕하세요'],
-    targetWithError: 'Eu é cansado hoje.',
+    cues: [
+      'os', 'um', 'uma', 'da', 'dos', 'das', 'na', 'ao', 'de', 'que', 'quem',
+      'para', 'por', 'com', 'em', 'é', 'são', 'está', 'estou', 'tenho', 'tem',
+      'não', 'você', 'ele', 'ela', 'nós', 'eles', 'muito', 'bem', 'obrigado',
+      'olá', 'beleza', 'mas', 'porque', 'hoje', 'amanhã', 'ontem', 'né',
+      'então', 'celular', 'gosta', 'quais', 'café', 'chá', 'sério',
+      'quanto', 'custa',
+    ],
+    foreign: [
+      'guten tag', 'hola', 'bonjour', 'ciao', 'привет', 'こんにちは',
+      '안녕하세요',
+    ],
+    targetWithError: 'Eu sou 25 anos.',
     englishSentence: 'I went to the shop yesterday.',
     targetSentence: 'Hoje está bom tempo.',
   ),

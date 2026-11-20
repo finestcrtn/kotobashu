@@ -110,6 +110,16 @@ const Map<String, List<String>> kTargetLanguageHints = {
     'grazie', 'ciao', 'prego', 'sì', 'ma', 'oggi', 'domani', 'ieri',
     'beh', 'cioè', 'insomma', 'dai', 'allora',
   ],
+  // Brazilian Portuguese. Shared English words ("a", "o", "no", "sim") are
+  // excluded: one would let an English-only message through to the proofreader.
+  'pt': [
+    'os', 'as', 'um', 'uma', 'do', 'da', 'dos', 'das', 'na', 'ao', 'à',
+    'de', 'que', 'quem', 'para', 'por', 'com', 'em', 'é', 'são', 'está',
+    'estou', 'tenho', 'tem', 'não', 'você', 'ele', 'ela', 'nós', 'eles',
+    'elas', 'muito', 'bem', 'obrigado', 'obrigada', 'olá', 'beleza', 'mas',
+    'porque', 'hoje', 'amanhã', 'ontem', 'né', 'então', 'legal', 'celular',
+    'ônibus', 'gosta', 'quais',
+  ],
   'en': [
     'the',
     'you',

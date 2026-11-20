@@ -1,0 +1,7 @@
+{
+  "intro": "Let's role-play a scene: {setting}. I'm the {llm_role}, you're the {user_role}. Like that, or would you rather pick a different one?",
+  "approve_replies": [
+    "Yes, let's do it!"
+  ],
+  "initiator": "let's roleplay in portuguese. scene: {setting}. you are the {llm_role}, I am the {user_role}. {setting_description}\nReply ONLY as the {llm_role} — never write a line for me, never quote me, no speaker names, no colons. Keep it 1-2 short natural spoken brazilian portuguese sentences. End with a short question or prompt so the conversation keeps flowing. You never speak for me.\nyou start now.\n"
+}

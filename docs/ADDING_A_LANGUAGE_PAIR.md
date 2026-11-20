@@ -658,6 +658,31 @@ convention. Also update the comment in `pair_registry_test.dart` that lists the
 built-in targets for English (Japanese, German, Spanish, French, and the rest as
 they land). Check this with a full `flutter test`, not just the new pack's test.
 
+### Lessons from `en-it` and `en-pt`
+
+- **A cue list always needs one more word.** In Italian, "più o meno a metà"
+  contained no cue until `più` was added; in Portuguese, "Quanto custa?" needed
+  `quanto` and `custa`. When a harness test says a GOOD chip or topic target is
+  not in the target language, read the line before changing the line — it is
+  usually the cue list that is wrong.
+- **A regional qualifier breaks exact phrase assertions.** `en-pt` says
+  "Brazilian Portuguese", so `contains('learning Portuguese')` fails even
+  though the prompt is right. The harness now asserts the pieces ("learning"
+  and "Portuguese") separately.
+- **A ban list must not contain the banned string.** `en-pt` originally wrote
+  "never use `telemóvel`, `autocarro`, `facto`" — a test asserting those
+  European forms are absent then failed on the ban itself. The same mistake
+  already bit `en-es` with `Key points:`. Describe the ban without reproducing
+  the words.
+
+### The five English-native pairs are now shipped
+
+`en-es`, `en-fr`, `en-ko`, `en-it`, `en-pt` join `en-de` as API-backed packs. The
+repeatable routine for any further pair is B0 → B5 above, with the shared
+`test/lang/api_pair_checks.dart` harness and `tool/pair_prompt_probe.dart`. Each
+pair was committed separately after: pack tests, real-model probe, full
+`flutter test`, analyzer, and a Windows release build with engines re-staged.
+
 ### B5. Finish the pair before starting the next one
 
 Full `flutter test`, analyzer, Windows release build with engines re-staged,

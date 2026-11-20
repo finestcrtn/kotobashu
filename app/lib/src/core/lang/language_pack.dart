@@ -833,8 +833,36 @@ class LanguagePack {
     lookupBackend: LookupBackend.google,
   );
 
+  /// English native, learning Brazilian Portuguese. API lookup, no dictionary.
+  static const LanguagePack enPt = LanguagePack(
+    id: 'en-pt',
+    title: 'English → Português',
+    target: 'pt',
+    native: 'en',
+    masterPrompt: '',
+    suggestPrompt: '',
+    translatePrompt: '',
+    explainPrompt: '',
+    correctPrompt: '',
+    correctPromptFallback: '',
+    topicSeedJsonl: '',
+    scenarioSeedJsonl: '',
+    activeInitiator: '',
+    roleplayIntroTemplate: '',
+    approvalToolPromptActive: '',
+    createSettingToolPromptActive: '',
+    approvalWords: const {},
+    roleplayPhrases: const [],
+    userVoicePool: const [],
+    genericFallbackPool: const [],
+    warmupProbe: 'Olá, como vai?',
+    levelsAsset: 'assets/packs/en-pt/levels.json',
+    assetsDir: 'assets/packs/en-pt',
+    lookupBackend: LookupBackend.google,
+  );
+
   static const List<LanguagePack> all = [
-    engJp, ruEn, enDe, ruJp, enEs, enFr, enKo, enIt,
+    engJp, ruEn, enDe, ruJp, enEs, enFr, enKo, enIt, enPt,
   ];
 
   /// The pack used when the selected one is unknown or has no folder.
