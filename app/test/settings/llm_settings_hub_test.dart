@@ -46,7 +46,6 @@ void main() {
         onSelectModel: (_) async {},
         onModeChanged: (_) async {},
         onProvidersChanged: () async {},
-        pairUsesApi: true,
         wordLookupSource: 'google',
         onWordLookupSourceChanged: (source) async => chosen.add(source),
       ),

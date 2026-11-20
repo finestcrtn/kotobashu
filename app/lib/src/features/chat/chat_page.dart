@@ -643,6 +643,27 @@ class _ChatPageState extends State<ChatPage>
     }
   }
 
+  /// Reset ALL lookup state before any pair-specific setup.
+  ///
+  /// The API branch used to do this itself, but the dictionary branch had
+  /// several early returns. A switch from an API pair to a dictionary pair could
+  /// therefore leave the previous pair's resolver installed — a tap then got a
+  /// "no definition in French" card on ru-en, or an LLM card on a pair that
+  /// must always use its bundled dictionary. Every path now starts from null.
+  void _clearLookupResolvers() {
+    _apiResolver?.dispose();
+    _llmResolver?.dispose();
+    _apiResolver = null;
+    _llmResolver = null;
+    _lookupResolver = null;
+    _lookupEngine = null;
+    _lookupReady = false;
+    try {
+      _lookupStore?.close();
+    } catch (_) {}
+    _lookupStore = null;
+  }
+
   Future<void> _ensureDictionary() async {
     try {
       final support = await getApplicationSupportDirectory();
@@ -658,16 +679,13 @@ class _ChatPageState extends State<ChatPage>
       }
       final packId = packs.pack.id;
       final backend = packs.pack.lookupBackend;
+      _clearLookupResolvers();
 
       // Pairs that ship no dictionary (and custom pairs) resolve taps through
       // one of two translation backends: the fast Google API, or the local
       // LLM's context-aware tool. Both are cached, and neither needs SQLite or
       // a bundled dictionary. The choice is a user setting, not a pack field.
       if (backend == LookupBackend.google || backend == LookupBackend.llm) {
-        _apiResolver?.dispose();
-        _llmResolver?.dispose();
-        _apiResolver = null;
-        _llmResolver = null;
         // Japanese has no spaces: without the lexicon a tap would send a whole
         // clause to the translator. Other API pairs keep the character-run rule.
         final japaneseLexicon = packs.pack.target == 'ja'
@@ -1060,19 +1078,26 @@ class _ChatPageState extends State<ChatPage>
       // whose transcript is Japanese must not continue in the pair last picked
       // in settings. Legacy chats with no stored pair keep the config value.
       final storedPair = opened?.languagePairId;
-      if (storedPair != null && storedPair != _configuredPair.id) {
+      if (storedPair != null) {
+        // The stored value may be a pack id (`eng-jp`) or the older pair id
+        // (`en-ja`). Resolve it first and compare LANGUAGES, never strings —
+        // those two spellings can never be equal even for the same pair.
         final pack = PairRegistry.resolve(storedPair);
-        _configuredPair = LanguagePair(
-          target: pack.target,
-          native_: pack.native,
-        );
-        _configuredPackId = pack.id;
-        _speech.setConfiguredLanguagePair(_configuredPair);
-        DebugLog.log(
-          'BOOT',
-          'session pair $storedPair overrides global setting '
-              '${_configuredPair.id}',
-        );
+        final storedAsPair =
+            LanguagePair(target: pack.target, native_: pack.native);
+        if (storedAsPair == _configuredPair) {
+          // Same languages: keep the configured pair and its id namespace.
+          _configuredPackId = pack.id;
+        } else {
+          _configuredPair = storedAsPair;
+          _configuredPackId = pack.id;
+          _speech.setConfiguredLanguagePair(_configuredPair);
+          DebugLog.log(
+            'BOOT',
+            'session pair $storedPair overrides global setting '
+                '${_configuredPair.id}',
+          );
+        }
       }
       final cfg = await _storage.readJson(_storage.configFile());
       AppThemeController.setFromConfig(cfg?['themeMode'], cfg?['themePreset']);
@@ -1550,10 +1575,10 @@ class _ChatPageState extends State<ChatPage>
       'pair changed to ${pack.id} — starting a new chat '
           'instead of retagging «${_sessionId}»',
     );
+    // _resetSession tags the new chat with the new pack id and persists it
+    // with a current timestamp. A second setLanguagePair here would write it
+    // back with touchUpdatedAt:false and could race that save.
     _resetSession();
-    // Persist the empty chat now, so switching away before the first message
-    // does not lose it (and its pair) entirely.
-    unawaited(_sessionStore.setLanguagePair(pack.id));
   }
 
   /// Opens the pair picker. A pack with a missing prompt file cannot be chosen
@@ -1730,7 +1755,10 @@ class _ChatPageState extends State<ChatPage>
       final pack = PairRegistry.resolve(
         _configuredPackId ?? _configuredPair.id,
       );
-      if (pack.id != _configuredPair.id) {
+      // Compare LANGUAGES: a pack id (`eng-jp`) and a pair id (`en-ja`) can
+      // never be string-equal even when they describe the same pair.
+      if (LanguagePair(target: pack.target, native_: pack.native) !=
+          _configuredPair) {
         DebugLog.log(
           'BOOT',
           'config pair ${_configuredPair.id} has no pack; '
@@ -3035,9 +3063,14 @@ class _ChatPageState extends State<ChatPage>
     _sessionId = 's${DateTime.now().millisecondsSinceEpoch}';
     DebugLog.log('SESSION-NEW', '«$_sessionId»');
     _sessionStore = SessionStore(_storage, _sessionId)
-      // Which pack produced this transcript. Recorded, never used to filter the
-      // session list: hiding chats would read as data loss.
-      ..languagePairId = _configuredPair.id;
+      // Which PACK produced this transcript. The pair id (`en-ja`) and the pack
+      // id (`eng-jp`) are different strings; storing the wrong one makes boot
+      // reconcile against a value that can never match and reopen an old chat.
+      ..languagePairId = _pack.id;
+    // A fresh session must be written with a current updatedAt, otherwise
+    // latestSessionId() reopens the previous chat on the next launch — the
+    // literal "new chat still in the previous pair" bug.
+    unawaited(_sessionStore.save());
     unawaited(_speech.clearReplayAudio());
     setState(() {
       _mode = ChatMode.free;
@@ -3321,9 +3354,6 @@ class _ChatPageState extends State<ChatPage>
           },
           onModeChanged: (mode) => _switchProvider(mode),
           onProvidersChanged: _reloadAfterLlmSettings,
-          pairUsesApi:
-              _packs?.pack.lookupBackend == LookupBackend.google ||
-              _packs?.pack.lookupBackend == LookupBackend.llm,
           wordLookupSource: _wordLookupSource,
           onWordLookupSourceChanged: _setWordLookupSource,
         ),
@@ -4089,7 +4119,12 @@ class _ChatPageState extends State<ChatPage>
     _wordLookupSource = value;
     setState(() {});
     await _writeConfig(wordLookupSource: value);
-    await _ensureDictionary();
+    // Dictionary-backed pairs always use their dictionary; the choice is
+    // persisted for API-backed pairs and must not disturb a dictionary session.
+    final backend = _packs?.pack.lookupBackend;
+    if (backend == LookupBackend.google || backend == LookupBackend.llm) {
+      await _ensureDictionary();
+    }
     if (!mounted) return;
     showAppToast(
       context,
@@ -4197,7 +4232,10 @@ class _ChatPageState extends State<ChatPage>
     final shownPair = activePack != null
         ? LanguagePair(target: activePack.target, native_: activePack.native)
         : _configuredPair;
-    final packStale = activePack != null && activePack.id != _configuredPair.id;
+    final packStale =
+        activePack != null &&
+        LanguagePair(target: activePack.target, native_: activePack.native) !=
+            _configuredPair;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 8, 16, 4),
       child: Row(
@@ -4237,18 +4275,17 @@ class _ChatPageState extends State<ChatPage>
                       unawaited(_setOnlineTranslations(value)),
                 ),
               ),
-              // Shown only for API-backed pairs: dictionary pairs have no
-              // choice to make here.
-              if (_packs?.pack.lookupBackend == LookupBackend.google ||
-                  _packs?.pack.lookupBackend == LookupBackend.llm)
-                PopupMenuItem<String>(
-                  enabled: false,
-                  height: 56,
-                  child: WordLookupSourceSwitch(
-                    onChanged: (value) =>
-                        unawaited(_setWordLookupSource(value)),
-                  ),
+              // Always available: dictionary pairs keep using their dictionary
+              // whatever this says, but hiding a persisted setting based on the
+              // currently open pair made it impossible to find or change.
+              PopupMenuItem<String>(
+                enabled: false,
+                height: 56,
+                child: WordLookupSourceSwitch(
+                  onChanged: (value) =>
+                      unawaited(_setWordLookupSource(value)),
                 ),
+              ),
               if (!_settingsReady)
                 const PopupMenuItem<String>(
                   enabled: false,

@@ -32,7 +32,6 @@ class LlmSettingsPage extends StatefulWidget {
     this.initialSection,
     this.downloader,
     this.hfToken,
-    this.pairUsesApi = false,
     this.wordLookupSource = 'google',
     this.onWordLookupSourceChanged,
   });
@@ -56,8 +55,7 @@ class LlmSettingsPage extends StatefulWidget {
   final ModelDownloader? downloader;
   final String? hfToken;
 
-  /// Word lookup has a user choice only for pairs with no bundled dictionary.
-  final bool pairUsesApi;
+  /// Always visible. Dictionary-backed pairs ignore it by design.
   final String wordLookupSource;
   final Future<void> Function(String source)? onWordLookupSourceChanged;
 
@@ -205,8 +203,7 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
                           ),
                         ],
                       ),
-                      if (widget.pairUsesApi) ...[
-                        const SizedBox(height: 18),
+                      const SizedBox(height: 18),
                         Text(
                           'Word lookup',
                           style: tt.titleSmall?.copyWith(
@@ -238,11 +235,11 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
                           ],
                         ),
                         const SizedBox(height: 4),
-                        Text(
-                          'Only used for pairs without a bundled dictionary.',
-                          style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                        ),
-                      ],
+                      Text(
+                        'Pairs with a bundled dictionary always use it; this '
+                        'choice applies to pairs without one.',
+                        style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                      ),
                     ],
                   ),
                 ),

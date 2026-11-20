@@ -488,7 +488,7 @@ void main() {
       );
     });
 
-    testWidgets('picking a built-in target activates it immediately', (
+    testWidgets('picking a built-in native activates a complete pair too', (
       tester,
     ) async {
       await tallSurface(tester);
@@ -509,10 +509,13 @@ void main() {
         ),
       );
       await pick(tester, 'I speak', 'Russian');
-      // Changing the native alone must not fire the callback.
-      expect(selected, 0);
-      await pick(tester, 'I am learning', 'English');
+      // Changing ONLY the native completes a pair immediately even when the
+      // target stays ja (eng-jp -> ru-jp). This was the "switch back and forth"
+      // bug: the old code activated only on target picks.
       expect(selected, 1);
+      // The target selector then completes a different pair (ru-jp -> ru-en).
+      await pick(tester, 'I am learning', 'English');
+      expect(selected, 2);
     });
 
     testWidgets('re-picking the CURRENT built-in pair is a no-op', (

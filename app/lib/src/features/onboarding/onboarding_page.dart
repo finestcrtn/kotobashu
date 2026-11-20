@@ -352,6 +352,48 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         ?.copyWith(color: cs.onSurfaceVariant),
                   ),
                   const SizedBox(height: 22),
+                  // Appearance FIRST: in the old order it sat at the bottom of
+                  // a tall list, below the fold of every phone, so users
+                  // reasonably reported that onboarding had no theme choice.
+                  Text('Theme', style: tt.titleSmall),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final preset in kThemePresets)
+                        ChoiceChip(
+                          key: ValueKey('onboarding-preset-${preset.id}'),
+                          label: Text(preset.label),
+                          selected: preset.id == _themePreset,
+                          onSelected: (_) =>
+                              setState(() => _themePreset = preset.id),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  SegmentedButton<ThemeMode>(
+                    key: const ValueKey('onboarding-theme-mode'),
+                    segments: const [
+                      ButtonSegment(
+                        value: ThemeMode.light,
+                        label: Text('Light'),
+                        icon: Icon(Icons.light_mode_outlined),
+                      ),
+                      ButtonSegment(
+                        value: ThemeMode.dark,
+                        label: Text('Dark'),
+                        icon: Icon(Icons.dark_mode_outlined),
+                      ),
+                    ],
+                    selected: {
+                      _themeMode == 'dark' ? ThemeMode.dark : ThemeMode.light,
+                    },
+                    onSelectionChanged: (values) => setState(() =>
+                        _themeMode = values.first == ThemeMode.dark
+                            ? 'dark'
+                            : 'light'),
+                  ),
+                  const SizedBox(height: 22),
                   Text('Translate replies', style: tt.titleSmall),
                   const SizedBox(height: 8),
                   _choiceCard(
@@ -397,45 +439,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     selected: _wordLookupSource == kWordLookupSourceLlm,
                     onTap: () => setState(
                         () => _wordLookupSource = kWordLookupSourceLlm),
-                  ),
-                  const SizedBox(height: 20),
-                  Text('Appearance', style: tt.titleSmall),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final preset in kThemePresets)
-                        ChoiceChip(
-                          key: ValueKey('onboarding-preset-${preset.id}'),
-                          label: Text(preset.label),
-                          selected: preset.id == _themePreset,
-                          onSelected: (_) =>
-                              setState(() => _themePreset = preset.id),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  SegmentedButton<ThemeMode>(
-                    key: const ValueKey('onboarding-theme-mode'),
-                    segments: const [
-                      ButtonSegment(
-                        value: ThemeMode.light,
-                        label: Text('Light'),
-                        icon: Icon(Icons.light_mode_outlined),
-                      ),
-                      ButtonSegment(
-                        value: ThemeMode.dark,
-                        label: Text('Dark'),
-                        icon: Icon(Icons.dark_mode_outlined),
-                      ),
-                    ],
-                    selected: {
-                      _themeMode == 'dark' ? ThemeMode.dark : ThemeMode.light,
-                    },
-                    onSelectionChanged: (values) => setState(() =>
-                        _themeMode = values.first == ThemeMode.dark
-                            ? 'dark'
-                            : 'light'),
                   ),
                 ],
               ),

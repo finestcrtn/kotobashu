@@ -215,6 +215,17 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('How should it work?'), findsOneWidget);
+      // Theme is FIRST now: visible without scrolling, which was the point of
+      // moving it above the translation groups.
+      expect(find.text('Theme'), findsOneWidget);
+      expect(find.byKey(const ValueKey('onboarding-theme-mode')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('onboarding-preset-indigo')),
+          findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('onboarding-choice-Online translation')),
+        200,
+      );
       for (final label in [
         'Translate replies',
         'LLM translation',
@@ -222,7 +233,6 @@ void main() {
       ]) {
         expect(find.text(label), findsOneWidget, reason: label);
       }
-      // The lower groups are built lazily by the ListView.
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('onboarding-choice-LLM lookup')),
         200,
@@ -230,14 +240,6 @@ void main() {
       expect(find.text('Word lookup'), findsOneWidget);
       expect(find.text('Online API'), findsOneWidget);
       expect(find.text('LLM lookup'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('onboarding-theme-mode')),
-        200,
-      );
-      expect(find.byKey(const ValueKey('onboarding-theme-mode')),
-          findsOneWidget);
-      expect(find.byKey(const ValueKey('onboarding-preset-indigo')),
-          findsOneWidget);
     });
 
     testWidgets('taps change each choice', (tester) async {
@@ -252,6 +254,28 @@ void main() {
             ).first,
           ).color!;
 
+      // Appearance is at the TOP, so it is testable without any scrolling.
+      await tester.tap(find.byKey(const ValueKey('onboarding-preset-sage')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<ChoiceChip>(
+          find.byKey(const ValueKey('onboarding-preset-sage')),
+        ).selected,
+        isTrue,
+      );
+      await tester.tap(find.text('Dark'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<SegmentedButton<ThemeMode>>(
+          find.byKey(const ValueKey('onboarding-theme-mode')),
+        ).selected,
+        {ThemeMode.dark},
+      );
+
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('onboarding-choice-Online translation')),
+        200,
+      );
       final llmColor = cardColor('LLM translation');
       await tester.tap(
           find.byKey(const ValueKey('onboarding-choice-Online translation')));
@@ -267,28 +291,6 @@ void main() {
           find.byKey(const ValueKey('onboarding-choice-LLM lookup')));
       await tester.pumpAndSettle();
       expect(cardColor('LLM lookup'), isNot(cardColor('Online API')));
-
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('onboarding-preset-sage')),
-        200,
-      );
-      await tester.tap(find.byKey(const ValueKey('onboarding-preset-sage')));
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<ChoiceChip>(
-          find.byKey(const ValueKey('onboarding-preset-sage')),
-        ).selected,
-        isTrue,
-      );
-
-      await tester.tap(find.text('Dark'));
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<SegmentedButton<ThemeMode>>(
-          find.byKey(const ValueKey('onboarding-theme-mode')),
-        ).selected,
-        {ThemeMode.dark},
-      );
     });
 
     testWidgets('choices reach onComplete', (tester) async {

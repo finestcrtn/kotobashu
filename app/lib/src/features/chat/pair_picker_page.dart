@@ -159,6 +159,12 @@ class _PairPickerPageState extends State<PairPickerPage> {
     if (builtIn) {
       if (native) {
         _setBuiltNative(code);
+        // Changing ONLY the native language can complete a built-in pair too:
+        // ru-jp -> en-jp keeps the target ja, so the old code (which activated
+        // only on target picks) left the app on the previous pair until the
+        // user picked something else and came back.
+        final pack = LanguagePack.shippedFor(_builtTarget, _builtNative);
+        if (pack != null) await _activate(pack);
       } else {
         setState(() => _builtTarget = code);
         // Picking the target completes a built-in pair — activate it now.
