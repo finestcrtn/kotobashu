@@ -56,7 +56,7 @@ void main() {
       expect(LanguagePack.ruJp.native, 'ru');
       expect(LanguagePack.ruJp.target, 'ja');
       expect(LanguagePack.ruJp.translationLangPair, 'ja|ru');
-      expect(LanguagePack.ruJp.lookupBackend, LookupBackend.myMemory);
+      expect(LanguagePack.ruJp.lookupBackend, LookupBackend.google);
     });
 
     test('the warmup exercises the target script', () {

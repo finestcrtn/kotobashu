@@ -608,7 +608,7 @@ class LanguagePack {
     levelsAsset: 'assets/packs/en-de/levels.json',
     assetsDir: 'assets/packs/en-de',
     // No dictionary ships: taps use the cached translation API fallback.
-    lookupBackend: LookupBackend.myMemory,
+    lookupBackend: LookupBackend.google,
   );
 
   /// Hashes of every OTHER shipped pack's seed files.
@@ -678,7 +678,7 @@ class LanguagePack {
     levelsAsset: '',
     // A custom pair has no bundled dictionary; make its taps useful via the
     // translation API instead of leaving lookup permanently inert.
-    lookupBackend: LookupBackend.myMemory,
+    lookupBackend: LookupBackend.google,
   );
 
   /// Every pack the app knows how to seed. A second shipped pair is added here
@@ -715,7 +715,7 @@ class LanguagePack {
     warmupProbe: 'こんにちは。',
     levelsAsset: 'assets/packs/ru-jp/levels.json',
     assetsDir: 'assets/packs/ru-jp',
-    lookupBackend: LookupBackend.myMemory,
+    lookupBackend: LookupBackend.google,
   );
 
   static const List<LanguagePack> all = [engJp, ruEn, enDe, ruJp];

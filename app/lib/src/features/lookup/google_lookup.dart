@@ -1,0 +1,311 @@
+// Translation-API lookup backend.
+//
+// Used only by pairs that ship no dictionary (ru-jp, en-de, custom pairs). A
+// tap opens a card immediately; the answer fills it in when the request
+// finishes, and both positive and negative results are cached so the next tap
+// is instant and works offline. Japanese taps first go through the shared
+// Yomitan lexicon to find the headword, because Japanese has no word spaces.
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import '../../core/debug/debug_log.dart';
+import 'boundary_oracle.dart';
+import 'dictionary_data.dart';
+import 'google_translation.dart';
+import 'lookup_engine.dart';
+import 'lookup_text.dart';
+import 'word_resolver.dart';
+
+/// Reserved key in the shared cache file for target-language-scoped misses.
+const String kNotTargetCacheKey = '@notTarget';
+
+class _Cached {
+  const _Cached(this.translations, this.createdAt);
+  final List<String> translations;
+  final int createdAt;
+}
+
+class GoogleLookupResolver implements WordResolver {
+  GoogleLookupResolver({
+    required this.langPair,
+    required this.languageName,
+    required this.cacheFile,
+    GoogleFetcher? fetcher,
+    this.boundaryEngine,
+    this.maxEntries = 3000,
+    this.ttl = const Duration(days: 30),
+  }) : _fetcher = fetcher ?? HttpGoogleFetcher();
+
+  /// `target|native`, e.g. `ja|ru` — target first, native second.
+  final String langPair;
+  final String languageName;
+  final File cacheFile;
+  final GoogleFetcher _fetcher;
+
+  /// For no-space targets (Japanese), maps a tap to the full headword so the
+  /// API never receives a whole clause. Only set for API pairs with no bundled
+  /// dictionary: eng-jp resolves both boundaries and meaning locally.
+  final WordBoundaryOracle? boundaryEngine;
+
+  final int maxEntries;
+  final Duration ttl;
+
+  final Map<String, _Cached> _cache = {};
+  final Map<String, dynamic> _allBuckets = {};
+  final Map<String, Map<String, int>> _notTarget = {};
+
+  bool _loaded = false;
+
+  String get targetCode => langPair.split('|').first;
+
+  @override
+  bool get showsLoadingCard => true;
+
+  /// The headword covering a tap. With a boundary oracle the popup spans that
+  /// headword; without one the Unicode word-character run is used.
+  ({TappedWord tapped, String query, String key}) _tapInfo(
+    String text,
+    int tapIndex,
+  ) {
+    final engine = boundaryEngine;
+    if (engine == null) {
+      final t = tappedWord(text, tapIndex);
+      if (t == null)
+        return (
+          tapped: (word: '', start: tapIndex, end: tapIndex),
+          query: '',
+          key: '',
+        );
+      return (tapped: t, query: t.word, key: _key(t.word));
+    }
+    final r = engine.resolve(text, tapIndex);
+    if (r == null) {
+      // Native-language text and punctuation are not lookup targets.
+      return (
+        tapped: (word: '', start: tapIndex, end: tapIndex),
+        query: '',
+        key: '',
+      );
+    }
+    final t = (word: r.source, start: r.start, end: r.end);
+    return (tapped: t, query: t.word, key: _key(t.word));
+  }
+
+  Future<void> loadCache() async {
+    if (_loaded) return;
+    _loaded = true;
+    try {
+      if (!cacheFile.existsSync()) return;
+      final decoded = jsonDecode(await cacheFile.readAsString());
+      if (decoded is! Map) return;
+      decoded.forEach((key, value) {
+        final name = key.toString();
+        if (name == kNotTargetCacheKey) {
+          if (value is! Map) return;
+          value.forEach((target, words) {
+            if (words is! Map) return;
+            final bucket = _notTarget.putIfAbsent(target.toString(), () => {});
+            words.forEach((word, ts) {
+              if (ts is int) bucket[word.toString().toLowerCase()] = ts;
+            });
+          });
+          return;
+        }
+        _allBuckets[name] = value;
+        if (name != langPair || value is! Map) return;
+        value.forEach((word, entry) {
+          if (entry is! Map) return;
+          final list = entry['translations'];
+          final ts = entry['ts'];
+          if (list is List && ts is int) {
+            _cache[word.toString()] = _Cached(
+              list.whereType<String>().toList(),
+              ts,
+            );
+          }
+        });
+      });
+    } catch (e) {
+      DebugLog.log('TRANSLATE-CACHE', 'could not read cache: $e');
+    }
+  }
+
+  @override
+  LookupResult? resolveSync(String text, int tapIndex) {
+    final info = _tapInfo(text, tapIndex);
+    if (info.tapped.word.isEmpty) return null;
+    final hit = _cache[info.key];
+    if (hit == null || _expired(hit) || hit.translations.isEmpty) return null;
+    return _build(info.tapped, hit.translations);
+  }
+
+  @override
+  bool isKnownMiss(String text, int tapIndex) {
+    final info = _tapInfo(text, tapIndex);
+    if (info.tapped.word.isEmpty) return false;
+    final hit = _cache[info.key];
+    if (hit != null && !_expired(hit) && hit.translations.isEmpty) return true;
+    final targetMiss = _notTarget[targetCode]?[info.key];
+    return targetMiss != null && !_tsExpired(targetMiss);
+  }
+
+  @override
+  Future<LookupResult?> resolveAsync(String text, int tapIndex) async {
+    final info = _tapInfo(text, tapIndex);
+    final tapped = info.tapped;
+    if (tapped.word.isEmpty) return null;
+    final key = info.key;
+    final cached = _cache[key];
+    if (cached != null && !_expired(cached)) {
+      return cached.translations.isEmpty
+          ? LookupResult.noDefinition(
+              tapped.word,
+              tapped.start,
+              tapped.end,
+              languageName,
+            )
+          : _build(tapped, cached.translations);
+    }
+    final targetMiss = _notTarget[targetCode]?[key];
+    if (targetMiss != null && !_tsExpired(targetMiss)) {
+      return LookupResult.noDefinition(
+        tapped.word,
+        tapped.start,
+        tapped.end,
+        languageName,
+      );
+    }
+
+    try {
+      final translated = await _fetcher.fetch(info.query, langPair);
+      final translations = _clean(translated, info.query);
+      if (translations.isEmpty) {
+        final now = DateTime.now().millisecondsSinceEpoch;
+        _cache[key] = _Cached(const [], now);
+        if (_isEcho(translated.primary, info.query)) {
+          _notTarget.putIfAbsent(targetCode, () => {})[key] = now;
+        }
+        _prune();
+        await _saveCache();
+        return LookupResult.noDefinition(
+          tapped.word,
+          tapped.start,
+          tapped.end,
+          languageName,
+        );
+      }
+      _cache[key] = _Cached(
+        translations,
+        DateTime.now().millisecondsSinceEpoch,
+      );
+      _prune();
+      await _saveCache();
+      return _build(tapped, translations);
+    } on SocketException {
+      return LookupResult.lookupError(
+        tapped.word,
+        tapped.start,
+        tapped.end,
+        'No connection — try again when you are online',
+      );
+    } catch (e) {
+      DebugLog.log('TRANSLATE', 'lookup failed for ${info.query}: $e');
+      return LookupResult.lookupError(
+        tapped.word,
+        tapped.start,
+        tapped.end,
+        'Could not reach the translation service',
+      );
+    }
+  }
+
+  /// Drops an echo, strips markup and caps the list at five distinct senses.
+  List<String> _clean(GoogleTranslation translation, String query) {
+    final out = <String>[];
+    final seen = <String>{};
+    for (final candidate in [
+      translation.primary,
+      ...translation.alternatives,
+    ]) {
+      var t = candidate.trim().replaceAll(RegExp(r'<[^>]*>'), '').trim();
+      if (t.isEmpty || t.length > 80) continue;
+      if (t.toLowerCase() == query.trim().toLowerCase()) continue;
+      if (t.toUpperCase().contains('GOOGLE')) continue;
+      final key = t.toLowerCase();
+      if (!seen.add(key)) continue;
+      out.add(t);
+      if (out.length >= 5) break;
+    }
+    return out;
+  }
+
+  bool _isEcho(String translated, String query) =>
+      translated.trim().toLowerCase() == query.trim().toLowerCase();
+
+  String _key(String word) => word.toLowerCase();
+
+  bool _expired(_Cached entry) => _tsExpired(entry.createdAt);
+
+  bool _tsExpired(int ts) =>
+      DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(ts)) > ttl;
+
+  LookupResult _build(TappedWord tapped, List<String> translations) {
+    final entry = TermEntry(
+      expression: tapped.word,
+      reading: '',
+      definitionTags: '',
+      rules: '',
+      score: 0,
+      glossary: [for (final t in translations) TextGloss(t)],
+      sequence: 0,
+      termTags: '',
+      dictionary: 'Google',
+    );
+    return LookupResult(
+      source: tapped.word,
+      start: tapped.start,
+      end: tapped.end,
+      entries: [entry],
+    );
+  }
+
+  void _prune() {
+    if (_cache.length <= maxEntries) return;
+    final sorted = _cache.entries.toList()
+      ..sort((a, b) => a.value.createdAt.compareTo(b.value.createdAt));
+    for (final e in sorted.take(_cache.length - maxEntries)) {
+      _cache.remove(e.key);
+    }
+  }
+
+  Future<void> _saveCache() async {
+    try {
+      final bucket = <String, dynamic>{};
+      _cache.forEach((key, value) {
+        bucket[key] = {
+          'translations': value.translations,
+          'ts': value.createdAt,
+        };
+      });
+      _allBuckets[langPair] = bucket;
+      final notTargetRoot = <String, dynamic>{};
+      _notTarget.forEach((target, words) {
+        notTargetRoot[target] = Map<String, int>.from(words);
+      });
+      _allBuckets[kNotTargetCacheKey] = notTargetRoot;
+      final tmp = File('${cacheFile.path}.tmp');
+      await tmp.writeAsString(jsonEncode(_allBuckets), flush: true);
+      await cacheFile.parent.create(recursive: true);
+      await tmp.rename(cacheFile.path);
+    } catch (e) {
+      DebugLog.log('TRANSLATE-CACHE', 'could not save cache: $e');
+    }
+  }
+
+  void dispose() {
+    final client = _fetcher;
+    if (client is HttpGoogleFetcher) client.dispose();
+  }
+}

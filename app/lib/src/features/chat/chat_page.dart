@@ -14,7 +14,7 @@ import '../lookup/dictionary_locator.dart';
 import '../lookup/dictionary_store.dart';
 import '../lookup/fuzzy.dart';
 import '../lookup/lookup_engine.dart';
-import '../lookup/mymemory_lookup.dart';
+import '../lookup/google_lookup.dart';
 import '../lookup/popup_placement.dart';
 import '../lookup/word_lookup_popup.dart';
 import '../lookup/word_resolver.dart';
@@ -289,7 +289,7 @@ class _ChatPageState extends State<ChatPage>
 
   /// Read-only Jitendex lexicon opened for Japanese API pairs' word boundaries.
   DictionaryStore? _lexiconStore;
-  MyMemoryResolver? _apiResolver;
+  GoogleLookupResolver? _apiResolver;
   bool _lookupReady = false;
 
   /// What the tappable bubbles actually use: the local engine or the cached
@@ -567,8 +567,9 @@ class _ChatPageState extends State<ChatPage>
   /// nothing while the dictionary is unavailable.
   /// A Japanese API pair has no dictionary of its own, but taps still need word
   /// boundaries. Reuse the eng-jp Jitendex archive as a read-only LEXICON for
-  /// boundaries and glosses; translation still goes through MyMemory. The same
-  /// archive is already bundled and built for eng-jp, so nothing extra ships and
+  /// boundaries; translation goes straight to Google in the pair's own
+  /// direction. The same archive is already bundled and built for eng-jp, so
+  /// nothing extra ships and
   /// no second 600 MB database is created.
   Future<LookupEngine?> _japaneseBoundaryEngine(Directory support) async {
     const lexPackId = 'eng-jp';
@@ -641,20 +642,18 @@ class _ChatPageState extends State<ChatPage>
       // Pairs that ship no dictionary (and custom pairs) resolve taps through
       // the translation API. No SQLite, no bundled asset: just a small cache
       // file in the app's support directory.
-      if (backend == LookupBackend.myMemory) {
+      if (backend == LookupBackend.google) {
         _apiResolver?.dispose();
         // Japanese has no spaces: without the lexicon a tap would send a whole
         // clause to the API. Other API pairs keep the simple character-run rule.
         final japaneseLexicon = packs.pack.target == 'ja'
             ? await _japaneseBoundaryEngine(support)
             : null;
-        final nativeCode = packs.pack.native;
-        final resolver = MyMemoryResolver(
+        final resolver = GoogleLookupResolver(
           langPair: packs.pack.translationLangPair,
           languageName: LanguagePair.nameOf(packs.pack.target),
           cacheFile: File('${support.path}/translation_cache.json'),
           boundaryEngine: japaneseLexicon,
-          glossLangPair: japaneseLexicon == null ? null : 'en|$nativeCode',
         );
         await resolver.loadCache();
         _apiResolver = resolver;

@@ -8,13 +8,13 @@ enum LookupBackend {
   /// Fully offline. This is the behaviour every pre-existing pair uses.
   dictionary,
 
-  /// No bundled dictionary: look the word up through the MyMemory translation
-  /// API, with an on-device cache so a repeated tap costs no network call.
-  /// Used by pairs that ship no dictionary and by custom pairs.
-  myMemory;
+  /// No bundled dictionary: look the word up through Google Translate, with an
+  /// on-device cache so a repeated tap costs no network call. Used by pairs
+  /// that ship no dictionary and by custom pairs.
+  google;
 
   String get label => switch (this) {
     LookupBackend.dictionary => 'local dictionary',
-    LookupBackend.myMemory => 'online translation',
+    LookupBackend.google => 'online translation',
   };
 }

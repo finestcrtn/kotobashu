@@ -165,7 +165,7 @@ void main() {
 
   group('lookup setup', () {
     test('ships no local dictionary — lookup uses the translation backend', () {
-      expect(LanguagePack.enDe.lookupBackend, LookupBackend.myMemory);
+      expect(LanguagePack.enDe.lookupBackend, LookupBackend.google);
       expect(LanguagePack.enDe.translationLangPair, 'de|en');
       final dir = Directory('$_src/dictionaries');
       expect(

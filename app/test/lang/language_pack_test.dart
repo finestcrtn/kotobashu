@@ -46,13 +46,13 @@ void main() {
     test('lookup backend is per pair and defaults to the local dictionary', () {
       expect(LanguagePack.engJp.lookupBackend, LookupBackend.dictionary);
       expect(LanguagePack.ruEn.lookupBackend, LookupBackend.dictionary);
-      expect(LanguagePack.enDe.lookupBackend, LookupBackend.myMemory);
+      expect(LanguagePack.enDe.lookupBackend, LookupBackend.google);
       // Japanese target with no bundled dictionary: API translation, with the
       // shared Jitendex lexicon used only for word boundaries.
-      expect(LanguagePack.ruJp.lookupBackend, LookupBackend.myMemory);
+      expect(LanguagePack.ruJp.lookupBackend, LookupBackend.google);
       expect(
         LanguagePack.discovered(target: 'fr', native: 'en').lookupBackend,
-        LookupBackend.myMemory,
+        LookupBackend.google,
       );
       // The API direction is target|native, never the pack id.
       expect(LanguagePack.enDe.translationLangPair, 'de|en');

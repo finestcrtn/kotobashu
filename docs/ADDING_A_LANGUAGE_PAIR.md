@@ -359,29 +359,30 @@ is built on the learner's machine on first launch.
 
 ### Translation API fallback
 
-Pairs that ship no dictionary — and every custom pair — use the MyMemory API
+Pairs that ship no dictionary — and every custom pair — use Google Translate
 instead of leaving lookup inert. No bundled asset and no SQLite are involved.
 
 **Japanese targets are the exception to "no SQLite".** Japanese has no spaces,
 so the API backend cannot use the character-run rule that works for German: a
-tap would send a whole clause to MyMemory. `ru-jp` therefore passes the shared
-Jitendex lexicon (the one already bundled for `eng-jp`) to `MyMemoryResolver` as
-a **boundary oracle**. `LookupEngine` maps the tap to the full headword and
-supplies its base form and English gloss; only the popup span comes from the
-dictionary, translation still comes from the API. No second database is built,
-and `eng-jp` is untouched because it uses the local dictionary backend.
+tap would send a whole clause to Google. `ru-jp` therefore passes the shared
+Jitendex lexicon (the one already bundled for `eng-jp`) to
+`GoogleLookupResolver` as a **boundary oracle**. `LookupEngine` maps the tap to
+the full headword; only the popup span comes from the dictionary — the API is
+asked to translate the real pair direction, with no glossary round trip.
+No second database is built, and `eng-jp` is untouched because it uses the
+local dictionary backend.
 
 Standalone testing (before integrating) measured two things separately:
 - boundaries: the Yomitan engine resolved conjugated forms correctly
   (食べなかった → 食べる, 見に行きません → 見に行く, 歩いて → 歩く), and mapped
   particles and kana-reading words correctly. A deinflection artifact can pick
   はて from はとても, so a rare wrong span is a known limitation.
-- translation: MyMemory's `ja|ru` on isolated words was poor (とても → "и
-  выполнять", 駅 → "Умая", particles → gibberish). Translating the dictionary's
-  English gloss with `en|ru` in the SAME single API call gave "очень", "вокзал"
-  and usable particle meanings. Passing the sentence as MyMemory's `context`
-  parameter changed nothing. That is why the resolver prefers the gloss route
-  for Japanese and falls back to `ja|ru` when no clean gloss is available.
+- provider: MyMemory was abandoned because it is only good at English. Its
+  `ja|ru` on isolated words was poor (とても → "и выполнять", 駅 → "Умая",
+  particles → gibberish), which forced a dictionary-gloss → `en|ru` workaround.
+  Google on the same words gave "очень", "станция", "не ел" directly in `ja|ru`.
+  The gloss route was removed entirely: no provider-specific translation trick
+  survives, and the same code works for any pair.
 
 Native-language taps on such a pair make **no** API call: the lexicon finds no
 Japanese headword, so the resolver stays silent.
@@ -390,25 +391,27 @@ Japanese headword, so the resolver stays silent.
 static const LanguagePack enDe = LanguagePack(
   // ...
   assetsDir: 'assets/packs/en-de',
-  lookupBackend: LookupBackend.myMemory,
+  lookupBackend: LookupBackend.google,
 );
 ```
 
-- The request is `https://api.mymemory.translated.net/get?q=<word>&langpair=<target>|<native>`,
-  e.g. `de|en` for an English speaker learning German. The direction comes from
-  `LanguagePack.translationLangPair`. `kMyMemoryLanguageCodes` maps all 31 app
-  codes to the API's codes (they are identical ISO 639-1 codes today); one line
-  there handles any future exception.
+- The request is
+  `https://translate.googleapis.com/translate_a/single?client=gtx&sl=<target>&tl=<native>&dt=t&dt=bd&q=<word>`,
+  e.g. `sl=de&tl=en` for an English speaker learning German. The direction comes
+  from `LanguagePack.translationLangPair`. `kGoogleLanguageCodes` maps all 31
+  app codes to Google's codes (identical ISO 639-1 today); one line handles any
+  future exception. `dt=t` supplies the translation, `dt=bd` optional extra
+  senses for the card. `google_translation.dart` parses the mixed-type array and
+  decodes HTML entities; `HttpGoogleFetcher` reuses one keep-alive client.
 - **The card appears on the same tap, before the answer.** For this backend only,
   `WordResolver.showsLoadingCard` makes the host open the card with a spinner.
-  It then becomes one of three states: the word + up to five distinct
-  translations from `responseData.translatedText` and `matches[]`; a small
-  "No definition for <target language>" message; or a friendly offline/error
-  message. Only a real definition offers "Add to deck".
+  It then becomes one of three states: the word + up to five distinct senses
+  from `dt=t` and `dt=bd`; a small "No definition for <target language>" message;
+  or a friendly offline/error message. Only a real definition offers "Add to
+  deck".
 - A response that only echoes the query ("strawberry" for `de|en`) counts as no
-  definition — that is how the API says it has nothing useful. Self-translations,
-  warnings, duplicates and low-quality public-corpus matches (quality < 50)
-  are filtered before anything reaches the card.
+  definition, and is cached as a target-scoped miss. Duplicates and markup are
+  filtered before anything reaches the card.
 - Every result, **including a miss**, is cached in
   `<data-dir>/translation_cache.json`, keyed by pair + lowercased word. A repeat
   tap is answered from memory (instant, offline); a cached miss opens no card at
@@ -425,7 +428,7 @@ static const LanguagePack enDe = LanguagePack(
 Verify with:
 
 ```sh
-flutter test test/lookup/mymemory_lookup_test.dart
+flutter test test/lookup/google_lookup_test.dart
 ```
 
 ---
