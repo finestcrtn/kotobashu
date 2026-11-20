@@ -3,6 +3,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/theme/app_theme.dart';
 
 void main() {
+  group('online translations setting', () {
+    test('is off by default and notifies listeners when changed', () {
+      OnlineTranslationsController.setFromConfig(null);
+      expect(OnlineTranslationsController.enabled.value, isFalse);
+      var changes = 0;
+      void listener() => changes++;
+      OnlineTranslationsController.enabled.addListener(listener);
+      OnlineTranslationsController.setFromConfig(true);
+      expect(OnlineTranslationsController.enabled.value, isTrue);
+      expect(changes, 1);
+      OnlineTranslationsController.setFromConfig('nonsense');
+      expect(OnlineTranslationsController.enabled.value, isFalse);
+      OnlineTranslationsController.enabled.removeListener(listener);
+    });
+  });
+
   group('Kotobashu theme system', () {
     test('the default palette uses the documented indigo colors', () {
       expect(AppColors.canvas, const Color(0xFFF5F5FA));

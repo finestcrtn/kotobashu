@@ -434,26 +434,49 @@ class _PlainEntryBody extends StatelessWidget {
     final cs = scheme;
     final glosses = entry.glossTexts;
 
+    // The translation API supplies the part of speech as a labelled first
+    // gloss ("pronoun:"). It is metadata, NOT a translation — leaving it in
+    // the numbered list made users read "Meine = pronoun". Peel it off first.
+    final posTags = <String>[];
+    final senses = <String>[];
+    for (final g in glosses) {
+      if (_isPosGloss(g)) {
+        posTags.add(g.substring(0, g.length - 1).trim());
+      } else {
+        senses.add(g);
+      }
+    }
+    Widget tagged(Widget body) {
+      if (posTags.isEmpty) return body;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [_posChips(posTags, cs), body],
+      );
+    }
+
     // Several glosses are several DEFINITIONS, not one formatted entry. Joining
     // them and parsing the result merged "cat" and "feline" into a single line and
     // lost the numbering — caught by the test that used to assert "1. cat".
-    if (glosses.length > 1) {
-      return _flatList(glosses, cs);
+    if (senses.length > 1) {
+      return tagged(_flatList(senses, cs));
     }
     final parsed = parsePlainEntry(
-      glosses.isEmpty ? '' : glosses.first,
+      senses.isEmpty ? '' : senses.first,
       headword: entry.expression,
     );
 
     if (parsed.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: Text(
-          '(no definition)',
-          style: TextStyle(
-            fontSize: 13,
-            fontStyle: FontStyle.italic,
-            color: cs.onSurfaceVariant,
+      return tagged(
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            '(no definition)',
+            style: TextStyle(
+              fontSize: 13,
+              fontStyle: FontStyle.italic,
+              color: cs.onSurfaceVariant,
+            ),
           ),
         ),
       );
@@ -600,12 +623,49 @@ class _PlainEntryBody extends StatelessWidget {
       );
     }
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: widgets,
+    return tagged(
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: widgets,
+      ),
     );
   }
+
+  /// True for a label like "pronoun:" that came from the translation API.
+  /// Deliberately narrow: a real sense ending in a colon is unlikely, and a
+  /// function-word label is short and made of letters, spaces and hyphens.
+  static bool _isPosGloss(String text) {
+    if (text.length < 3 || text.length > 28 || !text.endsWith(':'))
+      return false;
+    final label = text.substring(0, text.length - 1).trim();
+    return RegExp(r'^[a-zA-Z][a-zA-Z \-]*$').hasMatch(label);
+  }
+
+  Widget _posChips(List<String> tags, ColorScheme cs) => Padding(
+    padding: const EdgeInsets.only(bottom: 6, top: 2),
+    child: Wrap(
+      spacing: 5,
+      children: [
+        for (final tag in tags)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: cs.secondaryContainer,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              tag,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: cs.onSecondaryContainer,
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
 
   /// One numbered row per gloss, for entries that ship several separate strings.
   Widget _flatList(List<String> glosses, ColorScheme cs) {

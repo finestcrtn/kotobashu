@@ -774,6 +774,20 @@ abstract final class AppThemeController {
   }
 }
 
+/// App-wide persisted "use the online provider for the Translate button".
+///
+/// A static notifier, exactly like [AppThemeController.themeMode]: the switch
+/// lives inside a popup-menu route that the page cannot rebuild, so it listens
+/// to this notifier directly and flips instantly in place.
+abstract final class OnlineTranslationsController {
+  // Off by default: local/older hardware keeps the original LLM tool until the
+  // user opts into the faster online path.
+  static final ValueNotifier<bool> enabled = ValueNotifier(false);
+
+  static void setFromConfig(Object? value) =>
+      enabled.value = value is bool ? value : false;
+}
+
 abstract final class AppTheme {
   static ThemePreset get defaultPreset => _preset(kDefaultThemePresetId);
 

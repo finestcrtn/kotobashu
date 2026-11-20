@@ -297,8 +297,9 @@ class _ChatPageState extends State<ChatPage>
   HttpGoogleFetcher? _onlineTranslator;
 
   /// When true the Translate button calls Google on the whole reply instead of
-  /// spending an LLM call. On by default and persisted in config.json.
-  bool _onlineTranslations = true;
+  /// spending an LLM call. Off by default; [OnlineTranslationsController] is the
+  /// notifier the menu switch listens to, this mirror drives the tap handler.
+  bool _onlineTranslations = false;
   bool _lookupReady = false;
 
   /// What the tappable bubbles actually use: the local engine or the cached
@@ -983,7 +984,11 @@ class _ChatPageState extends State<ChatPage>
         _sessionStore = opened;
       } else {
         // No saved chats at all: ask how the first one should start before any
-        // chat UI is shown.
+        // chat UI is shown. `_sessionStore` is late, so it MUST be assigned
+        // here too — otherwise the restore block below throws
+        // LateInitializationError on every fresh install.
+        _sessionStore = SessionStore(_storage, _sessionId)
+          ..languagePairId = _configuredPair.id;
         _needsStartChoice = true;
       }
       // The reopened chat owns its pair. It wins over the global config: a chat
@@ -1006,8 +1011,10 @@ class _ChatPageState extends State<ChatPage>
       }
       final cfg = await _storage.readJson(_storage.configFile());
       AppThemeController.setFromConfig(cfg?['themeMode'], cfg?['themePreset']);
-      final storedOnline = cfg?[kConfigOnlineTranslations];
-      if (storedOnline is bool) _onlineTranslations = storedOnline;
+      OnlineTranslationsController.setFromConfig(
+        cfg?[kConfigOnlineTranslations],
+      );
+      _onlineTranslations = OnlineTranslationsController.enabled.value;
       _provider =
           (cfg?['provider'] is String &&
               (cfg!['provider'] == _providerLocal ||
@@ -4053,14 +4060,18 @@ class _ChatPageState extends State<ChatPage>
   }
 
   Future<void> _setOnlineTranslations(bool value) async {
-    setState(() => _onlineTranslations = value);
+    // Set the notifier FIRST: the switch lives in the open popup route, which
+    // this page cannot rebuild. This is the same fix as the dark theme switch.
+    OnlineTranslationsController.enabled.value = value;
+    _onlineTranslations = value;
+    setState(() {});
     await _writeConfig(onlineTranslations: value);
     if (!mounted) return;
     showAppToast(
       context,
       value
-          ? 'Online translations on — instant, no AI tokens.'
-          : 'Online translations off — using the AI translate tool.',
+          ? 'Online translations on — faster, but needs internet and can be less accurate.'
+          : 'Online translations off — more accurate, but takes longer on older hardware.',
       icon: Icons.translate_rounded,
     );
   }
@@ -4197,12 +4208,7 @@ class _ChatPageState extends State<ChatPage>
               PopupMenuItem<String>(
                 enabled: false,
                 height: 56,
-                child: SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: const Text('Online translations'),
-                  secondary: const Icon(Icons.translate_rounded),
-                  value: _onlineTranslations,
+                child: OnlineTranslationsSwitch(
                   onChanged: (value) =>
                       unawaited(_setOnlineTranslations(value)),
                 ),

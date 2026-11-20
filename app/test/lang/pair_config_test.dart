@@ -18,7 +18,11 @@ void main() {
       expect(kConfigOnlineTranslations, 'onlineTranslations');
       final src = File('lib/src/features/chat/chat_page.dart')
           .readAsStringSync();
-      expect(src, contains('bool _onlineTranslations = true'));
+      expect(src, contains('bool _onlineTranslations = false'));
+      expect(
+        src,
+        contains('OnlineTranslationsController.enabled.value = value'),
+      );
       expect(src, contains('cfg?[kConfigOnlineTranslations]'));
       expect(src, contains('onlineTranslations: value'));
       // The online path uses only the translated text, never Google's extra

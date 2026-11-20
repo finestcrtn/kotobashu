@@ -9,7 +9,6 @@ $AppDir = Join-Path $RepoRoot "app"
 $EngineRelease = "kotobashu-engines-v1"
 $EngineAsset = "kotobashu-engines-windows-x64.zip"
 $EngineSha256 = "E80E613A3FC804595A4AF1F1454938498D3C75CE1F39FF773DA4C27D1EE2C48E"
-$EngineUrl = "https://github.com/finestcrtn/kotobashu/releases/download/$EngineRelease/$EngineAsset"
 $EngineDir = Join-Path $AppDir "build\windows\x64\runner\Release\engines"
 $TempDir = Join-Path $env:TEMP "kotobashu-build"
 $Archive = Join-Path $TempDir $EngineAsset
@@ -42,6 +41,24 @@ if (-not $SkipDependencyCheck) {
 
 New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
 
+# IMPORTANT: build FIRST. `flutter build windows --release` wipes the whole
+# Release directory, so any engines staged before it are silently deleted —
+# which made local inference fail while online providers kept working.
+Write-Step "Building application"
+Push-Location $AppDir
+try {
+    flutter pub get
+    flutter build windows --release
+} finally {
+    Pop-Location
+}
+
+$exe = Join-Path $AppDir "build\windows\x64\runner\Release\kotoba.exe"
+if (-not (Test-Path $exe)) {
+    Write-Fail "Build finished but kotoba.exe was not produced."
+    exit 1
+}
+
 Write-Step "Fetching pinned engine bundle"
 if (-not (Test-Path $Archive)) {
     $apiHeaders = @{ 'User-Agent' = 'kotobashu-build' }
@@ -61,7 +78,7 @@ if ($actual -ne $EngineSha256) {
     exit 1
 }
 
-Write-Step "Staging engines"
+Write-Step "Staging engines (after the build, so they survive)"
 $ReleaseDir = Split-Path -Parent $EngineDir
 foreach ($stale in @(Get-ChildItem -LiteralPath $ReleaseDir -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'engines.old.*' })) {
     try {
@@ -82,7 +99,7 @@ if (Test-Path $EngineDir) {
     }
 }
 New-Item -ItemType Directory -Force -Path $EngineDir | Out-Null
-Expand-Archive -Path $Archive -DestinationPath (Split-Path -Parent $EngineDir) -Force
+Expand-Archive -Path $Archive -DestinationPath $ReleaseDir -Force
 
 # Windows CMake output can place whisper binaries under Release/. Normalize the
 # bundle so the app's resolver finds them in engines/whisper-bin.
@@ -92,30 +109,15 @@ if (Test-Path $whisperRelease) {
 }
 
 foreach ($required in @(
-    "engines\llama-bin\llama-server.exe",
-    "engines\whisper-bin\whisper-cli.exe",
-    "engines\whisper-bin\whisper-vad-speech-segments.exe"
+    "llama-bin\llama-server.exe",
+    "whisper-bin\whisper-cli.exe",
+    "whisper-bin\whisper-vad-speech-segments.exe"
 )) {
-    if (-not (Test-Path (Join-Path $AppDir "build\windows\x64\runner\Release\$required"))) {
-        # The bundle is staged before the app build; check the staging directory.
+    if (-not (Test-Path (Join-Path $EngineDir $required))) {
+        Write-Fail "$required missing from the engine bundle"
+        exit 1
     }
 }
-if (-not (Test-Path (Join-Path $EngineDir "llama-bin\llama-server.exe"))) { Write-Fail "llama-server.exe missing"; exit 1 }
-if (-not (Test-Path (Join-Path $EngineDir "whisper-bin\whisper-cli.exe"))) { Write-Fail "whisper-cli.exe missing"; exit 1 }
-if (-not (Test-Path (Join-Path $EngineDir "whisper-bin\whisper-vad-speech-segments.exe"))) { Write-Fail "whisper-vad-speech-segments.exe missing"; exit 1 }
 
-Write-Step "Building application"
-Push-Location $AppDir
-try {
-    flutter pub get
-    flutter build windows --release
-} finally {
-    Pop-Location
-}
-
-$exe = Join-Path $AppDir "build\windows\x64\runner\Release\kotoba.exe"
-if (-not (Test-Path $exe)) {
-    Write-Fail "Build finished but kotoba.exe was not produced."
-    exit 1
-}
 Write-Host "Build complete: $exe" -ForegroundColor Green
+Write-Host "Engines staged: $EngineDir" -ForegroundColor Green

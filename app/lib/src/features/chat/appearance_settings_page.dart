@@ -53,6 +53,30 @@ class ThemeModeSwitch extends StatelessWidget {
   }
 }
 
+/// The compact switch in the settings menu. Mirrors [ThemeModeSwitch]: the
+/// popup route does not rebuild with the page, so it listens to the static
+/// notifier and updates immediately when tapped.
+class OnlineTranslationsSwitch extends StatelessWidget {
+  const OnlineTranslationsSwitch({super.key, required this.onChanged});
+
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: OnlineTranslationsController.enabled,
+      builder: (context, enabled, _) => SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        title: const Text('Online translations'),
+        secondary: const Icon(Icons.translate_rounded),
+        value: enabled,
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
 class _AppearanceSettingsPageState extends State<AppearanceSettingsPage> {
   late ThemePreset _preset = widget.preset;
   late ThemeMode _mode = widget.mode;

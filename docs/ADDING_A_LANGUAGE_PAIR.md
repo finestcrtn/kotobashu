@@ -449,8 +449,10 @@ essential words are present.
 
 ### Online whole-reply translation
 
-The overflow menu has an **Online translations** switch, on by default and
-stored as `onlineTranslations` in config.json. When on, the Translate button
+The overflow menu has an **Online translations** switch, **off by default**
+(slower hardware keeps the original LLM tool) and stored as `onlineTranslations`
+in config.json. It listens to `OnlineTranslationsController.enabled`, a static
+notifier like the theme controller, so it flips instantly inside the open menu. When on, the Translate button
 sends the whole assistant reply to Google in one call (`sl=target`, `tl=native`)
 and shows only `dt=t` — no dictionary senses, notes or examples reach the user.
 It is a visual-only flip, exactly like the LLM tool, so turning it on changes no

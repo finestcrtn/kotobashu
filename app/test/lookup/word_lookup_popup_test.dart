@@ -145,13 +145,14 @@ LookupResult furuiResult() {
 }
 
 void main() {
-  testWidgets('popup renders structured senses, not a mangled blob',
-      (tester) async {
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: WordLookupPopup(result: furuiResult()),
+  testWidgets('popup renders structured senses, not a mangled blob', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: WordLookupPopup(result: furuiResult())),
       ),
-    ));
+    );
 
     // POS label, numbered senses with ", "-separated glosses …
     expect(find.text('adjective'), findsOneWidget);
@@ -170,17 +171,33 @@ void main() {
     expect(find.textContaining('Tatoeba'), findsNothing);
   });
 
-  testWidgets('popup falls back to flat list for plain glossaries',
-      (tester) async {
-    final entry = TermEntry.tryParse(
-        ['猫', 'ねこ', '', '', 0, ['cat', 'feline'], 1, ''])!;
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: WordLookupPopup(
+  testWidgets('popup falls back to flat list for plain glossaries', (
+    tester,
+  ) async {
+    final entry = TermEntry.tryParse([
+      '猫',
+      'ねこ',
+      '',
+      '',
+      0,
+      ['cat', 'feline'],
+      1,
+      '',
+    ])!;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WordLookupPopup(
             result: LookupResult(
-                source: '猫', start: 0, end: 1, entries: [entry])),
+              source: '猫',
+              start: 0,
+              end: 1,
+              entries: [entry],
+            ),
+          ),
+        ),
       ),
-    ));
+    );
     // The marker and its text are separate widgets now, so a wrapped sense aligns
     // under the text instead of under the digit. Joining them back into one
     // string would undo that.
@@ -190,16 +207,56 @@ void main() {
     expect(find.text('feline'), findsOneWidget);
   });
 
-  testWidgets('close button fires onClose', (tester) async {
-    var closed = false;
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: WordLookupPopup(
-          result: furuiResult(),
-          onClose: () => closed = true,
+  testWidgets('translation API POS is a tag, not a numbered sense', (
+    tester,
+  ) async {
+    // Google supplies "pronoun:" as the first gloss. It labels the word; it is
+    // NOT a translation, so it must not become "1. pronoun" in the sense list.
+    final entry = TermEntry.tryParse([
+      'Meine',
+      '',
+      '',
+      '',
+      0,
+      ['pronoun:', 'Mine', 'my'],
+      0,
+      '',
+    ])!;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WordLookupPopup(
+            result: LookupResult(
+              source: 'Meine',
+              start: 0,
+              end: 5,
+              entries: [entry],
+            ),
+          ),
         ),
       ),
-    ));
+    );
+    expect(find.text('pronoun'), findsOneWidget);
+    expect(find.text('pronoun:'), findsNothing);
+    expect(find.text('1.'), findsOneWidget);
+    expect(find.text('Mine'), findsOneWidget);
+    expect(find.text('2.'), findsOneWidget);
+    expect(find.text('my'), findsOneWidget);
+    expect(find.text('3.'), findsNothing);
+  });
+
+  testWidgets('close button fires onClose', (tester) async {
+    var closed = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WordLookupPopup(
+            result: furuiResult(),
+            onClose: () => closed = true,
+          ),
+        ),
+      ),
+    );
     await tester.tap(find.byIcon(Icons.close));
     await tester.pump();
     expect(closed, isTrue);
