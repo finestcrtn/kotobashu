@@ -4095,6 +4095,11 @@ class _ChatPageState extends State<ChatPage>
     final backend = _packs?.pack.lookupBackend;
     if (backend == LookupBackend.google || backend == LookupBackend.llm) {
       await _ensureDictionary();
+      // The bubbles hold the resolver as a WIDGET PROP, captured at their last
+      // build. Without a rebuild after the swap they keep the old (just
+      // disposed) resolver, so every tap in this chat silently does nothing
+      // until the chat is reopened. Rebuild now, with the new resolver.
+      if (mounted) setState(() {});
     }
     if (!mounted) return;
     showAppToast(

@@ -51,6 +51,23 @@ void main() {
     expect(dictBranch, isNot(contains('LlmLookupResolver')));
   });
 
+  test('switching lookup source rebuilds the bubbles with the new resolver', () {
+    final chat =
+        File('lib/src/features/chat/chat_page.dart').readAsStringSync();
+    final handler = chat.indexOf('Future<void> _setWordLookupSource(');
+    final end = chat.indexOf('Future<void> ', handler + 20);
+    final body = chat.substring(handler, end);
+    expect(body, contains('await _ensureDictionary();'));
+    // A rebuild AFTER the swap is required: LookableText stores the resolver
+    // in a widget field, so without it the current chat keeps using the old
+    // (disposed) resolver and every tap is a no-op until the chat is reopened.
+    expect(
+      body.indexOf('await _ensureDictionary();'),
+      lessThan(body.indexOf('setState(() {})', body.indexOf('await _ensureDictionary();'))),
+      reason: 'setState must come after the resolver swap',
+    );
+  });
+
   test('the lookup source toggle is shown for every pair', () {
     final hub =
         File('lib/src/features/chat/llm_settings_page.dart').readAsStringSync();
