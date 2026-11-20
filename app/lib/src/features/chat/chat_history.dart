@@ -7,7 +7,6 @@ import 'package:intl/intl.dart';
 
 import '../../core/brain/correction_gate.dart' show hasTargetLanguageText;
 import '../../core/brain/output/reply_parser.dart';
-import '../../core/brain/translate_reply.dart';
 import '../lookup/lookup_engine.dart';
 import '../lookup/word_resolver.dart';
 import 'explain_bubble.dart';
@@ -573,7 +572,11 @@ class _MessageMetaRow extends StatelessWidget {
             const SizedBox(width: 8),
             if ((onTranslateToggle != null) &&
                 (translatedText != null ||
-                    hasAnyTarget(message.text, targetLang))) ...[
+                    hasTargetLanguageText(
+                      text: message.text,
+                      target: targetLang,
+                      native: nativeLang,
+                    ))) ...[
               _TranslateButton(
                 onTap: () => onTranslateToggle!(message),
                 isActive: showingTranslated,

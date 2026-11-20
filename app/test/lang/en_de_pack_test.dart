@@ -95,6 +95,16 @@ void main() {
       expect(t, contains('into English'));
     });
 
+    test('curated grammar seeds cover the articles and function words', () {
+      final seeds =
+          jsonDecode(read('translation_seed.json')) as Map<String, dynamic>;
+      final words = seeds['words'] as Map<String, dynamic>;
+      for (final w in ['der', 'die', 'das', 'und', 'ist', 'nicht', 'mal']) {
+        expect(words.containsKey(w), isTrue, reason: w);
+        expect(words[w]['translations'], isNotEmpty);
+      }
+    });
+
     test(
       'explain breaks German words down in English, not whole sentences',
       () {

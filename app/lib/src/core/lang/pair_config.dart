@@ -49,6 +49,10 @@ const String kConfigNativeLang = 'nativeLang';
 /// business knowing what a pack is. This key is what the PACK resolver reads.
 const String kConfigPackId = 'packId';
 
+/// When true the Translate button uses Google on the whole reply instead of a
+/// hidden LLM call. On by default; absent on older installs means enabled.
+const String kConfigOnlineTranslations = 'onlineTranslations';
+
 /// Reconciles the stored pack id against the stored pair, returning the id the
 /// app should actually load.
 ///
@@ -76,9 +80,12 @@ String? resolveConfigPackId({
     return configuredId;
   }
   final wanted = LanguagePack.shippedFor(pair.target, pair.native_);
-  DebugLog.log('LANG', 'INCONSISTENT config: packId=$configuredId is '
-      '${pack.target}-${pack.native} but the pair says '
-      '${pair.target}-${pair.native_} — loading '
-      '${wanted?.id ?? "no shipped pack for that pair"} instead');
+  DebugLog.log(
+    'LANG',
+    'INCONSISTENT config: packId=$configuredId is '
+        '${pack.target}-${pack.native} but the pair says '
+        '${pair.target}-${pair.native_} — loading '
+        '${wanted?.id ?? "no shipped pack for that pair"} instead',
+  );
   return wanted?.id;
 }

@@ -86,6 +86,19 @@ void main() {
     });
   });
 
+  group('curated grammar seeds', () {
+    test('common Japanese particles have Russian explanations', () {
+      final seeds =
+          jsonDecode(read('translation_seed.json')) as Map<String, dynamic>;
+      final words = seeds['words'] as Map<String, dynamic>;
+      for (final particle in ['は', 'が', 'を', 'に', 'で', 'と', 'です']) {
+        expect(words.containsKey(particle), isTrue, reason: particle);
+        expect(words[particle]['translations'], isNotEmpty);
+        expect(words[particle]['translations'].first, contains(cyrillic));
+      }
+    });
+  });
+
   group('language roles follow who reads what', () {
     test('instructions are in English, direction target to native', () {
       final master = read('master.md');

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
@@ -15,6 +16,7 @@ import '../lookup/dictionary_store.dart';
 import '../lookup/fuzzy.dart';
 import '../lookup/lookup_engine.dart';
 import '../lookup/google_lookup.dart';
+import '../lookup/google_translation.dart';
 import '../lookup/popup_placement.dart';
 import '../lookup/word_lookup_popup.dart';
 import '../lookup/word_resolver.dart';
@@ -290,6 +292,13 @@ class _ChatPageState extends State<ChatPage>
   /// Read-only Jitendex lexicon opened for Japanese API pairs' word boundaries.
   DictionaryStore? _lexiconStore;
   GoogleLookupResolver? _apiResolver;
+
+  /// Reused for whole-reply online translation; one keep-alive HTTP client.
+  HttpGoogleFetcher? _onlineTranslator;
+
+  /// When true the Translate button calls Google on the whole reply instead of
+  /// spending an LLM call. On by default and persisted in config.json.
+  bool _onlineTranslations = true;
   bool _lookupReady = false;
 
   /// What the tappable bubbles actually use: the local engine or the cached
@@ -656,6 +665,17 @@ class _ChatPageState extends State<ChatPage>
           boundaryEngine: japaneseLexicon,
         );
         await resolver.loadCache();
+        // Curated function-word answers ship with API pairs (particles,
+        // articles, grammar words an API cannot explain). They are merged into
+        // the device cache for missing keys only — never over user edits.
+        final seeder = _bundleSeederFor(packs.pack);
+        final seedRaw = await seeder?.call('translation_seed.json');
+        if (seedRaw != null) {
+          final added = await resolver.seedTranslations(
+            parseTranslationSeed(jsonDecode(seedRaw)),
+          );
+          DebugLog.log('TRANSLATE', 'seeded $added curated words for $packId');
+        }
         _apiResolver = resolver;
         _lookupResolver = resolver;
         _lookupStore = null;
@@ -986,6 +1006,8 @@ class _ChatPageState extends State<ChatPage>
       }
       final cfg = await _storage.readJson(_storage.configFile());
       AppThemeController.setFromConfig(cfg?['themeMode'], cfg?['themePreset']);
+      final storedOnline = cfg?[kConfigOnlineTranslations];
+      if (storedOnline is bool) _onlineTranslations = storedOnline;
       _provider =
           (cfg?['provider'] is String &&
               (cfg!['provider'] == _providerLocal ||
@@ -1093,6 +1115,7 @@ class _ChatPageState extends State<ChatPage>
     bool? ttsMuted,
     String? themeMode,
     String? themePreset,
+    bool? onlineTranslations,
     int? level,
     LanguagePair? languagePair,
     String? packId,
@@ -1107,6 +1130,9 @@ class _ChatPageState extends State<ChatPage>
     if (ttsMuted != null) cfg['ttsMuted'] = ttsMuted;
     if (themeMode != null) cfg['themeMode'] = themeMode;
     if (themePreset != null) cfg['themePreset'] = themePreset;
+    if (onlineTranslations != null) {
+      cfg[kConfigOnlineTranslations] = onlineTranslations;
+    }
     if (level != null) cfg['level'] = level;
     if (lookupFuzzyThreshold != null) {
       cfg['lookupFuzzyThreshold'] = lookupFuzzyThreshold;
@@ -2001,6 +2027,7 @@ class _ChatPageState extends State<ChatPage>
     _lookupStore?.close();
     _lexiconStore?.close();
     _apiResolver?.dispose();
+    _onlineTranslator?.dispose();
     _srsStore?.close();
     _historyAnimCtrl.dispose();
     super.dispose();
@@ -2729,21 +2756,45 @@ class _ChatPageState extends State<ChatPage>
       setState(() => _showingTranslatedId = id);
       return;
     }
-    // App-side skip: no Japanese characters → nothing to translate, no call.
-    if (!_checks.hasAnyTarget(message.text)) return;
+    // App-side gate. A same-script pair cannot use "contains a Latin letter"
+    // here: an all-English reply must not be sent to either provider.
+    if (!hasTargetLanguageText(
+      text: message.text,
+      target: _configuredPair.target,
+      native: _configuredPair.native_,
+    )) {
+      return;
+    }
     final gen = _tools.generation;
     setState(() => _translateLoadingId = id);
     final token = _tools.start();
-    final String? translated;
+    String? translated;
     try {
-      translated = await translateToEnglish(
-        client: _brain.client,
-        message: message.text,
-        systemPrompt: _translatePrompt,
-        targetLang: _configuredPair.target,
-        nativeLang: _configuredPair.native_,
-        cancelToken: token,
-      );
+      if (_onlineTranslations) {
+        // Whole reply in one call, no LLM tokens, no thinking. The parser
+        // returns ONLY dt=t — no dictionary senses or notes reach the user.
+        final translator = _onlineTranslator ??= HttpGoogleFetcher();
+        final result = await translator.fetch(
+          message.text,
+          '${_configuredPair.target}|${_configuredPair.native_}',
+        );
+        final text = result.primary.trim();
+        // Google echoes a reply that is already in the native language.
+        // No echo means no card, exactly like the LLM tool's behaviour.
+        translated = text.isEmpty || text == message.text.trim() ? null : text;
+      } else {
+        translated = await translateToEnglish(
+          client: _brain.client,
+          message: message.text,
+          systemPrompt: _translatePrompt,
+          targetLang: _configuredPair.target,
+          nativeLang: _configuredPair.native_,
+          cancelToken: token,
+        );
+      }
+    } catch (e) {
+      DebugLog.log('TRANSLATE', 'online translation failed: $e');
+      translated = null;
     } finally {
       _tools.done(token);
     }
@@ -4001,6 +4052,19 @@ class _ChatPageState extends State<ChatPage>
     );
   }
 
+  Future<void> _setOnlineTranslations(bool value) async {
+    setState(() => _onlineTranslations = value);
+    await _writeConfig(onlineTranslations: value);
+    if (!mounted) return;
+    showAppToast(
+      context,
+      value
+          ? 'Online translations on — instant, no AI tokens.'
+          : 'Online translations off — using the AI translate tool.',
+      icon: Icons.translate_rounded,
+    );
+  }
+
   /// Always-visible vertical icon rail pinned to the left edge: the hamburger
   /// (which opens the labelled side menu) plus the three destinations, which
   /// can be tapped directly WITHOUT opening anything. This is the "minimized"
@@ -4128,6 +4192,19 @@ class _ChatPageState extends State<ChatPage>
                 height: 56,
                 child: ThemeModeSwitch(
                   onChanged: (mode) => unawaited(_setThemeMode(mode)),
+                ),
+              ),
+              PopupMenuItem<String>(
+                enabled: false,
+                height: 56,
+                child: SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('Online translations'),
+                  secondary: const Icon(Icons.translate_rounded),
+                  value: _onlineTranslations,
+                  onChanged: (value) =>
+                      unawaited(_setOnlineTranslations(value)),
                 ),
               ),
               if (!_settingsReady)
@@ -4335,7 +4412,11 @@ class _ChatPageState extends State<ChatPage>
     final showMainTranslate =
         lastAssistant != null &&
         !_awaitingUserTurn &&
-        (_checks.hasAnyTarget(lastAssistant.text) ||
+        (hasTargetLanguageText(
+              text: lastAssistant.text,
+              target: _configuredPair.target,
+              native: _configuredPair.native_,
+            ) ||
             _translatedById.containsKey(lastAssistant.id));
     // The explain tool uses the same app-side gate as corrections: a Latin
     // letter alone does not make a sentence German. Native-only bubbles get no

@@ -13,6 +13,23 @@ import 'package:kotoba/src/core/lang/pair_config.dart';
 import 'package:kotoba/src/core/stt/language_pair.dart';
 
 void main() {
+  group('online translations setting', () {
+    test('is on by default and persisted under its own config key', () {
+      expect(kConfigOnlineTranslations, 'onlineTranslations');
+      final src = File('lib/src/features/chat/chat_page.dart')
+          .readAsStringSync();
+      expect(src, contains('bool _onlineTranslations = true'));
+      expect(src, contains('cfg?[kConfigOnlineTranslations]'));
+      expect(src, contains('onlineTranslations: value'));
+      // The online path uses only the translated text, never Google's extra
+      // dictionary arrays, and skips replies without target-language text.
+      expect(src, contains('result.primary.trim()'));
+      expect(src, contains("'${r'$'}{_configuredPair.target}|"));
+      // Direction is target|native, never the pack id.
+      expect(src, contains('translationLangPair'));
+    });
+  });
+
   group('configuredPair — reading config', () {
     test('no config at all gives the shipped pair', () {
       // The NORMAL state for every existing install: config.json predates the

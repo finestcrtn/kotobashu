@@ -54,6 +54,7 @@ class GoogleTranslation {
   const GoogleTranslation({
     required this.primary,
     this.alternatives = const [],
+    this.partOfSpeech,
   });
 
   /// The translated sentence/word from `dt=t`.
@@ -62,6 +63,9 @@ class GoogleTranslation {
   /// Extra senses from `dt=bd` when Google supplies them (often for Latin
   /// pairs; absent for Japanese). Never includes the primary.
   final List<String> alternatives;
+
+  /// Part of speech from the first `dt=bd` sense, e.g. `noun`, `article`.
+  final String? partOfSpeech;
 }
 
 abstract class GoogleFetcher {
@@ -128,8 +132,16 @@ GoogleTranslation parseGoogleTranslation(Object? decoded) {
   }
 
   final alternatives = <String>[];
+  String? partOfSpeech;
   if (decoded.length > 1 && decoded[1] is List) {
-    for (final sense in decoded[1] as List) {
+    final senses = decoded[1] as List;
+    final first = senses.isNotEmpty ? senses.first : null;
+    if (first is List && first.isNotEmpty && first.first is String) {
+      partOfSpeech = (first.first as String).trim().isEmpty
+          ? null
+          : (first.first as String).trim();
+    }
+    for (final sense in senses) {
       if (sense is! List || sense.length < 2 || sense[1] is! List) continue;
       for (final value in sense[1] as List) {
         if (value is! String) continue;
@@ -144,7 +156,11 @@ GoogleTranslation parseGoogleTranslation(Object? decoded) {
       if (alternatives.length >= 4) break;
     }
   }
-  return GoogleTranslation(primary: primary, alternatives: alternatives);
+  return GoogleTranslation(
+    primary: primary,
+    alternatives: alternatives,
+    partOfSpeech: partOfSpeech,
+  );
 }
 
 String _decodeEntities(String s) => s

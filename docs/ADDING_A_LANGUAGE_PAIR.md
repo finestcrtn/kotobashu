@@ -405,10 +405,12 @@ static const LanguagePack enDe = LanguagePack(
   decodes HTML entities; `HttpGoogleFetcher` reuses one keep-alive client.
 - **The card appears on the same tap, before the answer.** For this backend only,
   `WordResolver.showsLoadingCard` makes the host open the card with a spinner.
-  It then becomes one of three states: the word + up to five distinct senses
-  from `dt=t` and `dt=bd`; a small "No definition for <target language>" message;
-  or a friendly offline/error message. Only a real definition offers "Add to
-  deck".
+  It then becomes one of three states: the word + a part-of-speech caption and
+  up to five distinct senses from `dt=t` and `dt=bd`; a small "No definition for
+  <target language>" message; or a friendly offline/error message. Google only
+  supplies `bd` for Latin-script pairs, so Japanese cards show the primary
+  translation (plus any curated seed below) and no caption. Only a real
+  definition offers "Add to deck".
 - A response that only echoes the query ("strawberry" for `de|en`) counts as no
   definition, and is cached as a target-scoped miss. Duplicates and markup are
   filtered before anything reaches the card.
@@ -424,6 +426,37 @@ static const LanguagePack enDe = LanguagePack(
 - This path needs network for the first lookup of a word. Dictionary-backed
   pairs (`eng-jp`, `ru-en`, any pair with a bundled or user dictionary) never
   enter this code path and remain fully offline.
+
+### Curated grammar seeds (API pairs only)
+
+An API cannot explain a particle or an article: the answer is a grammar note,
+not a translation. Every shipped API pair therefore carries
+`assets/packs/<id>/translation_seed.json`:
+
+```json
+{"words": {"は": {"pos": "particle", "translations": ["тема; частица темы"]}}}
+```
+
+On activation these answers are merged into `translation_cache.json` for that
+pair, **only for keys not already present** — a learner's own answer or a
+previous API result always wins. This is not a dictionary: only function words
+that a provider cannot explain belong here (Japanese particles, German
+articles), and everything else still goes to the API. Dictionary-backed pairs
+do not need a seed file. When adding an API pair, write one: see
+`assets/packs/ru-jp/translation_seed.json` and
+`assets/packs/en-de/translation_seed.json` as examples, and add a test that the
+essential words are present.
+
+### Online whole-reply translation
+
+The overflow menu has an **Online translations** switch, on by default and
+stored as `onlineTranslations` in config.json. When on, the Translate button
+sends the whole assistant reply to Google in one call (`sl=target`, `tl=native`)
+and shows only `dt=t` — no dictionary senses, notes or examples reach the user.
+It is a visual-only flip, exactly like the LLM tool, so turning it on changes no
+session context and no TTS. The app-side target-language gate runs first, so a
+reply fully in the native language makes no call, and an echoed reply shows no
+card. Turning the switch off restores the original LLM translate tool unchanged.
 
 Verify with:
 

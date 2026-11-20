@@ -21,10 +21,42 @@ import 'word_resolver.dart';
 /// Reserved key in the shared cache file for target-language-scoped misses.
 const String kNotTargetCacheKey = '@notTarget';
 
+/// One curated answer from a pack's `translation_seed.json`.
+class TranslationSeed {
+  const TranslationSeed(this.translations, {this.pos});
+
+  final List<String> translations;
+  final String? pos;
+}
+
+/// Parses a pack's curated function-word seed file. Malformed rows are skipped
+/// rather than failing the whole pack.
+Map<String, TranslationSeed> parseTranslationSeed(Object? decoded) {
+  final out = <String, TranslationSeed>{};
+  if (decoded is! Map) return out;
+  final words = decoded['words'];
+  if (words is! Map) return out;
+  words.forEach((key, value) {
+    if (key is! String || key.trim().isEmpty || value is! Map) return;
+    final list = value['translations'];
+    if (list is! List) return;
+    final translations = list.whereType<String>().map((s) => s.trim()).toList()
+      ..removeWhere((s) => s.isEmpty);
+    if (translations.isEmpty) return;
+    final pos = value['pos'];
+    out[key] = TranslationSeed(
+      translations,
+      pos: pos is String && pos.isNotEmpty ? pos : null,
+    );
+  });
+  return out;
+}
+
 class _Cached {
-  const _Cached(this.translations, this.createdAt);
+  const _Cached(this.translations, this.createdAt, {this.partOfSpeech});
   final List<String> translations;
   final int createdAt;
+  final String? partOfSpeech;
 }
 
 class GoogleLookupResolver implements WordResolver {
@@ -120,9 +152,11 @@ class GoogleLookupResolver implements WordResolver {
           final list = entry['translations'];
           final ts = entry['ts'];
           if (list is List && ts is int) {
+            final pos = entry['pos'];
             _cache[word.toString()] = _Cached(
               list.whereType<String>().toList(),
               ts,
+              partOfSpeech: pos is String && pos.isNotEmpty ? pos : null,
             );
           }
         });
@@ -132,13 +166,29 @@ class GoogleLookupResolver implements WordResolver {
     }
   }
 
+  /// Merges curated answers into this pair's cache. Only words that are NOT
+  /// already cached are added, so a user's own edits and previous API answers
+  /// always win. Returns how many were added.
+  Future<int> seedTranslations(Map<String, TranslationSeed> seeds) async {
+    var added = 0;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    seeds.forEach((word, seed) {
+      final key = _key(word);
+      if (_cache.containsKey(key)) return;
+      _cache[key] = _Cached(seed.translations, now, partOfSpeech: seed.pos);
+      added++;
+    });
+    if (added > 0) await _saveCache();
+    return added;
+  }
+
   @override
   LookupResult? resolveSync(String text, int tapIndex) {
     final info = _tapInfo(text, tapIndex);
     if (info.tapped.word.isEmpty) return null;
     final hit = _cache[info.key];
     if (hit == null || _expired(hit) || hit.translations.isEmpty) return null;
-    return _build(info.tapped, hit.translations);
+    return _build(info.tapped, hit.translations, hit.partOfSpeech);
   }
 
   @override
@@ -166,7 +216,7 @@ class GoogleLookupResolver implements WordResolver {
               tapped.end,
               languageName,
             )
-          : _build(tapped, cached.translations);
+          : _build(tapped, cached.translations, cached.partOfSpeech);
     }
     final targetMiss = _notTarget[targetCode]?[key];
     if (targetMiss != null && !_tsExpired(targetMiss)) {
@@ -199,10 +249,11 @@ class GoogleLookupResolver implements WordResolver {
       _cache[key] = _Cached(
         translations,
         DateTime.now().millisecondsSinceEpoch,
+        partOfSpeech: translated.partOfSpeech,
       );
       _prune();
       await _saveCache();
-      return _build(tapped, translations);
+      return _build(tapped, translations, translated.partOfSpeech);
     } on SocketException {
       return LookupResult.lookupError(
         tapped.word,
@@ -251,14 +302,23 @@ class GoogleLookupResolver implements WordResolver {
   bool _tsExpired(int ts) =>
       DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(ts)) > ttl;
 
-  LookupResult _build(TappedWord tapped, List<String> translations) {
+  LookupResult _build(
+    TappedWord tapped,
+    List<String> translations,
+    String? partOfSpeech,
+  ) {
+    final pos = partOfSpeech?.trim();
     final entry = TermEntry(
       expression: tapped.word,
       reading: '',
-      definitionTags: '',
+      definitionTags: pos ?? '',
       rules: '',
       score: 0,
-      glossary: [for (final t in translations) TextGloss(t)],
+      glossary: [
+        // A labelled first line so the POS reads as a caption, not a sense.
+        if (pos != null && pos.isNotEmpty) TextGloss('$pos:'),
+        for (final t in translations) TextGloss(t),
+      ],
       sequence: 0,
       termTags: '',
       dictionary: 'Google',
@@ -287,6 +347,7 @@ class GoogleLookupResolver implements WordResolver {
         bucket[key] = {
           'translations': value.translations,
           'ts': value.createdAt,
+          if (value.partOfSpeech != null) 'pos': value.partOfSpeech,
         };
       });
       _allBuckets[langPair] = bucket;

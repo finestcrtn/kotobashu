@@ -20,7 +20,11 @@ class _FakeFetcher implements GoogleFetcher {
   Future<GoogleTranslation> fetch(String word, String langPair) async {
     calls.add('$langPair:$word');
     if (handler != null) return handler!(word, langPair);
-    return const GoogleTranslation(primary: 'you', alternatives: ['you too']);
+    return const GoogleTranslation(
+      primary: 'you',
+      alternatives: ['you too'],
+      partOfSpeech: 'pronoun',
+    );
   }
 }
 
@@ -86,6 +90,7 @@ void main() {
       final r = parseGoogleTranslation(decoded);
       expect(r.primary, 'DUdas');
       expect(r.alternatives, ['you', 'thou', 'the']);
+      expect(r.partOfSpeech, 'pronoun');
     });
 
     test('HTML entities are decoded and markup-free', () {
@@ -124,12 +129,15 @@ void main() {
       final result = await resolver.resolveAsync('Hast du das?', 5);
       expect(result!.presentation, LookupCardPresentation.definition);
       expect(result.primary.expression, 'du');
-      expect(result.primary.glossTexts, ['you', 'you too']);
+      expect(result.primary.glossTexts, ['pronoun:', 'you', 'you too']);
+      expect(result.primary.definitionTags, 'pronoun');
       expect(result.start, 5);
       expect(result.end, 7);
       expect(fetcher.calls, ['de|en:du']);
 
+      // The POS survives the cache round trip, so an offline repeat is identical.
       expect(resolver.resolveSync('du', 0)!.primary.glossTexts, [
+        'pronoun:',
         'you',
         'you too',
       ]);
@@ -195,6 +203,44 @@ void main() {
       expect(await resolver.resolveAsync('hallo!', 99), isNull);
       expect(fetcher.calls, isEmpty);
     });
+  });
+
+  group('curated grammar seeds', () {
+    test('the seed file format parses and skips malformed rows', () {
+      final seeds = parseTranslationSeed(
+        jsonDecode(
+          '{"words":{"は":{"pos":"particle","translations":["тема; частица"]},'
+          '"が":{"translations":["подлежащее"]},'
+          '"bad":{"translations":[]},"alsoBad":"nope"}}',
+        ),
+      );
+      expect(seeds.keys, {'は', 'が'});
+      expect(seeds['は']!.pos, 'particle');
+      expect(seeds['は']!.translations, ['тема; частица']);
+    });
+
+    test(
+      'seeding fills gaps but never overwrites an existing answer',
+      () async {
+        await resolver.resolveAsync('du', 0);
+        final before = resolver.resolveSync('du', 0)!.primary.glossTexts;
+        final added = await resolver.seedTranslations({
+          'du': const TranslationSeed(['OVERWRITE']),
+          'was': const TranslationSeed([
+            'what; interrogative pronoun',
+          ], pos: 'pronoun'),
+        });
+        expect(added, 1);
+        expect(resolver.resolveSync('du', 0)!.primary.glossTexts, before);
+
+        final was = resolver.resolveSync('was', 0);
+        expect(was, isNotNull);
+        expect(was!.primary.glossTexts, [
+          'pronoun:',
+          'what; interrogative pronoun',
+        ]);
+      },
+    );
   });
 
   group('Japanese boundary oracle', () {
