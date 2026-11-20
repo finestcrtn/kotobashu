@@ -1,0 +1,36 @@
+{"topic":"movies","question":"What movies do you like?","target":"어떤 영화를 좋아하세요?"}
+{"topic":"weather","question":"What's the weather like where you are?","target":"거기 날씨가 어때요?"}
+{"topic":"food","question":"What did you eat for breakfast?","target":"아침에 뭐 먹었어요?"}
+{"topic":"weekend","question":"What did you do last weekend?","target":"지난 주말에 뭐 했어요?"}
+{"topic":"work","question":"What do you do for a living?","target":"무슨 일을 하세요?"}
+{"topic":"family","question":"Do you have brothers or sisters?","target":"형제자매가 있어요?"}
+{"topic":"hobbies","question":"What do you like to do in your free time?","target":"여가 시간에 뭐 하는 걸 좋아해요?"}
+{"topic":"travel","question":"Where would you like to travel?","target":"어디로 여행가고 싶어요?"}
+{"topic":"languages","question":"Why are you learning Korean?","target":"왜 한국어를 배우고 있어요?"}
+{"topic":"music","question":"What music do you listen to?","target":"어떤 음악을 들어요?"}
+{"topic":"books","question":"What was the last book you read?","target":"마지막으로 읽은 책이 뭐예요?"}
+{"topic":"cooking","question":"Do you like cooking?","target":"요리하는 걸 좋아해요?"}
+{"topic":"sports","question":"Do you play any sport?","target":"운동을 하세요?"}
+{"topic":"morning","question":"What time do you get up?","target":"몇 시에 일어나요?"}
+{"topic":"city","question":"What is your city like?","target":"당신이 사는 도시는 어때요?"}
+{"topic":"friends","question":"When did you last see your friends?","target":"친구들을 언제 만났어요?"}
+{"topic":"feelings","question":"How are you feeling today?","target":"오늘 기분이 어때요?"}
+{"topic":"opinions","question":"What is something you strongly believe in?","target":"무엇을 강하게 믿고 있어요?"}
+{"topic":"shopping","question":"Where do you usually shop?","target":"보통 어디서 쇼핑해요?"}
+{"topic":"health","question":"Do you sleep well?","target":"잠을 잘 자요?"}
+{"topic":"technology","question":"How much time do you spend on your phone?","target":"핸드폰을 얼마나 오래 봐요?"}
+{"topic":"pets","question":"Do you have a pet?","target":"반려동물을 키우세요?"}
+{"topic":"holidays","question":"What is your favourite holiday?","target":"가장 좋아하는 명절이 뭐예요?"}
+{"topic":"childhood","question":"What did you like to do as a kid?","target":"어렸을 때 뭐 하는 걸 좋아했어요?"}
+{"topic":"dreams","question":"Do you remember your dreams?","target":"꿈을 기억해요?"}
+{"topic":"coffee","question":"How do you take your coffee?","target":"커피를 어떻게 마셔요?"}
+{"topic":"directions","question":"Can you tell me the way to the station?","target":"역까지 어떻게 가요?"}
+{"topic":"restaurant","question":"Are you ready to order?","target":"주문하실 준비가 됐어요?"}
+{"topic":"phone","question":"Can I take your number?","target":"전화번호를 알려 주실 수 있어요?"}
+{"topic":"apology","question":"How do you say sorry in Korean?","target":"한국어로 미안하다고 어떻게 말해요?"}
+{"topic":"news","question":"What is the news today?","target":"오늘 무슨 뉴스가 있어요?"}
+{"topic":"future","question":"What are you going to do tomorrow?","target":"내일 뭐 할 거예요?"}
+{"topic":"past weather","question":"Did it rain yesterday?","target":"어제 비가 왔어요?"}
+{"topic":"upbringing","question":"Where did you grow up?","target":"어디서 자랐어요?"}
+{"topic":"preferences","question":"Tea or coffee?","target":"차 또는 커피요?"}
+{"topic":"plans","question":"Are you doing anything tonight?","target":"오늘 밤에 뭐 하세요?"}

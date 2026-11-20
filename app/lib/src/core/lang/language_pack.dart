@@ -776,7 +776,38 @@ class LanguagePack {
     lookupBackend: LookupBackend.google,
   );
 
-  static const List<LanguagePack> all = [engJp, ruEn, enDe, ruJp, enEs, enFr];
+  /// English native, learning Korean. API lookup, no dictionary. Hangul is a
+  /// unique target script, so no same-script correction hints are needed.
+  static const LanguagePack enKo = LanguagePack(
+    id: 'en-ko',
+    title: 'English → 한국어',
+    target: 'ko',
+    native: 'en',
+    masterPrompt: '',
+    suggestPrompt: '',
+    translatePrompt: '',
+    explainPrompt: '',
+    correctPrompt: '',
+    correctPromptFallback: '',
+    topicSeedJsonl: '',
+    scenarioSeedJsonl: '',
+    activeInitiator: '',
+    roleplayIntroTemplate: '',
+    approvalToolPromptActive: '',
+    createSettingToolPromptActive: '',
+    approvalWords: const {},
+    roleplayPhrases: const [],
+    userVoicePool: const [],
+    genericFallbackPool: const [],
+    warmupProbe: '안녕하세요.',
+    levelsAsset: 'assets/packs/en-ko/levels.json',
+    assetsDir: 'assets/packs/en-ko',
+    lookupBackend: LookupBackend.google,
+  );
+
+  static const List<LanguagePack> all = [
+    engJp, ruEn, enDe, ruJp, enEs, enFr, enKo,
+  ];
 
   /// The pack used when the selected one is unknown or has no folder.
   static const LanguagePack fallback = engJp;

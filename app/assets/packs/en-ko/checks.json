@@ -1,0 +1,26 @@
+{
+  "romaji": [],
+  "hallucinations": [
+    "ご視聴ありがとうございました",
+    "ご視聴ありがとうございます",
+    "チャンネル登録",
+    "おやすみなさい",
+    "thank you for watching",
+    "subtitles by",
+    "thanks for watching",
+    "продолжение следует",
+    "subscribe"
+  ],
+  "approval_words": [
+    "yes", "yeah", "yep", "ok", "okay", "sure", "perfect", "done",
+    "alright", "fine", "agreed", "let's do it", "yes let's", "go ahead",
+    "sounds good",
+    "네", "응", "좋아", "좋아요", "그래", "가자", "시작하자", "알겠어",
+    "동의해", "오케이", "그러자", "진행해"
+  ],
+  "suggestion_phrases": [
+    "how about", "what if", "instead of", "maybe we could", "could we",
+    "i'd rather", "another one", "something else", "can we try",
+    "어떻게", "대신", "다른", "그보다", "바꾸자", "다른 아이디어", "대신에"
+  ]
+}

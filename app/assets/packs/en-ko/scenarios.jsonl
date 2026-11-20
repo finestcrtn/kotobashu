@@ -1,0 +1,47 @@
+{"setting":"cafe","llm_role":"barista","user_role":"customer","setting_description":"the customer just walked in and is looking at the menu"}
+{"setting":"restaurant","llm_role":"waiter","user_role":"guest","setting_description":"the guest sits down at a table"}
+{"setting":"airport check-in","llm_role":"airline agent","user_role":"passenger","setting_description":"the passenger approaches the check-in counter"}
+{"setting":"train station","llm_role":"station clerk","user_role":"passenger","setting_description":"the passenger asks for help at the ticket office"}
+{"setting":"hotel","llm_role":"receptionist","user_role":"guest","setting_description":"the guest comes to the desk to check in"}
+{"setting":"bakery","llm_role":"baker","user_role":"customer","setting_description":"the customer points at the bread in the display"}
+{"setting":"supermarket","llm_role":"cashier","user_role":"shopper","setting_description":"the shopper puts groceries on the belt"}
+{"setting":"pharmacy","llm_role":"pharmacist","user_role":"customer","setting_description":"the customer asks for something for a headache"}
+{"setting":"doctor's office","llm_role":"doctor","user_role":"patient","setting_description":"the patient describes their symptoms"}
+{"setting":"dentist","llm_role":"dentist","user_role":"patient","setting_description":"the patient sits in the chair and is nervous"}
+{"setting":"hairdresser","llm_role":"hairdresser","user_role":"client","setting_description":"the client wants a short haircut"}
+{"setting":"taxi","llm_role":"driver","user_role":"passenger","setting_description":"the passenger gets in and gives an address"}
+{"setting":"bus stop","llm_role":"local","user_role":"tourist","setting_description":"the tourist asks which bus goes to the centre"}
+{"setting":"street","llm_role":"local","user_role":"tourist","setting_description":"the tourist asks for directions to the museum"}
+{"setting":"bookshop","llm_role":"bookseller","user_role":"customer","setting_description":"the customer is looking for a novel"}
+{"setting":"clothing store","llm_role":"shop assistant","user_role":"customer","setting_description":"the customer needs a new jacket"}
+{"setting":"shoe shop","llm_role":"shop assistant","user_role":"customer","setting_description":"the customer tries on a pair of shoes"}
+{"setting":"market","llm_role":"vendor","user_role":"shopper","setting_description":"the shopper asks the price of the fruit"}
+{"setting":"post office","llm_role":"clerk","user_role":"customer","setting_description":"the customer wants to send a parcel"}
+{"setting":"bank","llm_role":"bank clerk","user_role":"customer","setting_description":"the customer wants to open an account"}
+{"setting":"job interview","llm_role":"interviewer","user_role":"candidate","setting_description":"the candidate sits down for an interview"}
+{"setting":"office","llm_role":"colleague","user_role":"new employee","setting_description":"the new employee asks how things are done here"}
+{"setting":"school","llm_role":"teacher","user_role":"student","setting_description":"the student forgot their homework"}
+{"setting":"university","llm_role":"professor","user_role":"student","setting_description":"the student asks about the next lecture"}
+{"setting":"library","llm_role":"librarian","user_role":"reader","setting_description":"the reader looks for a quiet place to study"}
+{"setting":"gym","llm_role":"trainer","user_role":"member","setting_description":"the member asks how to use a machine"}
+{"setting":"swimming pool","llm_role":"lifeguard","user_role":"swimmer","setting_description":"the swimmer asks where the changing rooms are"}
+{"setting":"cinema","llm_role":"ticket seller","user_role":"visitor","setting_description":"the visitor buys a ticket for the evening show"}
+{"setting":"theatre","llm_role":"usher","user_role":"visitor","setting_description":"the visitor looks for their seat"}
+{"setting":"concert","llm_role":"fan","user_role":"friend","setting_description":"the friends meet before the band starts"}
+{"setting":"party","llm_role":"host","user_role":"guest","setting_description":"the guest arrives and does not know anyone"}
+{"setting":"birthday","llm_role":"friend","user_role":"guest","setting_description":"the guest brings a present"}
+{"setting":"family dinner","llm_role":"relative","user_role":"guest","setting_description":"the guest is offered another helping"}
+{"setting":"moving house","llm_role":"friend","user_role":"helper","setting_description":"the helper arrives to carry boxes"}
+{"setting":"repair shop","llm_role":"repair person","user_role":"customer","setting_description":"the customer brings in a broken lamp"}
+{"setting":"car mechanic","llm_role":"mechanic","user_role":"driver","setting_description":"the driver describes a strange noise"}
+{"setting":"pet shop","llm_role":"shop assistant","user_role":"customer","setting_description":"the customer wants to adopt a cat"}
+{"setting":"farmers market","llm_role":"farmer","user_role":"shopper","setting_description":"the shopper asks what is in season"}
+{"setting":"beach","llm_role":"lifeguard","user_role":"visitor","setting_description":"the visitor asks if swimming is allowed"}
+{"setting":"hiking trail","llm_role":"hiker","user_role":"friend","setting_description":"the friends stop for a water break"}
+{"setting":"camping site","llm_role":"neighbour","user_role":"camper","setting_description":"the camper asks where the showers are"}
+{"setting":"border crossing","llm_role":"officer","user_role":"traveller","setting_description":"the traveller hands over their passport"}
+{"setting":"lost property office","llm_role":"clerk","user_role":"traveller","setting_description":"the traveller lost their bag on the train"}
+{"setting":"phone shop","llm_role":"assistant","user_role":"customer","setting_description":"the customer wants a new phone contract"}
+{"setting":"bike shop","llm_role":"mechanic","user_role":"cyclist","setting_description":"the cyclist has a flat tyre"}
+{"setting":"laundry","llm_role":"attendant","user_role":"customer","setting_description":"the customer does not know how the machines work"}
+{"setting":"neighbour","llm_role":"neighbour","user_role":"new resident","setting_description":"the new resident introduces themselves"}

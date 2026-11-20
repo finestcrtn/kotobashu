@@ -631,6 +631,11 @@ but makes the model answer in the wrong language is still a broken pair.
   ban itself. State the ban without reproducing the string.
 - **The initiator names the target in full lowercase** ("roleplay in spanish"),
   not by its two-letter code. Mirror `en-de` exactly.
+- **The "small words slip in" quirk needs a level guard.** With only that
+  section, a level-3 Korean reply came back with a full English gloss sentence
+  tagged on the end. Every English-native `master.md` now states that the
+  English gloss is a low-level tool and that the quirk words are target words
+  *inside target speech*, not English sentences.
 - **An English explanation may quote a target word.** A probe that declares
   "explanations are English" must strip quoted spans first; otherwise an
   English sentence such as "the word 'aujourd'hui' needs an accent" is reported

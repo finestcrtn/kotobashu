@@ -38,6 +38,7 @@ void main() {
         'ru-jp',
         'en-es',
         'en-fr',
+        'en-ko',
       ]);
       expect(LanguagePack.byId('eng-jp'), same(LanguagePack.engJp));
       expect(LanguagePack.byId('ru-en'), same(LanguagePack.ruEn));

@@ -1,0 +1,16 @@
+{
+  "roleplay": [
+    "안녕하세요, 어떻게 지내세요?",
+    "이거 얼마예요?",
+    "좀 도와주시겠어요?",
+    "네, 감사합니다. 나중에 봐요.",
+    "이걸로 주세요.",
+    "뭐를 추천하세요?"
+  ],
+  "free": [
+    "Tell me more, please.",
+    "Really? Why?",
+    "What do you think?",
+    "That sounds interesting — what happens next?"
+  ]
+}

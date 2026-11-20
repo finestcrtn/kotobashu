@@ -98,8 +98,11 @@ const specs = <String, _Spec>{
   ),
   'en-ko': _Spec(
     name: 'Korean',
-    cues: ['합니다', '이에요', '안녕', '네', '아니요'],
-    foreign: ['guten tag', 'hola', 'bonjour', 'ciao', 'obrigado', 'привет', 'こんにちは'],
+    cues: ['네', '오늘', '안녕', '좋아요', '합니다', '이에요'],
+    foreign: [
+      'guten tag', 'hola', 'bonjour', 'ciao', 'obrigado', 'привет',
+      'こんにちは',
+    ],
     targetWithError: '저는 학생 입니다.',
     englishSentence: 'I went to the shop yesterday.',
     targetSentence: '오늘 날씨가 좋아요.',
