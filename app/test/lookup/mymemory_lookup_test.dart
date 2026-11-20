@@ -1,8 +1,11 @@
 // The translation backend: one network call per distinct word, an instant card
 // with status states, negative caching for misses, and no network for repeats.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kotoba/src/features/lookup/boundary_oracle.dart';
+import 'package:kotoba/src/features/lookup/dictionary_data.dart';
 import 'package:kotoba/src/features/lookup/lookup_engine.dart';
 import 'package:kotoba/src/features/lookup/mymemory_lookup.dart';
 
@@ -24,6 +27,37 @@ class _FakeFetcher implements MyMemoryFetcher {
         {'translation': 'du', 'quality': 0},
       ],
     };
+  }
+}
+
+/// Stands in for LookupEngine without a 600 MB dictionary. The contract under
+/// test: the popup spans the headword, and the API is asked for the dictionary's
+/// English gloss in the native language.
+class _Oracle implements WordBoundaryOracle {
+  /// When true, behaves like a lexicon that finds no Japanese at this tap.
+  bool noMatch = false;
+
+  @override
+  LookupResult? resolve(String text, int tapIndex) {
+    if (noMatch) return null;
+    return LookupResult(
+      source: 'とても',
+      start: 0,
+      end: 3,
+      entries: [
+        TermEntry(
+          expression: 'とても',
+          reading: '',
+          definitionTags: '',
+          rules: '',
+          score: 0,
+          glossary: const [TextGloss('very')],
+          sequence: 0,
+          termTags: '',
+          dictionary: 'Jitendex',
+        ),
+      ],
+    );
   }
 }
 
@@ -266,5 +300,82 @@ void main() {
     expect(resolver.resolveSync('hallo!', 5), isNull);
     expect(await resolver.resolveAsync('hallo!', 99), isNull);
     expect(fetcher.calls, isEmpty);
+  });
+
+  group('Japanese API pairs use a lexicon boundary oracle', () {
+    MyMemoryResolver japanese({bool gloss = true}) => MyMemoryResolver(
+      langPair: 'ja|ru',
+      languageName: 'Japanese',
+      cacheFile: File('${tmp.path}/cache.json'),
+      fetcher: fetcher,
+      boundaryEngine: _Oracle(),
+      glossLangPair: gloss ? 'en|ru' : null,
+    );
+
+    test('the popup covers the headword and the gloss is translated', () async {
+      fetcher.handler = (word, pair) => {
+        'responseStatus': 200,
+        'responseData': {'translatedText': pair == 'en|ru' ? 'очень' : 'шум'},
+      };
+      final r = japanese();
+      await r.loadCache();
+      final result = await r.resolveAsync('とてもいい天気ですね', 1);
+      expect(fetcher.calls, [
+        'en|ru:very',
+      ], reason: 'MyMemory ja|ru on an isolated word is unreliable');
+      expect(result!.start, 0);
+      expect(result.end, 3);
+      expect(result.primary.expression, 'とても');
+      expect(result.primary.glossTexts, ['очень']);
+      r.dispose();
+    });
+
+    test('native-language taps make no API call', () async {
+      final oracle = _Oracle()..noMatch = true;
+      final r = MyMemoryResolver(
+        langPair: 'ja|ru',
+        languageName: 'Japanese',
+        cacheFile: File('${tmp.path}/cache.json'),
+        fetcher: fetcher,
+        boundaryEngine: oracle,
+        glossLangPair: 'en|ru',
+      );
+      await r.loadCache();
+      expect(await r.resolveAsync('Привет, как дела?', 3), isNull);
+      expect(fetcher.calls, isEmpty);
+      r.dispose();
+    });
+
+    test('without a gloss pair it still uses the headword span', () async {
+      final r = japanese(gloss: false);
+      await r.loadCache();
+      await r.resolveAsync('とてもいい天気ですね', 1);
+      expect(fetcher.calls, ['ja|ru:とても']);
+      r.dispose();
+    });
+
+    test('gloss and word caches share the file without colliding', () async {
+      fetcher.handler = (word, pair) => {
+        'responseStatus': 200,
+        'responseData': {'translatedText': pair == 'en|ru' ? 'очень' : 'шум'},
+      };
+      final r = japanese();
+      await r.loadCache();
+      await r.resolveAsync('とてもいい天気ですね', 1);
+      expect(fetcher.calls, hasLength(1));
+      final saved = jsonDecode(
+        File('${tmp.path}/cache.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(
+        saved['en|ru'],
+        isA<Map>().having((m) => m.containsKey('very'), 'gloss key', isTrue),
+      );
+      expect(
+        (saved['ja|ru'] as Map?)?.containsKey('very') ?? false,
+        isFalse,
+        reason: 'gloss translations must not land in the word bucket',
+      );
+      r.dispose();
+    });
   });
 }

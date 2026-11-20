@@ -286,6 +286,9 @@ class _ChatPageState extends State<ChatPage>
   /// and serves exact-key reads on the UI isolate via [_lookupStore].
   DictionaryStore? _lookupStore;
   LookupEngine? _lookupEngine;
+
+  /// Read-only Jitendex lexicon opened for Japanese API pairs' word boundaries.
+  DictionaryStore? _lexiconStore;
   MyMemoryResolver? _apiResolver;
   bool _lookupReady = false;
 
@@ -562,6 +565,63 @@ class _ChatPageState extends State<ChatPage>
   /// isolate; only the resulting DB file is then opened on the UI isolate.
   /// Lookups stay inert until [_lookupReady] — taps simply resolve
   /// nothing while the dictionary is unavailable.
+  /// A Japanese API pair has no dictionary of its own, but taps still need word
+  /// boundaries. Reuse the eng-jp Jitendex archive as a read-only LEXICON for
+  /// boundaries and glosses; translation still goes through MyMemory. The same
+  /// archive is already bundled and built for eng-jp, so nothing extra ships and
+  /// no second 600 MB database is created.
+  Future<LookupEngine?> _japaneseBoundaryEngine(Directory support) async {
+    const lexPackId = 'eng-jp';
+    try {
+      final dictDir = databaseDir(support, lexPackId);
+      await dictDir.create(recursive: true);
+      const suffix = '.zip';
+      final bundled = await _bundledDictionaries(lexPackId, dictDir, suffix);
+      final plan = planDictionary(
+        packId: lexPackId,
+        userFiles: _dictionaryFilesIn(
+          userDictionaryDir(Directory(_referencesDir), lexPackId),
+          suffix,
+        ),
+        bundledFiles: bundled,
+      );
+      final file = plan.filePath;
+      if (file == null) {
+        DebugLog.log(
+          'DICT',
+          'no Jitendex lexicon for word boundaries: ${plan.reason}',
+        );
+        return null;
+      }
+      final dbPath = '${dictDir.path}/${p.basenameWithoutExtension(file)}.db';
+      if (!File(dbPath).existsSync()) {
+        final partial = '$dbPath.partial';
+        await Isolate.run(() {
+          DictionaryStore.removeDatabaseFiles(partial);
+          final store = DictionaryStore.open(partial);
+          try {
+            importDictionaryZip(file, store);
+          } finally {
+            store.close();
+          }
+        });
+        DictionaryStore.removeDatabaseFiles(dbPath);
+        for (final s in const ['-wal', '-shm', '-journal']) {
+          final side = File('$partial$s');
+          if (side.existsSync()) side.deleteSync();
+        }
+        File(partial).renameSync(dbPath);
+      }
+      _lexiconStore?.close();
+      final store = DictionaryStore.open(dbPath);
+      _lexiconStore = store;
+      return LookupEngine(store);
+    } catch (e) {
+      DebugLog.log('DICT', 'could not open Japanese boundary lexicon: $e');
+      return null;
+    }
+  }
+
   Future<void> _ensureDictionary() async {
     try {
       final support = await getApplicationSupportDirectory();
@@ -583,10 +643,18 @@ class _ChatPageState extends State<ChatPage>
       // file in the app's support directory.
       if (backend == LookupBackend.myMemory) {
         _apiResolver?.dispose();
+        // Japanese has no spaces: without the lexicon a tap would send a whole
+        // clause to the API. Other API pairs keep the simple character-run rule.
+        final japaneseLexicon = packs.pack.target == 'ja'
+            ? await _japaneseBoundaryEngine(support)
+            : null;
+        final nativeCode = packs.pack.native;
         final resolver = MyMemoryResolver(
           langPair: packs.pack.translationLangPair,
           languageName: LanguagePair.nameOf(packs.pack.target),
           cacheFile: File('${support.path}/translation_cache.json'),
+          boundaryEngine: japaneseLexicon,
+          glossLangPair: japaneseLexicon == null ? null : 'en|$nativeCode',
         );
         await resolver.loadCache();
         _apiResolver = resolver;
@@ -1932,6 +2000,7 @@ class _ChatPageState extends State<ChatPage>
     _brain.client.dispose();
     _speech.dispose();
     _lookupStore?.close();
+    _lexiconStore?.close();
     _apiResolver?.dispose();
     _srsStore?.close();
     _historyAnimCtrl.dispose();

@@ -687,7 +687,38 @@ class LanguagePack {
   /// The order is the order the picker shows: the original first, then each
   /// additional pair in the order it was added. The picker labels rows by their
   /// two language names, so this list is never the thing a user reads.
-  static const List<LanguagePack> all = [engJp, ruEn, enDe];
+  /// Russian native, learning Japanese. Combines ru-en's Russian-facing text
+  /// with eng-jp's Japanese target rules. No Yomitan dictionary ships: taps use
+  /// the translation API, with the shared Jitendex lexicon supplying boundaries.
+  static const LanguagePack ruJp = LanguagePack(
+    id: 'ru-jp',
+    title: 'Русский → 日本語',
+    target: 'ja',
+    native: 'ru',
+    masterPrompt: '',
+    suggestPrompt: '',
+    translatePrompt: '',
+    explainPrompt: '',
+    correctPrompt: '',
+    correctPromptFallback: '',
+    topicSeedJsonl: '',
+    scenarioSeedJsonl: '',
+    activeInitiator: '',
+    roleplayIntroTemplate: '',
+    approvalToolPromptActive: '',
+    createSettingToolPromptActive: '',
+    approvalWords: const {},
+    roleplayPhrases: const [],
+    userVoicePool: const [],
+    genericFallbackPool: const [],
+    // A short Japanese line, so the first synthesis exercises the target script.
+    warmupProbe: 'こんにちは。',
+    levelsAsset: 'assets/packs/ru-jp/levels.json',
+    assetsDir: 'assets/packs/ru-jp',
+    lookupBackend: LookupBackend.myMemory,
+  );
+
+  static const List<LanguagePack> all = [engJp, ruEn, enDe, ruJp];
 
   /// The pack used when the selected one is unknown or has no folder.
   static const LanguagePack fallback = engJp;

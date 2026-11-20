@@ -29,12 +29,17 @@ void main() {
       expect(LanguagePack.engJp.id, 'eng-jp');
       expect(LanguagePack.engJp.target, 'ja');
       expect(LanguagePack.engJp.native, 'en');
-      // Stage 8: two shipped pairs. The exact list is pinned because the picker
-      // renders it in order and a silent insertion would move a user's selection
-      // down a row for no visible reason.
-      expect(LanguagePack.all.map((p) => p.id), ['eng-jp', 'ru-en', 'en-de']);
+      // The exact list is pinned because the picker derives its built-in
+      // languages from it and a silent insertion changes the offered choices.
+      expect(LanguagePack.all.map((p) => p.id), [
+        'eng-jp',
+        'ru-en',
+        'en-de',
+        'ru-jp',
+      ]);
       expect(LanguagePack.byId('eng-jp'), same(LanguagePack.engJp));
       expect(LanguagePack.byId('ru-en'), same(LanguagePack.ruEn));
+      expect(LanguagePack.byId('ru-jp'), same(LanguagePack.ruJp));
       expect(LanguagePack.byId('fr-ru'), isNull);
     });
 
@@ -42,12 +47,16 @@ void main() {
       expect(LanguagePack.engJp.lookupBackend, LookupBackend.dictionary);
       expect(LanguagePack.ruEn.lookupBackend, LookupBackend.dictionary);
       expect(LanguagePack.enDe.lookupBackend, LookupBackend.myMemory);
+      // Japanese target with no bundled dictionary: API translation, with the
+      // shared Jitendex lexicon used only for word boundaries.
+      expect(LanguagePack.ruJp.lookupBackend, LookupBackend.myMemory);
       expect(
         LanguagePack.discovered(target: 'fr', native: 'en').lookupBackend,
         LookupBackend.myMemory,
       );
       // The API direction is target|native, never the pack id.
       expect(LanguagePack.enDe.translationLangPair, 'de|en');
+      expect(LanguagePack.ruJp.translationLangPair, 'ja|ru');
     });
 
     test('its codes are ones the language layer already knows', () {

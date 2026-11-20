@@ -362,6 +362,30 @@ is built on the learner's machine on first launch.
 Pairs that ship no dictionary — and every custom pair — use the MyMemory API
 instead of leaving lookup inert. No bundled asset and no SQLite are involved.
 
+**Japanese targets are the exception to "no SQLite".** Japanese has no spaces,
+so the API backend cannot use the character-run rule that works for German: a
+tap would send a whole clause to MyMemory. `ru-jp` therefore passes the shared
+Jitendex lexicon (the one already bundled for `eng-jp`) to `MyMemoryResolver` as
+a **boundary oracle**. `LookupEngine` maps the tap to the full headword and
+supplies its base form and English gloss; only the popup span comes from the
+dictionary, translation still comes from the API. No second database is built,
+and `eng-jp` is untouched because it uses the local dictionary backend.
+
+Standalone testing (before integrating) measured two things separately:
+- boundaries: the Yomitan engine resolved conjugated forms correctly
+  (食べなかった → 食べる, 見に行きません → 見に行く, 歩いて → 歩く), and mapped
+  particles and kana-reading words correctly. A deinflection artifact can pick
+  はて from はとても, so a rare wrong span is a known limitation.
+- translation: MyMemory's `ja|ru` on isolated words was poor (とても → "и
+  выполнять", 駅 → "Умая", particles → gibberish). Translating the dictionary's
+  English gloss with `en|ru` in the SAME single API call gave "очень", "вокзал"
+  and usable particle meanings. Passing the sentence as MyMemory's `context`
+  parameter changed nothing. That is why the resolver prefers the gloss route
+  for Japanese and falls back to `ja|ru` when no clean gloss is available.
+
+Native-language taps on such a pair make **no** API call: the lexicon finds no
+Japanese headword, so the resolver stays silent.
+
 ```dart
 static const LanguagePack enDe = LanguagePack(
   // ...
@@ -573,6 +597,7 @@ Do not touch these when adding a pair:
 | `lib/src/core/stt/language_pair.dart` | code names, scripts, picker list |
 | `test/lang/pack_language_roles_test.dart` | the language rule as tests |
 | `test/lang/roleplay_approval_test.dart` | approval-routing traps |
+| `assets/packs/ru-jp/` | combined reference: Russian user text + Japanese target rules |
 | `tool/user_pair_check.dart` | discover, activate, resolve real dictionary taps |
 | `tool/dict_pair_probe.dart` | import a dictionary and probe it headlessly |
 | `tool/pack_switch_sim.dart` | end-to-end switch on a temp directory |

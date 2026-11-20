@@ -47,6 +47,7 @@ flutter:
     # LanguagePack.assetsDir.
     - assets/packs/ru-en/
     - assets/packs/en-de/
+    - assets/packs/ru-jp/
       # Jitendex, the Japanese dictionary, shipped for eng-jp. The same
       # mechanism as ru-en: the zip ships, the SQLite is built on the user's
       # machine on first launch, because the database is ~16x the archive

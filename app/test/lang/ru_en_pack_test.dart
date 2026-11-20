@@ -58,7 +58,12 @@ void main() {
 
   group('the pack is registered and asset-backed', () {
     test('it is a shipped pair, after eng-jp', () {
-      expect(LanguagePack.all.map((p) => p.id), ['eng-jp', 'ru-en', 'en-de']);
+      expect(LanguagePack.all.map((p) => p.id), [
+        'eng-jp',
+        'ru-en',
+        'en-de',
+        'ru-jp',
+      ]);
       expect(LanguagePack.byId('ru-en'), same(LanguagePack.ruEn));
     });
 

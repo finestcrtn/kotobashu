@@ -26,6 +26,7 @@
 // Ranking mirrors Yomitan's placement of score BELOW match quality.
 library;
 
+import 'boundary_oracle.dart';
 import 'dictionary_data.dart';
 import 'fuzzy.dart';
 import 'inflection.dart';
@@ -122,7 +123,7 @@ class LookupResult {
   TermEntry get primary => entries.first;
 }
 
-class LookupEngine implements WordResolver {
+class LookupEngine implements WordResolver, WordBoundaryOracle {
   const LookupEngine(
     this.store, {
     this.fuzzyThreshold = kDefaultFuzzyThreshold,

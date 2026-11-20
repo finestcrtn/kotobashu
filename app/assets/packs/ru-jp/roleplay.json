@@ -1,0 +1,7 @@
+{
+  "intro": "Давай разыграем сценку «{setting}». Я — {llm_role}, ты — {user_role}. Нравится, или хочешь другую тему?",
+  "approve_replies": [
+    "Да, давай!"
+  ],
+  "initiator": "let's roleplay in japanese. scene: {setting}. you are the {llm_role}, I am the {user_role}. {setting_description}\nReply ONLY as the {llm_role} — never write a line for me, never quote me, no speaker names, no colons. Keep it 1-2 short natural spoken japanese sentences. End with a short question or prompt so the conversation keeps flowing. You never speak for me.\nyou start now.\n"
+}

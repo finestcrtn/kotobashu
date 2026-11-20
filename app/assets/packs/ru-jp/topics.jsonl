@@ -1,0 +1,44 @@
+{"topic": "movies", "question": "Какие фильмы тебе нравятся?", "target": "どんな映画が好きですか"}
+{"topic": "food", "question": "Что ты любишь есть?", "target": "一番好きな食べ物は何ですか"}
+{"topic": "music", "question": "Какую музыку ты слушаешь?", "target": "どんな音楽を聞きますか"}
+{"topic": "weekend", "question": "Как ты провёл выходные?", "target": "先週末は何をしましたか"}
+{"topic": "weather", "question": "Какая у тебя сейчас погода?", "target": "そちらの天気はどうですか"}
+{"topic": "hobbies", "question": "Чем ты занимаешься в свободное время?", "target": "暇なときは何をしますか"}
+{"topic": "travel", "question": "Куда бы ты хотел поехать?", "target": "どちらへ行きたいですか"}
+{"topic": "cooking", "question": "Ты готовишь? Что ты готовил в последний раз?", "target": "料理はしますか。前回は何を作りましたか"}
+{"topic": "pets", "question": "У тебя есть домашние животные?", "target": "ペットは飼っていますか"}
+{"topic": "books", "question": "Что ты сейчас читаешь?", "target": "最近は何を読んでいますか"}
+{"topic": "seasons", "question": "Какое время года тебе нравится больше всего?", "target": "一番好きな季節はどれですか"}
+{"topic": "morning", "question": "Как проходит твоё утро?", "target": "朝は何をしていますか"}
+{"topic": "work", "question": "Кем ты работаешь?", "target": "しごとは何をしていますか"}
+{"topic": "city", "question": "Тебе нравится жить в большом городе?", "target": "大きな街に住むのは好きですか"}
+{"topic": "sports", "question": "Ты занимаешься спортом?", "target": "運動はしますか"}
+{"topic": "coffee", "question": "Как ты пьёшь кофе?", "target": "コーヒーはどう飲みますか"}
+{"topic": "childhood", "question": "Что ты любил делать в детстве?", "target": "子供のときは何が好きでしたか"}
+{"topic": "phone", "question": "Какими приложениями ты пользуешься каждый день?", "target": "毎日使うアプリは何ですか"}
+{"topic": "shopping", "question": "Ты покупаешь онлайн или в магазине?", "target": "ネットと店、どちらで買い物をしますか"}
+{"topic": "sleep", "question": "Во сколько ты обычно ложишься спать?", "target": "ふつう何時に寝ますか"}
+{"topic": "friends", "question": "Что вы обычно делаете с друзьями?", "target": "友だちゃんと何をしますか"}
+{"topic": "learning", "question": "Зачем ты учишь английский?", "target": "この言語を勉強する理由は何ですか"}
+{"topic": "photos", "question": "Ты много фотографируешь?", "target": "写真をたくさん撮りますか"}
+{"topic": "walking", "question": "Тебе больше нравится гулять или ездить на метро?", "target": "あるくのと電車、どちらが好きですか"}
+{"topic": "tea", "question": "Ты пьёшь чай или кофе?", "target": "お茶とコーヒー、どちらが好きですか"}
+{"topic": "festivals", "question": "Ты любишь праздники?", "target": "お祭りは好きですか"}
+{"topic": "drawing", "question": "Ты рисуешь?", "target": "絵を描きますか"}
+{"topic": "news", "question": "Что ты читаешь утром?", "target": "朝は何を読みますか"}
+{"topic": "beach", "question": "Ты бывал на море?", "target": "海に行ったことがありますか"}
+{"topic": "night", "question": "Чем ты занимаешься поздно вечером?", "target": "よるは何をしますか"}
+{"topic": "flowers", "question": "Тебе нравятся цветы?", "target": "花は好きですか"}
+{"topic": "games", "question": "Ты играешь в видеоигры?", "target": "ゲームはしますか"}
+{"topic": "clothes", "question": "Что ты любишь носить?", "target": "何を着るのが好きですか"}
+{"topic": "commute", "question": "Как ты добираешься до работы?", "target": "しごとはどうやって行きますか"}
+{"topic": "art", "question": "Тебе нравится искусство?", "target": "アートは好きですか"}
+{"topic": "plans", "question": "Что ты планируешь на следующий месяц?", "target": "来月のよこいは何ですか"}
+{"topic": "home cooking", "question": "Тебе нравится готовить дома?", "target": "家でりょうりするのは好きですか"}
+{"topic": "snow", "question": "Ты видел снег?", "target": "雪を見たことがありますか"}
+{"topic": "smiles", "question": "Что тебя сегодня обрадовало?", "target": "今日は何がうれしかったです"}
+{"topic": "morning walk", "question": "Ты гуляешь утром?", "target": "朝あるきますか"}
+{"topic": "songs", "question": "Ты хотя бы немного поёшь?", "target": "少しはうたいますか"}
+{"topic": "holidays", "question": "Какой праздник ты любишь больше всего?", "target": "いちばんすきな休日は何ですか"}
+{"topic": "night city", "question": "Тебе нравится гулять по ночам?", "target": "よるまちをあるくのは好きですか"}
+{"topic": "tea ceremony", "question": "Ты пробовал чайную церемонию?", "target": "ちゃかいにさんかしてみますか"}
