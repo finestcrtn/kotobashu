@@ -17,6 +17,7 @@ import '../../core/brain/lookup_reply.dart';
 import '../../core/debug/debug_log.dart';
 import 'boundary_oracle.dart';
 import 'dictionary_data.dart';
+import 'japanese_text.dart';
 import 'lookup_engine.dart';
 import 'word_resolver.dart';
 
@@ -34,10 +35,11 @@ typedef WordLookupCall = Future<WordLookupAnswer?> Function(
 class LookupCancelled implements Exception {}
 
 class _Cached {
-  const _Cached(this.translations, this.createdAt, {this.pos});
+  const _Cached(this.translations, this.createdAt, {this.pos, this.reading});
   final List<String> translations;
   final int createdAt;
   final String? pos;
+  final String? reading;
 }
 
 class LlmLookupResolver implements WordResolver {
@@ -125,10 +127,12 @@ class LlmLookupResolver implements WordResolver {
           final ts = entry['ts'];
           if (list is List && ts is int) {
             final pos = entry['pos'];
+            final reading = entry['reading'];
             _cache[word.toString()] = _Cached(
               list.whereType<String>().toList(),
               ts,
               pos: pos is String && pos.isNotEmpty ? pos : null,
+              reading: reading is String && reading.isNotEmpty ? reading : null,
             );
           }
         });
@@ -178,7 +182,7 @@ class LlmLookupResolver implements WordResolver {
     if (info.tapped.word.isEmpty) return null;
     final hit = _hit(_contextKey(info.tapped.word, text), info.key);
     if (hit == null) return null;
-    return _build(info.tapped, hit.translations, hit.pos);
+    return _build(info.tapped, hit.translations, hit.pos, reading: hit.reading);
   }
 
   @override
@@ -195,7 +199,9 @@ class LlmLookupResolver implements WordResolver {
     if (tapped.word.isEmpty) return null;
     final ctxKey = _contextKey(tapped.word, text);
     final hit = _hit(ctxKey, info.key);
-    if (hit != null) return _build(tapped, hit.translations, hit.pos);
+    if (hit != null) {
+      return _build(tapped, hit.translations, hit.pos, reading: hit.reading);
+    }
     if (_miss(ctxKey, info.key)) return null;
 
     try {
@@ -213,10 +219,16 @@ class LlmLookupResolver implements WordResolver {
         senses,
         DateTime.now().millisecondsSinceEpoch,
         pos: answer.pos,
+        reading: answer.reading,
       );
       _prune();
       await _saveCache();
-      return _build(tapped, senses, answer.pos);
+      return _build(
+        tapped,
+        senses,
+        answer.pos,
+        reading: answer.reading,
+      );
     } on LookupCancelled {
       // A new turn cancelled this lookup. Stay silent; do not cache a miss.
       return null;
@@ -231,11 +243,25 @@ class LlmLookupResolver implements WordResolver {
     }
   }
 
-  LookupResult _build(TappedWord tapped, List<String> senses, String? pos) {
+  LookupResult _build(
+    TappedWord tapped,
+    List<String> senses,
+    String? pos, {
+    String? reading,
+  }) {
     final tag = pos?.trim();
+    // The prompt asks for a reading always, which is simpler and more reliable
+    // than making the model detect kanji. Show it as furigana only where it is
+    // useful: a Japanese target and a headword that actually contains kanji.
+    final ruby = targetCode == 'ja' &&
+            tapped.word.runes.any(isKanjiChar) &&
+            reading != null &&
+            reading.isNotEmpty
+        ? reading
+        : '';
     final entry = TermEntry(
       expression: tapped.word,
-      reading: '',
+      reading: ruby,
       definitionTags: tag ?? '',
       rules: '',
       score: 0,
@@ -277,6 +303,7 @@ class LlmLookupResolver implements WordResolver {
           'translations': value.translations,
           'ts': value.createdAt,
           if (value.pos != null) 'pos': value.pos,
+          if (value.reading != null) 'reading': value.reading,
         };
       });
       _allBuckets[langPair] = bucket;

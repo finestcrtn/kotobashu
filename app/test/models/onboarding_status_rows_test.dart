@@ -52,17 +52,22 @@ void main() {
       home: OnboardingPage(
         paths: paths,
         selectedModelId: model,
-        onComplete: (_, _) async {},
+        onComplete: (_, _, _) async {},
       ),
     ),
   );
 
-  /// Step 1 (the model list) has one Next; step 2 is the download screen.
+  /// Model list → preferences → download screen.
   Future<void> openDownloadScreen(WidgetTester tester) async {
     await pumpScreen(tester);
     final next = find.widgetWithText(FilledButton, 'Next');
     if (next.evaluate().isNotEmpty) {
       await tester.tap(next);
+      await tester.pumpAndSettle();
+    }
+    final cont = find.widgetWithText(FilledButton, 'Continue');
+    if (cont.evaluate().isNotEmpty) {
+      await tester.tap(cont);
       await tester.pumpAndSettle();
     }
   }

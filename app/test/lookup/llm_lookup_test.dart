@@ -158,6 +158,45 @@ void main() {
     expect(calls, isEmpty);
   });
 
+  test('a hiragana reading becomes furigana for kanji, not for kana words',
+      () async {
+    final r = build(
+      fn: (word, sentence) async => WordLookupAnswer(
+        meaning: 'eat',
+        reading: 'たべる',
+      ),
+    );
+    await r.loadCache();
+    final kanji = await r.resolveAsync('食べる', 0);
+    expect(kanji!.primary.reading, 'たべる');
+
+    final kana = LlmLookupResolver(
+      langPair: 'ja|ru',
+      languageName: 'Japanese',
+      cacheFile: File('${tmp.path}/llm-kana.json'),
+      lookup: (word, sentence) async => const WordLookupAnswer(
+        meaning: 'very',
+        reading: 'とても',
+      ),
+    );
+    await kana.loadCache();
+    final plain = await kana.resolveAsync('とても', 0);
+    expect(plain!.primary.reading, '');
+
+    final nonJapanese = LlmLookupResolver(
+      langPair: 'es|en',
+      languageName: 'Spanish',
+      cacheFile: File('${tmp.path}/llm-es2.json'),
+      lookup: (word, sentence) async => const WordLookupAnswer(
+        meaning: 'bank',
+        reading: 'banco',
+      ),
+    );
+    await nonJapanese.loadCache();
+    final other = await nonJapanese.resolveAsync('banco', 0);
+    expect(other!.primary.reading, '');
+  });
+
   test('the cache file is separate from the Google cache format', () async {
     await resolver.resolveAsync('test sentence', 0);
     final decoded = jsonDecode(

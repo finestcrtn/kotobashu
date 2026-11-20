@@ -1,20 +1,32 @@
 import 'package:flutter/material.dart';
 
+import '../../core/lang/pair_config.dart';
 import '../../core/llm/local_model.dart';
 import '../../core/models/download_mode.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/debug/debug_log.dart';
 import '../../core/models/model_downloader.dart';
 import '../../core/models/resource_manifest.dart';
 import '../../core/storage/app_paths.dart';
 
-/// First-launch setup, as **two screens with one question each**.
+const int stepModel = 0;
+const int stepPreferences = 1;
+const int stepDownload = 2;
+const int stepDone = 3;
+
+/// First-launch setup, as **a small sequence of questions**.
 ///
 /// The first version put a model list, three resource rows, a disk/RAM
 /// preflight, an engine warning and two buttons on one scrolling page. It was
 /// dense in a way that made every item harder to notice: nothing read as "the
 /// thing you decide", so nothing did. One decision per screen:
 ///
-///   1. which model  →  2. get the files  →  3. done
+///   1. which model  →  2. how replies and lookups work  →  3. get the files  →  4. done
+///
+/// The second screen asks about the four settings that change day-to-day
+/// behaviour (reply translation, word lookup, theme preset, dark mode). They
+/// are written to the same config keys the settings UI uses, so everything
+/// remains changeable later — onboarding only sets the starting values.
 ///
 /// Nothing auto-downloads. With a 4.9 GB default, starting unasked is not
 /// defensible, and Jan stopped auto-downloading in v0.8.3 for the same reason.
@@ -102,8 +114,11 @@ class OnboardingPage extends StatefulWidget {
   final AppPaths paths;
   final String selectedModelId;
 
-  /// Called with the chosen model id and whether anything was downloaded.
-  final void Function(String modelId, bool fetched) onComplete;
+  /// Called with the chosen model id, whether anything was downloaded, and the
+  /// four starting preferences. The host writes them to the same config keys
+  /// the settings UI writes, so onboarding never owns these settings.
+  final void Function(String modelId, bool fetched, OnboardingChoices choices)
+      onComplete;
 
   /// Developer escape hatch: skip everything and use the files already on this
   /// machine. Removed before release.
@@ -113,10 +128,34 @@ class OnboardingPage extends StatefulWidget {
   State<OnboardingPage> createState() => _OnboardingPageState();
 }
 
+/// The starting values chosen on the preferences screen.
+///
+/// Defaults match the runtime defaults in [AppThemeController],
+/// [OnlineTranslationsController] and [WordLookupSourceController], so a user
+/// who taps straight through onboarding keeps the app's normal behaviour.
+class OnboardingChoices {
+  const OnboardingChoices({
+    this.onlineTranslations = false,
+    this.wordLookupSource = kWordLookupSourceGoogle,
+    this.themeMode = 'light',
+    this.themePreset = kDefaultThemePresetId,
+  });
+
+  final bool onlineTranslations;
+  final String wordLookupSource;
+  final String themeMode;
+  final String themePreset;
+}
+
 class _OnboardingPageState extends State<OnboardingPage> {
-  int _step = 0;
+  int _step = stepModel;
   late String _modelId = widget.selectedModelId;
   bool _online = false;
+
+  bool _onlineTranslations = false;
+  String _wordLookupSource = kWordLookupSourceGoogle;
+  String _themeMode = 'light';
+  String _themePreset = kDefaultThemePresetId;
 
   final Map<String, DownloadProgress> _progress = {};
 
@@ -142,8 +181,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
   @override
   Widget build(BuildContext context) {
     return switch (_step) {
-      0 => _choose(context),
-      1 => _download(context),
+      stepModel => _choose(context),
+      stepPreferences => _preferences(context),
+      stepDownload => _download(context),
       _ => _done(context),
     };
   }
@@ -184,13 +224,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 // then says "nothing to download", which is information; an
                 // absent screen would leave the user unsure whether setup had
                 // been skipped.
-                onPressed: () => setState(() => _step = 1),
+                onPressed: () => setState(() => _step = stepPreferences),
                 child: const Text('Next'),
               ),
               TextButton(
                 onPressed: () => setState(() {
                   _online = true;
-                  _step = 1;
+                  _step = stepPreferences;
                 }),
                 child: const Text('Use an online model instead'),
               ),
@@ -290,7 +330,182 @@ class _OnboardingPageState extends State<OnboardingPage> {
     );
   }
 
-  // ---------- step 2: get the files ----------
+  // ---------- step 2: how replies and lookups work ----------
+
+  Widget _preferences(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 28, 20, 8),
+                children: [
+                  Text('How should it work?', style: tt.headlineSmall),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Starting values only — you can change all of these later '
+                    'in settings.',
+                    style: tt.bodyMedium
+                        ?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 22),
+                  Text('Translate replies', style: tt.titleSmall),
+                  const SizedBox(height: 8),
+                  _choiceCard(
+                    context,
+                    title: 'LLM translation',
+                    detail: 'More accurate and works offline, but slower and '
+                        'uses your device. Pick this if you have a strong GPU.',
+                    icon: Icons.psychology_outlined,
+                    selected: !_onlineTranslations,
+                    onTap: () =>
+                        setState(() => _onlineTranslations = false),
+                  ),
+                  const SizedBox(height: 8),
+                  _choiceCard(
+                    context,
+                    title: 'Online translation',
+                    detail: 'Needs internet, but fast on low-end devices. '
+                        'Less accurate than the LLM tool.',
+                    icon: Icons.cloud_outlined,
+                    selected: _onlineTranslations,
+                    onTap: () => setState(() => _onlineTranslations = true),
+                  ),
+                  const SizedBox(height: 20),
+                  Text('Word lookup', style: tt.titleSmall),
+                  const SizedBox(height: 8),
+                  _choiceCard(
+                    context,
+                    title: 'Online API',
+                    detail: 'Fast and cached, but needs internet and can be '
+                        'less accurate.',
+                    icon: Icons.flash_on_outlined,
+                    selected: _wordLookupSource == kWordLookupSourceGoogle,
+                    onTap: () => setState(() =>
+                        _wordLookupSource = kWordLookupSourceGoogle),
+                  ),
+                  const SizedBox(height: 8),
+                  _choiceCard(
+                    context,
+                    title: 'LLM lookup',
+                    detail: 'Uses the sentence you tapped for a more accurate '
+                        'meaning. Slower, but no internet needed.',
+                    icon: Icons.translate_outlined,
+                    selected: _wordLookupSource == kWordLookupSourceLlm,
+                    onTap: () => setState(
+                        () => _wordLookupSource = kWordLookupSourceLlm),
+                  ),
+                  const SizedBox(height: 20),
+                  Text('Appearance', style: tt.titleSmall),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final preset in kThemePresets)
+                        ChoiceChip(
+                          key: ValueKey('onboarding-preset-${preset.id}'),
+                          label: Text(preset.label),
+                          selected: preset.id == _themePreset,
+                          onSelected: (_) =>
+                              setState(() => _themePreset = preset.id),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  SegmentedButton<ThemeMode>(
+                    key: const ValueKey('onboarding-theme-mode'),
+                    segments: const [
+                      ButtonSegment(
+                        value: ThemeMode.light,
+                        label: Text('Light'),
+                        icon: Icon(Icons.light_mode_outlined),
+                      ),
+                      ButtonSegment(
+                        value: ThemeMode.dark,
+                        label: Text('Dark'),
+                        icon: Icon(Icons.dark_mode_outlined),
+                      ),
+                    ],
+                    selected: {
+                      _themeMode == 'dark' ? ThemeMode.dark : ThemeMode.light,
+                    },
+                    onSelectionChanged: (values) => setState(() =>
+                        _themeMode = values.first == ThemeMode.dark
+                            ? 'dark'
+                            : 'light'),
+                  ),
+                ],
+              ),
+            ),
+            _footer(context, [
+              FilledButton(
+                onPressed: () => setState(() => _step = stepDownload),
+                child: const Text('Continue'),
+              ),
+              const SizedBox(height: 6),
+              TextButton(
+                onPressed: () => setState(() => _step = stepModel),
+                child: const Text('Back'),
+              ),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _choiceCard(
+    BuildContext context, {
+    required String title,
+    required String detail,
+    required IconData icon,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      color: selected ? cs.primaryContainer : cs.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: selected ? cs.primary : cs.outlineVariant,
+          width: selected ? 2 : 1,
+        ),
+      ),
+      child: ListTile(
+        key: ValueKey('onboarding-choice-$title'),
+        leading: Icon(
+          icon,
+          color: selected ? cs.primary : cs.outline,
+        ),
+        title: Text(
+          title,
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            color: selected ? cs.onPrimaryContainer : cs.onSurface,
+          ),
+        ),
+        subtitle: Text(
+          detail,
+          style: Theme.of(context)
+              .textTheme
+              .bodySmall
+              ?.copyWith(color: cs.onSurfaceVariant),
+        ),
+        trailing: selected
+            ? Icon(Icons.check_circle_rounded, color: cs.primary)
+            : null,
+        onTap: onTap,
+        isThreeLine: true,
+      ),
+    );
+  }
+
+  // ---------- step 3: get the files ----------
 
   Widget _download(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -439,7 +654,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
           const SizedBox(height: 24),
           if (pending.isEmpty && !running)
             FilledButton(
-              onPressed: () => setState(() => _step = 2),
+              onPressed: () => setState(() => _step = stepDone),
               child: const Text('Continue'),
             )
           else
@@ -459,7 +674,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 ? null
                 : () => setState(() {
                     _online = false;
-                    _step = 0;
+                    _step = stepPreferences;
                   }),
             child: const Text('Back'),
           ),
@@ -526,8 +741,16 @@ class _OnboardingPageState extends State<OnboardingPage> {
               ),
               const SizedBox(height: 30),
               FilledButton(
-                onPressed: () =>
-                    widget.onComplete(_online ? 'cloud' : _modelId, _fetched),
+                onPressed: () => widget.onComplete(
+                  _online ? 'cloud' : _modelId,
+                  _fetched,
+                  OnboardingChoices(
+                    onlineTranslations: _onlineTranslations,
+                    wordLookupSource: _wordLookupSource,
+                    themeMode: _themeMode,
+                    themePreset: _themePreset,
+                  ),
+                ),
                 child: const Text('OK'),
               ),
             ],
@@ -604,7 +827,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
     }
     if (!mounted) return;
     setState(() => _busy = false);
-    if (_failures.isEmpty) setState(() => _step = 2);
+    if (_failures.isEmpty) setState(() => _step = stepDone);
   }
 
   /// What one family is doing right now.

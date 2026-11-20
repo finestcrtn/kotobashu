@@ -27,6 +27,7 @@ void main() {
   late String chosen;
   late bool completed;
   late bool localFilesUsed;
+  OnboardingChoices? recordedChoices;
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('kotoba_onb');
@@ -54,13 +55,29 @@ void main() {
     } catch (_) {}
   });
 
+  /// The model screen is followed by the preferences screen, then download.
+  Future<void> goToDownload(WidgetTester tester) async {
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> goOnlineToDownload(WidgetTester tester) async {
+    await tester.tap(find.text('Use an online model instead'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+  }
+
   Widget host({String selected = 'gemma-4-e4b'}) => MaterialApp(
     home: OnboardingPage(
       paths: paths,
       selectedModelId: selected,
-      onComplete: (id, _) {
+      onComplete: (id, _, choices) {
         chosen = id;
         completed = true;
+        recordedChoices = choices;
       },
       onUseLocalFiles: () => localFilesUsed = true,
     ),
@@ -119,8 +136,7 @@ void main() {
       // Tapping a different one moves the selection.
       await tester.tap(find.text('LFM2.5 1.2B'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Next'));
-      await tester.pumpAndSettle();
+      await goToDownload(tester);
       expect(find.textContaining('1.07 GB'), findsWidgets);
     });
 
@@ -128,8 +144,7 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(host());
-      await tester.tap(find.text('Use an online model instead'));
-      await tester.pumpAndSettle();
+      await goOnlineToDownload(tester);
       expect(find.text('Setting up'), findsOneWidget);
       expect(
         find.text(
@@ -171,8 +186,7 @@ void main() {
       provisionSupportModels();
 
       await tester.pumpWidget(host());
-      await tester.tap(find.text('Use an online model instead'));
-      await tester.pumpAndSettle();
+      await goOnlineToDownload(tester);
       expect(find.text('Nothing to download'), findsOneWidget);
       expect(find.text('Chat model'), findsNothing);
 
@@ -194,11 +208,115 @@ void main() {
     });
   });
 
-  group('screen 2: get the files', () {
-    testWidgets('states the total and nothing else up front', (tester) async {
+  group('screen 2: preferences', () {
+    testWidgets('asks about translation, lookup and appearance', (tester) async {
       await tester.pumpWidget(host());
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
+
+      expect(find.text('How should it work?'), findsOneWidget);
+      for (final label in [
+        'Translate replies',
+        'LLM translation',
+        'Online translation',
+      ]) {
+        expect(find.text(label), findsOneWidget, reason: label);
+      }
+      // The lower groups are built lazily by the ListView.
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('onboarding-choice-LLM lookup')),
+        200,
+      );
+      expect(find.text('Word lookup'), findsOneWidget);
+      expect(find.text('Online API'), findsOneWidget);
+      expect(find.text('LLM lookup'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('onboarding-theme-mode')),
+        200,
+      );
+      expect(find.byKey(const ValueKey('onboarding-theme-mode')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('onboarding-preset-indigo')),
+          findsOneWidget);
+    });
+
+    testWidgets('taps change each choice', (tester) async {
+      await tester.pumpWidget(host());
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+
+      Color cardColor(String title) => tester.widget<Card>(
+            find.ancestor(
+              of: find.text(title),
+              matching: find.byType(Card),
+            ).first,
+          ).color!;
+
+      final llmColor = cardColor('LLM translation');
+      await tester.tap(
+          find.byKey(const ValueKey('onboarding-choice-Online translation')));
+      await tester.pumpAndSettle();
+      expect(cardColor('LLM translation'), isNot(llmColor));
+      expect(cardColor('Online translation'), llmColor);
+
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('onboarding-choice-LLM lookup')),
+        200,
+      );
+      await tester.tap(
+          find.byKey(const ValueKey('onboarding-choice-LLM lookup')));
+      await tester.pumpAndSettle();
+      expect(cardColor('LLM lookup'), isNot(cardColor('Online API')));
+
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('onboarding-preset-sage')),
+        200,
+      );
+      await tester.tap(find.byKey(const ValueKey('onboarding-preset-sage')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<ChoiceChip>(
+          find.byKey(const ValueKey('onboarding-preset-sage')),
+        ).selected,
+        isTrue,
+      );
+
+      await tester.tap(find.text('Dark'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<SegmentedButton<ThemeMode>>(
+          find.byKey(const ValueKey('onboarding-theme-mode')),
+        ).selected,
+        {ThemeMode.dark},
+      );
+    });
+
+    testWidgets('choices reach onComplete', (tester) async {
+      if (Platform.isWindows) {
+        markTestSkipped('Windows does not support sparse test files');
+        return;
+      }
+      provision();
+      await tester.pumpWidget(host());
+      await goToDownload(tester);
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      expect(recordedChoices, isNotNull);
+      final picked = recordedChoices!;
+      expect(picked.onlineTranslations, isFalse);
+      expect(picked.wordLookupSource, 'google');
+      expect(picked.themeMode, 'light');
+      expect(picked.themePreset, 'indigo');
+    });
+  });
+
+  group('screen 3: get the files', () {
+    testWidgets('states the total and nothing else up front', (tester) async {
+      await tester.pumpWidget(host());
+      await goToDownload(tester);
 
       expect(find.textContaining('5.57 GB to download'), findsOneWidget);
       expect(find.text('Download'), findsOneWidget);
@@ -208,8 +326,7 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(host());
-      await tester.tap(find.text('Next'));
-      await tester.pumpAndSettle();
+      await goToDownload(tester);
 
       // **This inverts an earlier decision in this very file**, which asserted
       // there were "no per-family rows". That was right about choices -- the
@@ -235,8 +352,7 @@ void main() {
       }
       provision();
       await tester.pumpWidget(host());
-      await tester.tap(find.text('Next'));
-      await tester.pump();
+      await goToDownload(tester);
       // The middle screen IS shown -- an absent screen leaves the user unsure
       // whether setup happened -- but it says plainly that there is nothing to do
       // and offers no download.

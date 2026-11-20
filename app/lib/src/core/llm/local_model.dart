@@ -129,7 +129,7 @@ class LocalModelCatalog {
     fileName: 'LFM2.5-1.2B-Instruct-Q4_K_M.gguf',
     displayName: 'LFM2.5 1.2B',
     sizeBytes: 730895168,
-    blurb: 'Smallest by far. Fastest replies, weakest at holding a roleplay.',
+    blurb: 'Fast and tiny, but too weak for most app tools and mixed-language replies. Not recommended; prefer Gemma, or a free online provider if this device cannot run heavier models.',
     artifact: ModelArtifact(
       repo: 'LiquidAI/LFM2.5-1.2B-Instruct-GGUF',
       commit: '8ed288026e23958ad9dfa92d53ed773a8eee7125',

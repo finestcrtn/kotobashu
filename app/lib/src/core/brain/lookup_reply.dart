@@ -18,6 +18,7 @@ class WordLookupAnswer {
     required this.meaning,
     this.pos,
     this.alternatives = const [],
+    this.reading,
   });
 
   /// The native-language translation that fits this sentence.
@@ -28,6 +29,10 @@ class WordLookupAnswer {
 
   /// Other genuinely distinct senses, at most three.
   final List<String> alternatives;
+
+  /// Hiragana reading for Japanese targets, supplied by the injected prompt.
+  /// The resolver shows it as furigana only when the headword has kanji.
+  final String? reading;
 
   List<String> get senses => [meaning, ...alternatives];
 }
@@ -66,8 +71,10 @@ Future<WordLookupAnswer?> lookupWordInContext({
   final base = systemPrompt.trim().isEmpty
       ? wordLookupPrompt
       : systemPrompt;
+  // Japanese-only: the reading annotation is NEVER requested for any other
+  // target, so a Spanish or Korean lookup cannot receive a Japanese block.
   final sys = fillWordLookupPrompt(
-    base,
+    lookupPromptForTarget(base, targetLang),
     nativeLanguage: LanguagePair.nameOf(nativeLang),
     targetLanguage: LanguagePair.nameOf(targetLang),
     sentence: sentence.trim().isEmpty ? tapped : sentence.trim(),
@@ -123,6 +130,7 @@ WordLookupAnswer? parseWordLookup(String raw, {required String sourceWord}) {
 
   String? pos;
   String? meaning;
+  String? reading;
   final alternatives = <String>[];
   final bare = <String>[];
 
@@ -150,6 +158,11 @@ WordLookupAnswer? parseWordLookup(String raw, {required String sourceWord}) {
         break;
       case 'MEANING':
         if (meaning == null) meaning = value;
+        break;
+      case 'READING':
+        // Only kana is accepted: a model that answers romaji despite the
+        // instruction must not put Latin letters in the furigana slot.
+        if (reading == null && _isKana(value)) reading = value;
         break;
       case 'ALSO':
       case 'ALT':
@@ -193,7 +206,19 @@ WordLookupAnswer? parseWordLookup(String raw, {required String sourceWord}) {
     meaning: clean,
     pos: pos,
     alternatives: cleanedAlternatives,
+    reading: reading,
   );
+}
+
+/// True when [s] is only Japanese kana (hiragana, katakana and the long mark).
+bool _isKana(String s) {
+  if (s.isEmpty || s.length > 30) return false;
+  for (final unit in s.codeUnits) {
+    final kana = (unit >= 0x3041 && unit <= 0x309F) ||
+        (unit >= 0x30A1 && unit <= 0x30FF);
+    if (!kana) return false;
+  }
+  return true;
 }
 
 String _cleanSense(String s) {

@@ -77,6 +77,30 @@ void main() {
     });
   });
 
+  group('Japanese reading annotation', () {
+    test('the injector is applied ONLY for a Japanese target', () {
+      expect(lookupPromptForTarget(wordLookupPrompt, 'ja'),
+          contains('READING: <the reading of the clicked word in HIRAGANA>'));
+      for (final code in ['es', 'fr', 'de', 'it', 'pt', 'ko', 'ru', 'en']) {
+        expect(lookupPromptForTarget(wordLookupPrompt, code), wordLookupPrompt,
+            reason: 'no Japanese annotation for $code');
+      }
+    });
+
+    test('a kana READING line is parsed and romaji is rejected', () {
+      final a = parseWordLookup(
+        'POS: noun\nMEANING: bank\nREADING: ぎんこう',
+        sourceWord: '銀行',
+      );
+      expect(a!.reading, 'ぎんこう');
+      final romaji = parseWordLookup(
+        'MEANING: bank\nREADING: ginkou',
+        sourceWord: '銀行',
+      );
+      expect(romaji!.reading, isNull);
+    });
+  });
+
   group('the central prompt', () {
     test('fills all four slots and has no unfilled braces', () {
       final filled = fillWordLookupPrompt(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'core/debug/debug_log.dart';
+import 'core/lang/pair_config.dart';
 import 'core/storage/app_paths.dart';
 import 'core/storage/app_paths_flutter.dart';
 import 'core/storage/app_storage.dart';
@@ -76,7 +77,25 @@ class _StartupState extends State<Startup> {
     return cfg?['onboarded'] == true;
   }
 
-  Future<void> _markOnboarded(String modelId, {required bool fetched}) async {
+  Future<void> _markOnboarded(
+    String modelId, {
+    required bool fetched,
+    OnboardingChoices? choices,
+  }) async {
+    final picked = choices ??
+        OnboardingChoices(
+          onlineTranslations: OnlineTranslationsController.enabled.value,
+          wordLookupSource: WordLookupSourceController.source.value,
+          themeMode: AppThemeController.isDark ? 'dark' : 'light',
+          themePreset: AppThemeController.preset.value.id,
+        );
+    // Keep the live notifiers in step with the config we are about to write.
+    // ChatPage re-reads all four at boot, but the theme is observed by main.dart
+    // immediately, so leaving it stale would show one theme then switch.
+    OnlineTranslationsController.enabled.value = picked.onlineTranslations;
+    WordLookupSourceController.source.value =
+        wordLookupSourceFromConfig(picked.wordLookupSource);
+    AppThemeController.setFromConfig(picked.themeMode, picked.themePreset);
     await _storage!.writeJson(_storage!.configFile(), {
       'onboarded': true,
       'localModel': modelId,
@@ -85,8 +104,14 @@ class _StartupState extends State<Startup> {
       // key elsewhere falls back to local, so this is what makes "online only
       // if the user asked for it" true.
       'provider': modelId == 'cloud' ? 'online' : 'local',
-      'themeMode': AppThemeController.isDark ? 'dark' : 'light',
-      'themePreset': AppThemeController.preset.value.id,
+      // These are the SAME keys the settings UI writes. Onboarding chooses
+      // starting values; nothing about these settings is onboarding-owned.
+      kConfigOnlineTranslations: picked.onlineTranslations,
+      kConfigWordLookupSource: wordLookupSourceFromConfig(
+        picked.wordLookupSource,
+      ),
+      'themeMode': picked.themeMode == 'dark' ? 'dark' : 'light',
+      'themePreset': picked.themePreset,
       // Recorded rather than inferred: a later "why is it downloading 5 GB" can
       // be answered from the config, and a reinstall that skips the fetch is
       // visible instead of silent.
@@ -126,8 +151,12 @@ class _StartupState extends State<Startup> {
           return OnboardingPage(
             paths: paths,
             selectedModelId: 'gemma-4-e4b',
-            onComplete: (modelId, fetched) async {
-              await _markOnboarded(modelId, fetched: fetched);
+            onComplete: (modelId, fetched, choices) async {
+              await _markOnboarded(
+                modelId,
+                fetched: fetched,
+                choices: choices,
+              );
               if (!mounted) return;
               setState(() {});
             },

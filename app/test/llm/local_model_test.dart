@@ -43,6 +43,14 @@ void main() {
       }
     });
 
+    test('the tiny model is honestly labelled as not recommended', () {
+      final blurb = LocalModelCatalog.lfmSmall.blurb.toLowerCase();
+      expect(blurb, contains('not recommended'));
+      expect(blurb, contains('mixed-language'));
+      expect(blurb, contains('online provider'));
+      expect(blurb, contains('fast'));
+    });
+
     test('sizes are real, not placeholders', () {
       expect(LocalModelCatalog.gemmaE4B.sizeBytes, 5234075552);
       expect(LocalModelCatalog.lfmSmall.sizeBytes, lessThan(1000000000));

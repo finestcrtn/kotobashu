@@ -60,6 +60,30 @@ RULES, IN ORDER:
 - Plain text only. No JSON, no quotes, no brackets, no numbering, no commentary, no notes about these rules.
 - Keep the whole reply under 300 characters.''';
 
+/// Japanese-only reading annotation. Appended to the universal prompt ONLY
+/// when the active pair's target is Japanese — never for Spanish, German,
+/// Korean or any other pair.
+///
+/// Real-model comparison (`tool/japanese_annotation_probe.dart`) on easy kanji,
+/// multi-reading kanji and kana-only words found that a conditional
+/// "annotate only kanji" instruction was ignored by the model: it emitted a
+/// READING line for kana words too. Asking for the reading ALWAYS is reliable,
+/// and the app-side cleanup (show it only when the headword contains kanji)
+/// removes the redundant ruby. Hiragana was chosen over romaji because the
+/// popup already renders kana readings as proper furigana with okurigana
+/// splitting; romaji would show a flat Latin string above the whole word.
+const String japaneseReadingInjector = '''
+
+JAPANESE READINGS:
+- Always add one extra line at the very end:
+READING: <the reading of the clicked word in HIRAGANA>
+- Write it even when the word is already kana. Never use romaji in READING.
+- This is a pronunciation helper, not a translation. Keep the meaning in the native language.''';
+
+/// Appends the Japanese annotation block only for a Japanese target.
+String lookupPromptForTarget(String base, String targetCode) =>
+    targetCode == 'ja' ? '$base$japaneseReadingInjector' : base;
+
 /// Fills every slot. Kept in one place so a caller cannot forget one and leave
 /// a literal `{native}` in a prompt sent to the model.
 String fillWordLookupPrompt(
