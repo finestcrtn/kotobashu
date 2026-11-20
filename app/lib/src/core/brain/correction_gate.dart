@@ -91,6 +91,16 @@ const Map<String, List<String>> kTargetLanguageHints = {
     'entonces', 'también', 'nada', 'solo', 'qué', 'cómo', 'cuál', 'dónde',
     'cuándo', 'cuánto', 'te', 'gustan', 'hay', 'tienes', 'con', 'en',
   ],
+  // French. No ordinary English words: "a", "on" and "si" would let an
+  // English-only sentence through to the French proofreader.
+  'fr': [
+    'le', 'la', 'les', 'un', 'une', 'des', 'du', 'est', 'sont', 'ne', 'pas',
+    'je', 'tu', 'il', 'elle', 'nous', 'vous', 'ils', 'elles', 'très', 'bon',
+    'bonjour', 'merci', 'oui', 'mais', 'parce', 'avec', 'pour', 'dans', 'sur',
+    'au', 'aux', 'quels', 'quel', 'quelle', 'quelles', 'comment', 'où',
+    'pourquoi', 'quand', "aujourd'hui", 'demain', 'hier', 'ça', 'voilà',
+    'allez', 'ouais', 'cuisiner', 'café', 'thé', 'temps', 'voulez', 'avez',
+  ],
   'en': [
     'the',
     'you',

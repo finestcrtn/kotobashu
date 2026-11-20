@@ -748,7 +748,35 @@ class LanguagePack {
     lookupBackend: LookupBackend.google,
   );
 
-  static const List<LanguagePack> all = [engJp, ruEn, enDe, ruJp, enEs];
+  /// English native, learning French. API lookup, no dictionary.
+  static const LanguagePack enFr = LanguagePack(
+    id: 'en-fr',
+    title: 'English → Français',
+    target: 'fr',
+    native: 'en',
+    masterPrompt: '',
+    suggestPrompt: '',
+    translatePrompt: '',
+    explainPrompt: '',
+    correctPrompt: '',
+    correctPromptFallback: '',
+    topicSeedJsonl: '',
+    scenarioSeedJsonl: '',
+    activeInitiator: '',
+    roleplayIntroTemplate: '',
+    approvalToolPromptActive: '',
+    createSettingToolPromptActive: '',
+    approvalWords: const {},
+    roleplayPhrases: const [],
+    userVoicePool: const [],
+    genericFallbackPool: const [],
+    warmupProbe: 'Bonjour, comment ça va ?',
+    levelsAsset: 'assets/packs/en-fr/levels.json',
+    assetsDir: 'assets/packs/en-fr',
+    lookupBackend: LookupBackend.google,
+  );
+
+  static const List<LanguagePack> all = [engJp, ruEn, enDe, ruJp, enEs, enFr];
 
   /// The pack used when the selected one is unknown or has no folder.
   static const LanguagePack fallback = engJp;

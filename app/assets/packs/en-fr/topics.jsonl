@@ -1,0 +1,36 @@
+{"topic":"movies","question":"What movies do you like?","target":"Quels films aimez-vous ?"}
+{"topic":"weather","question":"What's the weather like where you are?","target":"Quel temps fait-il chez vous ?"}
+{"topic":"food","question":"What did you eat for breakfast?","target":"Qu'avez-vous mangé au petit déjeuner ?"}
+{"topic":"weekend","question":"What did you do last weekend?","target":"Qu'avez-vous fait le week-end dernier ?"}
+{"topic":"work","question":"What do you do for a living?","target":"Que faites-vous dans la vie ?"}
+{"topic":"family","question":"Do you have brothers or sisters?","target":"Avez-vous des frères et sœurs ?"}
+{"topic":"hobbies","question":"What do you like to do in your free time?","target":"Que faites-vous pendant votre temps libre ?"}
+{"topic":"travel","question":"Where would you like to travel?","target":"Où aimeriez-vous voyager ?"}
+{"topic":"languages","question":"Why are you learning French?","target":"Pourquoi apprenez-vous le français ?"}
+{"topic":"music","question":"What music do you listen to?","target":"Quelle musique écoutez-vous ?"}
+{"topic":"books","question":"What was the last book you read?","target":"Quel était le dernier livre que vous avez lu ?"}
+{"topic":"cooking","question":"Do you like cooking?","target":"Aimez-vous cuisiner ?"}
+{"topic":"sports","question":"Do you play any sport?","target":"Faites-vous du sport ?"}
+{"topic":"morning","question":"What time do you get up?","target":"À quelle heure vous levez-vous ?"}
+{"topic":"city","question":"What is your city like?","target":"Comment est votre ville ?"}
+{"topic":"friends","question":"When did you last see your friends?","target":"Quand avez-vous vu vos amis pour la dernière fois ?"}
+{"topic":"feelings","question":"How are you feeling today?","target":"Comment vous sentez-vous aujourd'hui ?"}
+{"topic":"opinions","question":"What is something you strongly believe in?","target":"En quoi croyez-vous fermement ?"}
+{"topic":"shopping","question":"Where do you usually shop?","target":"Où faites-vous vos courses d'habitude ?"}
+{"topic":"health","question":"Do you sleep well?","target":"Dormez-vous bien ?"}
+{"topic":"technology","question":"How much time do you spend on your phone?","target":"Combien de temps passez-vous sur votre portable ?"}
+{"topic":"pets","question":"Do you have a pet?","target":"Avez-vous un animal de compagnie ?"}
+{"topic":"holidays","question":"What is your favourite holiday?","target":"Quel est votre jour férié préféré ?"}
+{"topic":"childhood","question":"What did you like to do as a kid?","target":"Qu'aimiez-vous faire quand vous étiez petit ?"}
+{"topic":"dreams","question":"Do you remember your dreams?","target":"Vous souvenez-vous de vos rêves ?"}
+{"topic":"coffee","question":"How do you take your coffee?","target":"Comment prenez-vous votre café ?"}
+{"topic":"directions","question":"Can you tell me the way to the station?","target":"Pouvez-vous m'indiquer le chemin de la gare ?"}
+{"topic":"restaurant","question":"Are you ready to order?","target":"Êtes-vous prêt à commander ?"}
+{"topic":"phone","question":"Can I take your number?","target":"Puis-je avoir votre numéro ?"}
+{"topic":"apology","question":"How do you say sorry in French?","target":"Comment dit-on pardon en français ?"}
+{"topic":"news","question":"What is the news today?","target":"Quelles sont les nouvelles aujourd'hui ?"}
+{"topic":"future","question":"What are you going to do tomorrow?","target":"Qu'allez-vous faire demain ?"}
+{"topic":"past weather","question":"Did it rain yesterday?","target":"A-t-il plu hier ?"}
+{"topic":"upbringing","question":"Where did you grow up?","target":"Où avez-vous grandi ?"}
+{"topic":"preferences","question":"Tea or coffee?","target":"Du thé ou du café ?"}
+{"topic":"plans","question":"Are you doing anything tonight?","target":"Faites-vous quelque chose ce soir ?"}

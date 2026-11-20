@@ -83,7 +83,14 @@ const specs = <String, _Spec>{
   ),
   'en-fr': _Spec(
     name: 'French',
-    cues: ['le', 'la', 'est', 'pas', 'je', 'vous', 'bonjour', 'très'],
+    cues: [
+      'le', 'la', 'les', 'un', 'une', 'des', 'du', 'est', 'sont', 'ne', 'pas',
+      'je', 'tu', 'il', 'elle', 'nous', 'vous', 'ils', 'elles', 'très', 'bon',
+      'bonjour', 'merci', 'oui', 'mais', 'avec', 'pour', 'dans', 'sur', 'au',
+      'aux', 'comment', 'où', 'pourquoi', 'quand', "aujourd'hui", 'demain',
+      'hier', 'ça', 'voilà', 'allez', 'café', 'thé', 'temps', 'fait', 'suis',
+      'cinéma', 'marché', 'français', 'quels', 'aimez',
+    ],
     foreign: ['guten tag', 'hola', 'ciao', 'obrigado', 'привет', 'こんにちは', '안녕하세요'],
     targetWithError: 'Je suis très contente aujourd hui.',
     englishSentence: 'I went to the shop yesterday.',
@@ -198,9 +205,14 @@ Future<void> main(List<String> args) async {
     if (parsed != null) {
       check('correct finds the real error', parsed['has_mistakes'] == true,
           errorJson);
+      // English explanations may legitimately QUOTE a French word. Strip
+      // quoted spans before deciding the prose is in the wrong language.
+      final explanationProse = '${parsed['explanations']}'
+          .replaceAll(RegExp(r"'[^']*'"), ' ')
+          .replaceAll(RegExp(r'"[^"]*"'), ' ');
       check('correct explanations are English',
-          '${parsed['explanations']}'.isEmpty ||
-              !spec.speaksTarget('${parsed['explanations']}'),
+          explanationProse.trim().isEmpty ||
+              !spec.speaksTarget(explanationProse),
           errorJson);
     }
     final nativeJson = await ask(correctPrompt, spec.englishSentence);

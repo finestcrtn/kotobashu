@@ -473,7 +473,8 @@ void main() {
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
-      // For English the only built-in targets are Japanese and German.
+      // Built-in targets for English now include Japanese, German, Spanish
+      // and French. Dutch is deliberately NOT shipped, so it stays custom-only.
       await tester.tap(find.text('I am learning'));
       await tester.pumpAndSettle();
       final sheet = find.byType(BottomSheet);
@@ -482,7 +483,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: sheet, matching: find.text('French')),
+        find.descendant(of: sheet, matching: find.text('Dutch')),
         findsNothing,
       );
     });
@@ -550,10 +551,10 @@ void main() {
         page(
           pairs: [
             shipped(),
-            // English→French is not shipped, so it is a genuine custom pair.
+            // English→Dutch is not shipped, so it is a genuine custom pair.
             AvailablePair(
-              pack: LanguagePack.discovered(target: 'fr', native: 'en'),
-              dir: '/tmp/en-fr',
+              pack: LanguagePack.discovered(target: 'nl', native: 'en'),
+              dir: '/tmp/en-nl',
               missing: const [],
               shipped: false,
             ),
@@ -563,7 +564,7 @@ void main() {
         ),
       );
       await pick(tester, 'My language', 'English');
-      await pick(tester, 'Language to learn', 'French');
+      await pick(tester, 'Language to learn', 'Dutch');
       await tester.tap(find.text('Open existing custom pair'));
       await tester.pumpAndSettle();
       expect(selected, 1);
@@ -620,17 +621,17 @@ void main() {
               gotNative = native;
               return const CustomPairResult(
                 outcome: CustomPairOutcome.created,
-                message: 'Created en-fr.',
+                message: 'Created en-nl.',
               );
             },
           ),
         ),
       );
       await pick(tester, 'My language', 'English');
-      await pick(tester, 'Language to learn', 'French');
+      await pick(tester, 'Language to learn', 'Dutch');
       await tester.tap(find.text('Create custom pair'));
       await tester.pumpAndSettle();
-      expect(gotTarget, 'fr');
+      expect(gotTarget, 'nl');
       expect(gotNative, 'en');
     });
 

@@ -631,11 +631,27 @@ but makes the model answer in the wrong language is still a broken pair.
   ban itself. State the ban without reproducing the string.
 - **The initiator names the target in full lowercase** ("roleplay in spanish"),
   not by its two-letter code. Mirror `en-de` exactly.
+- **An English explanation may quote a target word.** A probe that declares
+  "explanations are English" must strip quoted spans first; otherwise an
+  English sentence such as "the word 'aujourd'hui' needs an accent" is reported
+  as a language leak when it is exactly right.
 - **Correction hints need to cover the pair's own example sentences**, not just
   the obvious function words. The harness feeds the first topic target through
   `hasTargetLanguageText`; if none of your hints appear in it, the gate test
   fails even though the prompt is fine. Keep the hints free of ordinary English
   words, or an English-only message will reach the proofreader.
+
+### Picker tests that break when a language becomes built in
+
+Several tests use a language as a stand-in for "not shipped, so it is a custom
+pair" — `test/lang/pair_registry_test.dart`, `test/lang/custom_pack_test.dart`
+and `test/lang/pair_reconcile_test.dart` all used French until `en-fr` shipped.
+When a new pair makes one of those languages built in, those tests fail: the
+picker now refuses to create a duplicate custom pair. Move them to a language
+that will **never** ship in this batch — **Dutch (`nl`)** is the current
+convention. Also update the comment in `pair_registry_test.dart` that lists the
+built-in targets for English (Japanese, German, Spanish, French, and the rest as
+they land). Check this with a full `flutter test`, not just the new pack's test.
 
 ### B5. Finish the pair before starting the next one
 

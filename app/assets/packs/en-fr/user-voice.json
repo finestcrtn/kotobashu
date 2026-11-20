@@ -1,0 +1,16 @@
+{
+  "roleplay": [
+    "Bonjour, comment ça va ?",
+    "Combien ça coûte ?",
+    "Pouvez-vous m'aider, s'il vous plaît ?",
+    "D'accord, merci. À plus tard.",
+    "Je vais prendre ça, s'il vous plaît.",
+    "Qu'est-ce que vous me conseillez ?"
+  ],
+  "free": [
+    "Tell me more, please.",
+    "Really? Why?",
+    "What do you think?",
+    "That sounds interesting — what happens next?"
+  ]
+}

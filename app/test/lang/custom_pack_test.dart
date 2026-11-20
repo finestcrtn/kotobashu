@@ -354,10 +354,10 @@ void main() {
         MaterialApp(
           home: PairPickerPage(
             pairs: [
-              // English→French is not shipped: a genuine custom pair.
+              // English→Dutch is not shipped: a genuine custom pair.
               AvailablePair(
-                pack: LanguagePack.discovered(target: 'fr', native: 'en'),
-                dir: '/tmp/en-fr',
+                pack: LanguagePack.discovered(target: 'nl', native: 'en'),
+                dir: '/tmp/en-nl',
                 missing: const [],
                 shipped: false,
               ),
@@ -371,7 +371,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       await pick(tester, 'My language', 'English');
-      await pick(tester, 'Language to learn', 'French');
+      await pick(tester, 'Language to learn', 'Dutch');
       await tester.tap(find.text('Open existing custom pair'));
       await tester.pumpAndSettle();
       expect(selected, 1);

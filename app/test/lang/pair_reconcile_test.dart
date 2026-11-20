@@ -63,13 +63,14 @@ void main() {
     });
 
     test('a pair with no shipped pack yields no id, not the default one', () {
-      // Returning `LanguagePack.fallback.id` here would serve Japanese prompts to
-      // a French learner: the exact class of bug this whole layer exists to stop.
+      // Returning `LanguagePack.fallback.id` here would serve Japanese prompts
+      // to a Dutch learner: the exact class of bug this layer exists to stop.
       // Null means "load no pack", which the UI can show and the user can fix.
+      // Use Dutch, not French/Spanish/Italian/Portuguese: those are shipped now.
       expect(
         resolveConfigPackId(
           configuredId: 'eng-jp',
-          pair: const LanguagePair(target: 'fr', native_: 'en'),
+          pair: const LanguagePair(target: 'nl', native_: 'en'),
         ),
         isNull,
       );

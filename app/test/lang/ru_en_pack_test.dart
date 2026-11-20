@@ -64,6 +64,7 @@ void main() {
         'en-de',
         'ru-jp',
         'en-es',
+        'en-fr',
       ]);
       expect(LanguagePack.byId('ru-en'), same(LanguagePack.ruEn));
     });
