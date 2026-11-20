@@ -79,9 +79,10 @@ class SrsStore {
     required String glossesJson,
     required String contextSentence,
     required int nowMs,
+    String notes = '',
   }) {
     final stmt = _db.prepare(
-        'INSERT INTO cards(expression, reading, glosses_json, context_sentence, created_at, due, state, interval_days, ease, reps, lapses, remaining_steps, deck_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
+        'INSERT INTO cards(expression, reading, glosses_json, context_sentence, created_at, due, state, interval_days, ease, reps, lapses, remaining_steps, deck_id, custom_data) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
     try {
       // new card: due = now (available immediately), state=new, remaining = learnSteps.length
       // For now use 2 steps (1,10) -> remaining 2
@@ -99,6 +100,7 @@ class SrsStore {
         0,
         2,
         1,
+        notes,
       ]);
       return _db.lastInsertRowId;
     } finally {
@@ -110,6 +112,13 @@ class SrsStore {
     final rs = _db.select('SELECT * FROM cards WHERE expression = ? LIMIT 1', [expression]);
     if (rs.isEmpty) return null;
     return SrsCard.fromRow(rs.first);
+  }
+
+  /// Fetch one card by id — used by the editor after an insert to show the
+  /// freshly created card in the UI without guessing its schedule fields.
+  SrsCard? cardById(int id) {
+    final rs = _db.select('SELECT * FROM cards WHERE id = ? LIMIT 1', [id]);
+    return rs.isEmpty ? null : SrsCard.fromRow(rs.first);
   }
 
   List<SrsCard> allCards() {
@@ -154,10 +163,17 @@ class SrsStore {
     return (newCount: newN, learnCount: learnN, dueCount: dueN);
   }
 
+  /// Persist a card, including its editable content.
+  ///
+  /// This used to write ONLY the scheduling columns. An editor that called it
+  /// after changing the front or the reading therefore saved successfully and
+  /// lost the edit on reload — the worst kind of bug to ship. Content columns
+  /// are written here too, and scheduler callers are safe because
+  /// `SrsScheduler.answer` preserves content through `copyWith`.
   void updateCard(SrsCard card) {
     _db.execute(
-        'UPDATE cards SET glosses_json=?, context_sentence=?, due=?, state=?, interval_days=?, ease=?, reps=?, lapses=?, remaining_steps=? WHERE id=?',
-        [card.glossesJson, card.contextSentence, card.due, card.state.index, card.interval, card.ease, card.reps, card.lapses, card.remainingSteps, card.id]);
+        'UPDATE cards SET expression=?, reading=?, glosses_json=?, context_sentence=?, custom_data=?, due=?, state=?, interval_days=?, ease=?, reps=?, lapses=?, remaining_steps=? WHERE id=?',
+        [card.expression, card.reading, card.glossesJson, card.contextSentence, card.notes, card.due, card.state.index, card.interval, card.ease, card.reps, card.lapses, card.remainingSteps, card.id]);
   }
 
   void deleteCard(int id) {

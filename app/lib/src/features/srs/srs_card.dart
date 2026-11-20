@@ -29,6 +29,7 @@ class SrsCard {
     required this.lapses,
     required this.remainingSteps,
     this.deckId = 1,
+    this.notes = '',
   });
 
   final int id;
@@ -46,6 +47,13 @@ class SrsCard {
   final int remainingSteps; // for learning/relearning
   final int deckId;
 
+  /// Free-form, user-authored notes. Stored in the `custom_data` column.
+  ///
+  /// This is deliberately separate from the dictionary data a card was created
+  /// from: editing a card must never write back into the lookup cache, and a
+  /// note is the user's own text, not a translation we can regenerate.
+  final String notes;
+
   SrsCard copyWith({
     int? id,
     String? expression,
@@ -61,6 +69,7 @@ class SrsCard {
     int? lapses,
     int? remainingSteps,
     int? deckId,
+    String? notes,
   }) =>
       SrsCard(
         id: id ?? this.id,
@@ -77,6 +86,7 @@ class SrsCard {
         lapses: lapses ?? this.lapses,
         remainingSteps: remainingSteps ?? this.remainingSteps,
         deckId: deckId ?? this.deckId,
+        notes: notes ?? this.notes,
       );
 
   Map<String, Object?> toMap() => {
@@ -94,6 +104,7 @@ class SrsCard {
         'lapses': lapses,
         'remaining_steps': remainingSteps,
         'deck_id': deckId,
+        'custom_data': notes,
       };
 
   static SrsCard fromRow(Map<String, Object?> row) => SrsCard(
@@ -111,5 +122,6 @@ class SrsCard {
         lapses: row['lapses'] as int,
         remainingSteps: row['remaining_steps'] as int,
         deckId: row['deck_id'] as int,
+        notes: (row['custom_data'] as String?) ?? '',
       );
 }

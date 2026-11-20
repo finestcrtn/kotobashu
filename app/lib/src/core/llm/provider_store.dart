@@ -28,7 +28,10 @@ class ProviderStore {
   /// AI pastes their own key; a user who does not is served perfectly well by
   /// the local model, which is the point of this app. The alternative — seeding
   /// a key we paid for — hands every downloader free access to it.
-  static List<LlmProvider> get _defaultProviders => const [];
+  // Must be a fresh mutable list: `load()` assigns this on first run, and the
+  // very next `add()` would otherwise hit an UnmodifiableListMixin and crash
+  // when adding the first provider.
+  static List<LlmProvider> get _defaultProviders => <LlmProvider>[];
 
   /// Load providers from config.json. Seeds with none on first run.
   Future<void> load() async {

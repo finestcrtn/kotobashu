@@ -74,7 +74,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/text/wire_clean.dart';
 import 'app_toast.dart';
 import 'appearance_settings_page.dart';
-import 'local_model_settings.dart';
+import 'llm_settings_page.dart';
 import 'personality_settings_page.dart';
 import 'level_picker_page.dart';
 import 'pair_picker_page.dart';
@@ -85,7 +85,6 @@ import 'message.dart';
 import 'mistake_store.dart';
 import 'mistakes_page.dart';
 import 'mode_chooser.dart';
-import 'provider_settings.dart';
 import 'reply_subtitle.dart';
 import 'sentence_split.dart';
 import 'speak_button.dart';
@@ -2444,8 +2443,8 @@ class _ChatPageState extends State<ChatPage>
             _messages.last = ChatMessage(
               role: MessageRole.assistant,
               text:
-                  'Free tier blocked. Pick a working model in ⋯ → LLM, or '
-                  'switch to Local in ⋯ → Provider.',
+                  'Free tier blocked. Pick a working model or switch to '
+                  'Local in ⋯ → AI Settings.',
             );
           });
           showAppToast(
@@ -3140,33 +3139,8 @@ class _ChatPageState extends State<ChatPage>
           ),
         );
         if (mounted) setState(() {});
-      case 'provider':
-        await _openProviderPicker();
-      case 'providers':
-        await Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => ProviderSettingsPage(store: _providerStore),
-          ),
-        );
-        if (!mounted) return;
-        await _providerStore.load();
-        // Reconfigure brain with the active provider.
-        final activeProv = _providerStore.activeProvider;
-        final wasMissing = _onlineProviderMissing;
-        _onlineProviderMissing =
-            _provider == _providerOnline && activeProv == null;
-        if (activeProv != null && _provider == _providerOnline) {
-          _brain.client.configureProvider(activeProv);
-          // Warm up only when a provider that had nothing before now has one,
-          // or the brain never got ready — editing an already-working provider
-          // must not fire a second paid warmup request every settings visit.
-          if (wasMissing || !_brainReady) await _useOnlineProvider();
-        } else {
-          setState(() {});
-        }
-      case 'localModel':
-        await _openLocalModelSettings();
+      case 'llm':
+        await _openLlmSettings();
       case 'personality':
         final registry = PairRegistry(_referencesDir);
         final pairs = await registry.discover();
@@ -3204,52 +3178,6 @@ class _ChatPageState extends State<ChatPage>
         s.contains('Free usage exceeded');
   }
 
-  /// Offers a Local/Online provider picker and applies the choice on the fly.
-  Future<void> _openProviderPicker() async {
-    if (!mounted) return;
-    final cs = Theme.of(context).colorScheme;
-    final selected = await showDialog<String>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: const Text('AI provider'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(ctx, _providerOnline),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.cloud_outlined,
-                  color: _provider == _providerOnline ? cs.primary : cs.outline,
-                ),
-                const SizedBox(width: 12),
-                const Text('Online (OpenCode, cloud)'),
-                if (_provider == _providerOnline)
-                  Icon(Icons.check, size: 18, color: cs.primary),
-              ],
-            ),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(ctx, _providerLocal),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.memory_outlined,
-                  color: _provider == _providerLocal ? cs.primary : cs.outline,
-                ),
-                const SizedBox(width: 12),
-                const Text('Local (llama-server, offline)'),
-                if (_provider == _providerLocal)
-                  Icon(Icons.check, size: 18, color: cs.primary),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-    if (selected == null || !mounted || selected == _provider) return;
-    await _switchProvider(selected);
-  }
-
   /// Offers setup instead of entering a loading state for an unconfigured online
   /// provider. Choosing local AI keeps its usual warmup path.
   void _showProviderSetupDialog() {
@@ -3278,56 +3206,36 @@ class _ChatPageState extends State<ChatPage>
       if (useLocal == true) {
         _switchProvider(_providerLocal);
       } else if (useLocal == false) {
-        _showProviderSettings();
+        // One settings destination: preselect the Online section so the user
+        // lands straight on the provider list that was missing.
+        _openLlmSettings(section: llmModeOnline);
       }
     });
   }
 
-  Future<void> _showProviderSettings() async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ProviderSettingsPage(store: _providerStore),
-      ),
-    );
-    if (!mounted) return;
-    await _providerStore.load();
-    final activeProv = _providerStore.activeProvider;
-    final wasMissing = _onlineProviderMissing;
-    setState(() {
-      _onlineProviderMissing =
-          _provider == _providerOnline && activeProv == null;
-    });
-    if (activeProv != null && _provider == _providerOnline) {
-      _brain.client.configureProvider(activeProv);
-      if (wasMissing || !_brainReady) await _useOnlineProvider();
-    }
-  }
-
-  /// Switches the active provider without touching the conversation (shared).
-  /// Stops the local server when going online; starts it when going local.
-  /// Lets the user pick which local GGUF runs.
+  /// The single entry point for all AI settings.
   ///
-  /// The restart lives here, not in the page, because only this file knows
-  /// whether the app is currently on local AI. Changing the selection while
-  /// online must NOT boot a 4.9 GB model behind the user's back — the choice is
-  /// stored and takes effect the next time local AI starts.
-  Future<void> _openLocalModelSettings() async {
+  /// [section] preselects Local or Online when an empty-state button sent the
+  /// user here ("no provider configured" → Online, "no model installed" →
+  /// Local). The hub itself embeds the same bodies the old standalone pages
+  /// used, and still exposes them as dedicated full pages.
+  Future<void> _openLlmSettings({String? section}) async {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => LocalModelSettingsPage(
-          selected: _localModelId ?? LocalModelCatalog.fallback.id,
+        builder: (_) => LlmSettingsPage(
+          mode: _provider,
+          initialSection: section,
+          providerStore: _providerStore,
+          selectedModel: _localModelId ?? LocalModelCatalog.fallback.id,
           // A downloader rooted at the app's own models directory, so a fetched
-          // GGUF lands where `LocalModelCatalog.locate` will find it. Falls
-          // back to the conventional folder so a download on a fresh machine and
-          // an adopted file on an old one end up in the same place conceptually.
+          // GGUF lands where `LocalModelCatalog.locate` will find it.
           downloader: ModelDownloader(
             destinationDir: Directory(_localModelsDir()),
             hfToken: _hfToken,
           ),
           hfToken: _hfToken,
-          onSelect: (model) async {
+          onSelectModel: (model) async {
             await _writeConfig(localModel: model.id);
             _localModelId = model.id;
             if (_provider == _providerLocal) {
@@ -3338,21 +3246,38 @@ class _ChatPageState extends State<ChatPage>
               await _startLocalProvider();
             }
           },
+          onModeChanged: (mode) => _switchProvider(mode),
+          onProvidersChanged: _reloadAfterLlmSettings,
         ),
       ),
     );
     if (!mounted) return;
-    // The page writes its own selection through `onSelect`, but a model that
-    // was downloaded without pressing "use" still deserves a second look:
-    // if this screen was reached because nothing was installed and something
-    // now is, start it instead of leaving the dead screen up.
+    await _reloadAfterLlmSettings();
+  }
+
+  /// Shared reload after visiting AI settings, used both when the hub closes
+  /// and while it is open (after a provider add/edit/remove/set-active).
+  Future<void> _reloadAfterLlmSettings() async {
+    await _providerStore.load();
+    final activeProv = _providerStore.activeProvider;
+    final wasMissing = _onlineProviderMissing;
+    _onlineProviderMissing =
+        _provider == _providerOnline && activeProv == null;
+    if (activeProv != null && _provider == _providerOnline) {
+      _brain.client.configureProvider(activeProv);
+      // Warm up only when a provider that had nothing before now has one, or
+      // the brain never got ready — editing a working provider must not fire a
+      // second paid warmup request on every visit.
+      if (wasMissing || !_brainReady) await _useOnlineProvider();
+    }
+    // A model downloaded in the hub while nothing was installed deserves a
+    // second look even if "use" was never pressed.
     if (_provider == _providerLocal &&
         _localModelsMissing &&
         LocalModelCatalog.preferredInstalled(_localModelId) != null) {
       await _startLocalProvider();
-    } else {
-      setState(() {});
     }
+    if (mounted) setState(() {});
   }
 
   Future<void> _switchProvider(String next) async {
@@ -4228,49 +4153,27 @@ class _ChatPageState extends State<ChatPage>
                     subtitle: Text(AppThemeController.preset.value.label),
                   ),
                 ),
+                // One destination for every AI setting: the hub has the
+                // Local/Online choice at the top and both sets of settings
+                // inline below, with links from all the old empty states.
                 PopupMenuItem(
-                  value: 'provider',
-                  child: ListTile(
-                    dense: true,
-                    leading: Icon(
-                      _provider == _providerOnline
-                          ? Icons.cloud_outlined
-                          : Icons.memory_outlined,
-                      size: 20,
-                    ),
-                    title: Text(
-                      'Provider: ${_provider == _providerOnline ? 'Online' : 'Local'}',
-                    ),
-                  ),
-                ),
-                // Always reachable — the online provider settings (add/edit/
-                // remove/provider format/model list) live here.
-                PopupMenuItem(
-                  value: 'providers',
+                  value: 'llm',
                   child: ListTile(
                     dense: true,
                     leading: const Icon(Icons.tune, size: 20),
-                    title: Text(
-                      _providerStore.activeProvider != null
-                          ? 'LLM: ${_providerStore.activeProvider!.name}'
-                          : 'Configure LLM provider',
+                    title: const Text('AI Settings'),
+                    subtitle: Text(
+                      _provider == _providerOnline
+                          ? (_providerStore.activeProvider?.name ??
+                              'Online · not set up')
+                          : (LocalModelCatalog.preferredInstalled(
+                                  _localModelId) ??
+                              LocalModelCatalog.resolveId(_localModelId))
+                              .displayName,
+                      style: const TextStyle(fontSize: 11),
                     ),
                   ),
                 ),
-                // Only meaningful for local AI, so it appears only then — a row labelled
-                // "Local model" while the app is talking to a cloud provider is a
-                // question the user cannot act on.
-                if (_provider == _providerLocal)
-                  PopupMenuItem(
-                    value: 'localModel',
-                    child: ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.memory_outlined, size: 20),
-                      title: Text(
-                        'Local model: ${(LocalModelCatalog.preferredInstalled(_localModelId) ?? LocalModelCatalog.resolveId(_localModelId)).displayName}',
-                      ),
-                    ),
-                  ),
                 PopupMenuItem(
                   value: 'voice',
                   child: ListTile(
@@ -5394,7 +5297,7 @@ class _ChatPageState extends State<ChatPage>
           ),
           const SizedBox(height: 24),
           OutlinedButton.icon(
-            onPressed: _showProviderSettings,
+            onPressed: () => _openLlmSettings(section: llmModeOnline),
             icon: const Icon(Icons.tune_rounded),
             label: const Text('Configure online provider'),
           ),
@@ -5441,13 +5344,13 @@ class _ChatPageState extends State<ChatPage>
           ),
           const SizedBox(height: 24),
           FilledButton.icon(
-            onPressed: _openLocalModelSettings,
+            onPressed: () => _openLlmSettings(section: llmModeLocal),
             icon: const Icon(Icons.download_rounded),
             label: const Text('Download or choose a local model'),
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
-            onPressed: _showProviderSettings,
+            onPressed: () => _openLlmSettings(section: llmModeOnline),
             icon: const Icon(Icons.cloud_outlined),
             label: const Text('Configure online provider'),
           ),

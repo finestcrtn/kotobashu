@@ -7,17 +7,13 @@ import '../../core/debug/debug_log.dart';
 import '../../core/models/model_downloader.dart';
 import 'app_toast.dart';
 
-/// Settings page for choosing which local GGUF runs.
+/// Settings for choosing which local GGUF runs.
 ///
 /// Three states per row, and the distinction is the whole point of the page:
 /// **selected**, **available**, and **missing**. A missing model is shown, not
 /// hidden — the user is allowed to know the app can run something it does not
 /// have. Hiding it would make the catalogue look like an arbitrary list of two
 /// on this machine.
-///
-/// No download button yet. Fetching models is Phase 26d; this page is the
-/// selection mechanism that Phase 26d hangs downloads off, and it is deliberately
-/// useful on its own so that mechanism is proved before the downloader exists.
 class LocalModelSettingsPage extends StatefulWidget {
   const LocalModelSettingsPage({
     super.key,
@@ -49,6 +45,38 @@ class LocalModelSettingsPage extends StatefulWidget {
 }
 
 class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Local model')),
+        body: LocalModelSettingsBody(
+          selected: widget.selected,
+          onSelect: widget.onSelect,
+          downloader: widget.downloader,
+          hfToken: widget.hfToken,
+        ),
+      );
+}
+
+/// The same model list, without a Scaffold, for embedding in the LLM hub.
+class LocalModelSettingsBody extends StatefulWidget {
+  const LocalModelSettingsBody({
+    super.key,
+    required this.selected,
+    required this.onSelect,
+    this.downloader,
+    this.hfToken,
+  });
+
+  final ModelDownloader? downloader;
+  final String? hfToken;
+  final String selected;
+  final Future<void> Function(LocalModel model) onSelect;
+
+  @override
+  State<LocalModelSettingsBody> createState() => _LocalModelSettingsBodyState();
+}
+
+class _LocalModelSettingsBodyState extends State<LocalModelSettingsBody> {
   /// Resolved once in `initState`, not per build. `locate` stats the filesystem
   /// on every call, and a rebuild happens on every progress tick elsewhere in
   /// the app.
@@ -106,38 +134,35 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Local model')),
-      body: SettingsPageFrame(
-        maxWidth: 920,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-          children: [
-            // Forcing applies here too, not just in onboarding — so the switch
-            // has to announce itself here as well, or switching models on this
-            // screen silently re-fetches a gigabyte.
-            if (DownloadMode.force) ...[
-              _forcedBanner(context, cs),
-              const SizedBox(height: 12),
-            ],
-            for (final m in LocalModelCatalog.all) ...[
-              _card(context, m, cs),
-              const SizedBox(height: 12),
-            ],
-            const SizedBox(height: 8),
-            Text(
-              'Searched:\n${LocalModelCatalog.searchedPaths().join('\n')}',
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: cs.outline),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Set KOTOBA_MODELS_DIR to use a different folder.',
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: cs.outline),
-            ),
+    return SettingsPageFrame(
+      maxWidth: 920,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        children: [
+          // Forcing applies here too, not just in onboarding — so the switch
+          // has to announce itself here as well, or switching models on this
+          // screen silently re-fetches a gigabyte.
+          if (DownloadMode.force) ...[
+            _forcedBanner(context, cs),
+            const SizedBox(height: 12),
           ],
-        ),
+          for (final m in LocalModelCatalog.all) ...[
+            _card(context, m, cs),
+            const SizedBox(height: 12),
+          ],
+          const SizedBox(height: 8),
+          Text(
+            'Searched:\n${LocalModelCatalog.searchedPaths().join('\n')}',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: cs.outline),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Set KOTOBA_MODELS_DIR to use a different folder.',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: cs.outline),
+          ),
+        ],
       ),
     );
   }

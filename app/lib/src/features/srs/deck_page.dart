@@ -4,8 +4,25 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
+import 'card_editor_page.dart';
+import 'srs_card.dart';
 import 'srs_store.dart';
 import 'study_page.dart';
+
+/// One entry point for the editor, shared by the deck overview and the card
+/// list. Returns the saved card, or null when the user cancelled.
+Future<SrsCard?> openCardEditor(
+  BuildContext context,
+  SrsStore store, {
+  SrsCard? card,
+}) {
+  return Navigator.push<SrsCard?>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => CardEditorPage(store: store, card: card),
+    ),
+  );
+}
 
 class DeckPage extends StatefulWidget {
   const DeckPage({super.key, required this.store});
@@ -21,6 +38,11 @@ class _DeckPageState extends State<DeckPage> {
       context,
       MaterialPageRoute(builder: (_) => AllCardsPage(store: widget.store)),
     );
+    if (mounted) setState(() {});
+  }
+
+  void _addCard() async {
+    await openCardEditor(context, widget.store);
     if (mounted) setState(() {});
   }
 
@@ -162,6 +184,27 @@ class _DeckPageState extends State<DeckPage> {
                     ),
                   ),
                 ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: OutlinedButton.icon(
+                    onPressed: _addCard,
+                    icon: const Icon(Icons.add_card_rounded, size: 20),
+                    label: const Text(
+                      'Add a card',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 8),
                 if (totalCards == 0)
                   Padding(
@@ -193,6 +236,16 @@ class AllCardsPage extends StatefulWidget {
 }
 
 class _AllCardsPageState extends State<AllCardsPage> {
+  void _addCard() async {
+    await openCardEditor(context, widget.store);
+    if (mounted) setState(() {});
+  }
+
+  void _editCard(SrsCard card) async {
+    await openCardEditor(context, widget.store, card: card);
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -201,6 +254,14 @@ class _AllCardsPageState extends State<AllCardsPage> {
       appBar: AppBar(
         title: Text('All Cards (${cards.length})'),
         centerTitle: true,
+        actions: [
+          IconButton(
+            key: const ValueKey('add-card-button'),
+            tooltip: 'Add a card',
+            icon: const Icon(Icons.add_card_rounded),
+            onPressed: _addCard,
+          ),
+        ],
       ),
       body: Container(
         decoration: BoxDecoration(
@@ -220,7 +281,8 @@ class _AllCardsPageState extends State<AllCardsPage> {
             : ListView.separated(
                 padding: const EdgeInsets.all(16),
                 itemCount: cards.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 8),
+                separatorBuilder: (context, index) =>
+                    const SizedBox(height: 8),
                 itemBuilder: (context, i) {
                   final c = cards[i];
                   return Container(
@@ -268,40 +330,68 @@ class _AllCardsPageState extends State<AllCardsPage> {
                                 ),
                               ),
                             ),
+                            if (c.notes.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'Note: ${c.notes}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: cs.tertiary,
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
                       isThreeLine: true,
-                      trailing: IconButton(
-                        icon: Icon(
-                          Icons.delete_outline_rounded,
-                          color: cs.error,
-                        ),
-                        onPressed: () async {
-                          final ok = await showDialog<bool>(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: const Text('Delete card?'),
-                              content: Text(
-                                'Remove "${c.expression}" from deck?',
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(ctx, false),
-                                  child: const Text('Cancel'),
-                                ),
-                                FilledButton(
-                                  onPressed: () => Navigator.pop(ctx, true),
-                                  child: const Text('Delete'),
-                                ),
-                              ],
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            key: ValueKey('edit-card-${c.id}'),
+                            tooltip: 'Edit ${c.expression}',
+                            icon: Icon(
+                              Icons.edit_outlined,
+                              color: cs.primary,
                             ),
-                          );
-                          if (ok == true) {
-                            widget.store.deleteCard(c.id);
-                            setState(() {});
-                          }
-                        },
+                            onPressed: () => _editCard(c),
+                          ),
+                          IconButton(
+                            key: ValueKey('delete-card-${c.id}'),
+                            tooltip: 'Delete ${c.expression}',
+                            icon: Icon(
+                              Icons.delete_outline_rounded,
+                              color: cs.error,
+                            ),
+                            onPressed: () async {
+                              final ok = await showDialog<bool>(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  title: const Text('Delete card?'),
+                                  content: Text(
+                                    'Remove "${c.expression}" from deck?',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(ctx, false),
+                                      child: const Text('Cancel'),
+                                    ),
+                                    FilledButton(
+                                      onPressed: () => Navigator.pop(ctx, true),
+                                      child: const Text('Delete'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (ok == true) {
+                                widget.store.deleteCard(c.id);
+                                setState(() {});
+                              }
+                            },
+                          ),
+                        ],
                       ),
                     ),
                   );

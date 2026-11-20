@@ -12,8 +12,8 @@
 //    download / switch), never a doomed spinner;
 //  * an installed model is used in preference to an absent selection, and
 //    the substitution is persisted;
-//  * choosing Online in the provider picker with nothing configured asks
-//    instead of switching.
+//  * choosing Online in AI Settings with nothing configured shows the setup
+//    section instead of switching into a warmup that can only fail.
 //
 // Boot is driven by alternating real waits (runAsync) with fake pumps: the
 // boot chain mixes fake-async microtasks with real file IO, which only makes
@@ -123,49 +123,45 @@ void main() {
     });
   });
 
-  group('choosing Online from the provider picker', () {
-    Future<void> openProviderPicker(WidgetTester tester) async {
+  group('choosing Online from AI Settings', () {
+    Future<void> openAiSettings(WidgetTester tester) async {
       await tester.tap(find.byIcon(Icons.more_vert_rounded));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.text('Provider: Local'));
+      await tester.tap(find.text('AI Settings'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
     }
 
-    testWidgets('asks to configure instead of switching into a dead load',
+    testWidgets('shows setup instead of switching into a dead load',
         (tester) async {
       writeConfig({'provider': 'local'});
       await pumpBoot(tester, bootLlm: false);
-      await openProviderPicker(tester);
+      await openAiSettings(tester);
 
-      await tester.tap(find.text('Online (OpenCode, cloud)'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const ValueKey('llm-mode-online')));
+      await tester.pumpAndSettle();
 
-      expect(find.text('Online AI is not set up'), findsOneWidget);
-      // And the choice was NOT persisted: the switch never happened, so the
-      // next launch still boots local, not into a warmup that will fail.
+      // The hub stays put and shows the online setup inline; the picker dialog
+      // that used to block here is gone.
+      expect(find.text('AI Settings'), findsOneWidget);
+      expect(find.text('No providers configured.'), findsOneWidget);
+      // The choice was NOT persisted: no warmup could be fired.
       expect(readConfig()['provider'], 'local');
     });
 
-    testWidgets('the dialog leads to the provider settings page',
+    testWidgets('the empty-state button opens the hub with Online selected',
         (tester) async {
-      writeConfig({'provider': 'local'});
+      writeConfig({'provider': 'online', 'providers': []});
       await pumpBoot(tester, bootLlm: false);
-      await openProviderPicker(tester);
+      await waitUntilFound(tester, find.text('Online AI is not set up yet.'));
 
-      await tester.tap(find.text('Online (OpenCode, cloud)'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.text('Configure online provider')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Configure online provider'));
+      await tester.pumpAndSettle();
 
-      expect(find.text('LLM Providers'), findsOneWidget);
-      expect(find.textContaining('No providers configured'), findsOneWidget);
+      expect(find.text('AI Settings'), findsOneWidget);
+      expect(find.text('No providers configured.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('add-provider-button')), findsOneWidget);
     });
   });
 

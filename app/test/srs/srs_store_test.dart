@@ -69,4 +69,75 @@ void main() {
     store.deleteCard(id);
     expect(store.totalCount, 0);
   });
+
+  test('updateCard persists EVERY editable field, not just the schedule', () {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final id = store.insertCard(
+      expression: 'old front',
+      reading: 'old reading',
+      glossesJson: 'old back',
+      contextSentence: 'old sentence',
+      nowMs: now,
+    );
+    // Regression: updateCard used to write only scheduling columns, so an
+    // editor that changed the front/reading silently lost the edit on reload.
+    store.updateCard(store.cardById(id)!.copyWith(
+      expression: 'new front',
+      reading: 'new reading',
+      glossesJson: 'new back',
+      contextSentence: 'new sentence',
+      notes: 'my own note',
+      state: SrsCardState.review,
+      due: now + 1000,
+    ));
+    final reloaded = store.cardById(id)!;
+    expect(reloaded.expression, 'new front');
+    expect(reloaded.reading, 'new reading');
+    expect(reloaded.glossesJson, 'new back');
+    expect(reloaded.contextSentence, 'new sentence');
+    expect(reloaded.notes, 'my own note');
+    expect(reloaded.state, SrsCardState.review);
+    expect(store.findByExpression('old front'), isNull);
+    expect(store.findByExpression('new front')!.id, id);
+  });
+
+  test('notes are stored on insert and read back', () {
+    final id = store.insertCard(
+      expression: 'note card',
+      reading: '',
+      glossesJson: 'back',
+      contextSentence: '',
+      notes: 'remember this',
+      nowMs: 1,
+    );
+    expect(store.cardById(id)!.notes, 'remember this');
+    expect(store.allCards().single.notes, 'remember this');
+  });
+
+  test('cardById returns null for a missing id', () {
+    expect(store.cardById(999), isNull);
+  });
+
+  test('the scheduler preserves content through an answer', () {
+    // The editor and the scheduler both call updateCard; an answer must not
+    // wipe a freshly edited front/back.
+    final id = store.insertCard(
+      expression: 'edited',
+      reading: 'r',
+      glossesJson: 'edited back',
+      contextSentence: '',
+      notes: 'note',
+      nowMs: 1000000,
+    );
+    final card = store.cardById(id)!.copyWith(
+      expression: 'edited',
+      glossesJson: 'edited back',
+      notes: 'note',
+    );
+    store.updateCard(card.copyWith(state: SrsCardState.learning));
+    final reloaded = store.cardById(id)!;
+    expect(reloaded.expression, 'edited');
+    expect(reloaded.glossesJson, 'edited back');
+    expect(reloaded.notes, 'note');
+  });
 }

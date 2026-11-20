@@ -5,7 +5,9 @@ import 'app_toast.dart';
 import '../../core/llm/llm_provider.dart';
 import '../../core/llm/provider_store.dart';
 
-/// Settings page for managing LLM providers.
+/// Standalone online-provider page. The main app normally reaches this content
+/// through [LlmSettingsPage], which embeds [ProviderSettingsBody] under its
+/// Local/Online switch; this thin wrapper stays for direct callers.
 class ProviderSettingsPage extends StatefulWidget {
   const ProviderSettingsPage({super.key, required this.store});
   final ProviderStore store;
@@ -16,68 +18,105 @@ class ProviderSettingsPage extends StatefulWidget {
 
 class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
   @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('LLM Providers')),
+        body: ProviderSettingsBody(store: widget.store),
+      );
+}
+
+/// The provider list with no Scaffold of its own, so the LLM settings hub can
+/// show it inline. [onChanged] fires after every edit so the hub can refresh
+/// its "provider configured" state without leaving the page.
+class ProviderSettingsBody extends StatefulWidget {
+  const ProviderSettingsBody({
+    super.key,
+    required this.store,
+    this.onChanged,
+  });
+
+  final ProviderStore store;
+  final VoidCallback? onChanged;
+
+  @override
+  State<ProviderSettingsBody> createState() => _ProviderSettingsBodyState();
+}
+
+class _ProviderSettingsBodyState extends State<ProviderSettingsBody> {
+  void _changed() {
+    setState(() {});
+    widget.onChanged?.call();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final providers = widget.store.providers;
     final activeId = widget.store.activeProvider?.id;
+    final cs = Theme.of(context).colorScheme;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('LLM Providers'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.add),
-            onPressed: () => _addProvider(context),
-          ),
-        ],
-      ),
-      body: SettingsPageFrame(
-        maxWidth: 840,
-        child: providers.isEmpty
-            ? const Center(
-                child: Text('No providers configured.\nTap + to add one.'),
-              )
-            : ListView.builder(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                itemCount: providers.length,
-                itemBuilder: (context, i) {
-                  final p = providers[i];
-                  final isActive = p.id == activeId;
-                  return ListTile(
-                    leading: Icon(
-                      isActive ? Icons.check_circle : Icons.circle_outlined,
-                      color: isActive
-                          ? Theme.of(context).colorScheme.primary
-                          : null,
-                    ),
-                    title: Text(
-                      p.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      '${p.models.length} model(s) · ${p.apiFormat.name}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          tooltip: 'Edit ${p.name}',
-                          icon: const Icon(Icons.edit),
-                          onPressed: () => _editProvider(context, p),
-                        ),
-                        IconButton(
-                          tooltip: 'Remove ${p.name}',
-                          icon: const Icon(Icons.delete),
-                          onPressed: () => _removeProvider(p),
-                        ),
-                      ],
-                    ),
-                    onTap: () => _setActive(p),
-                  );
-                },
+    return SettingsPageFrame(
+      maxWidth: 840,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        children: [
+          Row(
+            children: [
+              Icon(Icons.cloud_outlined, color: cs.primary),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'Online providers',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                ),
               ),
+              FilledButton.tonalIcon(
+                key: const ValueKey('add-provider-button'),
+                onPressed: () => _addProvider(context),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Add provider'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (providers.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 32),
+              child: Center(child: Text('No providers configured.')),
+            )
+          else
+            for (final p in providers)
+              ListTile(
+                leading: Icon(
+                  p.id == activeId ? Icons.check_circle : Icons.circle_outlined,
+                  color: p.id == activeId ? cs.primary : null,
+                ),
+                title: Text(
+                  p.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  '${p.models.length} model(s) · ${p.apiFormat.name}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Edit ${p.name}',
+                      icon: const Icon(Icons.edit),
+                      onPressed: () => _editProvider(context, p),
+                    ),
+                    IconButton(
+                      tooltip: 'Remove ${p.name}',
+                      icon: const Icon(Icons.delete),
+                      onPressed: () => _removeProvider(p),
+                    ),
+                  ],
+                ),
+                onTap: () => _setActive(p),
+              ),
+        ],
       ),
     );
   }
@@ -89,7 +128,7 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
     );
     if (result != null) {
       await widget.store.add(result);
-      setState(() {});
+      _changed();
     }
   }
 
@@ -101,7 +140,7 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
     if (result != null) {
       result.isActive = provider.isActive;
       await widget.store.update(result);
-      setState(() {});
+      _changed();
     }
   }
 
@@ -125,13 +164,13 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
     );
     if (confirmed == true) {
       await widget.store.remove(provider.id);
-      setState(() {});
+      _changed();
     }
   }
 
   Future<void> _setActive(LlmProvider provider) async {
     await widget.store.setActive(provider.id);
-    setState(() {});
+    _changed();
   }
 }
 

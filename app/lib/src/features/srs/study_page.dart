@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../chat/app_toast.dart';
 import '../../core/theme/app_theme.dart';
 
+import 'card_editor_page.dart';
 import 'srs_card.dart';
 import 'srs_scheduler.dart';
 import 'srs_store.dart';
@@ -119,6 +120,20 @@ class _StudyPageState extends State<StudyPage> {
     setState(() => _revealed = false);
   }
 
+  /// Edit the card currently on screen. The in-memory queue holds immutable
+  /// cards, so the saved copy must replace the current entry or the next rating
+  /// would persist the old content over the edit.
+  Future<void> _editCard() async {
+    final saved = await Navigator.push<SrsCard?>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CardEditorPage(store: widget.store, card: _queue[_idx]),
+      ),
+    );
+    if (!mounted || saved == null) return;
+    setState(() => _queue[_idx] = saved);
+  }
+
   String _intervalLabel(int deltaMs) {
     if (deltaMs < 60 * 1000) return '${(deltaMs / 1000).round()}s';
     if (deltaMs < 3600 * 1000) return '${(deltaMs / 60000).round()}m';
@@ -225,6 +240,22 @@ class _StudyPageState extends State<StudyPage> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                if (_revealed)
+                                  Align(
+                                    alignment: Alignment.topRight,
+                                    child: IconButton(
+                                      key: const ValueKey(
+                                        'edit-card-in-study',
+                                      ),
+                                      tooltip: 'Edit this card',
+                                      icon: Icon(
+                                        Icons.edit_outlined,
+                                        size: 20,
+                                        color: cs.primary,
+                                      ),
+                                      onPressed: _editCard,
+                                    ),
+                                  ),
                                 Text(
                                   card.expression,
                                   textAlign: TextAlign.center,
