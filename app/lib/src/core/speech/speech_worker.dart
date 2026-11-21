@@ -68,6 +68,7 @@ class SpeechWorker {
     int sid = 0,
     int numSteps = 8,
     double? speed,
+    String? lang,
   }) async {
     final res = await _request<Map<dynamic, dynamic>>({
       'cmd': 'synthesize',
@@ -75,6 +76,7 @@ class SpeechWorker {
       'sid': sid,
       'numSteps': numSteps,
       if (speed != null) 'speed': speed,
+      if (lang != null) 'lang': lang,
     });
     final wav = (res['wavData'] as Uint8List?) ?? Uint8List(0);
     final ms = (res['durationMs'] as int?) ?? 0;
@@ -87,7 +89,12 @@ class SpeechWorker {
   /// [id] is a session tag echoed in every message so the listener can
   /// ignore stale chunks from a previous cancelled session.
   void synthesizeStream(String text,
-      {int sid = 0, int numSteps = 8, double? speed, int? id, int? index}) {
+      {int sid = 0,
+      int numSteps = 8,
+      double? speed,
+      int? id,
+      int? index,
+      String? lang}) {
     final msgId = id ?? _nextId++;
     _sendPort!.send({
       'cmd': 'synthesizeStream',
@@ -95,6 +102,7 @@ class SpeechWorker {
       'sid': sid,
       'numSteps': numSteps,
       if (speed != null) 'speed': speed,
+      if (lang != null) 'lang': lang,
       'id': msgId,
       if (index != null) 'index': index,
     });
@@ -106,7 +114,7 @@ class SpeechWorker {
   /// 'text': sentence, 'totalSamples': int, 'sampleRate': int, 'samples':
   /// Float32List}`. After all sentences, `{'cmd': 'allSentencesDone'}` is sent.
   void synthesizeSentences(String text,
-      {int sid = 0, int numSteps = 8, double? speed}) {
+      {int sid = 0, int numSteps = 8, double? speed, String? lang}) {
     final id = _nextId++;
     _sendPort!.send({
       'cmd': 'synthesizeSentences',
@@ -114,6 +122,7 @@ class SpeechWorker {
       'sid': sid,
       'numSteps': numSteps,
       if (speed != null) 'speed': speed,
+      if (lang != null) 'lang': lang,
       'id': id,
     });
   }
@@ -263,6 +272,7 @@ Future<void> _workerEntry(SendPort controlPort) async {
               msg['sid'] as int? ?? 0,
               msg['numSteps'] as int? ?? 8,
               _speedOf(msg),
+              msg['lang'] as String?,
             );
             controlPort.send({
               'id': id,
@@ -279,6 +289,7 @@ Future<void> _workerEntry(SendPort controlPort) async {
               msg['id'] as int? ?? 0,
               _speedOf(msg),
               msg['index'] as int? ?? -1,
+              msg['lang'] as String?,
             );
             break;
           case 'synthesizeSentences':
@@ -289,6 +300,7 @@ Future<void> _workerEntry(SendPort controlPort) async {
               msg['sid'] as int? ?? 0,
               msg['numSteps'] as int? ?? 8,
               _speedOf(msg),
+              msg['lang'] as String?,
             );
             break;
           case 'dispose':
@@ -357,25 +369,20 @@ OfflineTts _buildTts(String dir) {
 
 /// Runs Supertonic TTS and returns the WAV bytes plus duration in ms.
   SynthResult _runTts(OfflineTts? tts, String text, int sid, int numSteps,
-      [double speed = 1.0]) {
+      [double speed = 1.0, String? lang]) {
     if (tts == null) throw StateError('TTS not initialized');
     if (text.trim().isEmpty) return SynthResult(Uint8List(0), 0);
 
-    // Supertonic 3 is multilingual (31 languages). We do NOT hardcode a language
-    // so mixed RU/EN/JA text reads naturally with a single voice. Expression
-    // tags such as <laugh>/<breath>/<sigh> are handled by the model natively.
-    //
-    // Reliability params: a FIXED seed makes runs deterministic (no random
-    // glitches between replays), and a modest temperature/top_k/top_p stay close
-    // to the model's most stable output. Passed via `extra` (Supertonic reads
-    // these keys); ignored harmlessly by model families that don't.
+    // The language is supplied per segment by TtsLanguageLabeler. Supertonic
+    // reads it from `extra['lang']`; without it the model guesses, which is
+    // exactly what produced the foreign accent on a correctly split segment.
     final audio = tts.generateWithConfig(
       text: text,
       config: OfflineTtsGenerationConfig(
         sid: sid,
         speed: speed,
         numSteps: numSteps,
-        extra: _generationExtra,
+        extra: generationExtra(lang),
       ),
     );
     if (audio.samples.isEmpty || audio.sampleRate == 0) {
@@ -394,6 +401,16 @@ OfflineTts _buildTts(String dir) {
     'top_p': 0.9,
   };
 
+  /// The per-request extras handed to Supertonic.
+  ///
+  /// `lang` is the ISO-639-1 code chosen for THIS segment. It is the only way
+  /// the model is told which language it is rendering; without it, a German
+  /// sentence cut out of a Russian reply is read with a Russian accent.
+  Map<String, Object> generationExtra(String? lang) => {
+    ..._generationExtra,
+    if (lang != null && lang.isNotEmpty) 'lang': lang,
+  };
+
 /// Runs streaming TTS via [generateWithCallback], sending PCM chunks back to
 /// the main isolate as they are generated. The callback fires synchronously
 /// on the isolate thread; SendPort.send is non-blocking so chunks queue up
@@ -409,6 +426,7 @@ void _runTtsStream(
   int streamId,
   double speed,
   int segmentIndex,
+  String? lang,
 ) {
   if (tts == null || text.trim().isEmpty) {
     controlPort.send({
@@ -456,7 +474,7 @@ void _runTtsStream(
       sid: sid,
       speed: speed,
       numSteps: numSteps,
-      extra: _generationExtra,
+      extra: generationExtra(lang),
     ),
     onProgress: (Float32List samples, _) {
       if (samples.isEmpty) return 0;
@@ -523,6 +541,7 @@ void _runTtsSentences(
   int sid,
   int numSteps,
   double speed,
+  String? lang,
 ) {
   if (tts == null || text.trim().isEmpty) {
     controlPort.send({'cmd': 'allSentencesDone'});
@@ -545,7 +564,7 @@ void _runTtsSentences(
         sid: sid,
         speed: speed,
         numSteps: numSteps,
-        extra: _generationExtra,
+        extra: generationExtra(lang),
       ),
     );
 

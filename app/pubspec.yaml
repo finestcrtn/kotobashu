@@ -21,6 +21,7 @@ dependencies:
   yaml: ^3.1.3
   sqlite3: ^2.7.5
   archive: ^4.0.4
+  lang_id: ^0.3.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -39,6 +40,9 @@ flutter:
     # equivalent, which is why they are published at
     # huggingface.co/finestcrtn/supertonic-3-int8.
     - assets/levels.json
+    # fastText lid.176 compact language model for per-segment TTS language
+    # labels. 916 KB; CC BY-SA 3.0 (see docs/THIRD_PARTY_NOTICES.md).
+    - assets/lid.176.ftz
     # Shipped language packs whose content is bundled FILES rather than Dart
     # consts. `ru-en` is the first: 16 KB of newly written prompts, kept in one
     # place instead of duplicated into Dart where it would drift from the folder

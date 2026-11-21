@@ -256,6 +256,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.0.0"
+  lang_id:
+    dependency: "direct main"
+    description:
+      name: lang_id
+      sha256: "3149b9f493792c1209dc3ccf52dd3d63a5a1cd201b39909814a0d0926c5f2bd8"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.3.0"
   leak_tracker:
     dependency: transitive
     description:

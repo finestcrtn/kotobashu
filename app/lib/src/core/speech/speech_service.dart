@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart'
     show ValueNotifier, debugPrint, visibleForTesting;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:audioplayers/audioplayers.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -28,6 +29,7 @@ import 'for_speech.dart';
 import 'ordered_segment_queue.dart';
 import 'pcm_silence_trimmer.dart';
 import 'tts_segmenter.dart';
+import 'tts_language_labeler.dart';
 import 'speech_worker.dart';
 
 /// TTS reads kana/Han (Japanese) and Hangul (Korean) noticeably faster than
@@ -36,6 +38,12 @@ import 'speech_worker.dart';
 /// to tune the slowdown. The settings UI and the stored config keep showing
 /// the user's own speed — only the synthesis call is adjusted.
 const double kCjkTtsSpeedFactor = 0.8;
+
+/// Send an explicit per-segment language code to Supertonic. With this off the
+/// model reverts to guessing the language from the text, which is the accent
+/// bug this labeler exists to fix. Kept as a constant so an A/B comparison is
+/// one edit rather than a rewrite.
+const bool kTtsExplicitLanguage = true;
 
 /// The speed to hand to the TTS worker for one text chunk.
 ///
@@ -122,6 +130,11 @@ class SpeechService {
   final String? _modelsDirOverride;
 
   SpeechWorker? _worker;
+
+  /// Per-segment language labels. Loaded from the bundled fastText model at
+  /// init; a missing model degrades to the script-based fallback, never to a
+  /// silent language-agnostic synthesis.
+  final TtsLanguageLabeler _languageLabeler = TtsLanguageLabeler();
   AudioPlayer? _player;
   AudioRecorder? _recorder;
   bool _initialized = false;
@@ -328,6 +341,21 @@ class SpeechService {
           playbackProgress.value = 1.0;
         }
       });
+
+      // Language labels are cheap to compute but the model has to be loaded
+      // once. A broken or missing asset must not stop speech: the labeler
+      // falls back to script detection and then to the active pair's target.
+      try {
+        final data = await rootBundle.load('assets/lid.176.ftz');
+        await _languageLabeler.load(data.buffer.asUint8List(
+          data.offsetInBytes,
+          data.lengthInBytes,
+        ));
+        DebugLog.log('TTS-LANG', 'fastText language model loaded');
+      } catch (e) {
+        DebugLog.log('TTS-LANG',
+            'language model unavailable ($e); using script fallback only');
+      }
 
       _initialized = true;
       return true;
@@ -798,7 +826,19 @@ class SpeechService {
 
     DebugLog.log('TTS-IN', '«$text»');
     debugPrint('[TTS] Generating for: ${text.length} chars');
-    final result = await _worker!.synthesize(text, sid: sid, speed: _speed);
+    final lang = kTtsExplicitLanguage
+        ? _languageLabeler.label(
+            text,
+            target: _pendingPair.target,
+            native: _pendingPair.native_,
+          )
+        : null;
+    final result = await _worker!.synthesize(
+      text,
+      sid: sid,
+      speed: _speed,
+      lang: lang,
+    );
     if (result.wavData.isEmpty || result.durationMs == 0) {
       debugPrint('[TTS] No audio samples returned');
       return null;
@@ -1400,9 +1440,21 @@ class SpeechService {
         'chunk=${chunkSpeed.toStringAsFixed(2)} '
         'text=«${_truncate(seg)}»',
       );
+      final lang = kTtsExplicitLanguage
+          ? _languageLabeler.label(
+              seg,
+              target: _pendingPair.target,
+              native: _pendingPair.native_,
+            )
+          : null;
+      DebugLog.log('TTS-LANG-SEG',
+          'segment #$_nextSegmentIndex lang=$lang text=«${_truncate(seg)}»');
       _worker!.synthesizeStream(seg,
           index: _nextSegmentIndex++,
-          sid: _activeSpeakerId, speed: chunkSpeed, id: _replySessionId);
+          sid: _activeSpeakerId,
+          speed: chunkSpeed,
+          id: _replySessionId,
+          lang: lang);
     }
   }
 

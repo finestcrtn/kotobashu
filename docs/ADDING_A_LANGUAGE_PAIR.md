@@ -909,6 +909,27 @@ exact parts, with no TTS or model involvement.
 `tool/tts_split_latin_probe.dart` is the smaller Latin-only probe.
 `test/speech/tts_segmenter_test.dart` pins the contract.
 
+### TTS language labels
+
+Splitting alone is not enough: Supertonic 3 must also be TOLD which language
+each part is. Every segment is now labelled by `TtsLanguageLabeler` using the
+bundled `lid.176.ftz` fastText model. It scores the text once and compares only
+the two codes of the active pair — a third language scoring higher across the
+full 176-label set can never win. The chosen code is sent to the worker and
+passed as `OfflineTtsGenerationConfig.extra['lang']`.
+
+This is automatic for every built-in and custom pair: no per-language wiring,
+no pack field, no settings switch. If the model is unloaded or gives no clear
+score, the labeler falls back to script detection (and then to the pair's
+target language). `kTtsExplicitLanguage` in `speech_service.dart` is a single
+kill switch for A/B comparison.
+
+Verify with `dart run tool/tts_language_label_probe.dart`: it runs splitter +
+labeler over a matrix of mixed replies and prints expectation vs reality for
+both the parts and their language codes. `tool/tts_lang_probe.dart` renders the
+same sentence with different `lang` values for listening checks. Model licence:
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ---
 
 ## Things that need no work
