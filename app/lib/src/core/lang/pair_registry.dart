@@ -289,6 +289,32 @@ class PairRegistry {
     if (!await meta.exists()) {
       await meta.writeAsString('{\n  "ready": false\n}\n');
     }
+    // The folder is what a user actually opens in a file manager. A short
+    // README there turns "a pile of TODO files" into a self-describing pack,
+    // and is the thing the picker's snackbar points at after creation.
+    final readme = File(p.join(dir.path, 'README.md'));
+    if (!await readme.exists()) {
+      await readme.writeAsString(
+        '# ${pack.title}\n\n'
+        'The folder name IS the pair. The app discovers it on disk; nothing '
+        'is registered in the app and no rebuild is needed.\n\n'
+        'Replace every file that starts with the TODO marker. A file left as '
+        'a TODO is ignored and the built-in English → Japanese text is used '
+        'for that part instead.\n\n'
+        'Write the prompts and tool instructions in '
+        '${LanguagePair.nameOf(native)}, and the example lines, topic targets, '
+        'approval words and chips in ${LanguagePair.nameOf(target)}. The '
+        'easiest template is the matching file from a built-in pair folder '
+        'next to this one — translate it, do not just copy it.\n\n'
+        'For taps: drop a Yomitan v3 .zip into '
+        'dictionaries/ (index.json at the zip root, term_bank_N.json beside '
+        'it, headwords in ${LanguagePair.nameOf(target)}, glosses in '
+        '${LanguagePair.nameOf(native)}). A zip there wins over the '
+        'Online API / LLM choice in AI Settings → Word lookup.\n\n'
+        'See docs/CUSTOM_LANGUAGE_PAIRS.md on the project page for the full '
+        'walkthrough and the list of traps.\n',
+      );
+    }
     DebugLog.log('LANGPACK',
         '${existed ? "reopened" : "created"} pack ${pack.id} with '
         '$written/${LanguagePack.files.length} placeholders in ${dir.path}');

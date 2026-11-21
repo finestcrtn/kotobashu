@@ -643,10 +643,15 @@ void main() {
       await tester.pumpWidget(
         page(pairs: [shipped()], currentId: 'eng-jp', onSelected: (_) {}),
       );
-      expect(find.textContaining('A good starting point'), findsNothing);
+      expect(find.textContaining('ADD A PAIR WITH FILES ONLY'), findsNothing);
       await tester.tap(find.text('How to make a custom pair'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('A good starting point'), findsOneWidget);
+      // The guide now tells the whole file-only workflow, not just "copy a
+      // file and translate it": folder path, all twelve files, dictionary
+      // format and the don'ts.
+      expect(find.textContaining('ADD A PAIR WITH FILES ONLY'), findsOneWidget);
+      expect(find.textContaining('Yomitan v3'), findsOneWidget);
+      expect(find.textContaining('CUSTOM_LANGUAGE_PAIRS.md'), findsOneWidget);
     });
   });
 }

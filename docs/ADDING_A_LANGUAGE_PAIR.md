@@ -83,6 +83,12 @@ language the app has never heard of.
 
 ## Path A — a user creating a pair
 
+The complete, user-facing walkthrough — folder locations, a worked
+Russian → German example, dictionary rules, a troubleshooting table and the
+list of things not to do — lives in
+[CUSTOM_LANGUAGE_PAIRS.md](CUSTOM_LANGUAGE_PAIRS.md). The summary below is for
+contributors who need to know what a user can and cannot change.
+
 ### A1. Create it
 
 Settings → language pair. The picker has two separate sections:
@@ -138,7 +144,10 @@ words appear only as the quoted words being explained.
 ### A3. Add a dictionary
 
 Drop a Yomitan **v3** zip into `references/<id>/dictionaries/`. No settings, no
-registration, no rebuild:
+registration, no rebuild. A discovered (user-created) pack declares the online
+backend by default, but the app switches it to the local dictionary as soon as
+a zip is present in that folder — a shipped pack keeps its declared backend.
+This makes the folder contract true for custom pairs:
 
 ```
 references/en-de/dictionaries/en-de.zip
@@ -171,8 +180,11 @@ dart run tool/user_pair_check.dart <references-dir> <pack-id>
 ```
 
 On Windows, replace `<references-dir>` with the app's data directory plus
-`references` (the app prints `AppPaths(data=…)` at startup). The tool reports
-discovery, prompt resolution, levels, roleplay content, and real dictionary taps.
+`references` (the app prints `AppPaths(data=…)` at startup). The tool is generic:
+pass any `<pack-id>`, including one the app never shipped. It reports discovery,
+prompt resolution, levels, roleplay content, and the lookup the pair actually
+uses — a real dictionary import plus headword taps when a zip is present, or
+the API resolver, curated seed and cached taps when it is not.
 
 ---
 

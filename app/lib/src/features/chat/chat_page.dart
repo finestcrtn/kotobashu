@@ -32,6 +32,7 @@ import '../../core/brain/correction_gate.dart';
 import '../../core/brain/explain_reply.dart';
 import '../../core/lang/language_pack.dart';
 import '../../core/lang/lookup_backend.dart';
+import '../../core/lang/pack_seed.dart';
 import '../../core/lang/pair_config.dart';
 import '../../core/stt/language_pair.dart';
 import '../../core/lang/pack_checks.dart';
@@ -670,7 +671,19 @@ class _ChatPageState extends State<ChatPage>
         return;
       }
       final packId = packs.pack.id;
-      final backend = packs.pack.lookupBackend;
+      // A user-created pack has no Dart-side backend flag: it defaults to the
+      // translation API. Dropping a Yomitan zip into its dictionaries folder is
+      // the documented way to give it offline lookup, so the folder has to
+      // take part in the decision. Shipped packs keep their declared backend —
+      // a stray file must never silently change a built-in pair.
+      final userDictFiles = _dictionaryFilesIn(
+        userDictionaryDir(Directory(_referencesDir), packId),
+        '.zip',
+      );
+      final backend = effectiveLookupBackend(
+        declared: packs.pack.lookupBackend,
+        hasLocalDictionary: !packs.pack.shipped && userDictFiles.isNotEmpty,
+      );
       _clearLookupResolvers();
 
       // Pairs that ship no dictionary (and custom pairs) resolve taps through
@@ -714,10 +727,8 @@ class _ChatPageState extends State<ChatPage>
             },
           );
           await resolver.loadCache();
-          final seedRaw = await _bundleSeederFor(packs.pack)
-              ?.call('translation_seed.json');
-          if (seedRaw != null) {
-            final seeds = parseTranslationSeed(jsonDecode(seedRaw));
+          final seeds = await _seedsFor(packs.pack);
+          if (seeds.isNotEmpty) {
             final added = await resolver.seedTranslations(
               seeds.map((k, v) => MapEntry(k, v.translations)),
             );
@@ -744,12 +755,9 @@ class _ChatPageState extends State<ChatPage>
         // Curated function-word answers ship with API pairs (particles,
         // articles, grammar words an API cannot explain). They are merged into
         // the device cache for missing keys only — never over user edits.
-        final seeder = _bundleSeederFor(packs.pack);
-        final seedRaw = await seeder?.call('translation_seed.json');
-        if (seedRaw != null) {
-          final added = await resolver.seedTranslations(
-            parseTranslationSeed(jsonDecode(seedRaw)),
-          );
+        final seeds = await _seedsFor(packs.pack);
+        if (seeds.isNotEmpty) {
+          final added = await resolver.seedTranslations(seeds);
           DebugLog.log('TRANSLATE', 'seeded $added curated words for $packId');
         }
         _apiResolver = resolver;
@@ -782,10 +790,7 @@ class _ChatPageState extends State<ChatPage>
       final bundled = await _bundledDictionaries(packId, dictDir, suffix);
       final plan = planDictionary(
         packId: packId,
-        userFiles: _dictionaryFilesIn(
-          userDictionaryDir(Directory(_referencesDir), packId),
-          suffix,
-        ),
+        userFiles: userDictFiles,
         bundledFiles: bundled,
       );
       final dictFile = plan.filePath;
@@ -1408,6 +1413,31 @@ class _ChatPageState extends State<ChatPage>
         return null;
       }
     };
+  }
+
+  /// A small optional seed file, bundled for shipped packs and read from the
+  /// pack's own folder for user-created ones. See [readPackSeed].
+  Future<String?> _seedForPackFile(LanguagePack pack, String file) =>
+      readPackSeed(
+        pack: pack,
+        file: file,
+        refsDir: _referencesDir,
+        bundle: _bundleSeederFor(pack),
+      );
+
+  /// Curated function-word answers for [pack]. A malformed user-written file
+  /// is skipped with a log rather than breaking lookup activation: the whole
+  /// point of a custom pack is that the user edits these files by hand.
+  Future<Map<String, TranslationSeed>> _seedsFor(LanguagePack pack) async {
+    final raw = await _seedForPackFile(pack, 'translation_seed.json');
+    if (raw == null) return const {};
+    try {
+      return parseTranslationSeed(jsonDecode(raw));
+    } catch (e) {
+      DebugLog.log(
+          'LANGPACK', '${pack.id}/translation_seed.json invalid ($e) — ignored');
+      return const {};
+    }
   }
 
   /// The bundled `assets/levels.json`, or null when it cannot be read.

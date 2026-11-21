@@ -33,13 +33,17 @@ void main() {
     expect(src, contains('void _clearLookupResolvers()'));
     final helper = src.indexOf('void _clearLookupResolvers()');
     final ensure = src.indexOf('Future<void> _ensureDictionary()');
-    final backend = src.indexOf('final backend = packs.pack.lookupBackend;');
+    final backend = src.indexOf('final backend = effectiveLookupBackend(');
     expect(ensure, greaterThan(helper));
     expect(backend, greaterThan(ensure));
     // The reset must be the first thing done after the backend is known, so
     // early returns in the dictionary branch cannot leave a stale resolver.
-    final afterBackend = src.substring(backend, backend + 160);
+    final afterBackend = src.substring(backend, backend + 240);
     expect(afterBackend, contains('_clearLookupResolvers();'));
+    // A user-created pack has no Dart flag: a zip in its own folder turns on
+    // local lookup. A shipped pack must NEVER be switched by a stray file.
+    expect(afterBackend, contains('hasLocalDictionary:'));
+    expect(afterBackend, contains('!packs.pack.shipped'));
 
     // The source setting is only allowed to choose between the two API
     // backends; it must never be consulted on the dictionary path.

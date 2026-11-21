@@ -24,3 +24,22 @@ enum LookupBackend {
     LookupBackend.llm => 'local LLM lookup',
   };
 }
+
+/// The backend a pack actually uses at runtime.
+///
+/// A user-created ("discovered") pack has no Dart-side flag, so its default is
+/// the translation API. Dropping a Yomitan zip into its `dictionaries/` folder
+/// is the documented way to give it offline lookup — and that promise was
+/// broken while the pack kept reporting `google`. With [hasLocalDictionary]
+/// true the pack switches to the local dictionary; the API/LLM choice in
+/// settings then applies only when there is no zip, which is the same rule a
+/// shipped pack follows.
+///
+/// Shipped packs pass their declared backend through unchanged: for them the
+/// flag IS the contract, and a stray file in their folder must not silently
+/// change how taps are resolved.
+LookupBackend effectiveLookupBackend({
+  required LookupBackend declared,
+  required bool hasLocalDictionary,
+}) =>
+    hasLocalDictionary ? LookupBackend.dictionary : declared;
