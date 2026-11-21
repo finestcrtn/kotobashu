@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 
+import '../../core/brain/prompts/level_prompt.dart';
+import '../../core/lang/language_pack.dart';
 import '../../core/lang/pair_config.dart';
+import '../../core/stt/language_pair.dart';
 import '../../core/llm/local_model.dart';
 import '../../core/models/download_mode.dart';
 import '../../core/theme/app_theme.dart';
@@ -12,8 +16,9 @@ import '../../core/storage/app_paths.dart';
 const int stepTheme = 0;
 const int stepModel = 1;
 const int stepPreferences = 2;
-const int stepDownload = 3;
-const int stepDone = 4;
+const int stepPair = 3;
+const int stepDownload = 4;
+const int stepDone = 5;
 
 /// First-launch setup, as **a small sequence of questions**.
 ///
@@ -140,12 +145,23 @@ class OnboardingChoices {
     this.wordLookupSource = kWordLookupSourceGoogle,
     this.themeMode = 'light',
     this.themePreset = kDefaultThemePresetId,
+    this.packId = 'eng-jp',
+    this.targetLang = 'ja',
+    this.nativeLang = 'en',
+    this.level = kDefaultLevel,
   });
 
   final bool onlineTranslations;
   final String wordLookupSource;
   final String themeMode;
   final String themePreset;
+
+  /// The built-in pair the chat starts in. Users can create custom pairs later
+  /// in Settings; onboarding only offers the shipped ones.
+  final String packId;
+  final String targetLang;
+  final String nativeLang;
+  final int level;
 }
 
 class _OnboardingPageState extends State<OnboardingPage> {
@@ -159,6 +175,24 @@ class _OnboardingPageState extends State<OnboardingPage> {
   // who does not care about theme can just tap Continue.
   String _themeMode = AppThemeController.isDark ? 'dark' : 'light';
   String _themePreset = AppThemeController.preset.value.id;
+
+  /// Starting language pair and level. Both are written to the same config keys
+  /// the settings pages use; onboarding only sets initial values.
+  LanguagePack _pair = LanguagePack.fallback;
+  int _level = kDefaultLevel;
+
+  /// The picker only needs labels and blurbs. The bundled file replaces this
+  /// when it loads; keeping a list here means a missing asset never leaves the
+  /// user with no level to choose from.
+  static const List<LevelInfo> _fallbackLevels = [
+    LevelInfo(1, 'For starters', '', 'Complete beginner'),
+    LevelInfo(2, 'Beginner', '', 'A few everyday words'),
+    LevelInfo(3, 'Intermediate', '', 'Simple everyday sentences'),
+    LevelInfo(4, 'Advanced', '', 'Natural conversation'),
+    LevelInfo(5, 'Fluent', '', 'No simplifying'),
+  ];
+
+  List<LevelInfo> _levels = _fallbackLevels;
 
   final Map<String, DownloadProgress> _progress = {};
 
@@ -182,11 +216,30 @@ class _OnboardingPageState extends State<OnboardingPage> {
   );
 
   @override
+  void initState() {
+    super.initState();
+    _loadLevels();
+  }
+
+  Future<void> _loadLevels() async {
+    try {
+      final raw = await rootBundle.loadString('assets/levels.json');
+      final levels = parseLevels(raw);
+      // A stub asset bundle (widget tests) can return an empty string. Never
+      // replace the usable fallback with nothing.
+      if (mounted && levels.isNotEmpty) setState(() => _levels = levels);
+    } catch (e) {
+      DebugLog.log('LEVEL', 'onboarding could not load levels: $e');
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return switch (_step) {
       stepTheme => _chooseTheme(context),
       stepModel => _choose(context),
       stepPreferences => _preferences(context),
+      stepPair => _choosePairAndLevel(context),
       stepDownload => _download(context),
       _ => _done(context),
     };
@@ -522,7 +575,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
             ),
             _footer(context, [
               FilledButton(
-                onPressed: () => setState(() => _step = stepDownload),
+                onPressed: () => setState(() => _step = stepPair),
                 child: const Text('Continue'),
               ),
               const SizedBox(height: 6),
@@ -586,6 +639,175 @@ class _OnboardingPageState extends State<OnboardingPage> {
   }
 
   // ---------- step 3: get the files ----------
+
+  // ---------- step 3: language pair + level ----------
+
+  /// Built-in pairs behave exactly like the settings picker: choose what the
+  /// learner speaks, then what they are learning. Custom pairs are not offered
+  /// here — the page says where to make one later.
+  Widget _choosePairAndLevel(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final natives = <String>{
+      for (final p in LanguagePack.all) p.native,
+    }.toList();
+    final targets = <String>{
+      for (final p in LanguagePack.all)
+        if (p.native == _pair.native) p.target,
+    }.toList();
+
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 28, 20, 8),
+                children: [
+                  Icon(Icons.translate_outlined, size: 44, color: cs.primary),
+                  const SizedBox(height: 14),
+                  Text('Your language pair', style: tt.headlineSmall),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Pick a ready-made pair to start with. You can create a '
+                    'custom pair later in Settings → Language pair.',
+                    style:
+                        tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 20),
+                  _pairAxisTile(
+                    context,
+                    label: 'I speak',
+                    code: _pair.native,
+                    icon: Icons.record_voice_over_outlined,
+                    choices: natives,
+                    onSelected: (code) {
+                      final next = LanguagePack.shippedFor(_pair.target, code);
+                      setState(() {
+                        _pair = next ?? LanguagePack.fallback;
+                        if (next == null) _pair = LanguagePack.shippedFor(
+                              targetsFor(code).first,
+                              code,
+                            ) ??
+                            LanguagePack.fallback;
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  _pairAxisTile(
+                    context,
+                    label: 'I am learning',
+                    code: _pair.target,
+                    icon: Icons.school_outlined,
+                    choices: targets,
+                    onSelected: (code) {
+                      final next = LanguagePack.shippedFor(code, _pair.native);
+                      if (next != null) setState(() => _pair = next);
+                    },
+                  ),
+                  const SizedBox(height: 24),
+                  Text('Your level', style: tt.titleSmall),
+                  const SizedBox(height: 8),
+                  if (_levels.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Text(
+                        'Levels will use the default until the level file is '
+                        'available.',
+                        style: tt.bodySmall
+                            ?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    )
+                  else
+                    ..._levels.map(
+                      (l) => RadioListTile<int>(
+                        key: ValueKey('onboarding-level-${l.level}'),
+                        value: l.level,
+                        groupValue: _level,
+                        title: Text('${l.level}. ${l.name}'),
+                        subtitle: Text(l.blurb),
+                        onChanged: (v) =>
+                            setState(() => _level = clampLevel(v ?? _level)),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            _footer(context, [
+              FilledButton(
+                onPressed: () => setState(() => _step = stepDownload),
+                child: const Text('Continue'),
+              ),
+              const SizedBox(height: 6),
+              TextButton(
+                onPressed: () => setState(() => _step = stepPreferences),
+                child: const Text('Back'),
+              ),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Targets available for one native language, from the shipped packs only.
+  List<String> targetsFor(String native) => [
+    for (final p in LanguagePack.all)
+      if (p.native == native) p.target,
+  ];
+
+  Widget _pairAxisTile(
+    BuildContext context, {
+    required String label,
+    required String code,
+    required IconData icon,
+    required List<String> choices,
+    required ValueChanged<String> onSelected,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        key: ValueKey('onboarding-pair-$label'),
+        leading: Icon(icon, color: cs.primary),
+        title: Text(label,
+            style: Theme.of(context)
+                .textTheme
+                .labelLarge
+                ?.copyWith(color: cs.onSurfaceVariant)),
+        subtitle: Text(LanguagePair.nameOf(code),
+            style: Theme.of(context).textTheme.titleMedium),
+        trailing: Icon(Icons.arrow_drop_down_rounded,
+            color: cs.onSurfaceVariant),
+        onTap: () async {
+          final picked = await showModalBottomSheet<String>(
+            context: context,
+            builder: (_) => SafeArea(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                children: [
+                  for (final c in choices)
+                    ListTile(
+                      key: ValueKey('onboarding-lang-$c'),
+                      leading: Icon(
+                        code == c
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
+                        size: 20,
+                      ),
+                      title: Text(LanguagePair.nameOf(c)),
+                      subtitle: Text(c),
+                      onTap: () => Navigator.of(context).pop(c),
+                    ),
+                ],
+              ),
+            ),
+          );
+          if (picked != null) onSelected(picked);
+        },
+      ),
+    );
+  }
 
   Widget _download(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -754,7 +976,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 ? null
                 : () => setState(() {
                     _online = false;
-                    _step = stepPreferences;
+                    _step = stepPair;
                   }),
             child: const Text('Back'),
           ),
@@ -829,6 +1051,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     wordLookupSource: _wordLookupSource,
                     themeMode: _themeMode,
                     themePreset: _themePreset,
+                    packId: _pair.id,
+                    targetLang: _pair.target,
+                    nativeLang: _pair.native,
+                    level: _level,
                   ),
                 ),
                 child: const Text('OK'),

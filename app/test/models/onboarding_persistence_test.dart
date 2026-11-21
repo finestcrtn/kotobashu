@@ -1,4 +1,4 @@
-// Onboarding now chooses starting values for four settings. They must be
+// Onboarding now chooses starting values for six settings. They must be
 // written to the SAME config keys the settings UI uses, otherwise the app would
 // show one choice on the welcome screen and another in settings after boot.
 import 'dart:io';
@@ -6,7 +6,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('onboarding writes all four choices to the shared config keys', () {
+  test('onboarding writes all six choices to the shared config keys', () {
     final startup = File('lib/src/app_startup.dart').readAsStringSync();
     final onboarding =
         File('lib/src/features/onboarding/onboarding_page.dart')
@@ -17,6 +17,10 @@ void main() {
       "kConfigWordLookupSource: wordLookupSourceFromConfig(",
       "'themeMode': picked.themeMode",
       "'themePreset': picked.themePreset",
+      "kConfigPackId: picked.packId",
+      "kConfigTargetLang: picked.targetLang",
+      "kConfigNativeLang: picked.nativeLang",
+      "'level': picked.level",
     ]) {
       expect(startup, contains(key), reason: '$key missing from _markOnboarded');
     }
@@ -31,6 +35,8 @@ void main() {
     expect(onboarding, contains('class OnboardingChoices'));
     expect(onboarding, contains('stepTheme'));
     expect(onboarding, contains('stepPreferences'));
+    expect(onboarding, contains('stepPair'));
+    expect(onboarding, contains("'Your language pair'"));
     expect(onboarding, contains('How should it work?'));
     expect(onboarding, contains('Starting values only'));
     // Theme is its own first full page and applies live, not at the end.

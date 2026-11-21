@@ -112,6 +112,12 @@ class _StartupState extends State<Startup> {
       ),
       'themeMode': picked.themeMode == 'dark' ? 'dark' : 'light',
       'themePreset': picked.themePreset,
+      // The pair and level the first chat opens with. These are the SAME keys
+      // the settings pages write, so onboarding only sets starting values.
+      kConfigPackId: picked.packId,
+      kConfigTargetLang: picked.targetLang,
+      kConfigNativeLang: picked.nativeLang,
+      'level': picked.level,
       // Recorded rather than inferred: a later "why is it downloading 5 GB" can
       // be answered from the config, and a reinstall that skips the fetch is
       // visible instead of silent.

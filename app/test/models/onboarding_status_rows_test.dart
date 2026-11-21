@@ -57,7 +57,7 @@ void main() {
     ),
   );
 
-  /// Theme → model list → preferences → download screen.
+  /// Theme → model list → preferences → language pair → download screen.
   Future<void> openDownloadScreen(WidgetTester tester) async {
     await pumpScreen(tester);
     final themeContinue = find.widgetWithText(FilledButton, 'Continue');
@@ -71,6 +71,11 @@ void main() {
       await tester.pumpAndSettle();
     }
     final cont = find.widgetWithText(FilledButton, 'Continue');
+    if (cont.evaluate().isNotEmpty) {
+      await tester.tap(cont);
+      await tester.pumpAndSettle();
+    }
+    // The new language-pair screen sits between preferences and download.
     if (cont.evaluate().isNotEmpty) {
       await tester.tap(cont);
       await tester.pumpAndSettle();

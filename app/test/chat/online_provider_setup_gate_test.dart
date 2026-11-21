@@ -125,7 +125,7 @@ void main() {
 
   group('choosing Online from AI Settings', () {
     Future<void> openAiSettings(WidgetTester tester) async {
-      await tester.tap(find.byIcon(Icons.more_vert_rounded));
+      await tester.tap(find.byIcon(Icons.settings_outlined));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.text('AI Settings'));

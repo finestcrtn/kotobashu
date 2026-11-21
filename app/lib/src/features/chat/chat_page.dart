@@ -406,6 +406,10 @@ class _ChatPageState extends State<ChatPage>
   /// must stay hidden (the whole old exchange clears until they speak again).
   bool _awaitingUserTurn = false;
 
+  /// Shown once per chat, on the very first reply. The model has to load its
+  /// full system prompt on that turn, so it is measurably slower than the rest.
+  bool _firstReplyNoticeShown = false;
+
   /// Suggested-reply chips for the last reply (tap → send as if spoken).
   List<String> _cannedReplies = const [];
 
@@ -2283,6 +2287,21 @@ class _ChatPageState extends State<ChatPage>
     // seam as the chips: the user is starting a new turn.
     _killTranslate();
     _awaitingUserTurn = false;
+
+    // On a brand-new chat the first answer carries the whole system prompt and
+    // model-init cost. Tell the user once, as a toast, so the wait does not look
+    // like a hang. The big speak button is already in its thinking animation by
+    // the time this fires; this is the explanation, not a second spinner.
+    if (!_firstReplyNoticeShown &&
+        !_messages.any((m) => m.isUser) &&
+        mounted) {
+      _firstReplyNoticeShown = true;
+      showAppToast(
+        context,
+        'The first reply takes longer. The next ones are much faster.',
+        icon: Icons.info_outline_rounded,
+      );
+    }
     _inputController.clear();
     _textInputOpen = false;
     _inputFocus.unfocus();
@@ -3078,6 +3097,7 @@ class _ChatPageState extends State<ChatPage>
     setState(() {
       _mode = ChatMode.free;
       _messages.clear();
+      _firstReplyNoticeShown = false;
       _speakMode = SpeakMode.idle;
       _statusText = 'Tap to speak';
       _showHistory = false;
@@ -4265,7 +4285,10 @@ class _ChatPageState extends State<ChatPage>
           ),
           const Spacer(),
           PopupMenuButton<String>(
-            icon: const Icon(Icons.more_vert_rounded, size: 20),
+            // This opens the settings hub, so show a gear rather than a generic
+            // overflow icon. A tooltip gives widget tests a stable handle.
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings_outlined, size: 20),
             onSelected: _onMenuSelected,
             itemBuilder: (context) => [
               PopupMenuItem<String>(
@@ -4449,6 +4472,8 @@ class _ChatPageState extends State<ChatPage>
           children: [
             const SizedBox(height: 6),
             _buildStatusPill(cs),
+            const SizedBox(height: 6),
+            _buildWordLookupHint(cs),
             const Spacer(flex: 2),
             _buildBottomControls(cs),
             const SizedBox(height: 8),
@@ -4521,6 +4546,8 @@ class _ChatPageState extends State<ChatPage>
         children: [
           const SizedBox(height: 6),
           _buildStatusPill(cs),
+          const SizedBox(height: 6),
+          _buildWordLookupHint(cs),
           const SizedBox(height: 10),
           _buildActionRow(cs),
           const Spacer(flex: 2),
@@ -5577,6 +5604,30 @@ class _ChatPageState extends State<ChatPage>
       ),
     );
   }
+
+  /// A quiet companion to the "Tap to speak" pill: target-language words in
+  /// the reply are tappable. Kept short so it reads as an affordance, not an
+  /// instruction manual.
+  Widget _buildWordLookupHint(ColorScheme cs) => Center(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.translate_outlined,
+              size: 13,
+              color: cs.onSurfaceVariant.withValues(alpha: 0.75),
+            ),
+            const SizedBox(width: 5),
+            Text(
+              'Tap a word to see its translation.',
+              style: TextStyle(
+                color: cs.onSurfaceVariant.withValues(alpha: 0.8),
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
+      );
 
   Widget _buildStatusPill(ColorScheme cs) {
     final semanticColors =
