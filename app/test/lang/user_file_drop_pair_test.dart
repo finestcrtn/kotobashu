@@ -253,6 +253,8 @@ void main() {
     final text = readme.readAsStringSync();
     expect(text, contains('The folder name IS the pair'));
     expect(text, contains('dictionaries/'));
+    expect(text, contains('ALWAYS in English'),
+        reason: 'the single most important rule must be in the folder itself');
     expect(PairRegistry.isSkeleton(text), isFalse,
         reason: 'the README is documentation, not a TODO prompt');
   });

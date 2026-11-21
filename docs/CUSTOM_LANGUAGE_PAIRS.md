@@ -7,17 +7,45 @@ folder you create is a real pair, indistinguishable at runtime from one that
 shipped with the app.
 
 For the contributor version — adding a pair to the source so everyone gets it
-— see [ADDING_A_LANGUAGE_PAIR.md](ADDING_A_LANGUAGE_PAIR.md).
+— see [ADDING_A_LANGUAGE_PAIR.md](ADDING_A_LANGUAGE_PAIR.md). That guide has the
+full prompt-design rationale; this one gives you the parts a user needs.
 
 ## The short version
 
-1. Find your app data folder and open `references/`.
-2. Make a folder named `<your language>-<language to learn>`, e.g. `ru-de`.
-3. Copy the files from an existing pair folder and translate them.
+1. Press **Create custom pair** in Settings → Language pair. The app makes the
+   folder with the correct name and a TODO hint in every file.
+2. Copy the twelve files from built-in pair folders and adapt them — do not
+   write short prompts from scratch.
+3. Follow the language rule below for every line you change.
 4. Optionally add a Yomitan v3 dictionary zip in `dictionaries/`.
-5. Select the new pair in the app again.
+5. Select the new pair again.
 
 Nothing is registered anywhere. The folder name **is** the pair.
+
+## The one rule that prevents most mistakes
+
+> **Text that INSTRUCTS the model is always in English, whatever the pair.
+> Text the USER reads, taps, or receives as behaviour follows the pair.**
+
+The model understands English best. Other languages are *named inside* English
+instructions — "reply in German", "translate to German", "if the user says
+«да» …". A prompt written in German is not more personal to the model; it is a
+worse instruction. This applies even when neither of your languages is English.
+
+Every line in a pack has exactly one audience:
+
+| Audience | Who reads it | Language |
+|---|---|---|
+| The model | the LLM, mid-conversation | **English, always** |
+| The user | the learner, looking at the screen or typing | **native** (the language you speak) |
+| The lesson | text the app puts in front of the learner as the thing being taught | **target** (the language you are learning) |
+
+The test is never "is this the target language?" — it is **"who is reading
+this line?"** A Russian learner cannot approve a roleplay from a line written
+in German, and cannot read a scene description in German. English is allowed
+only as instruction prose (and in the "never say things like …" negative
+example lists). **No third language may appear in anything the user sees or
+the model speaks.**
 
 ## 1. Which languages can you use?
 
@@ -28,8 +56,9 @@ Portuguese, Romanian, Russian, Slovak, Slovenian, Swedish, Turkish, Ukrainian,
 Vietnamese. This is the set its speech, recognition and chat models all handle
 together. Chinese is deliberately not available.
 
-Use the two-letter codes shown in the app's language picker: `en`, `de`, `ru`,
-`ja`, and so on. A folder name is always **native first, target second**:
+Use the two-letter codes shown in the app's language picker. The app creates
+the folder for you, so you do not have to name it. If you do drop a folder in
+by hand, its name must be **native first, target second**:
 
 | You speak | You are learning | Folder name | Shown in the app as |
 |---|---|---|---|
@@ -37,8 +66,7 @@ Use the two-letter codes shown in the app's language picker: `en`, `de`, `ru`,
 | Spanish | English | `es-en` | Spanish → English |
 | English | Polish | `en-pl` | English → Polish |
 
-Do not invent codes. A folder whose name is not two known, different codes is
-ignored completely.
+A folder whose name is not two known, different codes is ignored completely.
 
 ## 2. Where the folder goes
 
@@ -49,40 +77,47 @@ The app keeps everything it reads and writes under its application-data folder.
 |---|---|
 | Windows | `%APPDATA%\com.kotoba\kotoba\references\` |
 | macOS | `~/Library/Application Support/com.kotoba/kotoba/references/` |
-| Linux | `~/.local/share/com.kotoba.kotoba/references/` |
+| Linux (ordinary install) | `~/.local/share/com.kotoba.kotoba/references/` |
+| Linux (Flatpak) | `~/.var/app/<app-id>/data/com.kotoba.kotoba/references/` |
+| Linux (Snap) | `$SNAP_USER_DATA/com.kotoba.kotoba/references/` |
 
 On Windows, paste `%APPDATA%\com.kotoba\kotoba\references` into the address bar
 of File Explorer. You will see the built-in pairs as folders (`eng-jp`, `ru-en`,
 `en-de`, …). Those folders are your templates.
 
-> You can also open **Settings → Language pair → Create custom pair**. That
-> creates the folder for you and writes a TODO hint into every file, plus a
-> short `README.md` in the folder. It does not activate the pair; you still have
-> to fill the files and select it.
+> Pressing **Create custom pair** creates the folder and writes a TODO hint into
+> every file, plus a short `README.md` in the folder. It does not activate the
+> pair; you still have to fill the files and select it. The button changes to
+> **Open existing custom pair** immediately after creation.
 
 You do not need to restart the app after creating a folder. Open the language
-pair picker again — it rescans the folder on every open. A pair you create
-while the app is running appears the next time you open the picker.
+pair picker again — it rescans the folder on every open.
 
 ## 3. The files a pair owns
 
-A complete pair folder has these files. Eleven are required; `levels.json` is
-the only optional one.
+Eleven files are required; `levels.json` is the only optional one. The language
+column follows the rule above.
 
-| File | What it controls |
-|---|---|
-| `master.md` | The system prompt: who the character is, the reply format, the level rules. The most important file. |
-| `suggest.md` | The suggested-reply chips only. |
-| `translate.md` | The Translate button. May contain `{msg}`. |
-| `explain.md` | The Explain tool: one target-language word per line, explained in your language. May contain `{msg}`. |
-| `correct.md` | The correction tool. May contain `{msg}`. |
-| `roleplay.json` | `intro` (what you read) and `initiator` (the first line the model receives). `approve_replies` holds the phrases you tap to accept. |
-| `tool-prompts.json` | `approval` and `create_setting`, two hidden model calls you never see. |
-| `user-voice.json` | `roleplay` and `free`: sample lines you might say. |
-| `checks.json` | `approval_words`, `suggestion_phrases`, `romaji`, `hallucinations` — text matching for approvals and speech-recognition clean-up. |
-| `topics.jsonl` | One JSON topic per line for the random-topic button. |
-| `scenarios.jsonl` | One JSON roleplay setup per line. |
-| `levels.json` | Optional level ladder, injected where `{level}` appears in `master.md`. |
+| File | Read by | Language to write |
+|---|---|---|
+| `master.md` | model (system prompt) | **English** instructions; examples in native/target |
+| `suggest.md` | model (reply chips) | **English** instructions; all example output in **target** |
+| `translate.md` | model (translate button) | **English**; direction target → native |
+| `explain.md` | model (explain button) | **English** instructions; the breakdown is written in **native** |
+| `correct.md` | model (proofreader) | **English** instructions; explanations in **native** |
+| `levels.json` | model (level ladder) | **English** rules naming both languages |
+| `tool-prompts.json` | model (two hidden calls) | **English** instructions |
+| `roleplay.json` → `initiator` | model (first turn) | **English** instruction naming the target |
+| `roleplay.json` → `intro`, `approve_replies` | user only | **native** |
+| `topics.jsonl` → `question` | user | **native** |
+| `topics.jsonl` → `target` | the learner | **target** |
+| `scenarios.jsonl` (all fields) | quoted in the intro | **native** |
+| `user-voice.json` → `free` | user chats | **native** |
+| `user-voice.json` → `roleplay` | the learner | **target** |
+| `checks.json` → phrases | matched against typed text | **native** + **target** |
+
+`meta.json` is bookkeeping the app writes itself. Leave it alone; you do not
+need to create it.
 
 A file that is missing, empty, or still contains the line
 
@@ -95,45 +130,108 @@ text for that part and logs the fallback. The pair is still selectable, but the
 picker warns you and lists the unwritten files. Replace the whole file — adding
 text below the TODO marker does not count.
 
-`meta.json` is bookkeeping the app writes itself. Leave it alone; you do not
-need to create it.
+## 4. How to write good files — copy the built-ins
 
-## 4. The easiest way to write the files
+This is the most important practical step. The built-in pairs contain carefully
+tuned prompts that have been tested with the real local model. **Do not write a
+two-line prompt from scratch and do not blind find-and-replace one pair.**
+Copy the matching file and adapt it line by line.
 
-Copy a complete pair folder that is already in `references/`, then translate
-each file carefully. Use two templates if your pair mixes languages that no
-single built-in pair has:
+Use two templates when no single built-in pair has your combination:
 
-- from `ru-en` take the **Russian** side (native-language instructions,
-  approval words, questions);
-- from `en-de` take the **German** side (target-language sample lines, topic
-  targets, chips);
-- from either take the JSON structure and the placeholder names.
+- from a pair whose **native** language is yours, take everything the **user**
+  reads: `roleplay.json` → `intro` and `approve_replies`, `topics.jsonl` →
+  `question`, `scenarios.jsonl`, `user-voice.json` → `free`, `checks.json`
+  approval words and suggestions, and the native-language text inside
+  `explain.md` and `correct.md`;
+- from a pair whose **target** language is yours, take everything the learner
+  **practises**: `master.md` language-quality rules and examples, `suggest.md`
+  examples, `translate.md` direction and examples, `correct.md` WRONG/RIGHT
+  examples, `topics.jsonl` → `target`, `user-voice.json` → `roleplay`, and the
+  target-language cue lists in `tool-prompts.json` and `checks.json`;
+- keep **all instruction prose in English** — that is the same in every pair.
 
-Worked example — `ru-de`, Russian speaker learning German:
+Worked example — `ru-de`, Russian speaker learning German: copy the files from
+`references/ru-en/` into your new folder, then replace every target-language
+piece with the corresponding German text from `references/en-de/`. Keep the
+Russian user-facing text. Keep the English instructions. The result is a pack
+whose prompt structure is identical to a built-in pair, with Russian + German
+content instead of Russian + English.
 
-| File | Write it in | Why |
-|---|---|---|
-| `master.md`, `suggest.md`, `translate.md`, `correct.md` | Russian | Instructions for the model, in your language. |
-| `explain.md` | Russian | You read the explanation; German words appear only as quoted words. |
-| `levels.json`, `tool-prompts.json` | Russian | Instructions and level wording. |
-| `roleplay.json` → `initiator` | German | It is the first turn the model receives. |
-| `roleplay.json` → `intro`, `approve_replies` | Russian | You read or type these. |
-| `topics.jsonl` → `question` | Russian | You read it. |
-| `topics.jsonl` → `target` | German | The phrase being taught. |
-| `scenarios.jsonl` | Russian | Quoted in the intro. |
-| `user-voice.json` → `free` | German | Lines you might say in free chat. |
-| `user-voice.json` → `roleplay` | German | Phrases you practise in a scene. |
-| `checks.json` | Russian and German | Phrases matched against your typing and the model's output. |
+### The structure to preserve
 
-Keep every placeholder in the file (`{msg}`, `{setting}`, `{llm_role}`,
-`{user_role}`, `{level}`, `{message}`). They are filled in by the app. Keep
-`.json` files valid JSON and `.jsonl` files one JSON object per line. A broken
-file silently falls back to the built-in pair, so check the text after saving.
+`master.md` is the system prompt. Keep all of its sections:
 
-Do **not** leave Japanese instructions in a German pack, even as an example.
-That is the single most common mistake: the pack looks finished, every check
-passes, and the model quietly follows the wrong language rules.
+1. Opening identity line naming the native and target languages.
+2. The `{level}` slot.
+3. **CRITICAL RULES** — never claim to be an AI, no assistant clichés, no
+   over-praise, no brackets or parentheses (TTS reads them aloud), never
+   transliterate one language into the other's script, speak mostly the target
+   and fall back to the native only when the learner is lost.
+4. A **language-quality** section with real false friends and grammar traps for
+   your target language. This is what stops textbook sentences. Replace the
+   entire section with target-specific mistakes — do not leave the built-in
+   pair's examples in place.
+5. **STYLE** — 1–3 short sentences, casual, opinions, target first and native
+   gloss after it.
+6. **QUESTIONS — CRITICAL** and BAD/GOOD examples in the native and target
+   languages only.
+7. The **small words slip in** quirk with a target-language list.
+8. `{personality}` and "Stay in character no matter what."
+
+`suggest.md` has its own long structure: who the model is in a roleplay (never
+the character the user is playing), CRITICAL RULES, "answer the question that
+was asked", QUESTIONS, FORBIDDEN PATTERNS and BAD/GOOD examples. All example
+output must be in the target language.
+
+`translate.md` always says "Translate each **<target>** portion … into
+**<native>**", with five HARD RULES (translate every target character, keep the
+native text byte-identical, no transliteration, no brackets, output only the
+message) and WRONG/RIGHT examples. The direction target → native is fixed.
+
+`explain.md` uses two worked examples and one line per meaningful chunk:
+
+```
+CHUNK - meaning; role in the sentence
+```
+
+No summary, no whole-sentence translation, no text about the native-language
+part, and the exact sentinel `(none)` when the message has no target language.
+
+`correct.md` returns exactly one JSON object with `has_mistakes`,
+`corrected_message` and `explanations`. One short native-language explanation
+per mistake; native-only messages are never mistakes and are never translated;
+punctuation is never a mistake. Keep the WRONG/RIGHT examples, replacing them
+with errors typical for your target language.
+
+### Common mistakes to avoid
+
+- Writing `master.md`, `levels.json`, `tool-prompts.json` or `initiator` in the
+  native language. Instructions stay in English; the languages are named
+  inside them.
+- Leaving the built-in pair's language in an example. A Russian question asking
+  "Why are you learning English?" is wrong in a Russian → German pack even
+  though it is a valid Russian sentence.
+- Copying a level ladder unchanged. The `{level}` block is injected *after*
+  the master prompt's rules, so an English-native ladder silently overrides a
+  Russian-native pack and makes the model answer in the wrong language. Write
+  a pair-specific ladder saying "speak mostly in Russian, fall back to Russian
+  when confused" and name German as the target.
+- Replacing a language everywhere with a blind search. Check every row and
+  every BAD/GOOD/Friend/User example, not just the first line.
+- Leaving English output examples such as "yeah / nah / idk" in `suggest.md`;
+  the fillers must be target-language fillers.
+- Using substrings in `checks.json` where `approval_words` and
+  `suggestion_phrases` overlap. "Ja" is both an approval and part of a German
+  suggestion phrase — keep the lists distinct enough that approval detection
+  is unambiguous.
+- Several approve chips that all mean "yes". Ship one.
+- Transliterating a language. The model must never write German in Cyrillic or
+  Russian in Latin letters.
+
+Contributors have a `test/lang/pack_language_roles_test.dart` gate that checks
+these roles automatically; users can at least read every file once and check
+the table above.
 
 ## 5. Word lookup: dictionaries and online translation
 
@@ -165,10 +263,10 @@ API pairs:
 }
 ```
 
-Keys are target-language words; translations and `pos` are written in your
-language. Entries are merged into the device cache only when the word is not
-already cached, so your own past answers are never overwritten. A malformed
-file is ignored with a log line; lookup still works.
+Keys are target-language words; translations and `pos` are in English. Entries
+are merged into the device cache only when the word is not already cached, so
+your own past answers are never overwritten. A malformed file is ignored with
+a log line; lookup still works.
 
 ### With a dictionary — Yomitan v3 zip, fully offline
 
@@ -186,8 +284,8 @@ Requirements:
   that wraps everything in a top-level folder is rejected. `tag_bank_N.json`
   and `transforms.json` are optional.
 - Each term row has exactly eight fields: expression, reading, definition
-  tags, rules, score, glossary, sequence, term tags. This is the Yomitan v3
-  format; dictionaries exported for other apps will not import.
+  tags, rules, score, glossary, sequence, term tags. Dictionaries exported for
+  other apps will not import.
 - **Direction matters and is not checked.** Headwords must be in the language
   you are learning, definitions in the language you speak. A German → Russian
   archive answers taps on German text with Russian meanings. The reverse
@@ -220,11 +318,13 @@ chat with that pair; an empty chat is simply retagged.
 Quick checks:
 
 - The pair row in the picker shows its id, not a list of missing files.
-- Ask the model for a short reply: it should be in the target language.
+- Ask for a short reply: it should be in the target language.
 - Tap a target-language word: a card should open. With a dictionary it is
   instant and offline; without one it is a cached translation.
 - Start a roleplay: the intro should be in your language and the first model
   line in the target language.
+- Run the correction and explain tools on a mixed message: explanations must
+  be in your language, and the target-language part must not be translated.
 
 For contributors with the Dart SDK, a deeper non-destructive check is
 available:
@@ -233,17 +333,19 @@ available:
 dart run tool/user_pair_check.dart <references-dir> <pack-id>
 ```
 
-It runs the real discovery, the real prompt/content loading, and the real
-lookup construction or dictionary import against your folder, and reports
-which file each answer came from. It does not modify the pair.
+It runs the real discovery, prompt/content loading, and lookup construction or
+dictionary import against your folder, and reports which file each answer came
+from. It does not modify the pair.
 
 ## 7. Things not to do
 
-- Do not invent language codes or mix up the order: `ru-de` and `de-ru` are
-  two different pairs.
+- Do not write the model's instructions in a language other than English —
+  even when neither of your pair's languages is English.
+- Do not leave the built-in pair's language in any example.
+- Do not use a level ladder from another pair; write one naming your own pair.
+- Do not invent language codes or mix up the order: `ru-de` and `de-ru` are two
+  different pairs.
 - Do not leave the TODO marker in a file you consider finished.
-- Do not leave the built-in pair's language in a file — Japanese rules in a
-  German pack are the classic silent failure.
 - Do not edit the app's executable, its bundled assets, or any Dart code.
   Nothing about a custom pair requires a rebuild.
 - Do not place the dictionary zip in a nested subfolder, and do not use a
@@ -258,13 +360,15 @@ which file each answer came from. It does not modify the pair.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| The pair does not appear in the picker | Folder name is not `<native>-<target>` with two known codes; or you are looking in the wrong `references/` folder | Rename the folder; check the exact path above |
-| The pair appears but warns “Still TODO” | A required file is empty or still has the TODO marker | Replace the whole file with real content |
-| Replies are in the wrong language | The prompt files still contain another pair's text | Translate `master.md` and the tool prompts into your language |
+| The pair does not appear in the picker | Folder name is not `<native>-<target>` with two known codes; or you are looking in the wrong `references/` folder | Rename the folder; check the exact paths above |
+| The pair appears but warns "Still TODO" | A required file is empty or still has the TODO marker | Replace the whole file with real content |
+| Replies are in the wrong language | The prompt files still contain another pair's text, or the level ladder is from another pair | Adapt `master.md`, the level rules and the tool prompts; keep instructions in English |
+| The model answers in the wrong script | A transliteration rule is missing, or examples write one language in the other's script | Copy the script rule from a built-in pair with the same native/target scripts |
 | Tapping a word does nothing | No dictionary and the online request failed, or the dictionary direction is backwards | Use the cached seed, retry online, or supply a correctly directed Yomitan zip |
 | A dictionary zip is present but ignored | `index.json` is not at the archive root, or the file is not a `.zip` | Repack it in Yomitan v3 layout at the root |
 | A replaced dictionary seems unchanged | Database cached under the old filename | Rename the zip or delete the cached `.db` |
 | Roleplay never starts | `checks.json` lacks your language's approval words | Add the words you actually type to `approval_words` |
+| Button still says "Create custom pair" after creation | The picker was opened with an older build | Update to this build; the label now refreshes immediately |
 
 ## 9. Why this works
 

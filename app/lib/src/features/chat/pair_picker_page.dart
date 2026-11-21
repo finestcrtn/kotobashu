@@ -31,6 +31,8 @@ class PairPickerPage extends StatefulWidget {
     required this.currentId,
     required this.onSelected,
     required this.onCreateCustom,
+    this.onPacksChanged,
+    this.referencesDir,
   });
 
   /// Every pair the install can offer, shipped first then discovered.
@@ -43,6 +45,16 @@ class PairPickerPage extends StatefulWidget {
   /// Creates the folder for a new pair. (target, native) argument order.
   final Future<CustomPairResult> Function(String target, String native)
   onCreateCustom;
+
+  /// Re-discovers the pairs after a folder was created. Without this the page
+  /// keeps the snapshot it was opened with and the button still says
+  /// "Create custom pair" until the picker is opened again.
+  final Future<List<AvailablePair>> Function()? onPacksChanged;
+
+  /// The install's real references folder. Shown verbatim in the guide so the
+  /// instructions are correct on macOS and Linux too, without hardcoding a
+  /// machine-specific XDG path in the app binary.
+  final String? referencesDir;
 
   @override
   State<PairPickerPage> createState() => _PairPickerPageState();
@@ -64,9 +76,13 @@ class _PairPickerPageState extends State<PairPickerPage> {
 
   bool _guideOpen = false;
 
+  /// Owned by the page so a newly created folder can be reflected immediately.
+  late List<AvailablePair> _pairs;
+
   @override
   void initState() {
     super.initState();
+    _pairs = widget.pairs;
     _currentId = widget.currentId;
 
     final current = _packById(widget.currentId);
@@ -91,7 +107,7 @@ class _PairPickerPageState extends State<PairPickerPage> {
   }
 
   AvailablePair? _packById(String id) {
-    for (final a in widget.pairs) {
+    for (final a in _pairs) {
       if (a.id == id) return a;
     }
     return null;
@@ -190,7 +206,7 @@ class _PairPickerPageState extends State<PairPickerPage> {
   // ------------------------------------------------------------ section B
 
   AvailablePair? get _customMatch {
-    for (final a in widget.pairs) {
+    for (final a in _pairs) {
       if (a.shipped) continue;
       if (a.pack.native == _customNative && a.pack.target == _customTarget) {
         return a;
@@ -216,6 +232,15 @@ class _PairPickerPageState extends State<PairPickerPage> {
         result.pack != null) {
       await _activate(result.pack!);
     }
+    // A folder just appeared on disk. Re-run discovery so the status card and
+    // the button switch to "Open existing custom pair" in THIS route, not only
+    // after the user leaves and comes back.
+    if (result.outcome == CustomPairOutcome.created ||
+        result.outcome == CustomPairOutcome.alreadyExisted) {
+      final fresh = await widget.onPacksChanged?.call();
+      if (!mounted) return;
+      if (fresh != null) setState(() => _pairs = fresh);
+    }
     final message = result.message ?? 'Created ${result.pack?.id ?? ""}.';
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -238,7 +263,7 @@ class _PairPickerPageState extends State<PairPickerPage> {
     // Find the freshest AvailablePair for this pack: a custom folder may have
     // been created during this page's lifetime.
     AvailablePair? pair;
-    for (final a in widget.pairs) {
+    for (final a in _pairs) {
       if (a.pack.native == pack.native && a.pack.target == pack.target) {
         pair = a;
         break;
@@ -498,31 +523,60 @@ class _PairPickerPageState extends State<PairPickerPage> {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
             child: Text(
               'ADD A PAIR WITH FILES ONLY — NO REBUILD NEEDED\n\n'
-              '1. Open your data folder: on Windows '
-              '%APPDATA%\\com.kotoba\\kotoba\\references  (on macOS and Linux '
-              'it is the app-support folder, named in the debug log). '
-              'You can also press Create custom pair above and the app will '
-              'make the folder with a TODO hint in every file.\n\n'
-              '2. Name the folder <your language>-<language to learn>, using '
-              'codes from the language picker only — for example ru-de for '
-              'Russian spoken, German learned. The app reads this name at '
-              'startup; no registration, no config edit, no new executable.\n\n'
-              '3. Fill in these files (copy the same file from an existing '
-              'pair folder and translate it carefully):\n'
-              '   master.md, suggest.md, translate.md, explain.md, correct.md '
-              '— the model instructions;\n'
-              '   roleplay.json (intro + initiator), tool-prompts.json '
-              '(approval + create_setting), user-voice.json (free + roleplay '
-              'chips), checks.json (approval words and blocklists), '
-              'topics.jsonl, scenarios.jsonl;\n'
-              '   levels.json — optional.\n'
-              'Write instructions in the language you speak, and the sample '
-              'lines, topic targets and approval words in the language you '
-              'are learning. Replace the WHOLE file: a leftover '
-              '"TODO: this file has not been written yet." marker means the '
-              'app ignores that file and uses the built-in English → Japanese '
-              'text instead.\n\n'
-              '4. Lookup. With no dictionary, taps use the translation API or '
+              '1. Press "Create custom pair" above. The app makes the folder '
+              'for you, with the right name and a TODO hint in every file. '
+              'On this install it is here:\n'
+              '   ${widget.referencesDir ?? '(the references folder in your app data)'}\n'
+              'Windows usually resolves this to '
+              '%APPDATA%\\com.kotoba\\kotoba\\references. On macOS and Linux '
+              'the exact path is the one printed above — no guessing needed. '
+              'You do not create or rename folders by hand. If you do drop a '
+              'folder in yourself, its name must be native-target, e.g. '
+              'ru-de, with two codes the language picker lists.\n\n'
+              '2. COPY FROM A BUILT-IN PAIR. This is the important step. The '
+              'built-in folders sit next to yours in references/. Copy the '
+              'matching file from one of them and adapt it; never write a '
+              'tiny prompt from scratch. If no single built-in pair matches, '
+              'use two templates: from a pair with your native language take '
+              'everything the USER reads (intro, approval words, topic '
+              'questions, scene descriptions, free-chat chips); from a pair '
+              'with your target language take everything the learner '
+              'PRACTISES (topic targets, roleplay chips, model replies). '
+              'For Russian spoken and German learned, that means ru-en for '
+              'the Russian side and en-de for the German side.\n\n'
+              '3. THE ONE RULE: instructions for the model are ALWAYS in '
+              'ENGLISH, whatever the pair. The model understands English '
+              'best; it is told "reply in German" rather than being '
+              'instructed in German. Text the user reads or types is in the '
+              'language you speak; text the learner practises is in the '
+              'language being learned. Never a third language.\n\n'
+              '4. WHAT TO COPY, in each file:\n'
+              '   master.md — the system prompt. Keep its full structure: '
+              'identity, {level}, CRITICAL RULES, a language-quality section '
+              'with REAL false friends and grammar traps for the target, '
+              'STYLE, QUESTIONS, BAD/GOOD examples, the small-words quirk, '
+              '{personality}. Change every language name and example.\n'
+              '   suggest.md — reply chips; the BAD/GOOD examples and all '
+              'output lines must be in the target language.\n'
+              '   translate.md — "Translate each <target> portion ... into '
+              '<native>", always target to native, with WRONG/RIGHT examples.\n'
+              '   explain.md — two worked examples and one line per chunk: '
+              'CHUNK - meaning; role. Output in your native language.\n'
+              '   correct.md — JSON-only proofreader; one explanation per '
+              'mistake, in your native language; native-only messages are '
+              'never mistakes and are never translated.\n'
+              '   roleplay.json, tool-prompts.json, user-voice.json, '
+              'checks.json, topics.jsonl, scenarios.jsonl — copy the whole '
+              'structure, then translate all user-facing values. Keep '
+              '{msg}, {setting}, {llm_role}, {user_role}, {level}, '
+              '{message} placeholders.\n'
+              '   levels.json — optional, but copy a built-in one and '
+              'change it: level rules must name YOUR native and target '
+              'languages, or the model will follow the wrong pair.\n'
+              'Replace the WHOLE file: a leftover "TODO: this file has not '
+              'been written yet." marker means the app ignores that file and '
+              'falls back to the built-in English → Japanese text.\n\n'
+              '5. Lookup. With no dictionary, taps use the translation API or '
               'the local LLM — choose in AI Settings → Word lookup. For fully '
               'offline taps, drop a Yomitan v3 .zip into a dictionaries '
               'subfolder inside your pair folder. The zip must have index.json '
@@ -531,18 +585,19 @@ class _PairPickerPageState extends State<PairPickerPage> {
               'speak. A present zip wins over the API/LLM choice — remove it '
               'to go back to online lookup. Replacing a zip? Give it a new '
               'filename, or delete the old .db in the app data dictionaries '
-              'folder, or the cached import is reused.\n\n'
-              '5. Optional: a translation_seed.json in the pair folder supplies '
-              'curated answers for function words, in the same format the '
-              'built-in API pairs use.\n\n'
+              'folder, or the cached import is reused. A translation_seed.json '
+              'in the pair folder (same format as built-in API pairs) supplies '
+              'curated answers for function words.\n\n'
               '6. Select the pair again here after the files are written. '
               'A chat keeps the pair it was created with.\n\n'
-              'DO NOT: invent language codes the picker does not list; leave '
-              'Japanese text in a German pack; put the dictionary zip in a '
-              'nested folder; edit the app\'s own files or rebuild it; reuse '
-              'a dictionary zip filename when replacing it.\n\n'
-              'The full guide with a worked Russian → German example is '
-              'docs/CUSTOM_LANGUAGE_PAIRS.md on the project page.',
+              'DO NOT: write the model instructions in a language other than '
+              'English; leave the built-in pair\'s language in an example; '
+              'put the dictionary zip in a nested folder; edit the app\'s '
+              'code or rebuild it; reuse a dictionary zip filename when '
+              'replacing it.\n\n'
+              'The full guide, with a worked Russian → German example and a '
+              'file-by-file checklist, is docs/CUSTOM_LANGUAGE_PAIRS.md on '
+              'the project page.',
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: cs.onSurfaceVariant, height: 1.45),
             ),

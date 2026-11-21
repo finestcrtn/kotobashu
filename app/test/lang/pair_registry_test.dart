@@ -435,13 +435,19 @@ void main() {
       required List<AvailablePair> pairs,
       required String currentId,
       required ValueChanged<LanguagePack> onSelected,
+      Future<CustomPairResult> Function(String, String)? onCreateCustom,
+      Future<List<AvailablePair>> Function()? onPacksChanged,
+      String? referencesDir,
     }) => MaterialApp(
       home: PairPickerPage(
         pairs: pairs,
         currentId: currentId,
         onSelected: onSelected,
-        onCreateCustom: (_, _) async =>
-            const CustomPairResult(outcome: CustomPairOutcome.invalid),
+        onCreateCustom: onCreateCustom ??
+            ((_, _) async =>
+                const CustomPairResult(outcome: CustomPairOutcome.invalid)),
+        onPacksChanged: onPacksChanged,
+        referencesDir: referencesDir,
       ),
     );
 
@@ -638,10 +644,56 @@ void main() {
       expect(gotNative, 'en');
     });
 
+    testWidgets('creating a pair refreshes the button in the same route', (
+      tester,
+    ) async {
+      await tallSurface(tester);
+      final created = LanguagePack.discovered(target: 'nl', native: 'en');
+      var refreshes = 0;
+      await tester.pumpWidget(
+        page(
+          pairs: [shipped()],
+          currentId: 'eng-jp',
+          onSelected: (_) => fail('a new empty pack must not activate'),
+          onCreateCustom: (_, _) async => CustomPairResult(
+            outcome: CustomPairOutcome.created,
+            pack: created,
+            message: 'Created en-nl.',
+          ),
+          onPacksChanged: () async {
+            refreshes++;
+            return [
+              shipped(),
+              AvailablePair(
+                pack: created,
+                dir: '/tmp/en-nl',
+                missing: LanguagePack.requiredFiles,
+                shipped: false,
+              ),
+            ];
+          },
+        ),
+      );
+      await pick(tester, 'My language', 'English');
+      await pick(tester, 'Language to learn', 'Dutch');
+      expect(find.text('Create custom pair'), findsOneWidget);
+      await tester.tap(find.text('Create custom pair'));
+      await tester.pumpAndSettle();
+      expect(refreshes, 1);
+      expect(find.text('Open existing custom pair'), findsOneWidget,
+          reason: 'the picker must not hold a pre-creation snapshot');
+      expect(find.textContaining('Still TODO'), findsWidgets);
+    });
+
     testWidgets('the custom guide expands in place', (tester) async {
       await tallSurface(tester);
       await tester.pumpWidget(
-        page(pairs: [shipped()], currentId: 'eng-jp', onSelected: (_) {}),
+        page(
+          pairs: [shipped()],
+          currentId: 'eng-jp',
+          onSelected: (_) {},
+          referencesDir: '/data/kotoba/references',
+        ),
       );
       expect(find.textContaining('ADD A PAIR WITH FILES ONLY'), findsNothing);
       await tester.tap(find.text('How to make a custom pair'));
@@ -652,6 +704,12 @@ void main() {
       expect(find.textContaining('ADD A PAIR WITH FILES ONLY'), findsOneWidget);
       expect(find.textContaining('Yomitan v3'), findsOneWidget);
       expect(find.textContaining('CUSTOM_LANGUAGE_PAIRS.md'), findsOneWidget);
+      expect(find.textContaining('ALWAYS in ENGLISH'), findsOneWidget,
+          reason: 'the guide must not teach users to write prompts in the '
+              'native language');
+      expect(find.textContaining('/data/kotoba/references'), findsOneWidget,
+          reason: 'the install must show its OWN references folder, which is '
+              'the only path correct on every platform');
     });
   });
 }

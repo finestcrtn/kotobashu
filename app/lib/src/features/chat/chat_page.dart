@@ -1597,6 +1597,8 @@ class _ChatPageState extends State<ChatPage>
           currentId: _pack.id,
           onSelected: _applyPack,
           onCreateCustom: (t, n) => registry.createCustom(target: t, native: n),
+          onPacksChanged: () => registry.discover(),
+          referencesDir: _referencesDir,
         ),
       ),
     );
