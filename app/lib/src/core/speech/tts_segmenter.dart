@@ -276,6 +276,17 @@ class TtsSegmenter {
     return list;
   }
 
+  /// The script of the nearest spoken character before [at], skipping spaces
+  /// and punctuation. Used to tell `?Spielst` (a language switch) from
+  /// `example.com` (one token).
+  static _Script _lastScriptBefore(String text, int at) {
+    for (var j = at - 1; j >= 0; j--) {
+      final sc = _scriptOf(text[j]);
+      if (sc != _Script.none && sc != _Script.other) return sc;
+    }
+    return _Script.none;
+  }
+
   /// Whether [s] contains something a person would say.
   static bool _isSpeakable(String s) {
     for (final c in s.split('')) {
@@ -324,8 +335,23 @@ class TtsSegmenter {
         while (end + 1 < text.length && _terminators.contains(text[end + 1])) {
           end++;
         }
-        final shouldCut =
-            _isEllipsisOrSafe(text, i, end) && !_isAbbreviationDot(text, i);
+        // An ASCII terminator immediately followed by a letter is normally a
+        // token (an email, an initialism) and must not be cut. But when the
+        // letter is in a DIFFERENT script it is a language switch, not a
+        // token: `...игры?Spielst du...` is two utterances with no space.
+        // Full-width CJK terminators never need this — they are written
+        // without a following space in their own language already.
+        final nextScript = end + 1 < text.length
+            ? _scriptOf(text[end + 1])
+            : _Script.none;
+        final crossScriptTerminator =
+            _asciiTerminators.contains(text[i]) &&
+            nextScript != _Script.none &&
+            nextScript != _Script.other &&
+            nextScript != _lastScriptBefore(text, i);
+        final shouldCut = crossScriptTerminator ||
+            (_isEllipsisOrSafe(text, i, end) &&
+                !_isAbbreviationDot(text, i));
         // A terminator just before a CLOSING quote ends the sentence after the
         // quote, not before it: `He said "stop." and I did.` is two sentences, and
         // cutting between the dot and the quote left `He said "stop.` — an
@@ -513,8 +539,8 @@ class TtsSegmenter {
   ///
   /// Kana and Han deliberately map to ONE family: Japanese mixes them freely
   /// (`漢字` next to `ひらがな` in a single sentence), and splitting that would
-  /// cut words without any accent benefit. The pair's two LANGUAGES are kept
-  /// apart by [detectLanguage] instead, at sentence seams only.
+  /// cut words without any accent benefit. Two Japanese-language runs are
+  /// separated by the terminator layer, not here.
   static _Script _scriptOf(String c) {
     if (c.isEmpty) return _Script.none;
     final code = c.codeUnitAt(0);

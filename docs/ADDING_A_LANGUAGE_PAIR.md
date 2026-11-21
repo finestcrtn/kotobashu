@@ -896,9 +896,18 @@ Arabic, Greek, Devanagari) is one language by construction in this app, so its
 terminator seams are merged back and it stays a single synthesis. Never add
 pair-specific splitting for those scripts.
 
-Verify changes with `dart run tool/tts_split_latin_probe.dart`: it feeds mixed
-and mono replies to the isolated splitter and prints the parts, with no TTS or
-model involvement. `test/speech/tts_segmenter_test.dart` pins the contract.
+A terminator followed immediately by a letter of a DIFFERENT script is a
+sentence boundary with no space (`…игры?Spielst du…`), not a token like an
+email address; the splitter cuts after the terminator in that case. Full-width
+CJK terminators never need the rule — they are written without a following
+space already.
+
+Verify changes with `dart run tool/tts_split_matrix_probe.dart`: it feeds 35
+mixed and mono replies across ru-de, en-ru, ru-en, en-jp, ru-jp, en-ko, en-ar,
+en-el, en-hi and the Latin/Latin pairs to the isolated splitter and asserts the
+exact parts, with no TTS or model involvement.
+`tool/tts_split_latin_probe.dart` is the smaller Latin-only probe.
+`test/speech/tts_segmenter_test.dart` pins the contract.
 
 ---
 

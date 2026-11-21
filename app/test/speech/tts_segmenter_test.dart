@@ -125,6 +125,81 @@ void main() {
     });
   });
 
+  group('cross-script pairs split on the writing system', () {
+    // The app hands the configured pair to the segmenter. For ru-de the two
+    // languages do NOT share a script, so the sentence terminator is only a
+    // candidate seam: the real boundary is Latin ↔ Cyrillic. The reported
+    // failure mode was a German sentence read with a Russian accent because
+    // both halves reached one synthesis.
+    test('the reported ru-de reply becomes two synthesis units', () {
+      final segs = TtsSegmenter.segments(
+        'Ты играешь в компьютерные игры? Spielst du Computerspiele?',
+        target: 'de',
+        native: 'ru',
+      );
+      expect(segs, [
+        'Ты играешь в компьютерные игры? ',
+        'Spielst du Computerspiele?',
+      ]);
+    });
+
+    test('a terminator glued to the next language still splits', () {
+      // An ASCII terminator followed by a letter is normally a token (emails,
+      // initialisms). When the letter is in the OTHER script it is a sentence
+      // boundary with no space, which is a common model output.
+      expectSplit('Ты играешь в компьютерные игры?Spielst du Computerspiele?',
+          ['Ты играешь в компьютерные игры?', 'Spielst du Computerspiele?']);
+      expectSplit('That is interesting.Это интересно.',
+          ['That is interesting.', 'Это интересно.']);
+      expectSplit('This is interesting.そう思う。',
+          ['This is interesting.', 'そう思う。']);
+    });
+
+    test('the matrix of common mixed replies', () {
+      for (final (text, want) in const [
+        ('Spielst du Computerspiele? Ты играешь в компьютерные игры?', [
+          'Spielst du Computerspiele? ',
+          'Ты играешь в компьютерные игры?',
+        ]),
+        ('Да, это интересно, aber ich denke schon.', [
+          'Да, это интересно, ',
+          'aber ich denke schon.',
+        ]),
+        ('Я знаю. Ich auch. И ты? Und du?', [
+          'Я знаю. ',
+          'Ich auch. ',
+          'И ты? ',
+          'Und du?',
+        ]),
+        ('Это интересно。 そう思う。', ['Это интересно。 ', 'そう思う。']),
+        ('This is interesting. 그래, 나도 그렇게 생각해.', [
+          'This is interesting. ',
+          '그래, 나도 그렇게 생각해.',
+        ]),
+        ('That is interesting. هذا مثير للاهتمام.', [
+          'That is interesting. ',
+          'هذا مثير للاهتمام.',
+        ]),
+      ]) {
+        expectSplit(text, want);
+      }
+    });
+
+    test('mono-script replies still stay one synthesis with pair codes', () {
+      for (final (text, target, native) in const [
+        ('Das ist eigentlich nicht gut. Ich denke auch.', 'de', 'ru'),
+        ('Это интересно. Я так думаю.', 'de', 'ru'),
+        ('그래. 나도 그렇게 생각해.', 'ko', 'en'),
+      ]) {
+        expect(
+          TtsSegmenter.segments(text, target: target, native: native),
+          [text],
+          reason: 'mono-language reply: «$text»',
+        );
+      }
+    });
+  });
+
   group('a Latin token inside Cyrillic text is one segment', () {
     // The exception that stops the rule above being destructive: a brand, a
     // product, an email or an initialism is ONE token to the model, and cutting
