@@ -406,10 +406,6 @@ class _ChatPageState extends State<ChatPage>
   /// must stay hidden (the whole old exchange clears until they speak again).
   bool _awaitingUserTurn = false;
 
-  /// Shown once per chat, on the very first reply. The model has to load its
-  /// full system prompt on that turn, so it is measurably slower than the rest.
-  bool _firstReplyNoticeShown = false;
-
   /// Suggested-reply chips for the last reply (tap → send as if spoken).
   List<String> _cannedReplies = const [];
 
@@ -2288,20 +2284,6 @@ class _ChatPageState extends State<ChatPage>
     _killTranslate();
     _awaitingUserTurn = false;
 
-    // On a brand-new chat the first answer carries the whole system prompt and
-    // model-init cost. Tell the user once, as a toast, so the wait does not look
-    // like a hang. The big speak button is already in its thinking animation by
-    // the time this fires; this is the explanation, not a second spinner.
-    if (!_firstReplyNoticeShown &&
-        !_messages.any((m) => m.isUser) &&
-        mounted) {
-      _firstReplyNoticeShown = true;
-      showAppToast(
-        context,
-        'The first reply takes longer. The next ones are much faster.',
-        icon: Icons.info_outline_rounded,
-      );
-    }
     _inputController.clear();
     _textInputOpen = false;
     _inputFocus.unfocus();
@@ -3097,7 +3079,6 @@ class _ChatPageState extends State<ChatPage>
     setState(() {
       _mode = ChatMode.free;
       _messages.clear();
-      _firstReplyNoticeShown = false;
       _speakMode = SpeakMode.idle;
       _statusText = 'Tap to speak';
       _showHistory = false;
@@ -4471,6 +4452,10 @@ class _ChatPageState extends State<ChatPage>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const SizedBox(height: 6),
+            if (_speakMode == SpeakMode.thinking) ...[
+              _buildFirstReplyHint(cs),
+              const SizedBox(height: 6),
+            ],
             _buildStatusPill(cs),
             const SizedBox(height: 6),
             _buildWordLookupHint(cs),
@@ -4545,6 +4530,10 @@ class _ChatPageState extends State<ChatPage>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: 6),
+          if (_speakMode == SpeakMode.thinking) ...[
+            _buildFirstReplyHint(cs),
+            const SizedBox(height: 6),
+          ],
           _buildStatusPill(cs),
           const SizedBox(height: 6),
           _buildWordLookupHint(cs),
@@ -5604,6 +5593,30 @@ class _ChatPageState extends State<ChatPage>
       ),
     );
   }
+
+  /// Sits above the status pill while the model is thinking. A toast vanished
+  /// before the first reply arrived, so the explanation is now part of the
+  /// screen for exactly as long as the thinking state lasts.
+  Widget _buildFirstReplyHint(ColorScheme cs) => Center(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.info_outline_rounded,
+              size: 13,
+              color: cs.onSurfaceVariant.withValues(alpha: 0.75),
+            ),
+            const SizedBox(width: 5),
+            Text(
+              'The first reply takes longer. The next ones are much faster.',
+              style: TextStyle(
+                color: cs.onSurfaceVariant.withValues(alpha: 0.8),
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
+      );
 
   /// A quiet companion to the "Tap to speak" pill: target-language words in
   /// the reply are tappable. Kept short so it reads as an affordance, not an

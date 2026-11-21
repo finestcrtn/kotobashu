@@ -23,16 +23,16 @@ void main() {
     expect(chat, contains('Icons.translate_outlined'));
   });
 
-  test('a brand-new chat explains the slow first reply once', () {
-    expect(chat, contains('_firstReplyNoticeShown'));
+  test('the slow-first-reply explanation is persistent, not a toast', () {
     expect(
       chat,
       contains('The first reply takes longer. The next ones are much faster.'),
     );
-    // The notice is keyed to a chat with no user messages yet.
-    expect(chat, contains('!_messages.any((m) => m.isUser)'));
-    // And it must reset when a new chat starts, or the next chat loses it.
-    expect(chat, contains('_firstReplyNoticeShown = false'));
+    expect(chat, contains('_buildFirstReplyHint'));
+    // It lives in the main column ABOVE the "Thinking..." status pill and
+    // shares the word-lookup hint's styling.
+    expect(chat, contains('if (_speakMode == SpeakMode.thinking) ...['));
+    expect(chat, contains('_buildFirstReplyHint(cs),'));
   });
 
   test('the big button is driven by the thinking mode', () {
