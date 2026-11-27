@@ -72,7 +72,7 @@ class _DeckPageState extends State<DeckPage> {
         ),
         child: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(16),
             child: Column(
               children: [
                 const SizedBox(height: 12),
@@ -91,9 +91,9 @@ class _DeckPageState extends State<DeckPage> {
                   '$totalCards cards in deck',
                   style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 16),
                 Container(
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: cs.surface,
                     borderRadius: BorderRadius.circular(AppRadii.card),
@@ -133,9 +133,8 @@ class _DeckPageState extends State<DeckPage> {
                   ),
                 ),
                 const Spacer(),
-                SizedBox(
-                  width: double.infinity,
-                  height: 56,
+                WideAction(
+                  height: 46,
                   child: FilledButton.icon(
                     onPressed: canStudy
                         ? () async {
@@ -163,10 +162,9 @@ class _DeckPageState extends State<DeckPage> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
+                const SizedBox(height: 10),
+                WideAction(
+                  height: 44,
                   child: OutlinedButton.icon(
                     onPressed: totalCards == 0 ? null : _openAllCards,
                     icon: const Icon(Icons.view_list_rounded, size: 20),
@@ -184,10 +182,9 @@ class _DeckPageState extends State<DeckPage> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  height: 50,
+                const SizedBox(height: 8),
+                WideAction(
+                  height: 44,
                   child: OutlinedButton.icon(
                     onPressed: _addCard,
                     icon: const Icon(Icons.add_card_rounded, size: 20),
@@ -430,3 +427,4 @@ class _CountChip extends StatelessWidget {
     ],
   );
 }
+

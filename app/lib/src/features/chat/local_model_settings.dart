@@ -137,7 +137,7 @@ class _LocalModelSettingsBodyState extends State<LocalModelSettingsBody> {
     return SettingsPageFrame(
       maxWidth: 920,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
         children: [
           // Forcing applies here too, not just in onboarding — so the switch
           // has to announce itself here as well, or switching models on this

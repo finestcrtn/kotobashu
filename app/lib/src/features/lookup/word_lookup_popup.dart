@@ -250,8 +250,7 @@ class WordLookupPopup extends StatelessWidget {
             ),
             if (onAddToDeck != null || alreadyInDeck) ...[
               const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
+              WideAction(
                 child: alreadyInDeck
                     ? OutlinedButton.icon(
                         onPressed: null,

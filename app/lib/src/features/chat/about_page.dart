@@ -29,7 +29,7 @@ class AboutPage extends StatelessWidget {
       body: SettingsPageFrame(
         maxWidth: 760,
         child: ListView(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(16),
           children: [
             Text(
               'Kotobashu',
@@ -44,7 +44,7 @@ class AboutPage extends StatelessWidget {
               'A language-learning speaking partner.',
               style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
             Text(
               'Dictionaries',
               style: TextStyle(
@@ -75,7 +75,7 @@ class AboutPage extends StatelessWidget {
               const SizedBox(height: 14),
               _InstalledCard(scheme: cs, info: info),
             ],
-            const SizedBox(height: 28),
+            const SizedBox(height: 18),
             Text(
               'Everything else',
               style: TextStyle(

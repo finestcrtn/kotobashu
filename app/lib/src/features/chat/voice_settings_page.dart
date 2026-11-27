@@ -223,7 +223,7 @@ class _VoiceSettingsBodyState extends State<VoiceSettingsBody> {
             ),
           if (current != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
               child: Text(
                 'Now speaking as ${current.name}.',
                 style: TextStyle(fontSize: 12.5, color: cs.outline),
@@ -241,7 +241,7 @@ class SettingsSectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
         child: Text(
           text.toUpperCase(),
           style: TextStyle(
@@ -387,7 +387,7 @@ class SpeechSpeedControl extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           child: LayoutBuilder(
             builder: (context, _) => Wrap(
               alignment: WrapAlignment.spaceBetween,
@@ -440,7 +440,7 @@ class SpeechSpeedControl extends StatelessWidget {
           onChanged: onChanged,
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [

@@ -726,6 +726,11 @@ abstract final class AppSpacing {
   static const double xxl = 32;
 }
 
+/// Widest a normal action button may get. Buttons in stretched columns would
+/// otherwise span the entire window, which reads as a banner, not a control.
+/// Short buttons keep their natural size — this is a ceiling, not a fixed size.
+const double kButtonMaxWidth = 360;
+
 abstract final class AppRadii {
   static const double compact = 10;
   static const double control = 14;
@@ -1044,8 +1049,12 @@ abstract final class AppTheme {
           foregroundColor: scheme.onPrimary,
           disabledBackgroundColor: scheme.surfaceContainerHigh,
           disabledForegroundColor: scheme.onSurfaceVariant,
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          minimumSize: const Size(48, 44),
+          // Ceiling for buttons with loose width constraints. Tight parents
+          // (stretched Columns, `SizedBox(width: double.infinity)`) still win,
+          // so those call sites use [WideAction] instead.
+          maximumSize: const Size(kButtonMaxWidth, double.infinity),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
           shape: controlShape,
           textStyle: text.labelLarge,
           elevation: 0,
@@ -1055,8 +1064,9 @@ abstract final class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: scheme.primary,
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          minimumSize: const Size(48, 44),
+          maximumSize: const Size(kButtonMaxWidth, double.infinity),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
           shape: controlShape,
           side: BorderSide(color: scheme.outlineVariant),
           textStyle: text.labelLarge,
@@ -1066,8 +1076,9 @@ abstract final class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: scheme.primary,
-          minimumSize: const Size(44, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          minimumSize: const Size(44, 40),
+          maximumSize: const Size(kButtonMaxWidth, double.infinity),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           shape: controlShape,
           textStyle: text.labelLarge,
           animationDuration: AppMotion.quick,
@@ -1117,6 +1128,11 @@ abstract final class AppTheme {
         ),
       ),
       listTileTheme: ListTileThemeData(
+        // Dense rows keep a long list of choices on one screen. Text style is
+        // untouched; only the empty padding around each row is trimmed. A
+        // two-line row still grows to fit its text — this is only the floor.
+        visualDensity: VisualDensity.compact,
+        minTileHeight: 48,
         iconColor: scheme.onSurfaceVariant,
         textColor: scheme.onSurface,
         selectedColor: scheme.primary,
@@ -1230,6 +1246,35 @@ abstract final class AppTheme {
           borderRadius: BorderRadius.circular(AppRadii.compact),
         ),
         textStyle: text.bodySmall?.copyWith(color: scheme.onInverseSurface),
+      ),
+    );
+  }
+}
+
+/// A primary action that stays a control instead of becoming a full-width
+/// banner. Use this instead of `SizedBox(width: double.infinity, child: Button)`:
+/// the button gets a comfortable, bounded width on wide windows and still fills
+/// the available width on a phone.
+///
+/// `ButtonStyle.maximumSize` alone cannot do this — a stretched Column or an
+/// infinite-width SizedBox gives the button tight constraints that win over the
+/// style. The cap has to be applied by the parent.
+class WideAction extends StatelessWidget {
+  const WideAction({
+    super.key,
+    required this.child,
+    this.height,
+  });
+
+  final Widget child;
+  final double? height;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: kButtonMaxWidth),
+        child: SizedBox(width: double.infinity, height: height, child: child),
       ),
     );
   }

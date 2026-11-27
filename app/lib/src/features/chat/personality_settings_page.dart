@@ -37,7 +37,7 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               child: Text(
                 'The selected personality is injected into the master prompt in place '
                 'of {personality}. Prompts must be in English and must not mention any '

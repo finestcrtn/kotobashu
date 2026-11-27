@@ -268,9 +268,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
           children: [
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 28, 20, 8),
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
                 children: [
-                  Icon(Icons.palette_outlined, size: 44, color: cs.primary),
+                  Icon(Icons.palette_outlined, size: 36, color: cs.primary),
                   const SizedBox(height: 14),
                   Text('Choose a theme', style: tt.headlineSmall),
                   const SizedBox(height: 6),
@@ -280,7 +280,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     style: tt.bodyMedium
                         ?.copyWith(color: cs.onSurfaceVariant),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 12),
                   SegmentedButton<ThemeMode>(
                     key: const ValueKey('onboarding-theme-mode'),
                     segments: const [
@@ -308,7 +308,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                           dark ? ThemeMode.dark : ThemeMode.light;
                     },
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 12),
                   for (final preset in kThemePresets) ...[
                     Card(
                       key: ValueKey('onboarding-theme-preset-${preset.id}'),
@@ -382,7 +382,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
           children: [
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 28, 20, 8),
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
                 children: [
                   Text(
                     'Which model?',
@@ -394,7 +394,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     style: Theme.of(context).textTheme.bodyMedium
                         ?.copyWith(color: cs.onSurfaceVariant),
                   ),
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 14),
                   for (final m in LocalModelCatalog.all) ...[
                     _modelRow(context, m),
                     const SizedBox(height: 10),
@@ -525,7 +525,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
           children: [
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 28, 20, 8),
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
                 children: [
                   Text('How should it work?', style: tt.headlineSmall),
                   const SizedBox(height: 6),
@@ -535,7 +535,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     style: tt.bodyMedium
                         ?.copyWith(color: cs.onSurfaceVariant),
                   ),
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 14),
                   Text('Translate replies', style: tt.titleSmall),
                   const SizedBox(height: 8),
                   _choiceCard(
@@ -558,7 +558,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     selected: _onlineTranslations,
                     onTap: () => setState(() => _onlineTranslations = true),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 12),
                   Text('Word lookup', style: tt.titleSmall),
                   const SizedBox(height: 8),
                   _choiceCard(
@@ -582,7 +582,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     onTap: () => setState(
                         () => _wordLookupSource = kWordLookupSourceLlm),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 12),
                   Text('Speech', style: tt.titleSmall),
                   const SizedBox(height: 8),
                   _choiceCard(
@@ -696,9 +696,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
           children: [
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 28, 20, 8),
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
                 children: [
-                  Icon(Icons.translate_outlined, size: 44, color: cs.primary),
+                  Icon(Icons.translate_outlined, size: 36, color: cs.primary),
                   const SizedBox(height: 14),
                   Text('Your language pair', style: tt.headlineSmall),
                   const SizedBox(height: 6),
@@ -708,7 +708,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     style:
                         tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 12),
                   _pairAxisTile(
                     context,
                     label: 'I speak',
@@ -739,7 +739,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       if (next != null) setState(() => _pair = next);
                     },
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 16),
                   Text('Your level', style: tt.titleSmall),
                   const SizedBox(height: 8),
                   if (_levels.isEmpty)
@@ -919,7 +919,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: cs.onSurfaceVariant),
             ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 12),
           // One row per family, with its real state.
           //
           // This deliberately overrules the "one thing to read" rule above. That
@@ -947,7 +947,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
               isError: true,
             ),
           ],
-          const SizedBox(height: 22),
+          const SizedBox(height: 14),
           // One bar for one decision. Shown only when there is something to say:
           // an indeterminate bar means "working", so putting one up with nothing
           // pending is a lie — and it animates forever, which is also why the
@@ -993,7 +993,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     ?.copyWith(color: cs.error),
               ),
             ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
           if (pending.isEmpty && !running)
             FilledButton(
               onPressed: () => setState(() => _step = stepDone),
@@ -1060,13 +1060,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
     return Scaffold(
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(28),
+          padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Icon(Icons.check_circle, size: 56, color: cs.primary),
-              const SizedBox(height: 20),
+              Icon(Icons.check_circle, size: 44, color: cs.primary),
+              const SizedBox(height: 12),
               Text(
                 'Ready',
                 textAlign: TextAlign.center,
@@ -1083,24 +1083,27 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 style: Theme.of(context).textTheme.bodyMedium
                     ?.copyWith(color: cs.onSurfaceVariant),
               ),
-              const SizedBox(height: 30),
-              FilledButton(
-                onPressed: () => widget.onComplete(
-                  _online ? 'cloud' : _modelId,
-                  _fetched,
-                  OnboardingChoices(
-                    onlineTranslations: _onlineTranslations,
-                    wordLookupSource: _wordLookupSource,
-                    themeMode: _themeMode,
-                    themePreset: _themePreset,
-                    packId: _pair.id,
-                    targetLang: _pair.target,
-                    nativeLang: _pair.native,
-                    level: _level,
-                    onlineTts: _onlineTts,
+              const SizedBox(height: 12),
+              WideAction(
+                height: 44,
+                child: FilledButton(
+                  onPressed: () => widget.onComplete(
+                    _online ? 'cloud' : _modelId,
+                    _fetched,
+                    OnboardingChoices(
+                      onlineTranslations: _onlineTranslations,
+                      wordLookupSource: _wordLookupSource,
+                      themeMode: _themeMode,
+                      themePreset: _themePreset,
+                      packId: _pair.id,
+                      targetLang: _pair.target,
+                      nativeLang: _pair.native,
+                      level: _level,
+                      onlineTts: _onlineTts,
+                    ),
                   ),
+                  child: const Text('OK'),
                 ),
-                child: const Text('OK'),
               ),
             ],
           ),
@@ -1344,10 +1347,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
     );
   }
 
+  /// Navigation buttons sit at their natural width, centred under the page.
+  /// Stretching "Continue" across the window makes it read as a banner rather
+  /// than an action, and leaves an absurdly wide tap target on desktop.
   Widget _footer(BuildContext context, List<Widget> children) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+    padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
     child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: children,
     ),
   );
@@ -1355,4 +1361,5 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
 /// Which of the five things a family row can be saying.
 enum OnboardingItemKind { pending, queued, downloading, ready, failed }
+
 

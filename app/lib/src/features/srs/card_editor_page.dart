@@ -147,9 +147,9 @@ class _CardEditorPageState extends State<CardEditorPage> {
             child: Form(
               key: _formKey,
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
                 children: [
-                  Icon(Icons.edit_note_rounded, size: 40, color: cs.primary),
+                  Icon(Icons.edit_note_rounded, size: 34, color: cs.primary),
                   const SizedBox(height: 10),
                   Text(
                     _isNew ? 'Add a card to your deck' : 'Make this card your own',
@@ -161,7 +161,7 @@ class _CardEditorPageState extends State<CardEditorPage> {
                     'dictionary or the lookup popup.',
                     style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 12),
                   _field(
                     controller: _front,
                     fieldKey: 'card-front-field',
@@ -216,16 +216,19 @@ class _CardEditorPageState extends State<CardEditorPage> {
                       ),
                     ),
                   ],
-                  const SizedBox(height: 24),
-                  FilledButton.icon(
-                    key: const ValueKey('card-save-wide-button'),
-                    onPressed: _save,
-                    icon: const Icon(Icons.check_rounded),
-                    label: Text(_isNew ? 'Add card' : 'Save changes'),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(52),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                  const SizedBox(height: 16),
+                  WideAction(
+                    height: 46,
+                    child: FilledButton.icon(
+                      key: const ValueKey('card-save-wide-button'),
+                      onPressed: _save,
+                      icon: const Icon(Icons.check_rounded),
+                      label: Text(_isNew ? 'Add card' : 'Save changes'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(46),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
                       ),
                     ),
                   ),

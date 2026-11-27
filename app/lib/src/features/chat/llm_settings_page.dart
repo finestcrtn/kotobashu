@@ -203,7 +203,7 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 12),
                         Text(
                           'Word lookup',
                           style: tt.titleSmall?.copyWith(

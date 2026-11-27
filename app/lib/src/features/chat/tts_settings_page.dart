@@ -339,7 +339,7 @@ class _OnlineTtsSettingsBodyState extends State<OnlineTtsSettingsBody> {
           const Divider(height: 32),
           const SettingsSectionLabel('Online voices'),
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Text(
               'One speaker for every language. Clips are generated when you '
               'tap play, so this needs internet.',
@@ -373,7 +373,7 @@ class _OnlineTtsSettingsBodyState extends State<OnlineTtsSettingsBody> {
                     },
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
             child: Text(
               'Now speaking as ${edgePersonaDisplayName(_persona)} in every '
               'language.',

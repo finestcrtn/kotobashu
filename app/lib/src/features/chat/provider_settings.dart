@@ -56,7 +56,7 @@ class _ProviderSettingsBodyState extends State<ProviderSettingsBody> {
     return SettingsPageFrame(
       maxWidth: 840,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
         children: [
           Row(
             children: [
@@ -244,7 +244,7 @@ class _ProviderEditPageState extends State<ProviderEditPage> {
         child: Form(
           key: _formKey,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
             children: [
               TextFormField(
                 controller: _nameCtrl,
@@ -305,7 +305,7 @@ class _ProviderEditPageState extends State<ProviderEditPage> {
                 isExpanded: true,
                 onChanged: (v) => setState(() => _apiFormat = v ?? _apiFormat),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
               Row(
                 children: [
                   const Text(

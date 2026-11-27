@@ -187,7 +187,7 @@ class _StudyPageState extends State<StudyPage> {
               Expanded(
                 child: Center(
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(16),
                     child: GestureDetector(
                       onTap: _revealed
                           ? null
@@ -276,12 +276,12 @@ class _StudyPageState extends State<StudyPage> {
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
-                                  const SizedBox(height: 20),
+                                  const SizedBox(height: 12),
                                   Container(
                                     height: 1,
                                     color: cs.outlineVariant,
                                   ),
-                                  const SizedBox(height: 20),
+                                  const SizedBox(height: 12),
                                   Text(
                                     card.glossesJson,
                                     textAlign: TextAlign.center,
@@ -290,7 +290,7 @@ class _StudyPageState extends State<StudyPage> {
                                       height: 1.5,
                                     ),
                                   ),
-                                  const SizedBox(height: 16),
+                                  const SizedBox(height: 12),
                                   Container(
                                     width: double.infinity,
                                     padding: const EdgeInsets.all(14),
@@ -381,9 +381,8 @@ class _StudyPageState extends State<StudyPage> {
                             ),
                         ],
                       )
-                    : SizedBox(
-                        width: double.infinity,
-                        height: 56,
+                    : WideAction(
+                        height: 46,
                         child: FilledButton(
                           onPressed: () => setState(() => _revealed = true),
                           style: FilledButton.styleFrom(
@@ -408,3 +407,4 @@ class _StudyPageState extends State<StudyPage> {
     );
   }
 }
+

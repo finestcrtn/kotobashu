@@ -81,7 +81,7 @@ class _LevelPickerPageState extends State<LevelPickerPage> {
                   padding: const EdgeInsets.fromLTRB(8, 8, 8, 28),
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                       child: Text(
                         'This is sent to the model in place of {level} in the '
                         'master prompt. It changes the next reply, not this '

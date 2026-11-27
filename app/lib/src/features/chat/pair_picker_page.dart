@@ -317,7 +317,7 @@ class _PairPickerPageState extends State<PairPickerPage> {
       body: SettingsPageFrame(
         maxWidth: 620,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
           children: [
             Text(
               'A chat is tied to the pair it was created with. Choose a ready '
