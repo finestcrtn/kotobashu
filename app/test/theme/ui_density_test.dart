@@ -139,6 +139,10 @@ void main() {
       );
     }
     final study = File('lib/src/features/srs/study_page.dart').readAsStringSync();
-    expect(study, contains('? WideAction('));
+    // The rating row needs more than the generic 360 px cap: four labels sit
+    // side by side, so it uses the card's 480 px bound instead.
+    expect(study, contains('? Center('));
+    expect(study, contains('BoxConstraints(maxWidth: 480)'));
+    expect(study, isNot(contains('TextOverflow.ellipsis')));
   });
 }

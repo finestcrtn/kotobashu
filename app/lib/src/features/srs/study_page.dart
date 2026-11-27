@@ -321,58 +321,70 @@ class _StudyPageState extends State<StudyPage> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                 child: _revealed
-                    // Same bound as the Reveal button below, so the two states
-                    // share one width and one height instead of four 184 px
-                    // banners on a wide window.
-                    ? WideAction(
-                        height: 44,
-                        child: Row(
-                          children: [
-                            for (final r in SrsRating.values)
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 4,
-                                  ),
-                                  child: FilledButton(
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: switch (r) {
-                                        SrsRating.again => cs.error,
-                                        SrsRating.hard =>
-                                          (Theme.of(context)
-                                                      .extension<
-                                                        AppSemanticColors
-                                                      >() ??
-                                                  AppSemanticColors.light)
-                                              .warning,
-                                        SrsRating.good => cs.secondary,
-                                        SrsRating.easy => cs.primary,
-                                      },
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(
-                                          AppRadii.control,
+                    // The rating row has FOUR labels side by side. The generic
+                    // 360 px button cap left each one too narrow and clipped
+                    // "Again · 1d" to "Again …". Give the row the same 480 px
+                    // bound as the card above and trim the per-button padding,
+                    // so every label fits in full. Still bounded, not full width.
+                    ? Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 480),
+                          child: SizedBox(
+                            height: 44,
+                            child: Row(
+                              children: [
+                                for (final r in SrsRating.values)
+                                  Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                      ),
+                                      child: FilledButton(
+                                        style: FilledButton.styleFrom(
+                                          backgroundColor: switch (r) {
+                                            SrsRating.again => cs.error,
+                                            SrsRating.hard =>
+                                              (Theme.of(context)
+                                                          .extension<
+                                                            AppSemanticColors
+                                                          >() ??
+                                                      AppSemanticColors.light)
+                                                  .warning,
+                                            SrsRating.good => cs.secondary,
+                                            SrsRating.easy => cs.primary,
+                                          },
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 4,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(
+                                              AppRadii.control,
+                                            ),
+                                          ),
+                                        ),
+                                        onPressed: () => _answer(r),
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                            '${switch (r) {
+                                              SrsRating.again => 'Again',
+                                              SrsRating.hard => 'Hard',
+                                              SrsRating.good => 'Good',
+                                              SrsRating.easy => 'Easy',
+                                            }} · ${_intervalLabel(previews[r]!)}',
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
-                                    onPressed: () => _answer(r),
-                                    child: Text(
-                                      '${switch (r) {
-                                        SrsRating.again => 'Again',
-                                        SrsRating.hard => 'Hard',
-                                        SrsRating.good => 'Good',
-                                        SrsRating.easy => 'Easy',
-                                      }} · ${_intervalLabel(previews[r]!)}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
                                   ),
-                                ),
-                              ),
-                          ],
+                              ],
+                            ),
+                          ),
                         ),
                       )
                     : WideAction(
