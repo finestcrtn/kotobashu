@@ -82,8 +82,11 @@ void main() {
         .readAsStringSync();
     expect(chat, contains('if (_autoGrammarCheck &&'));
     expect(chat, contains("ValueKey('check-grammar-button')"));
-    expect(chat, contains("const Text('Check grammar')"));
-    expect(chat, contains('if (!_autoGrammarCheck)'));
+    expect(chat, contains("'Check for mistakes'"));
+    expect(chat, contains("ValueKey('grammar-loading')"));
+    expect(chat, contains('lastUser.correction == null'));
+    expect(chat, contains('turnIndex: msg.turnIndex'));
+    expect(chat, contains('id: msg.id'));
     expect(chat, contains('_checkCorrection('));
     expect(chat, contains('kConfigAutoGrammarCheck'));
     expect(chat, contains('bool? autoGrammarCheck,'));

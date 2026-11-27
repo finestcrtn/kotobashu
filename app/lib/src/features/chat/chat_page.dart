@@ -290,6 +290,10 @@ class _ChatPageState extends State<ChatPage>
   /// [_cannedReplies] and is only ever populated by [_requestSuggestion].
   String? _suggestLoadingId;
 
+  /// Id of the user message whose manual grammar check is in flight. Mirrors
+  /// the translate/explain loading ids so the same spinner pattern applies.
+  String? _grammarLoadingId;
+
   /// Phase 11 word-lookup (Yomitan-style). The dictionary store is opened once
   /// on a background isolate (first run imports the JMnedict zip into SQLite)
   /// and serves exact-key reads on the UI isolate via [_lookupStore].
@@ -2704,6 +2708,7 @@ class _ChatPageState extends State<ChatPage>
   void _killSuggest() {
     _tools.cancelAll();
     _suggestLoadingId = null;
+    _grammarLoadingId = null;
     _cannedReplies = const [];
   }
 
@@ -4630,6 +4635,12 @@ class _ChatPageState extends State<ChatPage>
           _messages,
           _messages.lastIndexWhere((m) => m.id == lastUser!.id),
         );
+    // Once a check has landed the verdict is on the bubble, so the action is
+    // done: hide it until a new user message (or a new chat) needs checking.
+    final showGrammarButton =
+        !_autoGrammarCheck && lastUser != null && lastUser.correction == null;
+    final grammarChecking =
+        lastUser != null && _grammarLoadingId == lastUser.id;
     // The most recent assistant reply is what the subtitle card is showing.
     ChatMessage? lastAssistant;
     for (final m in _messages.reversed) {
@@ -4709,29 +4720,66 @@ class _ChatPageState extends State<ChatPage>
             const SizedBox(height: 6),
             // With automatic proofreading off, the bubble still needs a way to
             // trigger it. Both actions are small, centred buttons under the
-            // bubble; the grammar one disappears as soon as auto is on.
-            if (!_autoGrammarCheck || canUndoLast)
+            // bubble. The grammar button disappears once a verdict lands (or
+            // as soon as auto is on), while Undo stays independent.
+            if (showGrammarButton || canUndoLast)
               Center(
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (!_autoGrammarCheck)
+                    if (showGrammarButton)
                       TextButton.icon(
                         key: const ValueKey('check-grammar-button'),
-                        onPressed: () {
-                          final userMsgId = lastUser!.id;
-                          final userText = lastUser.text;
-                          final gen = _tools.generation;
-                          unawaited(
-                            _checkCorrection(
-                              userMsgId: userMsgId,
-                              userText: userText,
-                              generation: gen,
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.spellcheck_rounded, size: 16),
-                        label: const Text('Check grammar'),
+                        // Disabled while the call is in flight: a second tap
+                        // would start a second LLM-D request for the same turn.
+                        onPressed: grammarChecking
+                            ? null
+                            : () {
+                                final userMsgId = lastUser!.id;
+                                final userText = lastUser.text;
+                                final gen = _tools.generation;
+                                setState(
+                                  () => _grammarLoadingId = userMsgId,
+                                );
+                                unawaited(
+                                  _checkCorrection(
+                                    userMsgId: userMsgId,
+                                    userText: userText,
+                                    generation: gen,
+                                  ),
+                                );
+                              },
+                        icon: AnimatedSwitcher(
+                          duration: AppMotion.durationFor(
+                            context,
+                            AppMotion.quick,
+                          ),
+                          child: grammarChecking
+                              ? SizedBox(
+                                  key: const ValueKey('grammar-loading'),
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: cs.primary.withValues(alpha: 0.55),
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.spellcheck_rounded,
+                                  key: ValueKey('grammar-idle'),
+                                  size: 16,
+                                ),
+                        ),
+                        label: AnimatedSwitcher(
+                          duration: AppMotion.durationFor(
+                            context,
+                            AppMotion.quick,
+                          ),
+                          child: Text(
+                            grammarChecking ? 'Checking…' : 'Check for mistakes',
+                            key: ValueKey(grammarChecking),
+                          ),
+                        ),
                         style: TextButton.styleFrom(
                           foregroundColor: cs.primary.withValues(alpha: 0.55),
                           visualDensity: VisualDensity.compact,
@@ -4739,7 +4787,7 @@ class _ChatPageState extends State<ChatPage>
                           textStyle: const TextStyle(fontSize: 13),
                         ),
                       ),
-                    if (!_autoGrammarCheck && canUndoLast)
+                    if (showGrammarButton && canUndoLast)
                       const SizedBox(width: 8),
                     // Undo stays only when there is a stored turn to take back.
                     if (canUndoLast)
@@ -5256,6 +5304,12 @@ class _ChatPageState extends State<ChatPage>
       );
     } finally {
       _tools.done(token);
+      // The manual button shows a spinner from the tap until here — success,
+      // skip, failure or cancellation all clear it. Auto checks have no id set,
+      // so this is a no-op for them.
+      if (mounted && _grammarLoadingId == userMsgId) {
+        setState(() => _grammarLoadingId = null);
+      }
     }
     if (!mounted || _tools.isStale(generation) || result == null) return;
     final idx = _messages.indexWhere((m) => m.id == userMsgId);
@@ -5267,12 +5321,22 @@ class _ChatPageState extends State<ChatPage>
       hasMistakes: result.hasMistakes,
     );
     setState(() {
+      // Rebuild EVERY field, not just the correction. Dropping turnIndex or id
+      // here used to strip Undo from the bubble the moment a check landed --
+      // the same regression the auto path already guards against.
       _messages[idx] = ChatMessage(
         role: msg.role,
         text: msg.text,
+        meta: msg.meta,
+        audioPath: msg.audioPath,
+        audioDuration: msg.audioDuration,
         timestamp: msg.timestamp,
+        structured: msg.structured,
+        sentences: msg.sentences,
         mode: msg.mode,
         correction: correction,
+        turnIndex: msg.turnIndex,
+        id: msg.id,
       );
     });
     // Bank real mistakes only: the diff must carry actual del+ins spans
