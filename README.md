@@ -4,10 +4,10 @@
 
 <p align="center"><b>Speak a new language with an AI partner you control.</b></p>
 
-<p align="center">Real conversations, instant corrections, and review cards that stick. Local by default, online when you want it.</p>
+<p align="center">Real conversations, instant corrections, and no keys or subscriptions. Local by default, yours to change, online when you want it.</p>
 
 <p align="center">
-  <a href="#download">Download</a> ·
+  <a href="#download-and-quick-start">Download</a> ·
   <a href="#features">Features</a> ·
   <a href="#languages">Languages</a> ·
   <a href="#make-it-yours">Make it yours</a> ·
@@ -19,29 +19,19 @@
   <i>15–25 seconds: tap the mic, say a sentence, get a reply, tap a correction, add a card. Replace with a video or GIF.</i>
 </p>
 
-Kotobashu is a speaking-first language app. You talk, it answers in the language you are learning, and it helps you learn from what you said — corrections, explanations, and cards that come back when you need them.
+Kotobashu is a speaking-first language app. You talk, it answers in the language you are learning, and it keeps the conversation going with corrections, explanations and suggested lines.
 
-It runs on your machine with no account or subscription. Models download once on first launch, then it works offline. It is light enough for a 2019 laptop with no GPU.
+Everything about that partner can be changed: prompts, personas, languages and voice. It runs on your machine with no key or subscription, fast on a 2019 laptop with no GPU.
 
 ## What you get
 
-- **Real speaking practice** — local speech recognition, spoken replies, roleplay and reply chips.
+- **Real speaking practice** — local speech recognition, spoken replies, roleplay and suggestions when you are stuck.
 - **Corrections that explain** — see what you got wrong, why, and how to say it better.
 - **Meaning at a tap** — tap a word in any reply for its meaning in context.
-- **Cards that stick** — Anki-style review plus a bank of your own repeated mistakes.
+- **Review what you learn** — Anki-style cards and a bank of your own repeated mistakes.
 - **Your AI, your way** — built-in offline model, your own online provider, or a model on `localhost`.
 - **Any language pair** — nine built in, or create your own from 31 languages.
 - **An app you can rewrite** — edit prompts in a folder and invent personas, without touching code.
-
-## Download and quick start
-
-| Platform | File |
-|---|---|
-| Linux | `Kotobashu-x86_64.AppImage` |
-| Windows | `Kotobashu-windows-x64.zip` |
-| macOS | `Kotobashu-macos.dmg` |
-
-Get them on the [Releases page](https://github.com/finestcrtn/kotobashu/releases). Run the file for your platform, pick a language pair, model and voice. First launch downloads the models (~5.5 GB for the default setup); after that you are offline.
 
 ## See it in action
 
@@ -54,17 +44,27 @@ Get them on the [Releases page](https://github.com/finestcrtn/kotobashu/releases
 </tr>
 </table>
 
+## Download and quick start
+
+| Platform | File |
+|---|---|
+| Linux | `Kotobashu-x86_64.AppImage` |
+| Windows | `Kotobashu-windows-x64.zip` |
+| macOS | `Kotobashu-macos.dmg` |
+
+Get them on the [Releases page](https://github.com/finestcrtn/kotobashu/releases). Run the file for your platform, pick a language pair, model and voice. First launch downloads the models (~5.5 GB for the default setup); after that you are offline.
+
 ## Features
 
 ### Talk, don't tap
 
-Speak and get answered in the language you are learning. Reply chips help when you are stuck; roleplay puts you in a café, a train station or a job interview.
+Speak and get answered in the language you are learning. Roleplay puts you in a café, a train station or a job interview instead of a worksheet.
 
 > **[ANIMATED GIF PLACEHOLDER — ROLEPLAY]** The scene card, the AI's first line, and the user answering aloud.
 
 ### Corrections, explanations and suggestions
 
-Mistakes are marked on what *you* said, with the fix and a short reason. Explanations break a reply into chunks with each chunk's meaning and role, so you build the sentence yourself. Corrections run automatically or on a tap — your choice.
+Mistakes are marked on what *you* said, with the fix and a short reason. Explanations break a reply into chunks with each chunk's meaning and role, so you build the sentence yourself. When you do not know what to say next, suggested replies put a line in your mouth — tap one and the conversation keeps going. Corrections run automatically or on a tap — your choice.
 
 ### Look up any word
 
@@ -162,13 +162,6 @@ cp -a /path/to/llama-bin  build/linux/x64/release/bundle/engines/llama-bin
 - Windows: `%LOCALAPPDATA%\com.kotoba.kotoba\models\`
 - macOS: `~/Library/Application Support/com.kotoba.kotoba/models/`
 
-### Tests
-
-```bash
-cd app
-flutter test
-```
-
 ### License
 
-App code is proprietary. Models and engines keep their own licenses; see [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
+Kotobashu is free to use, change and fork. Models and engines keep their own licenses; see [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
