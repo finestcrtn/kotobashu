@@ -2,15 +2,38 @@
   <img src="docs/assets/kotobashu-github.svg" alt="Kotobashu" width="200" height="80">
 </p>
 
-A Japanese/English language-learning app with local AI. Runs entirely on your
-machine — no cloud, no subscriptions, no data leaves your computer.
+<p align="center"><b>Speak a new language with an AI partner you control.</b></p>
 
-**Platforms:** Linux (AppImage), Windows, macOS
+<p align="center">Real conversations, instant corrections, and review cards that stick. Local by default, online when you want it.</p>
 
-## Download
+<p align="center">
+  <a href="#download">Download</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#languages">Languages</a> ·
+  <a href="#make-it-yours">Make it yours</a> ·
+  <a href="#technical-details">Technical details</a>
+</p>
 
-Pre-built releases are available on the
-[Releases page](https://github.com/finestcrtn/kotobashu/releases).
+<p align="center">
+  <b>[HERO VIDEO PLACEHOLDER]</b><br>
+  <i>15–25 seconds: tap the mic, say a sentence, get a reply, tap a correction, add a card. Replace with a video or GIF.</i>
+</p>
+
+Kotobashu is a speaking-first language app. You talk, it answers in the language you are learning, and it helps you learn from what you said — corrections, explanations, and cards that come back when you need them.
+
+It runs on your machine with no account or subscription. Models download once on first launch, then it works offline. It is light enough for a 2019 laptop with no GPU.
+
+## What you get
+
+- **Real speaking practice** — local speech recognition, spoken replies, roleplay and reply chips.
+- **Corrections that explain** — see what you got wrong, why, and how to say it better.
+- **Meaning at a tap** — tap a word in any reply for its meaning in context.
+- **Cards that stick** — Anki-style review plus a bank of your own repeated mistakes.
+- **Your AI, your way** — built-in offline model, your own online provider, or a model on `localhost`.
+- **Any language pair** — nine built in, or create your own from 31 languages.
+- **An app you can rewrite** — edit prompts in a folder and invent personas, without touching code.
+
+## Download and quick start
 
 | Platform | File |
 |---|---|
@@ -18,108 +41,134 @@ Pre-built releases are available on the
 | Windows | `Kotobashu-windows-x64.zip` |
 | macOS | `Kotobashu-macos.dmg` |
 
-### First launch
+Get them on the [Releases page](https://github.com/finestcrtn/kotobashu/releases). Run the file for your platform, pick a language pair, model and voice. First launch downloads the models (~5.5 GB for the default setup); after that you are offline.
 
-On first launch the app downloads the models it needs (~5.5 GB). This
-happens once. After that it works fully offline.
+## See it in action
 
-**Linux (AppImage):**
-```bash
-chmod +x Kotobashu-x86_64.AppImage
-./Kotobashu-x86_64.AppImage
-```
+<table>
+<tr>
+<td align="center" width="25%"><b>[IMAGE 1 — CONVERSATION]</b><br><i>Speak a sentence, hear the reply.</i></td>
+<td align="center" width="25%"><b>[IMAGE 2 — CORRECTION]</b><br><i>A mistake with its fix and a short reason.</i></td>
+<td align="center" width="25%"><b>[IMAGE 3 — REVIEW CARDS]</b><br><i>A card with its meaning and rating buttons.</i></td>
+<td align="center" width="25%"><b>[IMAGE 4 — LOOKUP]</b><br><i>A tapped word and its meaning in context.</i></td>
+</tr>
+</table>
 
-**Windows:** Extract the zip, run `kotoba.exe`.
+## Features
 
-**macOS:** Open the DMG, double-click "Install Kotobashu.command". It copies
-the app to `/Applications`, clears the quarantine flag, and launches it.
-Alternatively, drag `Kotobashu.app` to Applications and right-click → Open.
+### Talk, don't tap
 
-## Building from source
+Speak and get answered in the language you are learning. Reply chips help when you are stuck; roleplay puts you in a café, a train station or a job interview.
 
-See [BUILD.md](BUILD.md) and [ENGINES.md](ENGINES.md) for per-platform instructions.
-Use the scripts in `scripts/` for the one-command build flow.
+> **[ANIMATED GIF PLACEHOLDER — ROLEPLAY]** The scene card, the AI's first line, and the user answering aloud.
 
-### Quick start (Linux)
+### Corrections, explanations and suggestions
+
+Mistakes are marked on what *you* said, with the fix and a short reason. Explanations break a reply into chunks with each chunk's meaning and role, so you build the sentence yourself. Corrections run automatically or on a tap — your choice.
+
+### Look up any word
+
+Tap a word in a reply for its meaning in context, then add it to your deck in one tap. Pairs with a dictionary answer offline; the others use online translation or your AI with the whole sentence for context.
+
+### Remember what trips you up
+
+Anki-style cards bring words back just before you forget them. A separate mistakes bank keeps the things you keep getting wrong. Both stay with the language pair they came from.
+
+### Your AI, your rules
+
+| Option | What it means |
+|---|---|
+| **Built-in** | A small local model downloaded on first launch. No setup, no account, no GPU — fast on a 2019 laptop. |
+| **Online** | Add your own provider and key (OpenAI, OpenRouter, DeepSeek, Anthropic, others) and pick any model. Chat Completions, Anthropic Messages and Responses APIs are supported. |
+| **Localhost / custom** | Point it at an OpenAI-compatible server you run yourself, on your machine or elsewhere. |
+
+Keep several providers configured, switch in a tap, rotate keys on one endpoint. Your keys stay in your config; none are shipped with the app.
+
+### Voices, local or online
+
+The offline voice runs on your computer. The optional online voice uses one multilingual persona across all languages, so a mixed reply still sounds like one person. Four personas, with previews generated on tap.
+
+### Languages
+
+Nine pairs ship ready to use, each with its own prompts, levels, topics and roleplay scenarios. Need another one? Create it in settings from any two of the 31 supported languages — no code edits, no rebuild.
+
+### Personas
+
+Write your own in plain text: a patient tutor, a sarcastic friend, a strict examiner, or something strange that only makes sense to you. Scope a persona to one pair or use it everywhere.
+
+## Languages
+
+English → Japanese, Russian → English, English → German, Russian → Japanese, English → Spanish, English → French, English → Korean, English → Italian and English → Portuguese (Brazilian).
+
+Custom pairs work from any two of the 31 languages shared by the speech and translation engines. A pair belongs to its chat, so switching conversations never brings the wrong language along.
+
+## Make it yours
+
+Everything the app says to the AI lives in a `references/` folder in the app's data directory, one subfolder per pair. Open it with any text editor:
+
+- `master.md` — who your partner is and how it replies
+- `correct.md` — how mistakes are explained
+- `explain.md` — how a reply is broken down for you
+- `translate.md`, `suggest.md` — translation and reply chips
+- `topics.jsonl`, `scenarios.jsonl`, `levels.json` — starters, roleplays and level rules
+
+Edit, save, and the app uses your version on the next launch. Change the tone, difficulty or behaviour of any tool without rebuilding. Drop a dictionary zip into a pair's folder and lookups switch to it automatically.
+
+> **[IMAGE PLACEHOLDER — CUSTOMIZATION]** A prompt file in a text editor beside the app behaving differently after the edit.
+
+---
+
+## Technical details
+
+For contributors and anyone who wants to know what is under the hood. You do not need any of this to use the app.
+
+### What runs each part
+
+| Part | What it uses |
+|---|---|
+| App | Flutter (Windows, macOS, Linux) |
+| Local AI | `llama-server` (llama.cpp), Vulkan on Linux/Windows, Metal on macOS, CPU fallback |
+| Built-in models | Gemma 4 E4B (5.23 GB, default), Gemma 4 E2B (3.46 GB), LFM 2.5 1.2B (0.73 GB), from Hugging Face |
+| Online AI | Your provider: Chat Completions, Anthropic Messages or Responses API |
+| Speech recognition | Whisper small (191 MB) via `whisper-cli`, with voice-activity segmentation |
+| Local speech | Supertonic 3 (145 MB) |
+| Online speech | Microsoft Edge neural TTS, one multilingual persona across all languages |
+| Language labels | `lid.176.ftz` fastText, restricted to the active pair's two languages |
+| Word lookups | Yomitan v3 dictionaries where shipped; cached translation API or the active AI model otherwise |
+| Docs | [BUILD.md](BUILD.md), [ENGINES.md](ENGINES.md), [ONLINE_TTS.md](docs/ONLINE_TTS.md), [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md) |
+
+### Build from source
+
+See [BUILD.md](BUILD.md) and [ENGINES.md](ENGINES.md) for per-platform instructions. Scripts in `scripts/` run the full build-and-package flow.
 
 ```bash
 git clone https://github.com/finestcrtn/kotobashu.git
 cd kotobashu/app
 flutter pub get
-flutter build linux --release
+flutter build linux --release   # or windows / macos
 
-# Bundle engines (Vulkan-enabled, build from source or download prebuilt)
 mkdir -p build/linux/x64/release/bundle/engines
 cp -a /path/to/whisper-bin build/linux/x64/release/bundle/engines/whisper-bin
-cp -a /path/to/llama-bin build/linux/x64/release/bundle/engines/llama-bin
-
-# Run
-./build/linux/x64/release/bundle/kotoba
+cp -a /path/to/llama-bin  build/linux/x64/release/bundle/engines/llama-bin
 ```
 
-## Engine provisioning
+### Language packs and prompts
 
-The app needs two native binaries per platform:
+[ADDING_A_LANGUAGE_PAIR.md](docs/ADDING_A_LANGUAGE_PAIR.md) covers the contributor workflow; [CUSTOM_LANGUAGE_PAIRS.md](docs/CUSTOM_LANGUAGE_PAIRS.md) covers custom pairs in an installed app. Instructions are always in English, user-facing text in the learner's language, lesson text in the target language.
 
-- `llama-server` — LLM inference (Vulkan on Linux/Windows, Metal on macOS)
-- `whisper-cli` + `whisper-vad-speech-segments` — speech recognition (Vulkan on Linux/Windows, Metal on macOS)
+### Model files
 
-On a developer machine, build them from source. The app finds them via adopted
-directories (`~/.local/share/kotoba-llama/`). For a shipped app, they are
-bundled in the app directory.
-
-See BUILD.md for build commands.
-
-## Models
-
-Models are downloaded on first launch from Hugging Face:
-- **LLM**: Gemma 4 E2B (default, 5.23 GB) or LFM 2.5 1.2B (1.07 GB)
-- **TTS**: Supertonic 3 (145 MB, 7 files)
-- **STT**: Whisper small (191 MB, 2 files)
-
-Total: ~5.57 GB for the default selection.
-
-Models are stored in:
 - Linux: `~/.local/share/com.kotoba.kotoba/models/`
 - Windows: `%LOCALAPPDATA%\com.kotoba.kotoba\models\`
 - macOS: `~/Library/Application Support/com.kotoba.kotoba/models/`
 
-## Features
-
-- **Local AI chat** — LLM runs on your machine, fully offline
-- **Voice** — TTS speaks replies aloud (Supertonic, local)
-- **Dictation** — STT turns speech into text (Whisper, local)
-- **Spaced repetition** — SRS cards for vocabulary review
-- **Mistakes bank** — tracks and reviews common errors
-- **Multi-language** — English↔Japanese, Russian↔English and English→German ship built in. Custom pairs can be made in-app from the 31 languages all three local engines support; see [docs/ADDING_A_LANGUAGE_PAIR.md](docs/ADDING_A_LANGUAGE_PAIR.md).
-- **GPU acceleration** — Vulkan (Linux/Windows), Metal (macOS). Falls back to CPU.
-
-## Development
-
-### Building from source
-See [BUILD.md](BUILD.md).
-
 ### Tests
+
 ```bash
 cd app
 flutter test
 ```
 
-### Debug logging
-The app writes debug logs to:
-- Linux/macOS: `/tmp/kotoba-debug/console.log`
-- Windows: `%TEMP%\kotoba-debug\console.log`
+### License
 
-### Force download (developer)
-To force re-download all models (even if present):
-```bash
-KOTOBA_FORCE_DOWNLOAD=1 ./kotoba
-```
-
-### Reset everything
-Settings → "Reset everything" clears all chats, mistakes, and review cards,
-returns to first-launch setup. Downloaded models are kept.
-
-## License
-
-See individual model licenses. The app code is proprietary.
+App code is proprietary. Models and engines keep their own licenses; see [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
