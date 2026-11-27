@@ -4635,10 +4635,11 @@ class _ChatPageState extends State<ChatPage>
           _messages,
           _messages.lastIndexWhere((m) => m.id == lastUser!.id),
         );
-    // Once a check has landed the verdict is on the bubble, so the action is
-    // done: hide it until a new user message (or a new chat) needs checking.
-    final showGrammarButton =
-        !_autoGrammarCheck && lastUser != null && lastUser.correction == null;
+    // The action stays visible after a check, as a disabled "Checked" button.
+    // Hiding it made the bubble look broken: the verdict is there, so the
+    // control should say so instead of vanishing.
+    final showGrammarButton = !_autoGrammarCheck && lastUser != null;
+    final grammarChecked = lastUser?.correction != null;
     final grammarChecking =
         lastUser != null && _grammarLoadingId == lastUser.id;
     // The most recent assistant reply is what the subtitle card is showing.
@@ -4720,8 +4721,8 @@ class _ChatPageState extends State<ChatPage>
             const SizedBox(height: 6),
             // With automatic proofreading off, the bubble still needs a way to
             // trigger it. Both actions are small, centred buttons under the
-            // bubble. The grammar button disappears once a verdict lands (or
-            // as soon as auto is on), while Undo stays independent.
+            // bubble. The grammar button stays after a check but becomes a
+            // disabled "Checked" chip, so the user can see it was done.
             if (showGrammarButton || canUndoLast)
               Center(
                 child: Row(
@@ -4730,9 +4731,9 @@ class _ChatPageState extends State<ChatPage>
                     if (showGrammarButton)
                       TextButton.icon(
                         key: const ValueKey('check-grammar-button'),
-                        // Disabled while the call is in flight: a second tap
-                        // would start a second LLM-D request for the same turn.
-                        onPressed: grammarChecking
+                        // Disabled while the call is in flight (no duplicate
+                        // LLM-D request) and once a verdict is attached.
+                        onPressed: grammarChecking || grammarChecked
                             ? null
                             : () {
                                 final userMsgId = lastUser!.id;
@@ -4764,6 +4765,12 @@ class _ChatPageState extends State<ChatPage>
                                     color: cs.primary.withValues(alpha: 0.55),
                                   ),
                                 )
+                              : grammarChecked
+                              ? const Icon(
+                                  Icons.check_circle_rounded,
+                                  key: ValueKey('grammar-checked'),
+                                  size: 16,
+                                )
                               : const Icon(
                                   Icons.spellcheck_rounded,
                                   key: ValueKey('grammar-idle'),
@@ -4776,8 +4783,14 @@ class _ChatPageState extends State<ChatPage>
                             AppMotion.quick,
                           ),
                           child: Text(
-                            grammarChecking ? 'Checking…' : 'Check for mistakes',
-                            key: ValueKey(grammarChecking),
+                            grammarChecking
+                                ? 'Checking…'
+                                : (grammarChecked
+                                    ? 'Checked'
+                                    : 'Check for mistakes'),
+                            key: ValueKey(
+                              grammarChecking ? 2 : (grammarChecked ? 1 : 0),
+                            ),
                           ),
                         ),
                         style: TextButton.styleFrom(

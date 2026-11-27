@@ -5,10 +5,12 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kotoba/src/core/brain/correct_reply.dart';
 import 'package:kotoba/src/core/lang/pair_config.dart';
 import 'package:kotoba/src/core/storage/app_paths.dart';
 import 'package:kotoba/src/core/theme/app_theme.dart';
 import 'package:kotoba/src/features/chat/chat_page.dart';
+import 'package:kotoba/src/features/chat/user_turn_card.dart';
 
 void main() {
   late Directory temp;
@@ -83,8 +85,9 @@ void main() {
     expect(chat, contains('if (_autoGrammarCheck &&'));
     expect(chat, contains("ValueKey('check-grammar-button')"));
     expect(chat, contains("'Check for mistakes'"));
+    expect(chat, contains("'Checked'"));
     expect(chat, contains("ValueKey('grammar-loading')"));
-    expect(chat, contains('lastUser.correction == null'));
+    expect(chat, contains('grammarChecked'));
     expect(chat, contains('turnIndex: msg.turnIndex'));
     expect(chat, contains('id: msg.id'));
     expect(chat, contains('_checkCorrection('));
@@ -94,5 +97,52 @@ void main() {
 
     final startup = File('lib/src/app_startup.dart').readAsStringSync();
     expect(startup, contains('kConfigAutoGrammarCheck: false'));
+
+    final card = File(
+      'lib/src/features/chat/user_turn_card.dart',
+    ).readAsStringSync();
+    expect(card, contains('void didUpdateWidget(covariant UserTurnCard'));
+    expect(card, contains('_anim.forward(from: 0)'));
+  });
+
+  testWidgets('a verdict attached later appears in the existing bubble', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: UserTurnCard(
+              key: const ValueKey('user-same'),
+              text: '寿司を好きです。',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byIcon(Icons.check_circle_rounded), findsNothing);
+
+    // Same key, same State: only the correction changes.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: UserTurnCard(
+              key: const ValueKey('user-same'),
+              text: '寿司を好きです。',
+              correction: const UserCorrection(
+                corrected: '寿司が好きです。',
+                explanations: const ['が with 好き.'],
+                hasMistakes: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('が with 好き.'), findsOneWidget);
   });
 }

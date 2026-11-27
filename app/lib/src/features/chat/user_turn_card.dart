@@ -77,7 +77,7 @@ class _UserTurnCardState extends State<UserTurnCard>
   final GlobalKey _diffKey = GlobalKey();
 
   late final AnimationController _anim;
-  late final _UserState _state;
+  late _UserState _state;
   List<DiffSeg> _segs = const [];
   bool _lookupPressed = false;
 
@@ -93,6 +93,29 @@ class _UserTurnCardState extends State<UserTurnCard>
     );
     if (_state == _UserState.corrected || _state == _UserState.good) {
       _anim.forward();
+    }
+  }
+
+  /// A correction can land after this widget is already on screen: the auto
+  /// check attaches it when the reply arrives, and the manual button attaches
+  /// it later. The bubble keeps the same key, so Flutter reuses this State —
+  /// deriving only in [initState] left the verdict invisible forever.
+  @override
+  void didUpdateWidget(covariant UserTurnCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.correction == widget.correction &&
+        oldWidget.text == widget.text) {
+      return;
+    }
+    final derived = _deriveState();
+    setState(() {
+      _state = derived.$1;
+      _segs = derived.$2;
+    });
+    if (_state == _UserState.corrected || _state == _UserState.good) {
+      _anim.forward(from: 0);
+    } else {
+      _anim.reset();
     }
   }
 
