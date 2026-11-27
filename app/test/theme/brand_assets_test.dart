@@ -29,12 +29,16 @@ void main() {
 
   test('the GitHub page uses the dedicated lockup', () {
     final readme = File('../README.md').readAsStringSync();
+    expect(readme.startsWith('<p align="center">'), isTrue,
+        reason: 'the badge is the very first thing on the GitHub page');
+    expect(readme, isNot(contains('# Kotobashu')));
     expect(readme, contains('docs/assets/kotobashu-github.svg'));
     final banner = File('../docs/assets/kotobashu-github.svg').readAsStringSync();
     expect(banner, contains('#161616'));
     expect(banner, contains('#FFFFFF'));
     expect(banner, contains('viewBox="0 0 200 80"'));
     expect(banner, contains('rx="10"'));
+    expect(banner, contains('scale(0.19765625)'));
     for (final path in [
       '../docs/assets/kotobashu-symbol-color.svg',
       '../docs/assets/kotobashu-horizontal-color.svg',

@@ -10,6 +10,10 @@ ADDING_A_LANGUAGE_PAIR.md
 .commandcode/
 stripped/
 
+# Local design/development helpers - not shipped to users or contributors.
+design-system/
+docs/UI_DESIGN_GUIDE.md
+
 # Build artifacts
 app/build/
 app/.dart_tool/

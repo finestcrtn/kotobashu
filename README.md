@@ -1,5 +1,3 @@
-# Kotobashu
-
 <p align="center">
   <img src="docs/assets/kotobashu-github.svg" alt="Kotobashu" width="200" height="80">
 </p>
