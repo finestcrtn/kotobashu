@@ -4,6 +4,9 @@ import 'package:flutter/services.dart' show rootBundle;
 import '../../core/brain/prompts/level_prompt.dart';
 import '../../core/lang/language_pack.dart';
 import '../../core/lang/pair_config.dart';
+import '../../core/speech/edge_tts_client.dart';
+import '../../core/speech/voice_bank.dart';
+import '../../core/speech/voice_catalog.dart';
 import '../../core/stt/language_pair.dart';
 import '../../core/llm/local_model.dart';
 import '../../core/models/download_mode.dart';
@@ -17,8 +20,9 @@ const int stepTheme = 0;
 const int stepModel = 1;
 const int stepPreferences = 2;
 const int stepPair = 3;
-const int stepDownload = 4;
-const int stepDone = 5;
+const int stepVoice = 4;
+const int stepDownload = 5;
+const int stepDone = 6;
 
 /// First-launch setup, as **a small sequence of questions**.
 ///
@@ -149,6 +153,10 @@ class OnboardingChoices {
     this.targetLang = 'ja',
     this.nativeLang = 'en',
     this.level = kDefaultLevel,
+    this.onlineTts = false,
+    this.onlineVoice = kEdgePersona,
+    this.onlineTtsSpeed = kDefaultSpeechSpeed,
+    this.localVoiceId = kDefaultVoiceId,
   });
 
   final bool onlineTranslations;
@@ -162,6 +170,13 @@ class OnboardingChoices {
   final String targetLang;
   final String nativeLang;
   final int level;
+
+  /// TTS provider and starting voice, chosen on their own page before the
+  /// download step. Choosing online skips the 145 MB local voice download.
+  final bool onlineTts;
+  final String onlineVoice;
+  final double onlineTtsSpeed;
+  final int localVoiceId;
 }
 
 class _OnboardingPageState extends State<OnboardingPage> {
@@ -180,6 +195,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
   /// the settings pages use; onboarding only sets initial values.
   LanguagePack _pair = LanguagePack.fallback;
   int _level = kDefaultLevel;
+
+  /// Starting TTS choice. Local is the default so an install that taps through
+  /// behaves exactly as before, including downloading the local voice.
+  bool _onlineTts = false;
+  String _onlineVoice = kEdgePersona;
+  int _localVoiceId = kDefaultVoiceId;
 
   /// The picker only needs labels and blurbs. The bundled file replaces this
   /// when it loads; keeping a list here means a missing asset never leaves the
@@ -213,6 +234,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
     paths: widget.paths,
     chatModel: _model,
     includeChatModel: !_online,
+    // An online voice needs no model files. The user can install the offline
+    // voice later from Settings → Voice, where a download button now lives.
+    includeTtsModel: !_onlineTts,
   );
 
   @override
@@ -240,6 +264,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
       stepModel => _choose(context),
       stepPreferences => _preferences(context),
       stepPair => _choosePairAndLevel(context),
+      stepVoice => _chooseVoice(context),
       stepDownload => _download(context),
       _ => _done(context),
     };
@@ -735,7 +760,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
             ),
             _footer(context, [
               FilledButton(
-                onPressed: () => setState(() => _step = stepDownload),
+                onPressed: () => setState(() => _step = stepVoice),
                 child: const Text('Continue'),
               ),
               const SizedBox(height: 6),
@@ -809,6 +834,182 @@ class _OnboardingPageState extends State<OnboardingPage> {
     );
   }
 
+  // ---------- step 4: voice provider + voice ----------
+
+  /// One decision that changes what gets downloaded: the offline voice needs a
+  /// 145 MB pinned model set; the online voice needs none. Either way the
+  /// selected voice is written to the same config keys the Settings page uses.
+  Widget _chooseVoice(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Voice')),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+          children: [
+            Icon(Icons.record_voice_over_outlined, size: 44, color: cs.primary),
+            const SizedBox(height: 14),
+            Text('How should replies be spoken?', style: tt.headlineSmall),
+            const SizedBox(height: 6),
+            Text(
+              'Your choice here decides what is downloaded. You can change it '
+              'later in Settings → Voice.',
+              style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: _ttsModeCard(
+                    key: const ValueKey('onboarding-tts-local'),
+                    online: false,
+                    icon: Icons.memory_rounded,
+                    title: 'Local',
+                    subtitle: 'Offline · needs a voice download',
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _ttsModeCard(
+                    key: const ValueKey('onboarding-tts-online'),
+                    online: true,
+                    icon: Icons.cloud_outlined,
+                    title: 'Online',
+                    subtitle: 'Natural voices · needs internet',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 22),
+            if (_onlineTts) ...[
+              Text('ONLINE VOICE', style: tt.titleSmall),
+              const SizedBox(height: 8),
+              for (final p in kEdgePersonaInfo)
+                RadioListTile<String>(
+                  key: ValueKey('onboarding-online-voice-${p.id}'),
+                  value: p.id,
+                  groupValue: _onlineVoice,
+                  title: Text(p.name),
+                  subtitle: Text('${p.gender} · ${p.tagline}'),
+                  onChanged: (v) =>
+                      setState(() => _onlineVoice = edgePersonaFromConfig(v)),
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                child: Text(
+                  'No voice files are downloaded. One speaker reads every '
+                  'language.',
+                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ),
+            ] else ...[
+              Text('OFFLINE VOICE', style: tt.titleSmall),
+              const SizedBox(height: 8),
+              for (final v in voicesForDisplay(null))
+                RadioListTile<int>(
+                  key: ValueKey('onboarding-local-voice-${v.id}'),
+                  value: v.id,
+                  groupValue: _localVoiceId,
+                  title: Text(v.name),
+                  subtitle: Text('${v.gender} · ${v.tagline}'),
+                  onChanged: (value) =>
+                      setState(() => _localVoiceId = value ?? _localVoiceId),
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                child: Text(
+                  'The voice model will be downloaded on the next screen.',
+                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ),
+            ],
+          ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FilledButton(
+                    onPressed: () => setState(() => _step = stepDownload),
+                    child: const Text('Continue'),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _step = stepPair),
+                    child: const Text('Back'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _ttsModeCard({
+    required Key key,
+    required bool online,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    final selected = _onlineTts == online;
+    return InkWell(
+      key: key,
+      onTap: () => setState(() => _onlineTts = online),
+      borderRadius: BorderRadius.circular(AppRadii.card),
+      child: AnimatedContainer(
+        duration: AppMotion.durationFor(context, AppMotion.tap),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: selected ? cs.primaryContainer : cs.surface,
+          borderRadius: BorderRadius.circular(AppRadii.card),
+          border: Border.all(
+            color: selected ? cs.primary : cs.outlineVariant,
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: selected ? cs.primary : cs.outline),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: selected ? cs.onPrimaryContainer : cs.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 2,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                  ),
+                ],
+              ),
+            ),
+            if (selected)
+              Icon(Icons.check_circle_rounded, size: 18, color: cs.primary),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _download(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final manifest = _manifest;
@@ -841,8 +1042,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
           const SizedBox(height: 6),
           if (_online)
             Text(
-              'Online AI writes replies. Voice and dictation stay on this '
-              'device; missing files will be downloaded.',
+              _onlineTts
+                  ? 'Online AI writes replies and the online voice speaks '
+                      'them. Only dictation stays on this device.'
+                  : 'Online AI writes replies. Voice and dictation stay on '
+                      'this device; missing files will be downloaded.',
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: cs.onSurfaceVariant),
             ),
@@ -862,7 +1066,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
             )
           else if (pending.isEmpty)
             Text(
-              _online
+              _onlineTts
+                  ? 'Dictation is already on this machine. The online voice '
+                      'needs no files.'
+                  : _online
                   ? 'Voice and dictation are already on this machine.'
                   : 'Every model is already on this machine.',
               style: Theme.of(context).textTheme.bodySmall
@@ -974,10 +1181,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
           TextButton(
             onPressed: running
                 ? null
-                : () => setState(() {
-                    _online = false;
-                    _step = stepPair;
-                  }),
+                : () => setState(() => _step = stepVoice),
             child: const Text('Back'),
           ),
         ],
@@ -1034,7 +1238,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
               ),
               const SizedBox(height: 8),
               Text(
-                _online
+                _onlineTts
+                    ? 'Online voice is selected. No voice files were needed.'
+                    : _online
                     ? 'Online AI is selected. Voice and dictation are ready.'
                     : '${_model.displayName} is set up and running on this machine.',
                 textAlign: TextAlign.center,
@@ -1055,6 +1261,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     targetLang: _pair.target,
                     nativeLang: _pair.native,
                     level: _level,
+                    onlineTts: _onlineTts,
+                    onlineVoice: _onlineVoice,
+                    localVoiceId: _localVoiceId,
                   ),
                 ),
                 child: const Text('OK'),
@@ -1070,7 +1279,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   Future<void> _fetch(ResourceManifest manifest) async {
     setState(() => _busy = true);
-    var currentItemId = _online ? 'tts' : 'llm';
+    // Only used if an unexpected error escapes the loop below. Derive it from
+    // the manifest so a skipped TTS (or LLM) family cannot mislabel a failure.
+    var currentItemId =
+        manifest.items().isEmpty ? '' : manifest.items().first.id;
     // Skip whatever this screen already finished, rather than re-deriving the
     // work list from `manifest.pending`.
     try {

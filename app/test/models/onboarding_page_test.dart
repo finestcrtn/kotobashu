@@ -56,7 +56,7 @@ void main() {
     } catch (_) {}
   });
 
-  /// Theme → model → preferences → language pair → download.
+  /// Theme → model → preferences → language pair → voice → download.
   Future<void> goToModel(WidgetTester tester) async {
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
@@ -72,6 +72,9 @@ void main() {
 
   Future<void> goToDownload(WidgetTester tester) async {
     await goToPair(tester);
+    // Pair → voice → download.
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
   }
@@ -79,6 +82,9 @@ void main() {
   Future<void> goOnlineToDownload(WidgetTester tester) async {
     await goToModel(tester);
     await tester.tap(find.text('Use an online model instead'));
+    await tester.pumpAndSettle();
+    // Preferences → pair → voice → download.
+    await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
@@ -154,9 +160,11 @@ void main() {
       // Tapping a different one moves the selection.
       await tester.tap(find.text('LFM2.5 1.2B'));
       await tester.pumpAndSettle();
-      // Already on the model screen: go through preferences and the new
-      // language-pair page to reach the download screen.
+      // Already on the model screen: go through preferences, the language-pair
+      // page and the voice page to reach the download screen.
       await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
@@ -388,6 +396,9 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('onboarding-level-3')));
       await tester.pumpAndSettle();
+      // Pair → voice → download → done.
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
@@ -523,6 +534,100 @@ void main() {
       expect(
         tts.localArtifacts(paths).map((a) => a.path).toList(),
         TtsModelCatalog.all.map((a) => a.path).toList(),
+      );
+    });
+  });
+
+  group('voice provider and voice', () {
+    Future<void> goToVoice(WidgetTester tester) async {
+      // A tall surface keeps every voice row on screen without scrolling.
+      tester.view.physicalSize = const Size(1200, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await goToPair(tester);
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('offers Local and Online, and the selected local voice is saved',
+        (tester) async {
+      provision();
+      await tester.pumpWidget(host());
+      await goToVoice(tester);
+
+      expect(find.text('How should replies be spoken?'), findsOneWidget);
+      expect(find.byKey(const ValueKey('onboarding-tts-local')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('onboarding-tts-online')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('onboarding-local-voice-9')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('onboarding-local-voice-9')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      // Download → done → OK.
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      expect(recordedChoices!.onlineTts, isFalse);
+      expect(recordedChoices!.localVoiceId, 9);
+    });
+
+    testWidgets('online choice skips the voice download and saves the persona',
+        (tester) async {
+      provision();
+      await tester.pumpWidget(host());
+      await goToVoice(tester);
+
+      await tester.tap(find.byKey(const ValueKey('onboarding-tts-online')));
+      await tester.pumpAndSettle();
+      const brian = 'en-US-BrianMultilingualNeural';
+      expect(
+        find.byKey(ValueKey('onboarding-online-voice-$brian')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(ValueKey('onboarding-online-voice-$brian')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      // The Voice family row is gone: no 145 MB download was offered.
+      expect(find.text('Setting up'), findsOneWidget);
+      expect(find.text('Voice'), findsNothing);
+      expect(find.text('Chat model'), findsOneWidget);
+      expect(find.text('Dictation'), findsOneWidget);
+
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      expect(recordedChoices!.onlineTts, isTrue);
+      expect(recordedChoices!.onlineVoice, brian);
+    });
+
+    test('the manifest omits voice only when asked', () {
+      final all = ResourceManifest(paths: paths, chatModel: LocalModelCatalog.gemmaE4B);
+      expect(all.items().map((i) => i.id), ['llm', 'tts', 'stt']);
+      final onlineVoice = ResourceManifest(
+        paths: paths,
+        chatModel: LocalModelCatalog.gemmaE4B,
+        includeTtsModel: false,
+      );
+      expect(onlineVoice.items().map((i) => i.id), ['llm', 'stt']);
+      expect(
+        onlineVoice.totalBytes,
+        LocalModelCatalog.gemmaE4B.sizeBytes + SttModelCatalog.totalBytes,
       );
     });
   });

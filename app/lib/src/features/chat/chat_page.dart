@@ -69,6 +69,7 @@ import '../../core/llm/local_llm_service.dart';
 import '../../core/llm/local_model.dart';
 import '../../core/personality/personality_store.dart';
 import '../../core/models/model_downloader.dart';
+import '../../core/models/tts_model_catalog.dart';
 import '../../core/llm/provider_store.dart';
 import '../../core/speech/speech_service.dart';
 import '../../core/speech/edge_tts_client.dart';
@@ -1700,6 +1701,15 @@ class _ChatPageState extends State<ChatPage>
           onOnlineSpeedChanged: _setOnlineTtsSpeed,
           // Auditioning over a live reply would be two voices at once.
           onBeforePreview: _speech.stopPlayback,
+          // Onboarding may have skipped the offline voice. Install it here
+          // with the same verified downloader that fetched it before.
+          paths: _paths,
+          ttsDownloader: TtsModelCatalog.downloaderFor(_paths),
+          onLocalTtsDownloaded: () async {
+            final ok = await _speech.reloadLocalVoice();
+            if (ok) unawaited(_generateVoicePreviews());
+            if (mounted) setState(() {});
+          },
         ),
       ),
     );

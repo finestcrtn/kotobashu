@@ -174,20 +174,26 @@ class ResourceItem {
   };
 }
 
-/// Everything a first launch needs, optionally including a local chat model.
+/// Everything a first launch needs, optionally including a local chat model
+/// and/or the local voice model.
 ///
-/// Cloud-provider onboarding omits the local chat model but still includes voice
-/// and dictation, which remain local resources in either setup.
+/// Cloud-provider onboarding omits the local chat model. A user who picks the
+/// online voice in onboarding omits the local voice model too — the whole point
+/// of that choice is not to download a 145 MB engine they will not use. It can
+/// still be installed later from Settings → Voice. Dictation stays local in
+/// every setup.
 class ResourceManifest {
   ResourceManifest({
     required this.paths,
     required this.chatModel,
     this.includeChatModel = true,
+    this.includeTtsModel = true,
   });
 
   final AppPaths paths;
   final LocalModel chatModel;
   final bool includeChatModel;
+  final bool includeTtsModel;
 
   /// The resource families, in the order they should be fetched. Cloud mode
   /// omits the local chat model but keeps voice and dictation.
@@ -210,14 +216,15 @@ class ResourceManifest {
         bytes: chatModel.artifact?.sizeBytes ?? 0,
         required: chatModel.artifact != null,
       ),
-    ResourceItem(
-      id: 'tts',
-      family: ModelFamily.tts,
-      label: 'Voice',
-      why: 'Speaks the replies aloud.',
-      artifacts: TtsModelCatalog.all,
-      bytes: TtsModelCatalog.totalBytes,
-    ),
+    if (includeTtsModel)
+      ResourceItem(
+        id: 'tts',
+        family: ModelFamily.tts,
+        label: 'Voice',
+        why: 'Speaks the replies aloud.',
+        artifacts: TtsModelCatalog.all,
+        bytes: TtsModelCatalog.totalBytes,
+      ),
     ResourceItem(
       id: 'stt',
       family: ModelFamily.stt,

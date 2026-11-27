@@ -409,6 +409,27 @@ class SpeechService {
     }
   }
 
+  /// Starts the local voice engine after its files were installed at runtime
+  /// (Settings → Voice can download them when onboarding skipped them).
+  ///
+  /// `init()` is a no-op once `_initialized` is true, so it cannot be reused
+  /// for this: it would leave the app silent until a restart. This only swaps
+  /// the worker; the player, STT engine, subscriptions and language labeler
+  /// already exist and must not be rebuilt.
+  Future<bool> reloadLocalVoice() async {
+    final dir = await _resolveTtsDir();
+    if (dir == null) return false;
+    final old = _worker;
+    if (old != null) await old.stop();
+    final worker = SpeechWorker();
+    await worker.start(modelDir: dir);
+    _worker = worker;
+    _voiceCount = voiceCountFromBank(p.join(dir, 'voice.bin'));
+    _voiceId = clampVoiceId(_voiceId, _voiceCount);
+    DebugLog.log('TTS-LIFECYCLE', 'local voice loaded after download');
+    return true;
+  }
+
   /// Where the Supertonic files live, or null when they are not there yet.
   ///
   /// **This used to extract them from bundled assets.** That is why every install

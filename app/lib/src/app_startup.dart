@@ -98,6 +98,10 @@ class _StartupState extends State<Startup> {
     WordLookupSourceController.source.value =
         wordLookupSourceFromConfig(picked.wordLookupSource);
     AppThemeController.setFromConfig(picked.themeMode, picked.themePreset);
+    OnlineTtsController.enabled.value = picked.onlineTts;
+    OnlineTtsVoiceController.persona.value =
+        edgePersonaFromConfig(picked.onlineVoice);
+    OnlineTtsSpeedController.speed.value = picked.onlineTtsSpeed;
     await _storage!.writeJson(_storage!.configFile(), {
       'onboarded': true,
       'localModel': modelId,
@@ -120,13 +124,14 @@ class _StartupState extends State<Startup> {
       kConfigTargetLang: picked.targetLang,
       kConfigNativeLang: picked.nativeLang,
       'level': picked.level,
-      // Online voice is opt-in. A fresh install starts fully offline; the
-      // choice is changed later in Settings → Online voice.
-      'onlineTts': false,
-      // Starting voice and rate for that optional provider. Defaults match the
-      // runtime notifiers; the TTS settings page owns them from then on.
-      kConfigOnlineTtsVoice: kEdgePersona,
-      kConfigOnlineTtsSpeed: kDefaultSpeechSpeed,
+      // The voice provider and voice chosen in onboarding. These are the SAME
+      // keys the TTS settings page writes; onboarding only sets starting values.
+      // Picking online here is why the local voice family can be skipped below.
+      kConfigOnlineTts: picked.onlineTts,
+      kConfigOnlineTtsVoice: edgePersonaFromConfig(picked.onlineVoice),
+      kConfigOnlineTtsSpeed: picked.onlineTtsSpeed,
+      'voiceId': picked.localVoiceId,
+      'ttsSpeed': kDefaultSpeechSpeed,
       // Recorded rather than inferred: a later "why is it downloading 5 GB" can
       // be answered from the config, and a reinstall that skips the fetch is
       // visible instead of silent.

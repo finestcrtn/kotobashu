@@ -31,8 +31,8 @@ void main() {
     expect(chat, contains('OnlineTtsSpeedController.setFromConfig('));
     expect(chat, contains('cfg[kConfigOnlineTtsVoice] = onlineTtsVoice'));
     expect(chat, contains('cfg[kConfigOnlineTtsSpeed] = onlineTtsSpeed'));
-    expect(startup, contains('kConfigOnlineTtsVoice: kEdgePersona'));
-    expect(startup, contains('kConfigOnlineTtsSpeed: kDefaultSpeechSpeed'));
+    expect(startup, contains('kConfigOnlineTtsVoice: edgePersonaFromConfig('));
+    expect(startup, contains('kConfigOnlineTtsSpeed: picked.onlineTtsSpeed'));
   });
 
   test('the service keeps its own online voice and speed', () {
@@ -57,6 +57,18 @@ void main() {
     expect(page, contains("const ValueKey('tts-mode-online')"));
     expect(page, contains('OnlineTtsSettingsBody('));
     expect(page, contains('VoiceSettingsBody('));
+  });
+
+  test('offline voice can be installed later from the Voice page', () {
+    expect(speech, contains('Future<bool> reloadLocalVoice() async'));
+    final voice =
+        File('lib/src/features/chat/voice_settings_page.dart').readAsStringSync();
+    expect(voice, contains('class LocalTtsDownloadCard'));
+    expect(voice, contains('TtsModelCatalog.isComplete(widget.paths)'));
+    expect(voice, contains("const ValueKey('download-local-tts')"));
+    expect(voice, contains('DownloadException catch (e)'));
+    expect(chat, contains('TtsModelCatalog.downloaderFor(_paths)'));
+    expect(chat, contains('onLocalTtsDownloaded: () async {'));
   });
 
   test('online previews are generated on tap, not bundled', () {

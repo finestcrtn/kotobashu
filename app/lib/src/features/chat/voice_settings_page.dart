@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../core/models/model_downloader.dart';
+import '../../core/models/tts_model_catalog.dart';
+import '../../core/storage/app_paths.dart';
 import '../../core/speech/voice_catalog.dart';
 import 'app_toast.dart';
 import 'voice_preview.dart';
@@ -35,6 +38,9 @@ class VoiceSettingsPage extends StatefulWidget {
     this.voiceCount,
     this.playerFactory,
     this.onBeforePreview,
+    this.paths,
+    this.ttsDownloader,
+    this.onLocalTtsDownloaded,
   });
 
   /// Starting voice (an index into the bank).
@@ -59,6 +65,11 @@ class VoiceSettingsPage extends StatefulWidget {
   /// speaking. Without it the two would talk over each other.
   final Future<void> Function()? onBeforePreview;
 
+  /// Seam for installing the offline voice after onboarding skipped it.
+  final AppPaths? paths;
+  final ModelDownloader? ttsDownloader;
+  final Future<void> Function()? onLocalTtsDownloaded;
+
   @override
   State<VoiceSettingsPage> createState() => _VoiceSettingsPageState();
 }
@@ -75,6 +86,9 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
           onBeforePreview: widget.onBeforePreview,
           onVoiceChanged: widget.onVoiceChanged,
           onSpeedChanged: widget.onSpeedChanged,
+          paths: widget.paths,
+          ttsDownloader: widget.ttsDownloader,
+          onLocalTtsDownloaded: widget.onLocalTtsDownloaded,
         ),
       );
 }
@@ -95,6 +109,9 @@ class VoiceSettingsBody extends StatefulWidget {
     this.voiceCount,
     this.playerFactory,
     this.onBeforePreview,
+    this.paths,
+    this.ttsDownloader,
+    this.onLocalTtsDownloaded,
   });
 
   final int voiceId;
@@ -104,6 +121,9 @@ class VoiceSettingsBody extends StatefulWidget {
   final int? voiceCount;
   final VoicePreviewPlayer Function()? playerFactory;
   final Future<void> Function()? onBeforePreview;
+  final AppPaths? paths;
+  final ModelDownloader? ttsDownloader;
+  final Future<void> Function()? onLocalTtsDownloaded;
 
   @override
   State<VoiceSettingsBody> createState() => _VoiceSettingsBodyState();
@@ -159,6 +179,15 @@ class _VoiceSettingsBodyState extends State<VoiceSettingsBody> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(8, 8, 8, 28),
         children: [
+          // A user who picked the online voice in onboarding has no local
+          // model. Offer the same verified, resumable download the LLM page
+          // uses, right where they now need it.
+          if (widget.paths != null && widget.ttsDownloader != null)
+            LocalTtsDownloadCard(
+              paths: widget.paths!,
+              downloader: widget.ttsDownloader!,
+              onDownloaded: widget.onLocalTtsDownloaded,
+            ),
           // Speed first: it is the control most likely to be nudged, and the
           // voice list below is long, so putting it at the top saves a scroll.
           const SettingsSectionLabel('Speed'),
@@ -430,3 +459,184 @@ class SpeechSpeedControl extends StatelessWidget {
     );
   }
 }
+
+/// Installs the pinned Supertonic voice set after a setup that skipped it.
+///
+/// Uses exactly the same downloader as onboarding and the LLM model page:
+/// resumable, SHA-256 verified before the `.part` is renamed, cancellable, and
+/// with actionable failure messages. It disappears on its own once all seven
+/// files are present, including after a successful download.
+class LocalTtsDownloadCard extends StatefulWidget {
+  const LocalTtsDownloadCard({
+    super.key,
+    required this.paths,
+    required this.downloader,
+    this.onDownloaded,
+  });
+
+  final AppPaths paths;
+  final ModelDownloader downloader;
+  final Future<void> Function()? onDownloaded;
+
+  @override
+  State<LocalTtsDownloadCard> createState() => _LocalTtsDownloadCardState();
+}
+
+class _LocalTtsDownloadCardState extends State<LocalTtsDownloadCard> {
+  DownloadProgress? _progress;
+  String? _failure;
+  CancellationToken? _cancel;
+
+  @override
+  void dispose() {
+    _cancel?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _download() async {
+    final dl = widget.downloader;
+    setState(() => _failure = null);
+    // A `.part` left by an abandoned download is dead weight; the LLM page
+    // does the same before starting.
+    await dl.reapAbandonedParts();
+    final token = CancellationToken();
+    _cancel = token;
+    try {
+      for (final a in TtsModelCatalog.all) {
+        if (widget.paths.artifactExistsWithSize(
+          TtsModelCatalog.localPath(widget.paths, a),
+          a.sizeBytes,
+        )) {
+          continue;
+        }
+        await dl.download(
+          a,
+          cancel: token,
+          onProgress: (p) {
+            if (mounted) setState(() => _progress = p);
+          },
+        );
+      }
+      if (!mounted) return;
+      setState(() => _progress = null);
+      showAppToast(
+        context,
+        'Offline voice installed. Ready to use.',
+        icon: Icons.check_circle_outline_rounded,
+      );
+      await widget.onDownloaded?.call();
+    } on DownloadException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _progress = null;
+        _failure = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _progress = null;
+        _failure = '$e';
+      });
+    } finally {
+      _cancel = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (TtsModelCatalog.isComplete(widget.paths)) {
+      return const SizedBox.shrink();
+    }
+    final cs = Theme.of(context).colorScheme;
+    final missing = TtsModelCatalog.missing(widget.paths).length;
+    final prog = _progress;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+      child: Material(
+        color: cs.errorContainer.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadii.card),
+            border: Border.all(color: cs.outlineVariant),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.download_rounded, size: 18, color: cs.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Offline voice is not installed',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${formatBytes(TtsModelCatalog.totalBytes)} · '
+                '$missing of ${TtsModelCatalog.all.length} files missing · MIT '
+                'licence. Online voice works without it.',
+                style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
+              ),
+              if (prog != null) ...[
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: prog.total > 0 ? prog.fraction : null,
+                    minHeight: 6,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${(prog.fraction * 100).toStringAsFixed(0)}%  ·  '
+                        '${formatBytes(prog.received)} of '
+                        '${formatBytes(prog.total)}',
+                        style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => _cancel?.cancel(),
+                      child: const Text('Cancel'),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                const SizedBox(height: 10),
+                FilledButton.tonalIcon(
+                  key: const ValueKey('download-local-tts'),
+                  onPressed: _download,
+                  icon: const Icon(Icons.download_rounded, size: 18),
+                  label: Text(
+                    'Download ${formatBytes(TtsModelCatalog.totalBytes)}',
+                  ),
+                ),
+              ],
+              if (_failure != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    _failure!,
+                    style: TextStyle(fontSize: 12, color: cs.error),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+

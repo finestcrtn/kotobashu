@@ -57,7 +57,7 @@ void main() {
     ),
   );
 
-  /// Theme → model list → preferences → language pair → download screen.
+  /// Theme → model list → preferences → language pair → voice → download.
   Future<void> openDownloadScreen(WidgetTester tester) async {
     await pumpScreen(tester);
     final themeContinue = find.widgetWithText(FilledButton, 'Continue');
@@ -75,7 +75,12 @@ void main() {
       await tester.tap(cont);
       await tester.pumpAndSettle();
     }
-    // The new language-pair screen sits between preferences and download.
+    // The language-pair screen sits between preferences and download.
+    if (cont.evaluate().isNotEmpty) {
+      await tester.tap(cont);
+      await tester.pumpAndSettle();
+    }
+    // The voice provider screen is the new last decision before download.
     if (cont.evaluate().isNotEmpty) {
       await tester.tap(cont);
       await tester.pumpAndSettle();

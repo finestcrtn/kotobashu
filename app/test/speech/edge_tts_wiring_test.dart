@@ -32,7 +32,7 @@ void main() {
     expect(chat, contains('_speech.setOnlineTts(_onlineTts)'));
     expect(chat, contains('if (onlineTts != null) cfg[kConfigOnlineTts] = onlineTts;'));
     // It is a starting value only; onboarding must not own the setting.
-    expect(startup, contains("'onlineTts': false"));
+    expect(startup, contains('kConfigOnlineTts: picked.onlineTts'));
   });
 
   test('the settings hub exposes a switch, not a hidden constant', () {

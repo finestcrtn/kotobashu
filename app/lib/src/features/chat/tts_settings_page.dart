@@ -10,6 +10,8 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../core/models/model_downloader.dart';
+import '../../core/storage/app_paths.dart';
 import '../../core/speech/edge_tts_client.dart';
 import '../../core/speech/voice_catalog.dart';
 import 'app_toast.dart';
@@ -37,6 +39,9 @@ class TtsSettingsPage extends StatefulWidget {
     this.localPlayerFactory,
     this.onlinePlayerFactory,
     this.onBeforePreview,
+    this.paths,
+    this.ttsDownloader,
+    this.onLocalTtsDownloaded,
   });
 
   /// The provider actually in effect for replies.
@@ -60,6 +65,11 @@ class TtsSettingsPage extends StatefulWidget {
 
   /// Stops a live reply before an audition, so two voices never overlap.
   final Future<void> Function()? onBeforePreview;
+
+  /// Offline voice installation, available when onboarding skipped the download.
+  final AppPaths? paths;
+  final ModelDownloader? ttsDownloader;
+  final Future<void> Function()? onLocalTtsDownloaded;
 
   @override
   State<TtsSettingsPage> createState() => _TtsSettingsPageState();
@@ -180,6 +190,9 @@ class _TtsSettingsPageState extends State<TtsSettingsPage> {
                         onBeforePreview: widget.onBeforePreview,
                         onVoiceChanged: widget.onVoiceChanged,
                         onSpeedChanged: widget.onSpeedChanged,
+                        paths: widget.paths,
+                        ttsDownloader: widget.ttsDownloader,
+                        onLocalTtsDownloaded: widget.onLocalTtsDownloaded,
                       ),
               ),
             ],
