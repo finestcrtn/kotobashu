@@ -1024,11 +1024,15 @@ class SpeechService {
 
   /// Online path for [speakStreamed].
   ///
-  /// Edge accepts only one `<voice>` per request and cannot detect languages,
-  /// so the already-labelled chunks are grouped into consecutive runs of the
-  /// same language and each run gets one request with a native voice. The
-  /// resulting MP3 files are filed into the SAME ordered queue the offline
-  /// path uses, so playback order, replay, stop and progress are unchanged.
+  /// The chosen persona is a single multilingual speaker: it detects the
+  /// language of each sentence by itself, so the WHOLE reply goes in ONE
+  /// request. Microsoft rejects both multiple `<voice>` tags and the
+  /// `<lang xml:lang>` element on this endpoint (verified: 1007 SSML is
+  /// invalid), so per-language requests were the only alternative — and they
+  /// cost a fresh WebSocket handshake per chunk, caused audible gaps, and a
+  /// dropped connection could silently lose a chunk. One request fixes all
+  /// three. Very long replies are split at safe byte boundaries by the client
+  /// over the SAME socket, so they still play as one continuous file.
   Future<SpeakResult?> _speakStreamedOnline(
     String clean, {
     void Function()? onFirstAudio,
@@ -1040,103 +1044,68 @@ class SpeechService {
     // must not make the second half sound like a different person.
     final persona = _onlineVoice;
 
-    final segments = TtsSegmenter.segments(
-      clean,
-      target: _pendingPair.target,
-      native: _pendingPair.native_,
-    );
-    DebugLog.log('TTS-SPLIT',
-        '${clean.length} chars -> ${segments.length} segment(s) '
-        'pair=${_pendingPair.native_}-${_pendingPair.target} (online)');
+    // The labeler is consulted for diagnostics only — the multilingual voice
+    // itself handles each language in the reply.
+    final lang = kTtsExplicitLanguage
+        ? _languageLabeler.label(
+            clean,
+            target: _pendingPair.target,
+            native: _pendingPair.native_,
+          )
+        : _pendingPair.target;
+    DebugLog.log('TTS-LANG-SEG',
+        'online whole reply lang=$lang chars=${clean.length}');
 
-    // Group consecutive chunks by their label. A reply normally has one or two
-    // languages, so this is usually one or two requests, not one per sentence.
-    final groups = <({String text, String lang})>[];
-    final buffer = StringBuffer();
-    String? currentLang;
-    var currentBytes = 0;
-    for (final seg in segments) {
-      if (seg.trim().isEmpty) continue;
-      final lang = kTtsExplicitLanguage
-          ? _languageLabeler.label(
-              seg,
-              target: _pendingPair.target,
-              native: _pendingPair.native_,
-            )
-          : _pendingPair.target;
-      final bytes = utf8.encode(seg).length;
-      if (currentLang != null &&
-          (lang != currentLang || currentBytes + bytes > 3600)) {
-        groups.add((text: buffer.toString(), lang: currentLang));
-        buffer.clear();
-        currentBytes = 0;
-      }
-      currentLang = lang;
-      buffer.write(seg);
-      currentBytes += bytes;
-    }
-    if (currentLang != null && buffer.isNotEmpty) {
-      groups.add((text: buffer.toString(), lang: currentLang));
-    }
-
-    if (groups.isEmpty) {
+    if (clean.isEmpty) {
       return finishReply();
     }
 
-    // Keep the completion gate shut until every group has been attempted.
-    // Without this, a fast first group could complete the reply while the
-    // second request is still on the wire.
-    _outstandingTexts = groups.length;
-    for (var i = 0; i < groups.length; i++) {
-      if (!_replyActive || _replySessionId != sessionId) break;
-      final group = groups[i];
-      String? path;
-      int durMs = 0;
-      try {
-        final edge = _edgeTts ??= EdgeTtsClient();
-        final audio = await edge.synthesize(
-          group.text,
-          lang: group.lang,
-          speed: _activeSpeed,
-          voice: persona,
-        );
-        if (!_replyActive || _replySessionId != sessionId) break;
-        if (audio.mp3.isEmpty) {
-          throw const EdgeTtsException('service returned no audio');
-        }
-        final dir = await getTemporaryDirectory();
-        path = p.join(dir.path, 'kotoba_edge_${_encodeSerial++}_$i.mp3');
-        await File(path).writeAsBytes(audio.mp3);
-        if (!_replyActive || _replySessionId != sessionId) break;
-        durMs = audio.durationMs;
-        _estChars += group.text.length;
-        _replyText.write(group.text);
-        _batchQueue.add((chars: group.text.length, durMs: durMs));
-        _currentTotalMs = (_estChars * 125).clamp(2000, 120000);
-        _enqueuedSegments++;
-        _synthesisedSegments++;
-        _replaySegmentsCapture.add(path);
-        _oggQueue.add(i, _OggSegment(path, durMs, i));
-        DebugLog.log('TTS-SEG',
-            'online #$i ${audio.mp3.length} bytes -> ${durMs}ms playable');
-      } catch (e) {
-        // One failed language must not take the whole reply down: the other
-        // groups are already playable and the missing slot is marked so the
-        // ordered queue can step over it.
-        DebugLog.log('TTS-EDGE', 'group $i (${group.lang}) failed: $e');
-        if (path != null) {
-          try {
-            File(path).deleteSync();
-          } catch (_) {}
-        }
-        _oggQueue.markUnavailable(i);
-        _droppedSegments++;
-      } finally {
-        if (_outstandingTexts > 0) _outstandingTexts--;
-        _noteProgress();
-        _drainQueue();
-        _tryCompleteEngine();
+    _outstandingTexts = 1;
+    String? path;
+    try {
+      final edge = _edgeTts ??= EdgeTtsClient();
+      final audio = await edge.synthesize(
+        clean,
+        lang: lang,
+        speed: _activeSpeed,
+        voice: persona,
+      );
+      if (!_replyActive || _replySessionId != sessionId) {
+        return finishReply();
       }
+      if (audio.mp3.isEmpty) {
+        throw const EdgeTtsException('service returned no audio');
+      }
+      final dir = await getTemporaryDirectory();
+      path = p.join(dir.path, 'kotoba_edge_${_encodeSerial++}_0.mp3');
+      await File(path).writeAsBytes(audio.mp3);
+      if (!_replyActive || _replySessionId != sessionId) {
+        return finishReply();
+      }
+      _estChars += clean.length;
+      _replyText.write(clean);
+      _batchQueue.add((chars: clean.length, durMs: audio.durationMs));
+      _currentTotalMs = (_estChars * 125).clamp(2000, 120000);
+      _enqueuedSegments++;
+      _synthesisedSegments++;
+      _replaySegmentsCapture.add(path);
+      _oggQueue.add(0, _OggSegment(path, audio.durationMs, 0));
+      DebugLog.log('TTS-SEG',
+          'online ${audio.mp3.length} bytes -> ${audio.durationMs}ms playable');
+    } catch (e) {
+      DebugLog.log('TTS-EDGE', 'online reply failed: $e');
+      if (path != null) {
+        try {
+          File(path).deleteSync();
+        } catch (_) {}
+      }
+      _oggQueue.markUnavailable(0);
+      _droppedSegments++;
+    } finally {
+      if (_outstandingTexts > 0) _outstandingTexts--;
+      _noteProgress();
+      _drainQueue();
+      _tryCompleteEngine();
     }
     return finishReply();
   }
@@ -2290,3 +2259,4 @@ class SpeechService {
 /// with a whole reply.
 String _truncate(String text, {int max = 200}) =>
     text.length <= max ? text : '${text.substring(0, max)}…';
+

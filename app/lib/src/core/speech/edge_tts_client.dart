@@ -176,7 +176,11 @@ class EdgeTtsException implements Exception {
   String toString() => 'EdgeTtsException: $message';
 }
 
-const Duration _kEdgeTimeout = Duration(seconds: 30);
+// Edge's synthesis time scales with the text, and a cold request for a
+// few-hundred-character reply has been measured at 22 s. A 30 s ceiling
+// produced false timeouts and dropped whole replies; this is generous enough
+// that a long part still finishes, while a genuinely dead socket is caught.
+const Duration _kEdgeTimeout = Duration(seconds: 120);
 const int _kMaxTextBytes = 3600;
 
 final Random _random = Random.secure();
@@ -208,6 +212,87 @@ String edgeTimestamp([DateTime? now]) {
       'GMT+0000 (Coordinated Universal Time)';
 }
 
+/// One long-lived Edge speech connection.
+///
+/// Microsoft accepts several SSML requests on a single WebSocket as long as
+/// each waits for its own `turn.end`. Keeping the socket open removes a TLS +
+/// handshake per chunk and per reply — measured at ~1.3 s per request cold,
+/// ~0.3 s warm on a short reply — and it is what makes a long reply play as one
+/// continuous stream instead of stopping between language groups.
+class _EdgeSession {
+  _EdgeSession(this.socket, this.subscription);
+
+  final WebSocket socket;
+  final StreamSubscription<dynamic> subscription;
+  final audio = BytesBuilder(copy: false);
+  Completer<Uint8List>? _turn;
+  bool alive = true;
+
+  void onMessage(dynamic message) {
+    if (!alive) return;
+    if (message is String) {
+      if (parseEdgeTextMessage(message)?['Path'] == 'turn.end') {
+        final turn = _turn;
+        _turn = null;
+        if (turn != null && !turn.isCompleted) turn.complete(audio.takeBytes());
+      }
+      return;
+    }
+    if (message is List<int>) {
+      final payload = parseEdgeAudioFrame(message);
+      if (payload != null && payload.isNotEmpty) audio.add(payload);
+    }
+  }
+
+  void onError(Object error) {
+    if (!alive) return;
+    final turn = _turn;
+    _turn = null;
+    alive = false;
+    if (turn != null && !turn.isCompleted) {
+      turn.completeError(EdgeTtsException('socket error: $error'));
+    }
+  }
+
+  void onDone() {
+    if (!alive) return;
+    final turn = _turn;
+    _turn = null;
+    alive = false;
+    if (turn != null && !turn.isCompleted) {
+      turn.completeError(const EdgeTtsException('socket closed before turn.end'));
+    }
+  }
+
+  Future<Uint8List> speak(String ssml, String requestId) {
+    if (!alive) {
+      return Future.error(const EdgeTtsException('session is closed'));
+    }
+    final turn = Completer<Uint8List>();
+    _turn = turn;
+    final stamp = edgeTimestamp();
+    socket.add('X-RequestId:$requestId\r\n'
+        'Content-Type:application/ssml+xml\r\n'
+        'X-Timestamp:${stamp}Z\r\n'
+        'Path:ssml\r\n\r\n'
+        '$ssml');
+    return turn.future.timeout(_kEdgeTimeout);
+  }
+
+  Future<void> close() async {
+    alive = false;
+    final turn = _turn;
+    _turn = null;
+    if (turn != null && !turn.isCompleted) {
+      turn.completeError(const EdgeTtsException('session closed'));
+    }
+    await subscription.cancel();
+    try {
+      await socket.close();
+    } catch (_) {}
+  }
+}
+
 class EdgeTtsClient {
   EdgeTtsClient({HttpClient? client, this.voice = kEdgePersona})
       : _client = client ?? HttpClient();
@@ -221,17 +306,38 @@ class EdgeTtsClient {
   double _clockSkewSeconds = 0;
   bool _closed = false;
 
-  /// Synthesizes [text] with the single configured persona. [lang] is kept for
-  /// diagnostics and for the caller's label: it does NOT change the voice.
-  /// [speed] becomes an SSML rate. Long text is split into separate requests
-  /// and their MP3 streams are concatenated (MP3 frames self-synchronise).
+  /// A single open socket, reused across chunks and replies. Requests over it
+  /// are strictly serialized by [_queue] because Edge has no request id on its
+  /// audio frames — overlapping requests could not be told apart.
+  _EdgeSession? _session;
+  Future<void> _queue = Future.value();
+
+  /// Synthesizes [text] with the single configured persona.
+  ///
+  /// The persona reads every language natively and switches language by itself,
+  /// so the WHOLE reply goes in ONE request (only very long text is split at a
+  /// UTF-8-safe byte boundary, over the same socket). That is both faster and
+  /// more reliable than one request per language group: no partial replies from
+  /// a dropped connection and no pause between chunks.
   Future<EdgeTtsAudio> synthesize(
     String text, {
     required String lang,
     double speed = 1.0,
     String? voice,
-  }) async {
-    final useVoice = voice ?? this.voice;
+  }) {
+    final work = _queue.then((_) => _synthesizeQueued(text, lang, speed, voice));
+    // A failed call must not poison the queue for later replies.
+    _queue = work.then((_) {}, onError: (_) {});
+    return work;
+  }
+
+  Future<EdgeTtsAudio> _synthesizeQueued(
+    String text,
+    String lang,
+    double speed,
+    String? voiceOverride,
+  ) async {
+    final useVoice = voiceOverride ?? voice;
     if (text.trim().isEmpty) {
       return EdgeTtsAudio(Uint8List(0), 0, useVoice);
     }
@@ -240,51 +346,74 @@ class EdgeTtsClient {
     final parts = _splitByBytes(escaped, _kMaxTextBytes);
     final audio = BytesBuilder(copy: false);
     for (final part in parts) {
-      audio.add(await _synthesizePart(part, useVoice, rate));
+      audio.add(await _speakWithRetry(part, useVoice, rate));
     }
     final mp3 = audio.takeBytes();
     // 48 kbps mono CBR: 6000 bytes per second, one 48 ms frame = 288 bytes.
     final durationMs = (mp3.length / 6).round();
     DebugLog.log('TTS-EDGE',
-        'lang=$lang persona=$useVoice rate=$rate bytes=${mp3.length} (~${durationMs}ms)');
+        'lang=$lang persona=$useVoice rate=$rate parts=${parts.length} '
+        'bytes=${mp3.length} (~${durationMs}ms)');
     return EdgeTtsAudio(mp3, durationMs, useVoice);
   }
 
-  Future<Uint8List> _synthesizePart(String escapedText, String voice, String rate) async {
-    // Retry once after correcting clock skew. Microsoft returns 403 with a
-    // Date header when this machine's clock is more than a few seconds off;
-    // edge-tts does the same correction.
+  Future<Uint8List> _speakWithRetry(String escapedText, String voice, String rate) async {
     for (var attempt = 0; attempt < 2; attempt++) {
-      final token = generateEdgeGecToken(clockSkewSeconds: _clockSkewSeconds);
-      final requestId = _hexId();
-      final uri = Uri.https('speech.platform.bing.com',
-          '/consumer/speech/synthesize/readaloud/edge/v1', {
-        'TrustedClientToken': kEdgeTrustedClientToken,
-        'Sec-MS-GEC': token,
-        'Sec-MS-GEC-Version': kEdgeGecVersion,
-        'ConnectionId': _hexId(),
-      });
       try {
-        return await _openAndSpeak(uri, requestId, escapedText, voice, rate);
-      } on EdgeTtsException catch (e) {
-        if (!e.toString().contains('403') || attempt == 1) rethrow;
-        final skew = await _serverClockSkew();
-        if (skew == null) rethrow;
-        _clockSkewSeconds = skew;
-        DebugLog.log('TTS-EDGE',
-            'clock skew corrected by ${skew.toStringAsFixed(1)}s; retrying');
+        final session = await _ensureSession();
+        final bytes = await session.speak(
+          buildEdgeSsml(escapedText, voice, rate),
+          _hexId(),
+        );
+        if (bytes.isEmpty) {
+          throw const EdgeTtsException('service returned no audio');
+        }
+        return bytes;
+      } catch (e) {
+        // A dropped socket is cheap to replace; retry the SAME text once so a
+        // transient network blip cannot drop part of a reply.
+        await _dropSession();
+        DebugLog.log('TTS-EDGE', 'request failed (attempt $attempt): $e');
+        if (attempt == 1) rethrow;
       }
     }
     throw const EdgeTtsException('unreachable');
   }
 
-  Future<Uint8List> _openAndSpeak(
-    Uri uri,
-    String requestId,
-    String escapedText,
-    String voice,
-    String rate,
-  ) async {
+  Future<_EdgeSession> _ensureSession() async {
+    final existing = _session;
+    if (existing != null && existing.alive) return existing;
+    await _dropSession();
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final session = await _openSession();
+      if (session != null) {
+        _session = session;
+        return session;
+      }
+      // 403 means the time-derived token was rejected. Correct once from the
+      // server's Date header and try again, as edge-tts does.
+      final skew = await _serverClockSkew();
+      if (skew == null) break;
+      _clockSkewSeconds = skew;
+      DebugLog.log('TTS-EDGE',
+          'clock skew corrected by ${skew.toStringAsFixed(1)}s; retrying');
+    }
+    throw const EdgeTtsException('could not open speech connection');
+  }
+
+  /// Opens a fresh upgraded socket and sends `speech.config` once. Returns null
+  /// on a rejected handshake so the caller can correct clock skew and retry.
+  Future<_EdgeSession?> _openSession() async {
+    final uri = Uri.https(
+      'speech.platform.bing.com',
+      '/consumer/speech/synthesize/readaloud/edge/v1',
+      {
+        'TrustedClientToken': kEdgeTrustedClientToken,
+        'Sec-MS-GEC': generateEdgeGecToken(clockSkewSeconds: _clockSkewSeconds),
+        'Sec-MS-GEC-Version': kEdgeGecVersion,
+        'ConnectionId': _hexId(),
+      },
+    );
     final req = await _client.getUrl(uri);
     req.headers
       ..set('Host', 'speech.platform.bing.com')
@@ -302,71 +431,33 @@ class EdgeTtsClient {
     final response = await req.close().timeout(const Duration(seconds: 12));
     if (response.statusCode != 101) {
       await response.drain<void>();
-      throw EdgeTtsException('handshake HTTP ${response.statusCode}');
+      DebugLog.log('TTS-EDGE', 'handshake HTTP ${response.statusCode}');
+      return null;
     }
     final socket = await response.detachSocket();
-    WebSocket? ws;
-    StreamSubscription<dynamic>? sub;
-    final audio = BytesBuilder(copy: false);
-    final done = Completer<Uint8List>();
-    void finish([Object? error]) {
-      sub?.cancel();
-      // ignore: unawaited_futures
-      ws?.close();
-      if (done.isCompleted) return;
-      if (error != null) {
-        done.completeError(error is EdgeTtsException
-            ? error
-            : EdgeTtsException('$error'));
-      } else {
-        done.complete(audio.takeBytes());
-      }
-    }
+    final ws = WebSocket.fromUpgradedSocket(socket, serverSide: false);
+    late _EdgeSession session;
+    final sub = ws.listen(
+      (m) => session.onMessage(m),
+      onError: (e, _) => session.onError(e),
+      onDone: () => session.onDone(),
+    );
+    session = _EdgeSession(ws, sub);
+    final stamp = edgeTimestamp();
+    ws.add('X-Timestamp:$stamp\r\n'
+        'Content-Type:application/json; charset=utf-8\r\n'
+        'Path:speech.config\r\n\r\n'
+        '{"context":{"synthesis":{"audio":{"metadataoptions":{'
+        '"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"'
+        '},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n');
+    DebugLog.log('TTS-EDGE', 'connection opened');
+    return session;
+  }
 
-    try {
-      ws = WebSocket.fromUpgradedSocket(socket, serverSide: false);
-      sub = ws.listen((message) {
-        if (message is String) {
-          final parsed = parseEdgeTextMessage(message);
-          if (parsed?['Path'] == 'turn.end') finish();
-          return;
-        }
-        if (message is List<int>) {
-          final payload = parseEdgeAudioFrame(message);
-          if (payload != null && payload.isNotEmpty) audio.add(payload);
-        }
-      }, onError: finish, onDone: () {
-        if (!done.isCompleted) {
-          finish(const EdgeTtsException('connection closed before turn.end'));
-        }
-      });
-
-      final stamp = edgeTimestamp();
-      ws.add('X-Timestamp:$stamp\r\n'
-          'Content-Type:application/json; charset=utf-8\r\n'
-          'Path:speech.config\r\n\r\n'
-          '{"context":{"synthesis":{"audio":{"metadataoptions":{'
-          '"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"'
-          '},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n');
-      ws.add('X-RequestId:$requestId\r\n'
-          'Content-Type:application/ssml+xml\r\n'
-          'X-Timestamp:${stamp}Z\r\n'
-          'Path:ssml\r\n\r\n'
-          '${buildEdgeSsml(escapedText, voice, rate)}');
-    } catch (e) {
-      finish(e);
-    }
-
-    try {
-      final bytes = await done.future.timeout(_kEdgeTimeout);
-      if (bytes.isEmpty) {
-        throw const EdgeTtsException('service returned no audio');
-      }
-      return bytes;
-    } on TimeoutException {
-      finish(const EdgeTtsException('timed out waiting for audio'));
-      rethrow;
-    }
+  Future<void> _dropSession() async {
+    final session = _session;
+    _session = null;
+    if (session != null) await session.close();
   }
 
   /// Reads the server Date header to correct a wrong local clock.
@@ -391,6 +482,7 @@ class EdgeTtsClient {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    await _dropSession();
     _client.close();
   }
 }
@@ -467,4 +559,5 @@ List<String> _splitByBytes(String text, int limit) {
   }
   return out;
 }
+
 

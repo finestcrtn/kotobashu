@@ -55,12 +55,26 @@ void main() {
     expect(speech, contains('bool get hasVoice => _worker != null || _onlineTts;'));
   });
 
-  test('online synthesis reuses the labels, ordered queue and replay cache', () {
+  test('online synthesis uses one whole-reply request and the shared queue', () {
     expect(speech, contains('_languageLabeler.label('));
-    expect(speech, contains('groups.add((text: buffer.toString(), lang: currentLang))'));
-    expect(speech, contains('_oggQueue.add(i, _OggSegment(path, durMs, i))'));
+    // One request for the WHOLE reply: no per-language grouping, no partial
+    // replies when one of several handshakes fails, no gap between chunks.
+    expect(speech, isNot(contains('groups.add(')));
+    expect(speech, contains('edge.synthesize(\n        clean,'));
+    expect(speech, contains('_oggQueue.add(0, _OggSegment(path, audio.durationMs, 0))'));
     expect(speech, contains('_replaySegmentsCapture.add(path)'));
-    expect(speech, contains('_oggQueue.markUnavailable(i)'));
+    expect(speech, contains('_oggQueue.markUnavailable(0)'));
     expect(speech, contains('await _edgeTts?.close()'));
+  });
+
+  test('the Edge client keeps one connection and retries a dropped request', () {
+    final edge =
+        File('lib/src/core/speech/edge_tts_client.dart').readAsStringSync();
+    expect(edge, contains('class _EdgeSession'));
+    expect(edge, contains('Future<_EdgeSession> _ensureSession()'));
+    expect(edge, contains('if (existing != null && existing.alive) return existing;'));
+    expect(edge, contains('Future<Uint8List> _speakWithRetry('));
+    expect(edge, contains('await _dropSession();'));
+    expect(edge, isNot(contains('Duration(seconds: 30)')));
   });
 }

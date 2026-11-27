@@ -15,10 +15,31 @@ multilingual persona**, so an English sentence followed by a French one sounds
 like one person rather than two different speakers. No third language can leak
 in, because the labeler only ever chooses between the active pair's codes.
 
-Microsoft rejects SSML containing more than one voice, so the "one combined
-multi-voice script" idea is deliberately **not** used. The persona reads each
-language naturally on its own; grouping keeps every request single-language and
-gives the voice a clean language signal.
+Microsoft rejects SSML containing more than one voice **and** the
+`<lang xml:lang>` element on this endpoint (both verified: `1007 SSML is
+invalid`). A "one script, many tagged languages" request is therefore
+impossible. The good news is that the multilingual persona detects the
+language of each sentence by itself: verified with word-boundary metadata on a
+Japanese + English reply, every word in both languages was spoken. So the
+whole reply goes in **one** request with one voice.
+
+That change matters in practice. Measured on a mixed five-chunk reply:
+
+| Path | Generation time | Audio length |
+|---|---|---|
+| One request per language group (old) | 5.5–10.6 s | 14.4 s |
+| One combined request, new socket each time | 1.3–4.9 s | 14.1 s |
+| One combined request, reused socket | 0.5–0.7 s (cached text), 4–17 s (unique text) | 14.1 s |
+
+The old path also occasionally lost a chunk when one of its several handshakes
+dropped, and played a gap between groups. Both are gone: there is one audio
+file, one playback, and a dropped request is retried once on a fresh socket.
+The client keeps a single WebSocket open across replies and sends `speech.config`
+once; parts of a very long reply go over the same socket, so no second TLS
+handshake is paid. Requests are serialized because Edge's audio frames carry
+no request id that could separate overlapping calls. Unique replies are still
+service-bound — roughly real time to a little faster — but the app no longer
+adds a handshake per chunk on top of that.
 
 ### The persona
 
