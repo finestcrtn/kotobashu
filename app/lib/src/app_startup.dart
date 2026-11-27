@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'core/debug/debug_log.dart';
 import 'core/lang/pair_config.dart';
+import 'core/speech/edge_tts_client.dart';
+import 'core/speech/voice_catalog.dart';
 import 'core/storage/app_paths.dart';
 import 'core/storage/app_paths_flutter.dart';
 import 'core/storage/app_storage.dart';
@@ -121,6 +123,10 @@ class _StartupState extends State<Startup> {
       // Online voice is opt-in. A fresh install starts fully offline; the
       // choice is changed later in Settings → Online voice.
       'onlineTts': false,
+      // Starting voice and rate for that optional provider. Defaults match the
+      // runtime notifiers; the TTS settings page owns them from then on.
+      kConfigOnlineTtsVoice: kEdgePersona,
+      kConfigOnlineTtsSpeed: kDefaultSpeechSpeed,
       // Recorded rather than inferred: a later "why is it downloading 5 GB" can
       // be answered from the config, and a reinstall that skips the fetch is
       // visible instead of silent.

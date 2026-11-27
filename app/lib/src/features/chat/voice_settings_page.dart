@@ -22,6 +22,9 @@ import 'voice_preview.dart';
 /// reads as "the buttons don't work". The page owns the selection while it is
 /// open; the parent's job is only to supply the starting value and to persist
 /// what comes back.
+///
+/// The stateful body is split out so [TtsSettingsPage] can embed the exact same
+/// local controls under its Local/Online switch without a second AppBar.
 class VoiceSettingsPage extends StatefulWidget {
   const VoiceSettingsPage({
     super.key,
@@ -61,10 +64,56 @@ class VoiceSettingsPage extends StatefulWidget {
 }
 
 class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Voice'), leading: const BackButton()),
+        body: VoiceSettingsBody(
+          voiceId: widget.voiceId,
+          speed: widget.speed,
+          voiceCount: widget.voiceCount,
+          playerFactory: widget.playerFactory,
+          onBeforePreview: widget.onBeforePreview,
+          onVoiceChanged: widget.onVoiceChanged,
+          onSpeedChanged: widget.onSpeedChanged,
+        ),
+      );
+}
+
+/// The local voice picker and speed control, without a Scaffold, so the TTS
+/// settings hub can show it inline under its Local/Online switch.
+///
+/// Stateful for the same reason [VoiceSettingsPage] is: a pushed route does not
+/// rebuild when the host does, and a stateless control would snap back after
+/// every tap.
+class VoiceSettingsBody extends StatefulWidget {
+  const VoiceSettingsBody({
+    super.key,
+    required this.voiceId,
+    required this.speed,
+    required this.onVoiceChanged,
+    required this.onSpeedChanged,
+    this.voiceCount,
+    this.playerFactory,
+    this.onBeforePreview,
+  });
+
+  final int voiceId;
+  final double speed;
+  final ValueChanged<int> onVoiceChanged;
+  final ValueChanged<double> onSpeedChanged;
+  final int? voiceCount;
+  final VoicePreviewPlayer Function()? playerFactory;
+  final Future<void> Function()? onBeforePreview;
+
+  @override
+  State<VoiceSettingsBody> createState() => _VoiceSettingsBodyState();
+}
+
+class _VoiceSettingsBodyState extends State<VoiceSettingsBody> {
   late int _voiceId;
   late double _speed;
 
-  /// Null when the host passes no [VoiceSettingsPage.playerFactory] — the
+  /// Null when the host passes no [VoiceSettingsBody.playerFactory] — the
   /// tests use that to keep audio plugins out of a unit test.
   VoicePreviewPlayer? _previews;
 
@@ -105,78 +154,75 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
     final current = voiceById(_voiceId);
     final playing = _previews?.playing;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Voice'), leading: const BackButton()),
-      body: SettingsPageFrame(
-        maxWidth: 820,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 28),
-          children: [
-            // Speed first: it is the control most likely to be nudged, and the
-            // voice list below is long, so putting it at the top saves a scroll.
-            const _SectionLabel('Speed'),
-            _SpeedControl(speed: _speed, onChanged: _setSpeed),
-            const Divider(height: 32),
-            const _SectionLabel('Speaking voice'),
-            for (final v in voices)
-              _VoiceTile(
-                voice: v,
-                selected: v.id == _voiceId,
-                playing: playing == v.id,
-                onTap: () => _selectVoice(v.id),
-                onPreview: _previews == null
-                    ? null
-                    : () async {
-                        // Never talk over a reply: the page cannot stop the TTS
-                        // itself, so the host does it when it hands us a hook.
-                        await widget.onBeforePreview?.call();
-                        await _previews!.toggle(v.id);
-                        if (!mounted) return;
-                        final err = _previews!.lastError;
-                        if (err != null) {
-                          // A failed tap must not look like a broken button.
-                          showAppToast(
-                            context,
-                            'Preview unavailable for ${v.name}.',
-                            icon: Icons.volume_off_outlined,
-                            duration: const Duration(seconds: 3),
-                          );
-                        }
-                        setState(() {});
-                      },
+    return SettingsPageFrame(
+      maxWidth: 820,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 28),
+        children: [
+          // Speed first: it is the control most likely to be nudged, and the
+          // voice list below is long, so putting it at the top saves a scroll.
+          const SettingsSectionLabel('Speed'),
+          SpeechSpeedControl(speed: _speed, onChanged: _setSpeed),
+          const Divider(height: 32),
+          const SettingsSectionLabel('Speaking voice'),
+          for (final v in voices)
+            _VoiceTile(
+              voice: v,
+              selected: v.id == _voiceId,
+              playing: playing == v.id,
+              onTap: () => _selectVoice(v.id),
+              onPreview: _previews == null
+                  ? null
+                  : () async {
+                      // Never talk over a reply: the page cannot stop the TTS
+                      // itself, so the host does it when it hands us a hook.
+                      await widget.onBeforePreview?.call();
+                      await _previews!.toggle(v.id);
+                      if (!mounted) return;
+                      final err = _previews!.lastError;
+                      if (err != null) {
+                        // A failed tap must not look like a broken button.
+                        showAppToast(
+                          context,
+                          'Preview unavailable for ${v.name}.',
+                          icon: Icons.volume_off_outlined,
+                          duration: const Duration(seconds: 3),
+                        );
+                      }
+                      setState(() {});
+                    },
+            ),
+          if (current != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+              child: Text(
+                'Now speaking as ${current.name}.',
+                style: TextStyle(fontSize: 12.5, color: cs.outline),
               ),
-            if (current != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-                child: Text(
-                  'Now speaking as ${current.name}.',
-                  style: TextStyle(fontSize: 12.5, color: cs.outline),
-                ),
-              ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
 }
 
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel(this.text);
+class SettingsSectionLabel extends StatelessWidget {
+  const SettingsSectionLabel(this.text, {super.key});
   final String text;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-    child: Text(
-      text.toUpperCase(),
-      style: TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.6,
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
-      ),
-    ),
-  );
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+        child: Text(
+          text.toUpperCase(),
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.6,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
 }
 
 class _VoiceTile extends StatelessWidget {
@@ -294,8 +340,12 @@ class _VoiceTile extends StatelessWidget {
   }
 }
 
-class _SpeedControl extends StatelessWidget {
-  const _SpeedControl({required this.speed, required this.onChanged});
+/// The speed slider and reset button, shared by the local and online TTS
+/// bodies so the two feel identical. The range stays the local model's safe
+/// 0.5–1.0; SSML accepts more, but an inconsistent second scale would be worse
+/// than the extra headroom.
+class SpeechSpeedControl extends StatelessWidget {
+  const SpeechSpeedControl({super.key, required this.speed, required this.onChanged});
 
   final double speed;
   final ValueChanged<double> onChanged;
@@ -356,8 +406,6 @@ class _SpeedControl extends StatelessWidget {
           value: clampSpeechSpeed(speed),
           min: kMinSpeechSpeed,
           max: kMaxSpeechSpeed,
-          // A tenth per stop over 0.5..1.0: every value a user would want is
-          // reachable by dragging, and a tap lands on a usable one.
           divisions: 10,
           label: speed.toStringAsFixed(2),
           onChanged: onChanged,

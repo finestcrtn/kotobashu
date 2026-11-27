@@ -48,6 +48,70 @@ const List<String> kEdgePersonas = [
 /// lookup, because locale-specific voices are different speakers.
 const String kEdgePersona = 'en-US-EmmaMultilingualNeural';
 
+/// Display metadata for one selectable persona. Edge exposes only a technical
+/// voice id, so the friendly name and style live here (as they do for the local
+/// bank voices in `voice_catalog.dart`).
+class EdgePersonaInfo {
+  const EdgePersonaInfo({
+    required this.id,
+    required this.name,
+    required this.gender,
+    required this.tagline,
+    required this.description,
+  });
+
+  final String id;
+  final String name;
+  final String gender;
+  final String tagline;
+  final String description;
+}
+
+/// The four personas in selection order.
+const List<EdgePersonaInfo> kEdgePersonaInfo = [
+  EdgePersonaInfo(
+    id: 'en-US-EmmaMultilingualNeural',
+    name: 'Emma',
+    gender: 'Female',
+    tagline: 'friendly and light-hearted',
+    description: 'Warm, relaxed and easy to follow. A good all-round voice for '
+        'learning and everyday conversation.',
+  ),
+  EdgePersonaInfo(
+    id: 'en-US-AvaMultilingualNeural',
+    name: 'Ava',
+    gender: 'Female',
+    tagline: 'bright and conversational',
+    description: 'Lively and natural, like a friend talking alongside you.',
+  ),
+  EdgePersonaInfo(
+    id: 'en-US-BrianMultilingualNeural',
+    name: 'Brian',
+    gender: 'Male',
+    tagline: 'calm and conversational',
+    description: 'Steady and easy-going, with a relaxed speaking style.',
+  ),
+  EdgePersonaInfo(
+    id: 'en-US-AndrewMultilingualNeural',
+    name: 'Andrew',
+    gender: 'Male',
+    tagline: 'clear and confident',
+    description: 'Crisp and composed, good for longer explanations.',
+  ),
+];
+
+/// Reads a stored persona defensively. A hand-edited config value must never
+/// produce a request with a voice the service does not offer.
+String edgePersonaFromConfig(Object? raw) =>
+    kEdgePersonas.contains(raw) ? raw as String : kEdgePersona;
+
+String edgePersonaDisplayName(String id) {
+  for (final p in kEdgePersonaInfo) {
+    if (p.id == id) return p.name;
+  }
+  return kEdgePersonaInfo.first.name;
+}
+
 /// Converts the app's 0.6–2.0 speed into an SSML `prosody rate`.
 ///
 /// Clamped to Edge's comfortable range so an extreme setting cannot produce
@@ -165,23 +229,25 @@ class EdgeTtsClient {
     String text, {
     required String lang,
     double speed = 1.0,
+    String? voice,
   }) async {
+    final useVoice = voice ?? this.voice;
     if (text.trim().isEmpty) {
-      return EdgeTtsAudio(Uint8List(0), 0, voice);
+      return EdgeTtsAudio(Uint8List(0), 0, useVoice);
     }
     final rate = edgeRateForSpeed(speed);
     final escaped = escapeForSsml(text.trim());
     final parts = _splitByBytes(escaped, _kMaxTextBytes);
     final audio = BytesBuilder(copy: false);
     for (final part in parts) {
-      audio.add(await _synthesizePart(part, voice, rate));
+      audio.add(await _synthesizePart(part, useVoice, rate));
     }
     final mp3 = audio.takeBytes();
     // 48 kbps mono CBR: 6000 bytes per second, one 48 ms frame = 288 bytes.
     final durationMs = (mp3.length / 6).round();
     DebugLog.log('TTS-EDGE',
-        'lang=$lang persona=$voice rate=$rate bytes=${mp3.length} (~${durationMs}ms)');
-    return EdgeTtsAudio(mp3, durationMs, voice);
+        'lang=$lang persona=$useVoice rate=$rate bytes=${mp3.length} (~${durationMs}ms)');
+    return EdgeTtsAudio(mp3, durationMs, useVoice);
   }
 
   Future<Uint8List> _synthesizePart(String escapedText, String voice, String rate) async {

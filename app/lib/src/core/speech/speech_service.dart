@@ -132,6 +132,29 @@ class SpeechService {
   /// the (default) offline path, and tests never touch the network.
   EdgeTtsClient? _edgeTts;
 
+  /// Online provider settings. Kept separate from the local model's voice id
+  /// and speed so switching providers does not silently change the other one.
+  /// Both are captured at the start of a reply, so a mid-reply settings change
+  /// cannot make one reply switch speaker halfway through.
+  String _onlineVoice = kEdgePersona;
+  double _onlineSpeed = kDefaultSpeechSpeed;
+
+  String get onlineVoice => _onlineVoice;
+
+  double get onlineSpeed => _onlineSpeed;
+
+  String setOnlineVoice(String persona) {
+    _onlineVoice = edgePersonaFromConfig(persona);
+    DebugLog.log('TTS-EDGE', 'persona=$_onlineVoice');
+    return _onlineVoice;
+  }
+
+  double setOnlineSpeed(double v) {
+    _onlineSpeed = clampSpeechSpeed(v);
+    DebugLog.log('TTS-EDGE', 'speed=${_onlineSpeed.toStringAsFixed(2)}');
+    return _onlineSpeed;
+  }
+
   Future<AppPaths> _appPaths() async {
     final injected = _paths;
     if (injected != null) return injected;
@@ -982,7 +1005,7 @@ class SpeechService {
 
     DebugLog.log('TTS-IN', '«${_truncate(clean)}»');
     _activeSpeakerId = speakerId ?? _voiceId;
-    _activeSpeed = _speed;
+    _activeSpeed = _onlineTts ? _onlineSpeed : _speed;
 
     // Online TTS is a provider swap, not a second pipeline: it reuses the same
     // reply session, ordered playback queue, karaoke progress and replay cache.
@@ -1013,6 +1036,9 @@ class SpeechService {
     DebugLog.log('TTS-REPLAY', 'online speakStreamed (chat-history replay)');
     await beginReply(onFirstAudio: onFirstAudio);
     final sessionId = _replySessionId;
+    // Pin the persona for this reply. A settings change while it is playing
+    // must not make the second half sound like a different person.
+    final persona = _onlineVoice;
 
     final segments = TtsSegmenter.segments(
       clean,
@@ -1072,6 +1098,7 @@ class SpeechService {
           group.text,
           lang: group.lang,
           speed: _activeSpeed,
+          voice: persona,
         );
         if (!_replyActive || _replySessionId != sessionId) break;
         if (audio.mp3.isEmpty) {

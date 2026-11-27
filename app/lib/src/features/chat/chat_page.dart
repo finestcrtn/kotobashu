@@ -71,6 +71,7 @@ import '../../core/personality/personality_store.dart';
 import '../../core/models/model_downloader.dart';
 import '../../core/llm/provider_store.dart';
 import '../../core/speech/speech_service.dart';
+import '../../core/speech/edge_tts_client.dart';
 import '../../core/speech/voice_bank.dart';
 import '../../core/speech/voice_catalog.dart';
 import '../../core/storage/app_storage.dart';
@@ -89,10 +90,12 @@ import 'message.dart';
 import 'mistake_store.dart';
 import 'mistakes_page.dart';
 import 'mode_chooser.dart';
+import 'online_voice_preview.dart';
 import 'reply_subtitle.dart';
 import 'sentence_split.dart';
 import 'speak_button.dart';
 import 'suggested_replies.dart';
+import 'tts_settings_page.dart';
 import 'voice_preview.dart';
 import 'voice_settings_page.dart';
 import 'user_turn_card.dart';
@@ -315,6 +318,11 @@ class _ChatPageState extends State<ChatPage>
   /// Optional online TTS. Off by default; the notifier serves the settings
   /// switch, this mirror is applied to [SpeechService] at boot and on change.
   bool _onlineTts = false;
+
+  /// Online voice settings. Mirrors of the static notifiers, applied to the
+  /// service at boot and on change so a reply never reads the config directly.
+  String _onlineVoice = kEdgePersona;
+  double _onlineSpeechSpeed = kDefaultSpeechSpeed;
   bool _lookupReady = false;
 
   /// What the tappable bubbles actually use: the local engine or the cached
@@ -1090,6 +1098,12 @@ class _ChatPageState extends State<ChatPage>
       OnlineTtsController.setFromConfig(cfg?[kConfigOnlineTts]);
       _onlineTts = OnlineTtsController.enabled.value;
       _speech.setOnlineTts(_onlineTts);
+      OnlineTtsVoiceController.setFromConfig(cfg?[kConfigOnlineTtsVoice]);
+      OnlineTtsSpeedController.setFromConfig(cfg?[kConfigOnlineTtsSpeed]);
+      _onlineVoice = OnlineTtsVoiceController.persona.value;
+      _onlineSpeechSpeed = OnlineTtsSpeedController.speed.value;
+      _speech.setOnlineVoice(_onlineVoice);
+      _speech.setOnlineSpeed(_onlineSpeechSpeed);
       _provider =
           (cfg?['provider'] is String &&
               (cfg!['provider'] == _providerLocal ||
@@ -1199,6 +1213,8 @@ class _ChatPageState extends State<ChatPage>
     String? themePreset,
     bool? onlineTranslations,
     bool? onlineTts,
+    String? onlineTtsVoice,
+    double? onlineTtsSpeed,
     String? wordLookupSource,
     int? level,
     LanguagePair? languagePair,
@@ -1221,6 +1237,8 @@ class _ChatPageState extends State<ChatPage>
       cfg[kConfigWordLookupSource] = wordLookupSource;
     }
     if (onlineTts != null) cfg[kConfigOnlineTts] = onlineTts;
+    if (onlineTtsVoice != null) cfg[kConfigOnlineTtsVoice] = onlineTtsVoice;
+    if (onlineTtsSpeed != null) cfg[kConfigOnlineTtsSpeed] = onlineTtsSpeed;
     if (level != null) cfg['level'] = level;
     if (lookupFuzzyThreshold != null) {
       cfg['lookupFuzzyThreshold'] = lookupFuzzyThreshold;
@@ -1649,20 +1667,22 @@ class _ChatPageState extends State<ChatPage>
   /// "Voice: " with nothing after it when the bank is unreadable.
   String get _currentVoiceName => voiceById(_voiceId)?.name ?? '$_voiceId';
 
-  /// Opens the voice picker + speed control. Both apply immediately, so a change
-  /// is heard on the next reply without a restart.
+  /// Opens the ONE TTS settings page. The Local/Online cards at the top switch
+  /// providers (the same choice the hub's "Online voice" toggle makes); the
+  /// body below is the matching voice picker + speed control. Every change is
+  /// applied immediately, so it is heard on the next reply without a restart.
   Future<void> _openVoiceSettings() async {
     _speechSpeed = _speech.speed;
     if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => VoiceSettingsPage(
+        builder: (_) => TtsSettingsPage(
+          online: _onlineTts,
+          onOnlineChanged: _setOnlineTts,
           voiceId: _voiceId,
           speed: _speechSpeed,
           voiceCount: _speech.voiceCount,
-          playerFactory: VoicePreviewPlayer.new,
-          // Auditioning over a live reply would be two voices at once.
-          onBeforePreview: _speech.stopPlayback,
+          localPlayerFactory: VoicePreviewPlayer.new,
           onVoiceChanged: (id) {
             _voiceId = _speech.setVoice(id);
             unawaited(_writeConfig(voiceId: _voiceId));
@@ -1673,9 +1693,18 @@ class _ChatPageState extends State<ChatPage>
             unawaited(_writeConfig(ttsSpeed: _speechSpeed));
             setState(() {});
           },
+          onlineVoice: _onlineVoice,
+          onlineSpeed: _onlineSpeechSpeed,
+          onlinePlayerFactory: OnlineVoicePreviewPlayer.new,
+          onOnlineVoiceChanged: _setOnlineTtsVoice,
+          onOnlineSpeedChanged: _setOnlineTtsSpeed,
+          // Auditioning over a live reply would be two voices at once.
+          onBeforePreview: _speech.stopPlayback,
         ),
       ),
     );
+    if (!mounted) return;
+    setState(() {});
   }
 
   Future<void> _initSpeech() async {
@@ -4143,6 +4172,30 @@ class _ChatPageState extends State<ChatPage>
     );
   }
 
+  /// Changes the Edge persona used for ALL online languages. The next reply
+  /// picks it up; an already-playing reply keeps its original speaker.
+  Future<void> _setOnlineTtsVoice(String persona) async {
+    final value = edgePersonaFromConfig(persona);
+    OnlineTtsVoiceController.persona.value = value;
+    _onlineVoice = _speech.setOnlineVoice(value);
+    await _writeConfig(onlineTtsVoice: _onlineVoice);
+    if (!mounted) return;
+    showAppToast(
+      context,
+      'Online voice: ${edgePersonaDisplayName(_onlineVoice)}.',
+      icon: Icons.record_voice_over_outlined,
+    );
+  }
+
+  /// Changes the online speaking rate without touching the local model's speed.
+  Future<void> _setOnlineTtsSpeed(double v) async {
+    OnlineTtsSpeedController.speed.value = clampSpeechSpeed(v);
+    _onlineSpeechSpeed = _speech.setOnlineSpeed(
+      OnlineTtsSpeedController.speed.value,
+    );
+    await _writeConfig(onlineTtsSpeed: _onlineSpeechSpeed);
+  }
+
   /// Changes the tap-to-translate backend for API-backed pairs and rebuilds the
   /// resolver immediately — no restart. The notifier is set first so a switch
   /// living in an open settings surface flips in place.
@@ -4382,7 +4435,9 @@ class _ChatPageState extends State<ChatPage>
                       Icons.record_voice_over_outlined,
                       size: 20,
                     ),
-                    title: Text('Voice: ${_currentVoiceName}'),
+                    title: Text(
+                      'Voice: ${_onlineTts ? edgePersonaDisplayName(_onlineVoice) : _currentVoiceName}',
+                    ),
                   ),
                 ),
                 // Level sits next to Voice: both are per-reply settings, and both

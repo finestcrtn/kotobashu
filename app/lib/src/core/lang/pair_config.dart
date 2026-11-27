@@ -65,6 +65,12 @@ const String kWordLookupSourceLlm = 'llm';
 /// an existing install must keep it fully offline.
 const String kConfigOnlineTts = 'onlineTts';
 
+/// Optional online-voice settings, written by the TTS settings page. Both are
+/// starting values for new installs; a missing or hand-edited value falls back
+/// to the shipped persona / speed rather than breaking speech.
+const String kConfigOnlineTtsVoice = 'onlineTtsVoice';
+const String kConfigOnlineTtsSpeed = 'onlineTtsSpeed';
+
 /// Reads the setting defensively: an unknown or hand-edited value means the
 /// original Google backend, never a half-configured LLM resolver.
 String wordLookupSourceFromConfig(Object? raw) =>

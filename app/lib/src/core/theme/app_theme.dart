@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../lang/pair_config.dart';
+import '../speech/edge_tts_client.dart';
+import '../speech/voice_catalog.dart';
 
 /// A complete color palette for one brightness of one theme preset.
 ///
@@ -813,6 +815,26 @@ abstract final class OnlineTtsController {
 
   static void setFromConfig(Object? value) =>
       enabled.value = value is bool ? value : false;
+}
+
+/// The single Edge persona used for every language. Static notifier because
+/// the TTS settings page is pushed as a route and the settings hub cannot
+/// rebuild it; both listen to this instead of holding their own copy.
+abstract final class OnlineTtsVoiceController {
+  static final ValueNotifier<String> persona = ValueNotifier(kEdgePersona);
+
+  static void setFromConfig(Object? value) =>
+      persona.value = edgePersonaFromConfig(value);
+}
+
+/// Speaking rate for the online provider, independent of the local model's
+/// speed. Uses the same 0.5–1.0 range so the sliders feel identical.
+abstract final class OnlineTtsSpeedController {
+  static final ValueNotifier<double> speed =
+      ValueNotifier(kDefaultSpeechSpeed);
+
+  static void setFromConfig(Object? value) => speed.value =
+      value is num ? clampSpeechSpeed(value.toDouble()) : kDefaultSpeechSpeed;
 }
 
 abstract final class AppTheme {

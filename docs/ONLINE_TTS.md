@@ -22,15 +22,18 @@ gives the voice a clean language signal.
 
 ### The persona
 
-`kEdgePersona` in `edge_tts_client.dart` is `en-US-EmmaMultilingualNeural`
-(female, friendly, suited to education). The other three voices Microsoft
-documents for the same 77 languages / 91 locales are kept in `kEdgePersonas`
-as one-line alternatives: `en-US-AvaMultilingualNeural` (female),
-`en-US-BrianMultilingualNeural` (male), `en-US-AndrewMultilingualNeural` (male).
-All four cover the app's 31 codes. Changing the constant switches the whole
-online voice consistently — there is no per-language voice lookup, because
-locale-specific Edge voices are different speakers, and no two personas in the
-catalog have versions across our languages.
+Four Edge voices are documented for 77 languages / 91 locales, a superset of
+the app's 31 codes. All four are selectable in **Settings → Voice → Online**:
+Emma (female, friendly), Ava (female, lively), Brian (male, calm) and Andrew
+(male, clear). The default is Emma. Each is ONE speaker across every language,
+so a mixed-language reply sounds like one person. There is deliberately no
+per-language voice lookup: locale-specific Edge voices are different speakers,
+and no persona in the catalog has versions across our languages. Tapping play
+on a persona generates a short "This is my voice." clip from the service on the
+spot — no clips are bundled.
+
+Changing the persona or the online rate applies to the next reply; the current
+reply keeps the speaker and speed it started with.
 
 ## What is reused
 
@@ -49,9 +52,10 @@ replies need a connection.
 
 ## Behaviour and limits
 
-- The user's speed setting becomes an SSML `prosody rate`. The CJK slowdown
-  constant is not applied — the multilingual voice reads each language on its
-  own terms.
+- Online TTS has its own speed slider on the same page, independent of the
+  local model's speed. Both use the 0.5–1.0 range so the two feel identical.
+  The value becomes an SSML `prosody rate`; the CJK slowdown constant is not
+  applied — the multilingual voice reads each language on its own terms.
 - The documented `<lang xml:lang>` element is rejected by Edge's endpoint, so a
   single combined script with language switches is impossible. Each group is a
   separate request with the same persona.
