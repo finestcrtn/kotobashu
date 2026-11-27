@@ -118,6 +118,9 @@ class _StartupState extends State<Startup> {
       kConfigTargetLang: picked.targetLang,
       kConfigNativeLang: picked.nativeLang,
       'level': picked.level,
+      // Online voice is opt-in. A fresh install starts fully offline; the
+      // choice is changed later in Settings → Online voice.
+      'onlineTts': false,
       // Recorded rather than inferred: a later "why is it downloading 5 GB" can
       // be answered from the config, and a reinstall that skips the fetch is
       // visible instead of silent.

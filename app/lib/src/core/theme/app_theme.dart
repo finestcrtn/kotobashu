@@ -803,6 +803,18 @@ abstract final class WordLookupSourceController {
       source.value = wordLookupSourceFromConfig(value);
 }
 
+/// App-wide choice of TTS provider. Same static-notifier pattern as
+/// [OnlineTranslationsController]: the switch lives in the settings popup and
+/// flips there without the page rebuilding.
+abstract final class OnlineTtsController {
+  // Off by default, like every other online feature. A missing key must leave
+  // an existing install offline and using its downloaded voice model.
+  static final ValueNotifier<bool> enabled = ValueNotifier(false);
+
+  static void setFromConfig(Object? value) =>
+      enabled.value = value is bool ? value : false;
+}
+
 abstract final class AppTheme {
   static ThemePreset get defaultPreset => _preset(kDefaultThemePresetId);
 

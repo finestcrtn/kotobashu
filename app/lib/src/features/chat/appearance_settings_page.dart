@@ -6,6 +6,30 @@ import 'package:flutter/material.dart';
 import '../../core/lang/pair_config.dart';
 import '../../core/theme/app_theme.dart';
 
+/// Compact switch for the optional online TTS provider. Mirrors the other two
+/// toggles in the settings hub: it listens to the static notifier so it flips
+/// inside the already-open popup, while the host persists the choice.
+class OnlineTtsSwitch extends StatelessWidget {
+  const OnlineTtsSwitch({super.key, required this.onChanged});
+
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: OnlineTtsController.enabled,
+      builder: (context, enabled, _) => SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        title: const Text('Online voice'),
+        secondary: const Icon(Icons.cloud_outlined),
+        value: enabled,
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
 class AppearanceSettingsPage extends StatefulWidget {
   const AppearanceSettingsPage({
     super.key,

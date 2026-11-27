@@ -60,6 +60,11 @@ const String kConfigWordLookupSource = 'wordLookupSource';
 const String kWordLookupSourceGoogle = 'google';
 const String kWordLookupSourceLlm = 'llm';
 
+/// When true replies are spoken by Microsoft Edge's online neural voices
+/// instead of the bundled Supertonic model. Off by default: an absent key on
+/// an existing install must keep it fully offline.
+const String kConfigOnlineTts = 'onlineTts';
+
 /// Reads the setting defensively: an unknown or hand-edited value means the
 /// original Google backend, never a half-configured LLM resolver.
 String wordLookupSourceFromConfig(Object? raw) =>

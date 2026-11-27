@@ -21,3 +21,17 @@ code of its language, restricted to the two languages of the active pair.
 
 `lang_id` reads the model and computes predictions in pure Dart; no native
 library or FFI is used for language detection.
+
+## edge-tts (Sec-MS-GEC token algorithm)
+
+`lib/src/core/speech/edge_tts_drm.dart` is a dependency-free Dart port of the
+obfuscated `Sec-MS-GEC` token generator in `rany2/edge-tts`
+(`src/edge_tts/drm.py`). The public client token and the handshake format come
+from the same project.
+
+- Project: https://github.com/rany2/edge-tts
+- Licence: **MIT**
+- Used by the optional online voice provider (`docs/ONLINE_TTS.md`).
+
+No code from the project is bundled as a package; the algorithm was translated
+so the app needs no extra dependency for the handshake.

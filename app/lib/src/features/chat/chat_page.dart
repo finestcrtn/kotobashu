@@ -311,6 +311,10 @@ class _ChatPageState extends State<ChatPage>
   /// spending an LLM call. Off by default; [OnlineTranslationsController] is the
   /// notifier the menu switch listens to, this mirror drives the tap handler.
   bool _onlineTranslations = false;
+
+  /// Optional online TTS. Off by default; the notifier serves the settings
+  /// switch, this mirror is applied to [SpeechService] at boot and on change.
+  bool _onlineTts = false;
   bool _lookupReady = false;
 
   /// What the tappable bubbles actually use: the local engine or the cached
@@ -1083,6 +1087,9 @@ class _ChatPageState extends State<ChatPage>
       _onlineTranslations = OnlineTranslationsController.enabled.value;
       WordLookupSourceController.setFromConfig(cfg?[kConfigWordLookupSource]);
       _wordLookupSource = WordLookupSourceController.source.value;
+      OnlineTtsController.setFromConfig(cfg?[kConfigOnlineTts]);
+      _onlineTts = OnlineTtsController.enabled.value;
+      _speech.setOnlineTts(_onlineTts);
       _provider =
           (cfg?['provider'] is String &&
               (cfg!['provider'] == _providerLocal ||
@@ -1191,6 +1198,7 @@ class _ChatPageState extends State<ChatPage>
     String? themeMode,
     String? themePreset,
     bool? onlineTranslations,
+    bool? onlineTts,
     String? wordLookupSource,
     int? level,
     LanguagePair? languagePair,
@@ -1212,6 +1220,7 @@ class _ChatPageState extends State<ChatPage>
     if (wordLookupSource != null) {
       cfg[kConfigWordLookupSource] = wordLookupSource;
     }
+    if (onlineTts != null) cfg[kConfigOnlineTts] = onlineTts;
     if (level != null) cfg['level'] = level;
     if (lookupFuzzyThreshold != null) {
       cfg['lookupFuzzyThreshold'] = lookupFuzzyThreshold;
@@ -4113,6 +4122,27 @@ class _ChatPageState extends State<ChatPage>
     );
   }
 
+  /// Switches between the bundled voice and Microsoft Edge's online neural
+  /// voices. The notifier is set first so the switch flips inside the open
+  /// settings menu; the mirror is applied to the service immediately, so the
+  /// next reply uses the new provider without a restart.
+  Future<void> _setOnlineTts(bool value) async {
+    OnlineTtsController.enabled.value = value;
+    _onlineTts = value;
+    _speech.setOnlineTts(value);
+    setState(() {});
+    await _writeConfig(onlineTts: value);
+    if (!mounted) return;
+    showAppToast(
+      context,
+      value
+          ? 'Online voice on — natural voices, needs internet. Replies and '
+              'replays work offline once generated.'
+          : 'Online voice off — using the voice model on this device.',
+      icon: Icons.cloud_outlined,
+    );
+  }
+
   /// Changes the tap-to-translate backend for API-backed pairs and rebuilds the
   /// resolver immediately — no restart. The notifier is set first so a switch
   /// living in an open settings surface flips in place.
@@ -4285,6 +4315,16 @@ class _ChatPageState extends State<ChatPage>
                 child: OnlineTranslationsSwitch(
                   onChanged: (value) =>
                       unawaited(_setOnlineTranslations(value)),
+                ),
+              ),
+              // Online voice is deliberately independent of the pair: the
+              // labeler picks a native voice per chunk for ANY built-in or
+              // custom pair, so there is nothing to configure per pair.
+              PopupMenuItem<String>(
+                enabled: false,
+                height: 56,
+                child: OnlineTtsSwitch(
+                  onChanged: (value) => unawaited(_setOnlineTts(value)),
                 ),
               ),
               // Always available: dictionary pairs keep using their dictionary

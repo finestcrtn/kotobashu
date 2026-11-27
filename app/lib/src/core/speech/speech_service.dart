@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -31,6 +32,7 @@ import 'pcm_silence_trimmer.dart';
 import 'tts_segmenter.dart';
 import 'tts_language_labeler.dart';
 import 'speech_worker.dart';
+import 'edge_tts_client.dart';
 
 /// TTS reads kana/Han (Japanese) and Hangul (Korean) noticeably faster than
 /// Latin text at the same speed setting. Multiply the user's global speed by
@@ -109,7 +111,26 @@ class SpeechService {
   String? get ttsUnavailableReason => _ttsMissingReason;
 
   /// True once a voice is loaded and replies can be spoken.
-  bool get hasVoice => _worker != null;
+  ///
+  /// The online provider needs no local model files, so with it enabled a
+  /// reply is speakable even when Supertonic is not installed.
+  bool get hasVoice => _worker != null || _onlineTts;
+
+  /// Optional online TTS provider. Off by default: an install keeps working
+  /// exactly as before until the user opts in from settings. The choice is a
+  /// runtime mirror of [OnlineTtsController]; this field drives synthesis.
+  bool _onlineTts = false;
+  bool get onlineTts => _onlineTts;
+
+  void setOnlineTts(bool enabled) {
+    if (_onlineTts == enabled) return;
+    _onlineTts = enabled;
+    DebugLog.log('TTS-EDGE', enabled ? 'enabled' : 'disabled');
+  }
+
+  /// Lazily created: creating an HttpClient at boot would be wasted work on
+  /// the (default) offline path, and tests never touch the network.
+  EdgeTtsClient? _edgeTts;
 
   Future<AppPaths> _appPaths() async {
     final injected = _paths;
@@ -943,7 +964,7 @@ class SpeechService {
     int? speakerId,
     void Function()? onFirstAudio,
   }) async {
-    if (!_initialized || _worker == null) {
+    if (!_initialized) {
       throw StateError('SpeechService not initialized');
     }
     // Check the cleaned text here, but do NOT transform it. enqueueText is the
@@ -960,11 +981,136 @@ class SpeechService {
     if (clean.isEmpty) return null;
 
     DebugLog.log('TTS-IN', '«${_truncate(clean)}»');
-    DebugLog.log('TTS-REPLAY', 'one-shot speakStreamed (chat-history replay)');
     _activeSpeakerId = speakerId ?? _voiceId;
     _activeSpeed = _speed;
+
+    // Online TTS is a provider swap, not a second pipeline: it reuses the same
+    // reply session, ordered playback queue, karaoke progress and replay cache.
+    // It can run with NO Supertonic models at all, which is the point of it.
+    if (_onlineTts) {
+      return _speakStreamedOnline(clean, onFirstAudio: onFirstAudio);
+    }
+    if (_worker == null) {
+      throw StateError('SpeechService not initialized');
+    }
+    DebugLog.log('TTS-REPLAY', 'one-shot speakStreamed (chat-history replay)');
     await beginReply(onFirstAudio: onFirstAudio);
     enqueueText(clean);
+    return finishReply();
+  }
+
+  /// Online path for [speakStreamed].
+  ///
+  /// Edge accepts only one `<voice>` per request and cannot detect languages,
+  /// so the already-labelled chunks are grouped into consecutive runs of the
+  /// same language and each run gets one request with a native voice. The
+  /// resulting MP3 files are filed into the SAME ordered queue the offline
+  /// path uses, so playback order, replay, stop and progress are unchanged.
+  Future<SpeakResult?> _speakStreamedOnline(
+    String clean, {
+    void Function()? onFirstAudio,
+  }) async {
+    DebugLog.log('TTS-REPLAY', 'online speakStreamed (chat-history replay)');
+    await beginReply(onFirstAudio: onFirstAudio);
+    final sessionId = _replySessionId;
+
+    final segments = TtsSegmenter.segments(
+      clean,
+      target: _pendingPair.target,
+      native: _pendingPair.native_,
+    );
+    DebugLog.log('TTS-SPLIT',
+        '${clean.length} chars -> ${segments.length} segment(s) '
+        'pair=${_pendingPair.native_}-${_pendingPair.target} (online)');
+
+    // Group consecutive chunks by their label. A reply normally has one or two
+    // languages, so this is usually one or two requests, not one per sentence.
+    final groups = <({String text, String lang})>[];
+    final buffer = StringBuffer();
+    String? currentLang;
+    var currentBytes = 0;
+    for (final seg in segments) {
+      if (seg.trim().isEmpty) continue;
+      final lang = kTtsExplicitLanguage
+          ? _languageLabeler.label(
+              seg,
+              target: _pendingPair.target,
+              native: _pendingPair.native_,
+            )
+          : _pendingPair.target;
+      final bytes = utf8.encode(seg).length;
+      if (currentLang != null &&
+          (lang != currentLang || currentBytes + bytes > 3600)) {
+        groups.add((text: buffer.toString(), lang: currentLang));
+        buffer.clear();
+        currentBytes = 0;
+      }
+      currentLang = lang;
+      buffer.write(seg);
+      currentBytes += bytes;
+    }
+    if (currentLang != null && buffer.isNotEmpty) {
+      groups.add((text: buffer.toString(), lang: currentLang));
+    }
+
+    if (groups.isEmpty) {
+      return finishReply();
+    }
+
+    // Keep the completion gate shut until every group has been attempted.
+    // Without this, a fast first group could complete the reply while the
+    // second request is still on the wire.
+    _outstandingTexts = groups.length;
+    for (var i = 0; i < groups.length; i++) {
+      if (!_replyActive || _replySessionId != sessionId) break;
+      final group = groups[i];
+      String? path;
+      int durMs = 0;
+      try {
+        final edge = _edgeTts ??= EdgeTtsClient();
+        final audio = await edge.synthesize(
+          group.text,
+          lang: group.lang,
+          speed: _activeSpeed,
+        );
+        if (!_replyActive || _replySessionId != sessionId) break;
+        if (audio.mp3.isEmpty) {
+          throw const EdgeTtsException('service returned no audio');
+        }
+        final dir = await getTemporaryDirectory();
+        path = p.join(dir.path, 'kotoba_edge_${_encodeSerial++}_$i.mp3');
+        await File(path).writeAsBytes(audio.mp3);
+        if (!_replyActive || _replySessionId != sessionId) break;
+        durMs = audio.durationMs;
+        _estChars += group.text.length;
+        _replyText.write(group.text);
+        _batchQueue.add((chars: group.text.length, durMs: durMs));
+        _currentTotalMs = (_estChars * 125).clamp(2000, 120000);
+        _enqueuedSegments++;
+        _synthesisedSegments++;
+        _replaySegmentsCapture.add(path);
+        _oggQueue.add(i, _OggSegment(path, durMs, i));
+        DebugLog.log('TTS-SEG',
+            'online #$i ${audio.mp3.length} bytes -> ${durMs}ms playable');
+      } catch (e) {
+        // One failed language must not take the whole reply down: the other
+        // groups are already playable and the missing slot is marked so the
+        // ordered queue can step over it.
+        DebugLog.log('TTS-EDGE', 'group $i (${group.lang}) failed: $e');
+        if (path != null) {
+          try {
+            File(path).deleteSync();
+          } catch (_) {}
+        }
+        _oggQueue.markUnavailable(i);
+        _droppedSegments++;
+      } finally {
+        if (_outstandingTexts > 0) _outstandingTexts--;
+        _noteProgress();
+        _drainQueue();
+        _tryCompleteEngine();
+      }
+    }
     return finishReply();
   }
 
@@ -1275,7 +1421,15 @@ class SpeechService {
     DebugLog.log('TTS-START', 'session=$_replySessionId');
 
     final sessionId = _replySessionId;
-    _ttsStreamSub = _worker!.ttsStream.listen((msg) {
+    // The online provider produces ready-made audio files and never sends
+    // worker messages, so it also works when no Supertonic model is installed.
+    final worker = _worker;
+    if (worker == null) {
+      await _player?.stop();
+      debugPrint('[TTS] Streaming playback session started (online)');
+      return;
+    }
+    _ttsStreamSub = worker.ttsStream.listen((msg) {
       // Ignore stale messages from a previous cancelled session.
       if (msg['streamId'] != sessionId || !_replyActive) return;
       final cmd = msg['cmd'] as String?;
@@ -2098,6 +2252,8 @@ class SpeechService {
     _player = null;
     await _worker?.stop();
     _worker = null;
+    await _edgeTts?.close();
+    _edgeTts = null;
     await _stt?.release();
     _stt = null;
     _initialized = false;
