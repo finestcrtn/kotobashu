@@ -1,5 +1,9 @@
 # Kotobashu
 
+<p align="center">
+  <img src="docs/assets/kotobashu-github.svg" alt="Kotobashu" width="640">
+</p>
+
 A Japanese/English language-learning app with local AI. Runs entirely on your
 machine — no cloud, no subscriptions, no data leaves your computer.
 

@@ -1,0 +1,55 @@
+// The shipped app must not wear Flutter's default dart icon, and the GitHub
+// README uses its own dark-tile lockup so it reads in both GitHub themes.
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kotoba/src/features/chat/about_page.dart';
+
+void main() {
+  setUp(() {
+    TestWidgetsFlutterBinding.ensureInitialized();
+  });
+
+  test('brand masters and platform icons are present', () {
+    expect(File('assets/brand/kotobashu-symbol.png').existsSync(), isTrue);
+    for (final path in [
+      'windows/runner/resources/app_icon.ico',
+      'android/app/src/main/res/mipmap-mdpi/ic_launcher.png',
+      'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png',
+      'ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png',
+      'macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png',
+    ]) {
+      expect(File(path).existsSync(), isTrue, reason: path);
+    }
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    expect(pubspec, contains('- assets/brand/kotobashu-symbol.png'));
+    expect(pubspec, isNot(contains('flutter_launcher_icons')));
+  });
+
+  test('the GitHub page uses the dedicated lockup', () {
+    final readme = File('../README.md').readAsStringSync();
+    expect(readme, contains('docs/assets/kotobashu-github.svg'));
+    final banner = File('../docs/assets/kotobashu-github.svg').readAsStringSync();
+    expect(banner, contains('#0D1117'));
+    expect(banner, contains('#FFFFFF'));
+    for (final path in [
+      '../docs/assets/kotobashu-symbol-color.svg',
+      '../docs/assets/kotobashu-horizontal-color.svg',
+      '../docs/BRAND_GUIDELINES.md',
+    ]) {
+      expect(File(path).existsSync(), isTrue, reason: path);
+    }
+  });
+
+  testWidgets('About page shows the tinted one-colour mark', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: AboutPage()));
+    await tester.pump();
+
+    final image = tester.widget<Image>(
+      find.image(const AssetImage('assets/brand/kotobashu-symbol.png')),
+    );
+    expect(image.colorBlendMode, BlendMode.srcIn);
+    expect(find.text('Kotobashu'), findsOneWidget);
+  });
+}

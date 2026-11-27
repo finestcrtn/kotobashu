@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256"><title>Kotobashu</title><rect width="256" height="256" rx="57.6" fill="#4A4E9E"/><g transform="translate(25.86 26.73) scale(0.798)" fill="#FFFFFF">
+  <title id="title">Kotobashu symbol, small-size cut</title>
+  <g id="book" fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M128 108 C104 92 72 88 44 96 C40 136 40 180 44 216 C72 224 104 220 128 204"/>
+    <path d="M128 108 C152 92 184 88 212 96 C216 136 216 180 212 216 C184 224 152 220 128 204"/>
+    <path d="M128 112 V200" stroke-width="14"/>
+  </g>
+  <path id="spark" fill="#FFFFFF" d="M123 24 Q128 18 133 24 Q133 43 156 47 Q162 52 156 57 Q133 61 128 80 Q128 86 123 80 Q123 61 100 57 Q94 52 100 47 Q123 43 123 24 Z"/>
+</g></svg>

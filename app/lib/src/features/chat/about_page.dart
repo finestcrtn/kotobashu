@@ -31,6 +31,19 @@ class AboutPage extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            // One-colour mark, tinted to the active theme as the brand
+            // guidelines require inside the app (the two-colour master is for
+            // marketing and the GitHub page).
+            Center(
+              child: Image.asset(
+                'assets/brand/kotobashu-symbol.png',
+                width: 44,
+                height: 44,
+                color: cs.primary,
+                colorBlendMode: BlendMode.srcIn,
+              ),
+            ),
+            const SizedBox(height: 12),
             Text(
               'Kotobashu',
               style: TextStyle(

@@ -30,6 +30,9 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    # One-colour brand mark for the About page. Tinted to the active theme at
+    # runtime, so this single black PNG works in all nine themes.
+    - assets/brand/kotobashu-symbol.png
     # TTS weights are NOT bundled. 139 MB of ONNX that every install would
     # carry and every user would rarely use — and the app then extracted a SECOND
     # copy into its data directory on first launch, so the installer shipped
