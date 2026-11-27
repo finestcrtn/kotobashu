@@ -177,7 +177,7 @@ class _VoiceSettingsBodyState extends State<VoiceSettingsBody> {
     return SettingsPageFrame(
       maxWidth: 820,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(8, 8, 8, 28),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
           // A user who picked the online voice in onboarding has no local
           // model. Offer the same verified, resumable download the LLM page
@@ -192,7 +192,7 @@ class _VoiceSettingsBodyState extends State<VoiceSettingsBody> {
           // voice list below is long, so putting it at the top saves a scroll.
           const SettingsSectionLabel('Speed'),
           SpeechSpeedControl(speed: _speed, onChanged: _setSpeed),
-          const Divider(height: 32),
+          const Divider(height: 24),
           const SettingsSectionLabel('Speaking voice'),
           for (final v in voices)
             _VoiceTile(
@@ -223,10 +223,10 @@ class _VoiceSettingsBodyState extends State<VoiceSettingsBody> {
             ),
           if (current != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              padding: const EdgeInsets.only(top: 8),
               child: Text(
                 'Now speaking as ${current.name}.',
-                style: TextStyle(fontSize: 12.5, color: cs.outline),
+                style: TextStyle(fontSize: 13, color: cs.outline),
               ),
             ),
         ],
@@ -278,7 +278,7 @@ class _VoiceTile extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Padding(
       key: ValueKey('voice-${voice.id}'),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Material(
         color: selected ? cs.primaryContainer : cs.surface,
         borderRadius: BorderRadius.circular(AppRadii.card),
@@ -286,7 +286,7 @@ class _VoiceTile extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(AppRadii.card),
           child: Container(
-            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(AppRadii.card),
               border: Border.all(
@@ -302,7 +302,7 @@ class _VoiceTile extends StatelessWidget {
                   selected
                       ? Icons.radio_button_checked_rounded
                       : Icons.radio_button_unchecked_rounded,
-                  size: 21,
+                  size: 20,
                   color: selected ? cs.primary : cs.onSurfaceVariant,
                 ),
                 const SizedBox(width: 12),
@@ -320,26 +320,16 @@ class _VoiceTile extends StatelessWidget {
                           color: selected ? cs.primary : cs.onSurface,
                         ),
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 4),
                       Text(
-                        '${voice.gender} · ${voice.tagline}',
+                        '${voice.gender} · ${voice.tagline} — ${voice.description}',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 13,
-                          fontWeight: FontWeight.w600,
                           color: selected
                               ? cs.onPrimaryContainer
                               : cs.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        voice.description,
-                        style: TextStyle(
-                          fontSize: 13,
-                          height: 1.4,
-                          color: cs.onSurfaceVariant,
                         ),
                       ),
                     ],
@@ -353,7 +343,7 @@ class _VoiceTile extends StatelessWidget {
                       playing
                           ? Icons.stop_circle_outlined
                           : Icons.play_circle_outline_rounded,
-                      size: 26,
+                      size: 24,
                       color: playing ? cs.primary : cs.onSurfaceVariant,
                     ),
                     tooltip: playing ? 'Stop preview' : 'Hear ${voice.name}',
@@ -393,7 +383,7 @@ class SpeechSpeedControl extends StatelessWidget {
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 8,
-              runSpacing: 2,
+              runSpacing: 8,
               children: [
                 Row(
                   mainAxisSize: MainAxisSize.min,
@@ -401,7 +391,7 @@ class SpeechSpeedControl extends StatelessWidget {
                     Text(
                       speed.toStringAsFixed(2),
                       style: TextStyle(
-                        fontSize: 26,
+                        fontSize: 24,
                         fontWeight: FontWeight.w800,
                         color: atDefault ? cs.primary : cs.onSurface,
                       ),
@@ -409,7 +399,7 @@ class SpeechSpeedControl extends StatelessWidget {
                     const SizedBox(width: 8),
                     Text(
                       '×',
-                      style: TextStyle(fontSize: 17, color: cs.outline),
+                      style: TextStyle(fontSize: 16, color: cs.outline),
                     ),
                   ],
                 ),
@@ -421,7 +411,7 @@ class SpeechSpeedControl extends StatelessWidget {
                   onPressed: atDefault
                       ? null
                       : () => onChanged(kDefaultSpeechSpeed),
-                  icon: const Icon(Icons.restart_alt_rounded, size: 17),
+                  icon: const Icon(Icons.restart_alt_rounded, size: 18),
                   label: Text(
                     'Reset to ${kDefaultSpeechSpeed.toStringAsFixed(2)}',
                   ),
@@ -551,12 +541,12 @@ class _LocalTtsDownloadCardState extends State<LocalTtsDownloadCard> {
     final missing = TtsModelCatalog.missing(widget.paths).length;
     final prog = _progress;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Material(
         color: cs.errorContainer.withValues(alpha: 0.35),
         borderRadius: BorderRadius.circular(AppRadii.card),
         child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppRadii.card),
             border: Border.all(color: cs.outlineVariant),
@@ -572,7 +562,7 @@ class _LocalTtsDownloadCardState extends State<LocalTtsDownloadCard> {
                     child: Text(
                       'Offline voice is not installed',
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: cs.onSurface,
                       ),
@@ -580,7 +570,7 @@ class _LocalTtsDownloadCardState extends State<LocalTtsDownloadCard> {
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Text(
                 '${formatBytes(TtsModelCatalog.totalBytes)} · '
                 '$missing of ${TtsModelCatalog.all.length} files missing · MIT '
@@ -588,7 +578,7 @@ class _LocalTtsDownloadCardState extends State<LocalTtsDownloadCard> {
                 style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
               ),
               if (prog != null) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(4),
                   child: LinearProgressIndicator(
@@ -596,7 +586,7 @@ class _LocalTtsDownloadCardState extends State<LocalTtsDownloadCard> {
                     minHeight: 6,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Row(
                   children: [
                     Expanded(
@@ -614,7 +604,7 @@ class _LocalTtsDownloadCardState extends State<LocalTtsDownloadCard> {
                   ],
                 ),
               ] else ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 FilledButton.tonalIcon(
                   key: const ValueKey('download-local-tts'),
                   onPressed: _download,

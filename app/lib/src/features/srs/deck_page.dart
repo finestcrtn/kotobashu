@@ -76,12 +76,12 @@ class _DeckPageState extends State<DeckPage> {
             child: Column(
               children: [
                 const SizedBox(height: 12),
-                Icon(Icons.style_rounded, size: 48, color: cs.primary),
+                Icon(Icons.style_rounded, size: 40, color: cs.primary),
                 const SizedBox(height: 12),
                 Text(
                   'Spaced Repetition',
                   style: TextStyle(
-                    fontSize: 22,
+                    fontSize: 24,
                     fontWeight: FontWeight.w700,
                     color: cs.onSurface,
                   ),
@@ -114,7 +114,7 @@ class _DeckPageState extends State<DeckPage> {
                         count: counts.newCount,
                         color: cs.primary,
                       ),
-                      Container(width: 1, height: 40, color: cs.outlineVariant),
+                      Container(width: 1, height: 56, color: cs.outlineVariant),
                       _CountChip(
                         label: 'Learn',
                         count: counts.learnCount,
@@ -123,7 +123,7 @@ class _DeckPageState extends State<DeckPage> {
                                     AppSemanticColors.light)
                                 .warning,
                       ),
-                      Container(width: 1, height: 40, color: cs.outlineVariant),
+                      Container(width: 1, height: 56, color: cs.outlineVariant),
                       _CountChip(
                         label: 'Due',
                         count: counts.dueCount,
@@ -132,9 +132,9 @@ class _DeckPageState extends State<DeckPage> {
                     ],
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(height: 24),
                 WideAction(
-                  height: 46,
+                  height: 44,
                   child: FilledButton.icon(
                     onPressed: canStudy
                         ? () async {
@@ -162,7 +162,7 @@ class _DeckPageState extends State<DeckPage> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 WideAction(
                   height: 44,
                   child: OutlinedButton.icon(
@@ -171,7 +171,7 @@ class _DeckPageState extends State<DeckPage> {
                     label: Text(
                       'All Cards ($totalCards)',
                       style: const TextStyle(
-                        fontSize: 15,
+                        fontSize: 16,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -191,7 +191,7 @@ class _DeckPageState extends State<DeckPage> {
                     label: const Text(
                       'Add a card',
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: 16,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -202,7 +202,6 @@ class _DeckPageState extends State<DeckPage> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 8),
                 if (totalCards == 0)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
@@ -215,7 +214,7 @@ class _DeckPageState extends State<DeckPage> {
                       ),
                     ),
                   ),
-                const Spacer(flex: 1),
+                const SizedBox(height: 16),
               ],
             ),
           ),
@@ -290,59 +289,35 @@ class _AllCardsPageState extends State<AllCardsPage> {
                     ),
                     child: ListTile(
                       contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
+                        horizontal: 12,
                         vertical: 8,
                       ),
                       title: Text(
                         c.expression,
                         style: const TextStyle(
                           fontWeight: FontWeight.w700,
-                          fontSize: 18,
+                          fontSize: 16,
                         ),
                       ),
-                      subtitle: Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${c.reading} · ${c.glossesJson}',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: cs.onSurfaceVariant,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '「${c.contextSentence}」',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontStyle: FontStyle.italic,
-                                color: cs.onSurfaceVariant.withValues(
-                                  alpha: 0.8,
-                                ),
-                              ),
-                            ),
-                            if (c.notes.isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                'Note: ${c.notes}',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: cs.tertiary,
-                                ),
-                              ),
-                            ],
-                          ],
+                      // A real two-line row. The full sentence and notes live
+                      // in the card editor; repeating them here made every row
+                      // five lines tall and hid most of the deck behind a
+                      // scrollbar. The first two lines still identify the card.
+                      subtitle: Text(
+                        [
+                          '${c.reading} · ${c.glossesJson}',
+                          if (c.contextSentence.isNotEmpty)
+                            '「${c.contextSentence}」',
+                          if (c.notes.isNotEmpty) 'Note: ${c.notes}',
+                        ].join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: cs.onSurfaceVariant,
                         ),
                       ),
-                      isThreeLine: true,
+                      isThreeLine: false,
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -414,12 +389,12 @@ class _CountChip extends StatelessWidget {
       Text(
         '$count',
         style: TextStyle(
-          fontSize: 26,
+          fontSize: 20,
           fontWeight: FontWeight.w800,
           color: color,
         ),
       ),
-      const SizedBox(height: 2),
+      const SizedBox(height: 4),
       Text(
         label,
         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),

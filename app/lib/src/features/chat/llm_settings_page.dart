@@ -234,7 +234,7 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 8),
                       Text(
                         'Pairs with a bundled dictionary always use it; this '
                         'choice applies to pairs without one.',
@@ -283,7 +283,7 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
       borderRadius: BorderRadius.circular(AppRadii.control),
       child: AnimatedContainer(
         duration: AppMotion.durationFor(context, AppMotion.tap),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           color: selected ? cs.primaryContainer : cs.surface,
           borderRadius: BorderRadius.circular(AppRadii.control),
@@ -308,7 +308,7 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
                       color: selected ? cs.onPrimaryContainer : cs.onSurface,
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 4),
                   Text(
                     subtitle,
                     maxLines: 1,
@@ -322,7 +322,7 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
               ),
             ),
             if (selected)
-              Icon(Icons.check_circle_rounded, size: 16, color: cs.primary),
+              Icon(Icons.check_circle_rounded, size: 20, color: cs.primary),
           ],
         ),
       ),
@@ -345,7 +345,7 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
       borderRadius: BorderRadius.circular(AppRadii.card),
       child: AnimatedContainer(
         duration: AppMotion.durationFor(context, AppMotion.tap),
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: selected ? cs.primaryContainer : cs.surface,
           borderRadius: BorderRadius.circular(AppRadii.card),
@@ -357,7 +357,7 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
         child: Row(
           children: [
             Icon(icon, color: selected ? cs.primary : cs.outline),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -369,7 +369,7 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
                       color: selected ? cs.onPrimaryContainer : cs.onSurface,
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 4),
                   Text(
                     subtitle,
                     maxLines: 1,

@@ -149,13 +149,13 @@ class _CardEditorPageState extends State<CardEditorPage> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
                 children: [
-                  Icon(Icons.edit_note_rounded, size: 34, color: cs.primary),
-                  const SizedBox(height: 10),
+                  Icon(Icons.edit_note_rounded, size: 40, color: cs.primary),
+                  const SizedBox(height: 8),
                   Text(
                     _isNew ? 'Add a card to your deck' : 'Make this card your own',
                     style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 8),
                   Text(
                     'These are your cards. Editing them never changes the '
                     'dictionary or the lookup popup.',
@@ -208,7 +208,7 @@ class _CardEditorPageState extends State<CardEditorPage> {
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: cs.errorContainer.withValues(alpha: 0.4),
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(AppRadii.control),
                       ),
                       child: Text(
                         _error!,
@@ -218,14 +218,14 @@ class _CardEditorPageState extends State<CardEditorPage> {
                   ],
                   const SizedBox(height: 16),
                   WideAction(
-                    height: 46,
+                    height: 44,
                     child: FilledButton.icon(
                       key: const ValueKey('card-save-wide-button'),
                       onPressed: _save,
                       icon: const Icon(Icons.check_rounded),
                       label: Text(_isNew ? 'Add card' : 'Save changes'),
                       style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(46),
+                        minimumSize: const Size.fromHeight(44),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
                         ),

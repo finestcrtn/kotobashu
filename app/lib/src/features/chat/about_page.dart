@@ -34,12 +34,12 @@ class AboutPage extends StatelessWidget {
             Text(
               'Kotobashu',
               style: TextStyle(
-                fontSize: 22,
+                fontSize: 24,
                 fontWeight: FontWeight.w700,
                 color: cs.onSurface,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 8),
             Text(
               'A language-learning speaking partner.',
               style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
@@ -48,7 +48,7 @@ class AboutPage extends StatelessWidget {
             Text(
               'Dictionaries',
               style: TextStyle(
-                fontSize: 17,
+                fontSize: 16,
                 fontWeight: FontWeight.w600,
                 color: cs.onSurface,
               ),
@@ -72,14 +72,14 @@ class AboutPage extends StatelessWidget {
                   'https://tatoeba.org/',
             ),
             if (info != null) ...[
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               _InstalledCard(scheme: cs, info: info),
             ],
-            const SizedBox(height: 18),
+            const SizedBox(height: 20),
             Text(
               'Everything else',
               style: TextStyle(
-                fontSize: 17,
+                fontSize: 16,
                 fontWeight: FontWeight.w600,
                 color: cs.onSurface,
               ),
@@ -116,7 +116,7 @@ class _AttributionCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppRadii.card),
         border: Border.all(color: scheme.outlineVariant),
       ),
       child: Column(
@@ -134,7 +134,7 @@ class _AttributionCard extends StatelessWidget {
           Text(
             body,
             style: TextStyle(
-              fontSize: 13.5,
+              fontSize: 13,
               height: 1.45,
               color: scheme.onSurfaceVariant,
             ),
@@ -166,14 +166,14 @@ class _InstalledCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: scheme.secondaryContainer.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppRadii.card),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           for (final (label, value) in entries)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
+              padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [

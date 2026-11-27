@@ -63,7 +63,7 @@ class _LevelPickerPageState extends State<LevelPickerPage> {
         child: levels.isEmpty
             ? Center(
                 child: Padding(
-                  padding: const EdgeInsets.all(28),
+                  padding: const EdgeInsets.all(24),
                   child: Text(
                     'No levels are available. assets/levels.json did not load, so '
                     'nothing can be injected into the master prompt yet.',
@@ -78,10 +78,10 @@ class _LevelPickerPageState extends State<LevelPickerPage> {
                   if (v != null) _select(v);
                 },
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 28),
+                  padding: const EdgeInsets.only(top: 12, bottom: 24),
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                       child: Text(
                         'This is sent to the model in place of {level} in the '
                         'master prompt. It changes the next reply, not this '
@@ -106,7 +106,7 @@ class _LevelPickerPageState extends State<LevelPickerPage> {
                               ?.copyWith(color: cs.onSurfaceVariant),
                         ),
                         contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 20,
+                          horizontal: 16,
                         ),
                       ),
                   ],

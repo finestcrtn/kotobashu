@@ -99,4 +99,46 @@ void main() {
       contains('crossAxisAlignment: CrossAxisAlignment.center'),
     );
   });
+
+  test('no page uses the old 32px dividers or a 20px rail', () {
+    for (final path in [
+      'lib/src/features/onboarding/onboarding_page.dart',
+      'lib/src/features/chat/appearance_settings_page.dart',
+      'lib/src/features/chat/tts_settings_page.dart',
+      'lib/src/features/chat/voice_settings_page.dart',
+      'lib/src/features/chat/pair_picker_page.dart',
+      'lib/src/features/chat/level_picker_page.dart',
+      'lib/src/features/srs/deck_page.dart',
+      'lib/src/features/srs/study_page.dart',
+      'lib/src/features/srs/card_editor_page.dart',
+    ]) {
+      final source = File(path).readAsStringSync();
+      expect(
+        source,
+        isNot(contains('const Divider(height: 32)')),
+        reason: '$path has a 32px divider',
+      );
+      expect(
+        source,
+        isNot(contains('EdgeInsets.fromLTRB(20,')),
+        reason: '$path is off the 16px rail',
+      );
+    }
+  });
+
+  test('tight-width buttons are wrapped, including the download page', () {
+    for (final path in [
+      'lib/src/features/onboarding/onboarding_page.dart',
+      'lib/src/features/chat/pair_picker_page.dart',
+      'lib/src/features/srs/study_page.dart',
+    ]) {
+      expect(
+        File(path).readAsStringSync(),
+        contains('WideAction('),
+        reason: path,
+      );
+    }
+    final study = File('lib/src/features/srs/study_page.dart').readAsStringSync();
+    expect(study, contains('? WideAction('));
+  });
 }

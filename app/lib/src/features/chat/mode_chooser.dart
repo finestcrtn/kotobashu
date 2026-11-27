@@ -82,7 +82,7 @@ class ModeChooser extends StatelessWidget {
           'How do you want to start?',
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 19,
+            fontSize: 18,
             fontWeight: FontWeight.w700,
             color: cs.onSurface,
           ),
@@ -118,7 +118,7 @@ class _StartCard extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(AppRadii.card),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(AppRadii.card),
               border: Border.all(color: cs.outlineVariant),
@@ -127,14 +127,14 @@ class _StartCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  padding: const EdgeInsets.all(9),
+                  padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
                     color: cs.primary.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(11),
+                    borderRadius: BorderRadius.circular(AppRadii.compact),
                   ),
-                  child: Icon(option.icon, size: 21, color: cs.primary),
+                  child: Icon(option.icon, size: 20, color: cs.primary),
                 ),
-                const SizedBox(width: 13),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -142,16 +142,16 @@ class _StartCard extends StatelessWidget {
                       Text(
                         option.title,
                         style: TextStyle(
-                          fontSize: 15.5,
+                          fontSize: 16,
                           fontWeight: FontWeight.w800,
                           color: cs.onSurface,
                         ),
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 4),
                       Text(
                         option.description,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 13,
                           height: 1.3,
                           color: cs.onSurface.withValues(alpha: 0.65),
                         ),
@@ -180,7 +180,7 @@ Future<ChatMode?> showModeChooser(BuildContext context) {
     transitionDuration: const Duration(milliseconds: 180),
     pageBuilder: (ctx, _, _) => Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460),
           child: Material(

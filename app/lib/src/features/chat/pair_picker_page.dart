@@ -328,7 +328,7 @@ class _PairPickerPageState extends State<PairPickerPage> {
             ),
             const SizedBox(height: 16),
             _sectionTitle(Icons.auto_awesome_outlined, 'Ready-made pairs', cs),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             _axisTile(
               label: 'I speak',
               code: _builtNative,
@@ -336,7 +336,7 @@ class _PairPickerPageState extends State<PairPickerPage> {
               cs: cs,
               onTap: () => _pick(builtIn: true, native: true),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             _axisTile(
               label: 'I am learning',
               code: _builtTarget,
@@ -346,9 +346,9 @@ class _PairPickerPageState extends State<PairPickerPage> {
             ),
             const SizedBox(height: 12),
             _builtStatus(cs),
-            const Divider(height: 32),
+            const SizedBox(height: 24),
             _sectionTitle(Icons.tune_rounded, 'Custom language pairs', cs),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             _axisTile(
               label: 'My language',
               code: _customNative,
@@ -356,7 +356,7 @@ class _PairPickerPageState extends State<PairPickerPage> {
               cs: cs,
               onTap: () => _pick(builtIn: false, native: true),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             _axisTile(
               label: 'Language to learn',
               code: _customTarget,
@@ -367,15 +367,18 @@ class _PairPickerPageState extends State<PairPickerPage> {
             const SizedBox(height: 12),
             _customStatus(cs),
             const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: _customAlreadyBuiltIn ? null : _useCustom,
-              icon: const Icon(Icons.add_circle_outline, size: 18),
-              label: Text(
-                _customAlreadyBuiltIn
-                    ? 'Already built in — choose it above'
-                    : (_customMatch != null
-                          ? 'Open existing custom pair'
-                          : 'Create custom pair'),
+            WideAction(
+              height: 44,
+              child: FilledButton.icon(
+                onPressed: _customAlreadyBuiltIn ? null : _useCustom,
+                icon: const Icon(Icons.add_circle_outline, size: 18),
+                label: Text(
+                  _customAlreadyBuiltIn
+                      ? 'Already built in — choose it above'
+                      : (_customMatch != null
+                            ? 'Open existing custom pair'
+                            : 'Create custom pair'),
+                ),
               ),
             ),
             const SizedBox(height: 12),
@@ -520,7 +523,7 @@ class _PairPickerPageState extends State<PairPickerPage> {
         ),
         if (_guideOpen)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+            padding: const EdgeInsets.fromLTRB(40, 0, 16, 16),
             child: Text(
               'ADD A PAIR WITH FILES ONLY — NO REBUILD NEEDED\n\n'
               '1. Press "Create custom pair" above. The app makes the folder '
@@ -660,7 +663,7 @@ class _LanguageSheetState extends State<_LanguageSheet> {
     final codes = _codes;
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+        padding: const EdgeInsets.all(16),
         child: SizedBox(
           height: MediaQuery.of(context).size.height * 0.72,
           child: Column(

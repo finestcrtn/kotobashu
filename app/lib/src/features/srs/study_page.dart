@@ -213,8 +213,8 @@ class _StudyPageState extends State<StudyPage> {
                           width: double.infinity,
                           constraints: const BoxConstraints(maxWidth: 480),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 24,
-                            vertical: 32,
+                            horizontal: 16,
+                            vertical: 24,
                           ),
                           decoration: BoxDecoration(
                             color: cs.surface,
@@ -271,7 +271,7 @@ class _StudyPageState extends State<StudyPage> {
                                     card.reading,
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
-                                      fontSize: 18,
+                                      fontSize: 16,
                                       color: cs.primary,
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -293,16 +293,16 @@ class _StudyPageState extends State<StudyPage> {
                                   const SizedBox(height: 12),
                                   Container(
                                     width: double.infinity,
-                                    padding: const EdgeInsets.all(14),
+                                    padding: const EdgeInsets.all(16),
                                     decoration: BoxDecoration(
                                       color: cs.surfaceContainerLow,
-                                      borderRadius: BorderRadius.circular(12),
+                                      borderRadius: BorderRadius.circular(AppRadii.control),
                                     ),
                                     child: Text(
                                       '「${card.contextSentence}」',
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
-                                        fontSize: 21,
+                                        fontSize: 20,
                                         height: 1.4,
                                         color: cs.onSurfaceVariant,
                                       ),
@@ -321,68 +321,62 @@ class _StudyPageState extends State<StudyPage> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                 child: _revealed
-                    ? Row(
-                        children: [
-                          for (final r in SrsRating.values)
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                ),
-                                child: FilledButton(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: switch (r) {
-                                      SrsRating.again => cs.error,
-                                      SrsRating.hard =>
-                                        (Theme.of(context)
-                                                    .extension<
-                                                      AppSemanticColors
-                                                    >() ??
-                                                AppSemanticColors.light)
-                                            .warning,
-                                      SrsRating.good => cs.secondary,
-                                      SrsRating.easy => cs.primary,
-                                    },
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 14,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
+                    // Same bound as the Reveal button below, so the two states
+                    // share one width and one height instead of four 184 px
+                    // banners on a wide window.
+                    ? WideAction(
+                        height: 44,
+                        child: Row(
+                          children: [
+                            for (final r in SrsRating.values)
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
                                   ),
-                                  onPressed: () => _answer(r),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        switch (r) {
-                                          SrsRating.again => 'Again',
-                                          SrsRating.hard => 'Hard',
-                                          SrsRating.good => 'Good',
-                                          SrsRating.easy => 'Easy',
-                                        },
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
+                                  child: FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: switch (r) {
+                                        SrsRating.again => cs.error,
+                                        SrsRating.hard =>
+                                          (Theme.of(context)
+                                                      .extension<
+                                                        AppSemanticColors
+                                                      >() ??
+                                                  AppSemanticColors.light)
+                                              .warning,
+                                        SrsRating.good => cs.secondary,
+                                        SrsRating.easy => cs.primary,
+                                      },
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadii.control,
                                         ),
                                       ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        _intervalLabel(previews[r]!),
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w500,
-                                        ),
+                                    ),
+                                    onPressed: () => _answer(r),
+                                    child: Text(
+                                      '${switch (r) {
+                                        SrsRating.again => 'Again',
+                                        SrsRating.hard => 'Hard',
+                                        SrsRating.good => 'Good',
+                                        SrsRating.easy => 'Easy',
+                                      }} · ${_intervalLabel(previews[r]!)}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
                                       ),
-                                    ],
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                       )
                     : WideAction(
-                        height: 46,
+                        height: 44,
                         child: FilledButton(
                           onPressed: () => setState(() => _revealed = true),
                           style: FilledButton.styleFrom(

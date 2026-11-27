@@ -118,7 +118,7 @@ class _LocalModelSettingsBodyState extends State<LocalModelSettingsBody> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Icon(Icons.science_outlined, size: 18, color: cs.onErrorContainer),
-        const SizedBox(width: 10),
+        const SizedBox(width: 8),
         Expanded(
           child: Text(
             'Re-download mode is on: files already on disk will be fetched '
@@ -156,7 +156,7 @@ class _LocalModelSettingsBodyState extends State<LocalModelSettingsBody> {
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: cs.outline),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 8),
           Text(
             'Set KOTOBA_MODELS_DIR to use a different folder.',
             style: Theme.of(context).textTheme.bodySmall
@@ -198,12 +198,12 @@ class _LocalModelSettingsBodyState extends State<LocalModelSettingsBody> {
         // from a working model to no model at all.
         onTap: (!available || isSelected || busy) ? null : () => _select(m),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.only(top: 2, right: 4),
+                padding: const EdgeInsets.only(right: 8),
                 child: Icon(
                   isSelected
                       ? Icons.check_circle
@@ -217,7 +217,7 @@ class _LocalModelSettingsBodyState extends State<LocalModelSettingsBody> {
                       : cs.outlineVariant,
                 ),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 16),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -238,7 +238,7 @@ class _LocalModelSettingsBodyState extends State<LocalModelSettingsBody> {
                               ?.copyWith(color: cs.outline),
                         ),
                         if (busy) ...[
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 8),
                           const SizedBox(
                             width: 12,
                             height: 12,
@@ -247,7 +247,7 @@ class _LocalModelSettingsBodyState extends State<LocalModelSettingsBody> {
                         ],
                       ],
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 8),
                     Text(
                       m.blurb,
                       style: Theme.of(context).textTheme.bodyMedium
@@ -290,7 +290,7 @@ class _LocalModelSettingsBodyState extends State<LocalModelSettingsBody> {
       final pct = (prog!.fraction * 100).clamp(0.0, 100.0);
       final mbps = prog.bytesPerSecond / 1000000;
       return [
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         ClipRRect(
           borderRadius: BorderRadius.circular(4),
           child: LinearProgressIndicator(
@@ -298,7 +298,7 @@ class _LocalModelSettingsBodyState extends State<LocalModelSettingsBody> {
             minHeight: 6,
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Row(
           children: [
             Expanded(
@@ -324,11 +324,11 @@ class _LocalModelSettingsBodyState extends State<LocalModelSettingsBody> {
     if (available) return const [];
 
     return [
-      const SizedBox(height: 10),
+      const SizedBox(height: 8),
       if (failure != null)
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(8),
           margin: const EdgeInsets.only(bottom: 8),
           decoration: BoxDecoration(
             color: cs.errorContainer.withValues(alpha: 0.35),
@@ -356,7 +356,7 @@ class _LocalModelSettingsBodyState extends State<LocalModelSettingsBody> {
               icon: const Icon(Icons.download_rounded, size: 18),
               label: Text('Download ${m.sizeLabel}'),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             Expanded(
               child: Text(
                 artifact.gated

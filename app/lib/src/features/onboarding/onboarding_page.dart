@@ -268,12 +268,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
           children: [
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                 children: [
                   Icon(Icons.palette_outlined, size: 36, color: cs.primary),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                   Text('Choose a theme', style: tt.headlineSmall),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   Text(
                     'Changes apply as you tap. Pick what feels right — or just '
                     'continue to keep the current one.',
@@ -281,7 +281,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         ?.copyWith(color: cs.onSurfaceVariant),
                   ),
                   const SizedBox(height: 12),
-                  SegmentedButton<ThemeMode>(
+                  WideAction(
+                    child: SegmentedButton<ThemeMode>(
                     key: const ValueKey('onboarding-theme-mode'),
                     segments: const [
                       ButtonSegment(
@@ -307,6 +308,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       AppThemeController.themeMode.value =
                           dark ? ThemeMode.dark : ThemeMode.light;
                     },
+                    ),
                   ),
                   const SizedBox(height: 12),
                   for (final preset in kThemePresets) ...[
@@ -382,22 +384,22 @@ class _OnboardingPageState extends State<OnboardingPage> {
           children: [
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                 children: [
                   Text(
                     'Which model?',
                     style: Theme.of(context).textTheme.headlineSmall,
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   Text(
                     'It runs on this machine, offline. You can change it later.',
                     style: Theme.of(context).textTheme.bodyMedium
                         ?.copyWith(color: cs.onSurfaceVariant),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                   for (final m in LocalModelCatalog.all) ...[
                     _modelRow(context, m),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                   ],
                 ],
               ),
@@ -491,7 +493,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                             message: 'Already on this machine',
                             child: Icon(
                               Icons.offline_pin_outlined,
-                              size: 14,
+                              size: 18,
                               color: cs.outline,
                             ),
                           ),
@@ -525,17 +527,17 @@ class _OnboardingPageState extends State<OnboardingPage> {
           children: [
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                 children: [
                   Text('How should it work?', style: tt.headlineSmall),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   Text(
                     'Starting values only — you can change all of these later '
                     'in settings.',
                     style: tt.bodyMedium
                         ?.copyWith(color: cs.onSurfaceVariant),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                   Text('Translate replies', style: tt.titleSmall),
                   const SizedBox(height: 8),
                   _choiceCard(
@@ -612,7 +614,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 onPressed: () => setState(() => _step = stepPair),
                 child: const Text('Continue'),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               TextButton(
                 onPressed: () => setState(() => _step = stepModel),
                 child: const Text('Back'),
@@ -696,12 +698,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
           children: [
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                 children: [
                   Icon(Icons.translate_outlined, size: 36, color: cs.primary),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                   Text('Your language pair', style: tt.headlineSmall),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   Text(
                     'Pick a ready-made pair to start with. You can create a '
                     'custom pair later in Settings → Language pair.',
@@ -727,7 +729,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       });
                     },
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   _pairAxisTile(
                     context,
                     label: 'I am learning',
@@ -772,7 +774,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 onPressed: () => setState(() => _step = stepDownload),
                 child: const Text('Continue'),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               TextButton(
                 onPressed: () => setState(() => _step = stepPreferences),
                 child: const Text('Back'),
@@ -856,7 +858,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('Setting up')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         children: [
           // ONE thing to read. No per-family rows with per-family sizes: the
           // user did not choose three downloads, they chose one model and want
@@ -872,7 +874,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       ' to download',
             style: Theme.of(context).textTheme.titleLarge,
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           if (_online)
             Text(
               _onlineTts
@@ -883,7 +885,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: cs.onSurfaceVariant),
             ),
-          if (_online) const SizedBox(height: 6),
+          if (_online) const SizedBox(height: 8),
           if (running)
             Text(
               'This happens once. You can close the app and pick up where '
@@ -947,7 +949,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
               isError: true,
             ),
           ],
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           // One bar for one decision. Shown only when there is something to say:
           // an indeterminate bar means "working", so putting one up with nothing
           // pending is a lie — and it animates forever, which is also why the
@@ -960,7 +962,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 minHeight: 8,
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
           ],
           if (running)
             Row(
@@ -994,31 +996,37 @@ class _OnboardingPageState extends State<OnboardingPage> {
               ),
             ),
           const SizedBox(height: 16),
-          if (pending.isEmpty && !running)
-            FilledButton(
-              onPressed: () => setState(() => _step = stepDone),
-              child: const Text('Continue'),
-            )
-          else
-            FilledButton(
-              onPressed: running || !preflight.ok
+          // A ListView gives its children TIGHT width constraints, so a bare
+          // button here would span the whole window. WideAction restores a
+          // normal, bounded action and centres it under the status rows.
+          WideAction(
+            height: 44,
+            child: pending.isEmpty && !running
+                ? FilledButton(
+                    onPressed: () => setState(() => _step = stepDone),
+                    child: const Text('Continue'),
+                  )
+                : FilledButton(
+                    onPressed: running || !preflight.ok
+                        ? null
+                        : () => _fetch(manifest),
+                    // Says what pressing it will actually do. On a retry it
+                    // re-fetches only what failed -- worth showing, because the
+                    // alternative used to restart 5.57 GB of completed work.
+                    child: Text(_failures.isEmpty ? 'Download' : 'Retry'),
+                  ),
+          ),
+          const SizedBox(height: 4),
+          WideAction(
+            child: TextButton(
+              onPressed: running
                   ? null
-                  : () => _fetch(manifest),
-              // Says what pressing it will actually do. On a retry it re-fetches
-              // only what failed -- which is true, and worth showing, because the
-              // alternative is a button that used to restart 5.57 GB of completed
-              // work and gave the user no way to know that had changed.
-              child: Text(_failures.isEmpty ? 'Download' : 'Retry'),
+                  : () => setState(() {
+                      _online = false;
+                      _step = stepPair;
+                    }),
+              child: const Text('Back'),
             ),
-          const SizedBox(height: 6),
-          TextButton(
-            onPressed: running
-                ? null
-                : () => setState(() {
-                    _online = false;
-                    _step = stepPair;
-                  }),
-            child: const Text('Back'),
           ),
         ],
       ),
@@ -1065,7 +1073,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Icon(Icons.check_circle, size: 44, color: cs.primary),
+              Icon(Icons.check_circle, size: 40, color: cs.primary),
               const SizedBox(height: 12),
               Text(
                 'Ready',
@@ -1269,7 +1277,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         const Spacer(),
                       ],
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 4),
                     // What it is FOR. A user who did not choose these should be
                     // able to tell why five gigabytes are moving.
                     Text(
@@ -1277,7 +1285,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       style: Theme.of(context).textTheme.bodySmall
                           ?.copyWith(color: cs.onSurfaceVariant),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 4),
                     Text(
                       state,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -1293,7 +1301,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
           // Per-family bar, so a stalled item is visibly stalled rather than
           // hidden inside a total that barely moves.
           if (progress != null && progress.fraction > 0) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
               child: LinearProgressIndicator(
@@ -1351,7 +1359,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
   /// Stretching "Continue" across the window makes it read as a banner rather
   /// than an action, and leaves an absurdly wide tap target on desktop.
   Widget _footer(BuildContext context, List<Widget> children) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: children,

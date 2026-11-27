@@ -54,18 +54,18 @@ class _ProviderSettingsBodyState extends State<ProviderSettingsBody> {
     final cs = Theme.of(context).colorScheme;
 
     return SettingsPageFrame(
-      maxWidth: 840,
+      maxWidth: 920,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
         children: [
           Row(
             children: [
-              Icon(Icons.cloud_outlined, color: cs.primary),
-              const SizedBox(width: 10),
+              Icon(Icons.cloud_outlined, size: 36, color: cs.primary),
+              const SizedBox(width: 12),
               const Expanded(
                 child: Text(
                   'Online providers',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
               ),
               FilledButton.tonalIcon(
@@ -79,12 +79,13 @@ class _ProviderSettingsBodyState extends State<ProviderSettingsBody> {
           const SizedBox(height: 12),
           if (providers.isEmpty)
             const Padding(
-              padding: EdgeInsets.symmetric(vertical: 32),
+              padding: EdgeInsets.symmetric(vertical: 24),
               child: Center(child: Text('No providers configured.')),
             )
           else
             for (final p in providers)
               ListTile(
+                contentPadding: const EdgeInsets.symmetric(vertical: 8),
                 leading: Icon(
                   p.id == activeId ? Icons.check_circle : Icons.circle_outlined,
                   color: p.id == activeId ? cs.primary : null,
@@ -310,7 +311,7 @@ class _ProviderEditPageState extends State<ProviderEditPage> {
                 children: [
                   const Text(
                     'Models',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                   ),
                   const Spacer(),
                   // Adds one more empty model field. The first one is already on

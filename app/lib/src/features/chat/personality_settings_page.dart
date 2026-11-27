@@ -49,7 +49,7 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
             ),
             Expanded(
               child: ListView.builder(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 20),
+                padding: const EdgeInsets.only(bottom: 20),
                 itemCount: store.personalities.length,
                 itemBuilder: (context, i) {
                   final p = store.personalities[i];
@@ -162,7 +162,7 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
                     'Write only what follows it.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 8),
                   TextField(
                     controller: promptCtrl,
                     minLines: 6,

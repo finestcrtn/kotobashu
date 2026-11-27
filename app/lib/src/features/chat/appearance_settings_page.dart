@@ -160,14 +160,14 @@ class _AppearanceSettingsPageState extends State<AppearanceSettingsPage> {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+              padding: const EdgeInsets.only(bottom: 12),
               child: Text(
                 'Color theme',
                 style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+              padding: const EdgeInsets.only(bottom: 12),
               child: Text(
                 'Every theme has a light and dark variant. Tool actions keep '
                 'their own color in every theme, so Hint, Translate, Suggest '
@@ -183,16 +183,16 @@ class _AppearanceSettingsPageState extends State<AppearanceSettingsPage> {
               ),
             const SizedBox(height: 8),
             _ToolPreview(palette: _preset.paletteFor(_brightness)),
-            const Divider(height: 32),
+            const Divider(height: 24),
             Padding(
-              padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+              padding: const EdgeInsets.only(bottom: 12),
               child: Text(
                 'Brightness',
                 style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
+              padding: EdgeInsets.zero,
               child: SegmentedButton<ThemeMode>(
                 segments: const [
                   ButtonSegment(
@@ -264,7 +264,7 @@ class _PresetTile extends StatelessWidget {
         ),
         trailing: selected
             ? Icon(Icons.check_circle_rounded, color: cs.primary, size: 22)
-            : Icon(Icons.circle_outlined, color: cs.onSurfaceVariant, size: 22),
+            : Icon(Icons.circle_outlined, color: cs.onSurfaceVariant, size: 20),
       ),
     );
   }
@@ -318,7 +318,7 @@ class _ToolPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final brightness = Theme.of(context).brightness;
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(AppRadii.card),
@@ -332,7 +332,7 @@ class _ToolPreview extends StatelessWidget {
             style: Theme.of(context).textTheme.titleSmall
                 ?.copyWith(fontWeight: FontWeight.w700),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             runSpacing: 8,

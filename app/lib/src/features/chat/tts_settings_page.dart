@@ -132,7 +132,7 @@ class _TtsSettingsPageState extends State<TtsSettingsPage> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                 child: SettingsPageFrame(
-                  maxWidth: 920,
+                  maxWidth: 820,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -218,7 +218,7 @@ class _TtsSettingsPageState extends State<TtsSettingsPage> {
       borderRadius: BorderRadius.circular(AppRadii.card),
       child: AnimatedContainer(
         duration: AppMotion.durationFor(context, AppMotion.tap),
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: selected ? cs.primaryContainer : cs.surface,
           borderRadius: BorderRadius.circular(AppRadii.card),
@@ -230,7 +230,7 @@ class _TtsSettingsPageState extends State<TtsSettingsPage> {
         child: Row(
           children: [
             Icon(icon, color: selected ? cs.primary : cs.outline),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -332,14 +332,14 @@ class _OnlineTtsSettingsBodyState extends State<OnlineTtsSettingsBody> {
     return SettingsPageFrame(
       maxWidth: 820,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(8, 8, 8, 28),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
           const SettingsSectionLabel('Speed'),
           SpeechSpeedControl(speed: _speed, onChanged: _setSpeed),
-          const Divider(height: 32),
+          const Divider(height: 24),
           const SettingsSectionLabel('Online voices'),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            padding: const EdgeInsets.only(bottom: 8),
             child: Text(
               'One speaker for every language. Clips are generated when you '
               'tap play, so this needs internet.',
@@ -373,11 +373,11 @@ class _OnlineTtsSettingsBodyState extends State<OnlineTtsSettingsBody> {
                     },
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            padding: const EdgeInsets.only(top: 8),
             child: Text(
               'Now speaking as ${edgePersonaDisplayName(_persona)} in every '
               'language.',
-              style: TextStyle(fontSize: 12.5, color: cs.outline),
+              style: TextStyle(fontSize: 13, color: cs.outline),
             ),
           ),
         ],
@@ -408,7 +408,7 @@ class _PersonaTile extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Padding(
       key: ValueKey('online-voice-${persona.id}'),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Material(
         color: selected ? cs.primaryContainer : cs.surface,
         borderRadius: BorderRadius.circular(AppRadii.card),
@@ -416,7 +416,7 @@ class _PersonaTile extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(AppRadii.card),
           child: Container(
-            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(AppRadii.card),
               border: Border.all(
@@ -431,7 +431,7 @@ class _PersonaTile extends StatelessWidget {
                   selected
                       ? Icons.radio_button_checked_rounded
                       : Icons.radio_button_unchecked_rounded,
-                  size: 21,
+                  size: 20,
                   color: selected ? cs.primary : cs.onSurfaceVariant,
                 ),
                 const SizedBox(width: 12),
@@ -449,26 +449,17 @@ class _PersonaTile extends StatelessWidget {
                           color: selected ? cs.primary : cs.onSurface,
                         ),
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 4),
                       Text(
-                        '${persona.gender} · ${persona.tagline}',
+                        '${persona.gender} · ${persona.tagline} — '
+                        '${persona.description}',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 13,
-                          fontWeight: FontWeight.w600,
                           color: selected
                               ? cs.onPrimaryContainer
                               : cs.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        persona.description,
-                        style: TextStyle(
-                          fontSize: 13,
-                          height: 1.4,
-                          color: cs.onSurfaceVariant,
                         ),
                       ),
                     ],
@@ -480,7 +471,7 @@ class _PersonaTile extends StatelessWidget {
                     key: ValueKey('online-preview-${persona.id}'),
                     icon: playing
                         ? Icon(Icons.stop_circle_outlined,
-                            size: 26, color: cs.primary)
+                            size: 24, color: cs.primary)
                         : const Icon(Icons.play_circle_outline_rounded, size: 26),
                     color: cs.onSurfaceVariant,
                     tooltip: playing ? 'Stop preview' : 'Hear ${persona.name}',

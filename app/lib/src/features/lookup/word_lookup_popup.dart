@@ -69,7 +69,7 @@ class WordLookupPopup extends StatelessWidget {
       child: Container(
         width: width,
         height: height,
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(AppRadii.card),
           border: Border.all(color: cs.outlineVariant),
@@ -97,8 +97,8 @@ class WordLookupPopup extends StatelessWidget {
                     onTap: onClose,
                     borderRadius: BorderRadius.circular(12),
                     child: const Padding(
-                      padding: EdgeInsets.all(4),
-                      child: Icon(Icons.close, size: 18),
+                      padding: EdgeInsets.all(12),
+                      child: Icon(Icons.close, size: 20),
                     ),
                   ),
               ],
@@ -119,7 +119,7 @@ class WordLookupPopup extends StatelessWidget {
                       )
                     else
                       Icon(icon, size: 26, color: cs.onSurfaceVariant),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     Text(
                       message,
                       textAlign: TextAlign.center,
@@ -160,7 +160,7 @@ class WordLookupPopup extends StatelessWidget {
       child: Container(
         width: width,
         height: height,
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(AppRadii.card),
           border: Border.all(color: cs.outlineVariant),
@@ -171,7 +171,7 @@ class WordLookupPopup extends StatelessWidget {
             if (near != null)
               Container(
                 width: double.infinity,
-                margin: const EdgeInsets.only(bottom: 6),
+                margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: cs.tertiaryContainer,
@@ -194,17 +194,17 @@ class WordLookupPopup extends StatelessWidget {
                     onTap: onClose,
                     borderRadius: BorderRadius.circular(12),
                     child: Padding(
-                      padding: const EdgeInsets.all(4),
+                      padding: const EdgeInsets.all(12),
                       child: Icon(
                         Icons.close,
-                        size: 18,
+                        size: 20,
                         color: cs.onSurfaceVariant,
                       ),
                     ),
                   ),
               ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             // Scrollable body
             Expanded(
               child: SingleChildScrollView(
@@ -218,7 +218,7 @@ class WordLookupPopup extends StatelessWidget {
                     if (tags.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Wrap(
-                        spacing: 5,
+                        spacing: 8,
                         runSpacing: 4,
                         children: [
                           for (final t in tags.take(6))
@@ -231,7 +231,7 @@ class WordLookupPopup extends StatelessWidget {
                                 color: cs.secondaryContainer.withValues(
                                   alpha: 0.7,
                                 ),
-                                borderRadius: BorderRadius.circular(9),
+                                borderRadius: BorderRadius.circular(AppRadii.compact),
                               ),
                               child: Text(
                                 t,
@@ -307,7 +307,7 @@ class _SensesBody extends StatelessWidget {
       for (final r in g.restrictions) {
         widgets.add(
           Padding(
-            padding: const EdgeInsets.only(top: 1),
+            padding: const EdgeInsets.only(top: 4),
             child: Text(
               r,
               style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
@@ -320,7 +320,7 @@ class _SensesBody extends StatelessWidget {
         shown++;
         widgets.add(
           Padding(
-            padding: const EdgeInsets.only(top: 3),
+            padding: const EdgeInsets.only(top: 4),
             child: Text(
               '$shown. ${s.glosses.join(', ')}',
               style: TextStyle(
@@ -334,7 +334,7 @@ class _SensesBody extends StatelessWidget {
         if (s.note != null) {
           widgets.add(
             Padding(
-              padding: const EdgeInsets.only(top: 1),
+              padding: const EdgeInsets.only(top: 4),
               child: Text(
                 s.note!,
                 style: TextStyle(
@@ -381,11 +381,11 @@ class _SensesBody extends StatelessWidget {
       if (en != null) {
         widgets.add(
           Padding(
-            padding: const EdgeInsets.only(top: 1),
+            padding: const EdgeInsets.only(top: 4),
             child: Text(
               en,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 13,
                 fontStyle: FontStyle.italic,
                 height: 1.3,
                 color: scheme.onSurfaceVariant,
@@ -468,7 +468,7 @@ class _PlainEntryBody extends StatelessWidget {
     if (parsed.isEmpty) {
       return tagged(
         Padding(
-          padding: const EdgeInsets.only(top: 6),
+          padding: const EdgeInsets.only(top: 8),
           child: Text(
             '(no definition)',
             style: TextStyle(
@@ -507,7 +507,7 @@ class _PlainEntryBody extends StatelessWidget {
     if (parsed.partOfSpeech.isNotEmpty) {
       widgets.add(
         Padding(
-          padding: const EdgeInsets.only(bottom: 6),
+          padding: const EdgeInsets.only(bottom: 8),
           child: Wrap(
             spacing: 4,
             runSpacing: 4,
@@ -562,7 +562,7 @@ class _PlainEntryBody extends StatelessWidget {
       widgets.add(
         Padding(
           padding: EdgeInsets.only(
-            top: shown == 1 ? 0 : 7,
+            top: shown == 1 ? 0 : 8,
             left: 4.0 + sense.depth * 12.0,
           ),
           child: Row(
@@ -613,7 +613,7 @@ class _PlainEntryBody extends StatelessWidget {
     for (final raw in parsed.unstructured) {
       widgets.add(
         Padding(
-          padding: const EdgeInsets.only(top: 6),
+          padding: const EdgeInsets.only(top: 8),
           child: Text(
             raw,
             style: TextStyle(fontSize: 14, height: 1.35, color: cs.onSurface),
@@ -644,7 +644,7 @@ class _PlainEntryBody extends StatelessWidget {
   Widget _posChips(List<String> tags, ColorScheme cs) => Padding(
     padding: const EdgeInsets.only(bottom: 6, top: 2),
     child: Wrap(
-      spacing: 5,
+      spacing: 8,
       children: [
         for (final tag in tags)
           Container(
@@ -674,7 +674,7 @@ class _PlainEntryBody extends StatelessWidget {
       children: [
         for (var i = 0; i < glosses.length && i < _maxSenses; i++)
           Padding(
-            padding: EdgeInsets.only(top: i == 0 ? 0 : 7, left: 4),
+            padding: EdgeInsets.only(top: i == 0 ? 0 : 8, left: 4),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

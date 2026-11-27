@@ -122,7 +122,7 @@ class _MistakesPageState extends State<MistakesPage> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: Row(
                   children: [
                     Icon(Icons.spellcheck_rounded, size: 20, color: cs.primary),
@@ -150,7 +150,7 @@ class _MistakesPageState extends State<MistakesPage> {
                             children: [
                               Icon(
                                 Icons.spellcheck_rounded,
-                                size: 48,
+                                size: 40,
                                 color: cs.primary,
                               ),
                               const SizedBox(height: 12),
@@ -181,18 +181,16 @@ class _MistakesPageState extends State<MistakesPage> {
                                 border: Border.all(color: cs.outlineVariant),
                               ),
                               child: ListTile(
-                                contentPadding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  8,
-                                  4,
-                                  8,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 8,
                                 ),
                                 title: _MistakeTitle(
                                   original: e.original,
                                   corrected: e.corrected,
                                 ),
                                 subtitle: Padding(
-                                  padding: const EdgeInsets.only(top: 6),
+                                  padding: const EdgeInsets.only(top: 8),
                                   child: Row(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
@@ -204,7 +202,7 @@ class _MistakesPageState extends State<MistakesPage> {
                                       ),
                                       const SizedBox(width: 8),
                                       Padding(
-                                        padding: const EdgeInsets.only(top: 1),
+                                        padding: const EdgeInsets.only(top: 4),
                                         child: Text(
                                           '×${e.count}',
                                           style: TextStyle(
@@ -267,7 +265,7 @@ class _ExplanationList extends StatelessWidget {
       children: [
         for (final l in lines)
           Padding(
-            padding: const EdgeInsets.only(bottom: 2),
+            padding: const EdgeInsets.only(bottom: 4),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
