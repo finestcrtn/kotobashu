@@ -110,7 +110,9 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
     await widget.onProvidersChanged();
     if (!mounted) return;
     setState(() {});
-    if (_section == llmModeOnline && _onlineIsSetUp && _appliedMode != llmModeOnline) {
+    if (_section == llmModeOnline &&
+        _onlineIsSetUp &&
+        _appliedMode != llmModeOnline) {
       await _applyMode(llmModeOnline);
     }
   }
@@ -124,10 +126,7 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
             downloader: widget.downloader,
             hfToken: widget.hfToken,
           );
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => page),
-    );
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => page));
     if (!mounted) return;
     await _providersChanged();
     if (mounted) setState(() => _bodyEpoch++);
@@ -171,6 +170,49 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      // Word lookup first: it is a separate decision from how
+                      // replies are generated. Putting it in the middle split
+                      // the LLM section in two and made the model/provider
+                      // choices below read like a continuation of lookup.
+                      Text(
+                        'Word lookup',
+                        style: tt.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _sourceCard(
+                              key: const ValueKey('lookup-source-google'),
+                              source: 'google',
+                              icon: Icons.flash_on_outlined,
+                              title: 'Online API',
+                              subtitle: 'Fast · cached · needs internet',
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _sourceCard(
+                              key: const ValueKey('lookup-source-llm'),
+                              source: 'llm',
+                              icon: Icons.psychology_outlined,
+                              title: 'LLM lookup',
+                              subtitle: 'Context-aware · slower than API',
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Pairs with a bundled dictionary always use it; this '
+                        'choice applies to pairs without one.',
+                        style: tt.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                      const Divider(height: 24),
                       Text(
                         'How should replies be generated?',
                         style: tt.titleSmall?.copyWith(
@@ -202,43 +244,6 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
                             ),
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 12),
-                        Text(
-                          'Word lookup',
-                          style: tt.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _sourceCard(
-                                key: const ValueKey('lookup-source-google'),
-                                source: 'google',
-                                icon: Icons.flash_on_outlined,
-                                title: 'Online API',
-                                subtitle: 'Fast · cached · needs internet',
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: _sourceCard(
-                                key: const ValueKey('lookup-source-llm'),
-                                source: 'llm',
-                                icon: Icons.psychology_outlined,
-                                title: 'LLM lookup',
-                                subtitle: 'Context-aware · slower than API',
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                      Text(
-                        'Pairs with a bundled dictionary always use it; this '
-                        'choice applies to pairs without one.',
-                        style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                       ),
                     ],
                   ),
@@ -313,9 +318,7 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
+                    style: Theme.of(context).textTheme.bodySmall
                         ?.copyWith(color: cs.onSurfaceVariant),
                   ),
                 ],
@@ -374,9 +377,8 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: cs.onSurfaceVariant),
                   ),
                 ],
               ),

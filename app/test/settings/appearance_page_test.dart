@@ -36,9 +36,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(chosenPreset?.id, 'plum');
 
+    // Brightness is the first section now, so scroll back up to reach it
+    // after selecting a preset further down the list.
     await tester.scrollUntilVisible(
       find.text('Dark'),
-      300,
+      -300,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.tap(find.text('Dark'));

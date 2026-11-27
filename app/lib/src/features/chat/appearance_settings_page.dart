@@ -122,9 +122,8 @@ class WordLookupSourceSwitch extends StatelessWidget {
           title: const Text('LLM word lookup'),
           secondary: const Icon(Icons.psychology_outlined),
           value: isLlm,
-          onChanged: (value) => onChanged(
-            value ? kWordLookupSourceLlm : kWordLookupSourceGoogle,
-          ),
+          onChanged: (value) =>
+              onChanged(value ? kWordLookupSourceLlm : kWordLookupSourceGoogle),
         );
       },
     );
@@ -159,31 +158,8 @@ class _AppearanceSettingsPageState extends State<AppearanceSettingsPage> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                'Color theme',
-                style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                'Every theme has a light and dark variant. Tool actions keep '
-                'their own color in every theme, so Hint, Translate, Suggest '
-                'and Replay are always easy to tell apart.',
-                style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-              ),
-            ),
-            for (final preset in kThemePresets)
-              _PresetTile(
-                preset: preset,
-                selected: preset.id == _preset.id,
-                onTap: () => _selectPreset(preset),
-              ),
-            const SizedBox(height: 8),
-            _ToolPreview(palette: _preset.paletteFor(_brightness)),
-            const Divider(height: 24),
+            // Brightness first, as on the onboarding theme page: it changes
+            // every swatch below, so it has to be read before them.
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: Text(
@@ -212,6 +188,31 @@ class _AppearanceSettingsPageState extends State<AppearanceSettingsPage> {
                 },
               ),
             ),
+            const Divider(height: 24),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                'Color theme',
+                style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                'Every theme has a light and dark variant. Tool actions keep '
+                'their own color in every theme, so Hint, Translate, Suggest '
+                'and Replay are always easy to tell apart.',
+                style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ),
+            for (final preset in kThemePresets)
+              _PresetTile(
+                preset: preset,
+                selected: preset.id == _preset.id,
+                onTap: () => _selectPreset(preset),
+              ),
+            const SizedBox(height: 8),
+            _ToolPreview(palette: _preset.paletteFor(_brightness)),
           ],
         ),
       ),

@@ -22,15 +22,7 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
   Widget build(BuildContext context) {
     final store = widget.store;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Personalities'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.add),
-            onPressed: () => _edit(context, null),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Personalities')),
       body: SettingsPageFrame(
         maxWidth: 900,
         child: Column(
@@ -88,6 +80,7 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
                                 icon: const Icon(Icons.edit, size: 20),
                                 onPressed: () => _edit(context, p),
                               ),
+                              const SizedBox(width: 8),
                               IconButton(
                                 tooltip: 'Delete ${p.name}',
                                 icon: const Icon(Icons.delete, size: 20),
@@ -100,6 +93,17 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
                           ),
                   );
                 },
+              ),
+            ),
+            // Same shape and placement as "Add provider" on the AI settings
+            // page: the way to create a persona should be visible, not an
+            // unlabelled plus hidden in the app bar.
+            WideAction(
+              child: FilledButton.tonalIcon(
+                key: const ValueKey('add-persona-button'),
+                onPressed: () => _edit(context, null),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Add new persona'),
               ),
             ),
           ],

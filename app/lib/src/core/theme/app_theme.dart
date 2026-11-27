@@ -493,6 +493,61 @@ final List<ThemePreset> kThemePresets = [
       shadow: Color(0xFF000000),
     ),
   ),
+
+  // 9. Mono — black, white and grey only. The near-black / near-white ink and
+  // canvas keep text crisp; the four tool accents are four distinct greys, and
+  // surfaces step through soft greys so cards still separate from the canvas.
+  // Error keeps a desaturated red because a grey error is easy to miss.
+  const ThemePreset(
+    id: 'mono',
+    label: 'Mono',
+    description:
+        'Black, white and shades of grey. Quiet and code-editor clean.',
+    light: AppPalette(
+      canvas: Color(0xFFFAFAFA),
+      surface: Color(0xFFFFFFFF),
+      surfaceSoft: Color(0xFFF1F1F1),
+      surfaceRaised: Color(0xFFE3E3E3),
+      ink: Color(0xFF121212),
+      inkSecondary: Color(0xFF4C4C4C),
+      inkMuted: Color(0xFF666666),
+      line: Color(0xFFD9D9D9),
+      primary: Color(0xFF1C1C1C),
+      secondary: Color(0xFF575757),
+      tertiary: Color(0xFF787878),
+      error: Color(0xFF8A2424),
+      hint: Color(0xFF333333),
+      translate: Color(0xFF5C5C5C),
+      suggest: Color(0xFF808080),
+      replay: Color(0xFFA0A0A0),
+      mistake: Color(0xFFE8DBD9),
+      fix: Color(0xFFD9E6DD),
+      onAccent: Color(0xFFFFFFFF),
+      shadow: Color(0xFF111111),
+    ),
+    dark: AppPalette(
+      canvas: Color(0xFF0B0B0B),
+      surface: Color(0xFF151515),
+      surfaceSoft: Color(0xFF1E1E1E),
+      surfaceRaised: Color(0xFF2A2A2A),
+      ink: Color(0xFFF4F4F4),
+      inkSecondary: Color(0xFFC4C4C4),
+      inkMuted: Color(0xFFA6A6A6),
+      line: Color(0xFF343434),
+      primary: Color(0xFFE6E6E6),
+      secondary: Color(0xFFB4B4B4),
+      tertiary: Color(0xFF8C8C8C),
+      error: Color(0xFFE8908A),
+      hint: Color(0xFFDCDCDC),
+      translate: Color(0xFFB8B8B8),
+      suggest: Color(0xFF929292),
+      replay: Color(0xFF707070),
+      mistake: Color(0xFF4A3A38),
+      fix: Color(0xFF35453C),
+      onAccent: Color(0xFF141414),
+      shadow: Color(0xFF000000),
+    ),
+  ),
 ];
 
 /// The preset used on a fresh install and whenever config has no valid value.
@@ -803,8 +858,9 @@ abstract final class OnlineTranslationsController {
 /// choice is displayed in the settings hub and in the open popup menu, neither
 /// of which the chat page can rebuild, so both listen to this notifier.
 abstract final class WordLookupSourceController {
-  static final ValueNotifier<String> source =
-      ValueNotifier(kWordLookupSourceGoogle);
+  static final ValueNotifier<String> source = ValueNotifier(
+    kWordLookupSourceGoogle,
+  );
 
   static void setFromConfig(Object? value) =>
       source.value = wordLookupSourceFromConfig(value);
@@ -835,11 +891,11 @@ abstract final class OnlineTtsVoiceController {
 /// Speaking rate for the online provider, independent of the local model's
 /// speed. Uses the same 0.5–1.0 range so the sliders feel identical.
 abstract final class OnlineTtsSpeedController {
-  static final ValueNotifier<double> speed =
-      ValueNotifier(kDefaultSpeechSpeed);
+  static final ValueNotifier<double> speed = ValueNotifier(kDefaultSpeechSpeed);
 
-  static void setFromConfig(Object? value) => speed.value =
-      value is num ? clampSpeechSpeed(value.toDouble()) : kDefaultSpeechSpeed;
+  static void setFromConfig(Object? value) => speed.value = value is num
+      ? clampSpeechSpeed(value.toDouble())
+      : kDefaultSpeechSpeed;
 }
 
 abstract final class AppTheme {
@@ -1260,11 +1316,7 @@ abstract final class AppTheme {
 /// infinite-width SizedBox gives the button tight constraints that win over the
 /// style. The cap has to be applied by the parent.
 class WideAction extends StatelessWidget {
-  const WideAction({
-    super.key,
-    required this.child,
-    this.height,
-  });
+  const WideAction({super.key, required this.child, this.height});
 
   final Widget child;
   final double? height;
