@@ -2,9 +2,12 @@
 //
 // The app already splits every reply into single-language chunks and labels each
 // one (TtsSegmenter + TtsLanguageLabeler). That is exactly what this provider
-// needs: Edge cannot detect languages and its SSML accepts only ONE <voice> per
-// request, so [SpeechService] sends one request per run of same-language chunks
-// with a voice chosen from [kEdgeVoices]. No accent guessing, no second labeler.
+// needs: Edge's SSML accepts only ONE <voice> per request, so [SpeechService]
+// sends one request per run of same-language chunks. All of them use the SAME
+// multilingual persona, so a mixed-language reply sounds like one speaker while
+// the voice still reads each language naturally. No accent guessing, no second
+// labeler, and no jarring switch from a male English voice to a female French
+// one halfway through a reply.
 //
 // Protocol notes (verified against the live service):
 //   * The handshake needs Sec-MS-GEC, generated in edge_tts_drm.dart, plus a
@@ -28,51 +31,22 @@ import 'dart:typed_data';
 import '../debug/debug_log.dart';
 import 'edge_tts_drm.dart';
 
-/// One neural voice per supported language code. The 31 codes are the app's
-/// TTS/STT/LLM intersection (LanguagePair.supportedLanguages); voices are the
-/// standard Edge names shipped by the public voice list.
-const Map<String, String> kEdgeVoices = {
-  'ar': 'ar-SA-ZariyahNeural',
-  'bg': 'bg-BG-KalinaNeural',
-  'cs': 'cs-CZ-VlastaNeural',
-  'da': 'da-DK-ChristelNeural',
-  'de': 'de-DE-KatjaNeural',
-  'el': 'el-GR-AthinaNeural',
-  'en': 'en-US-GuyNeural',
-  'es': 'es-ES-ElviraNeural',
-  'et': 'et-EE-AnuNeural',
-  'fi': 'fi-FI-NooraNeural',
-  'fr': 'fr-FR-DeniseNeural',
-  'hi': 'hi-IN-SwaraNeural',
-  'hr': 'hr-HR-MarijaNeural',
-  'hu': 'hu-HU-NoemiNeural',
-  'id': 'id-ID-GadisNeural',
-  'it': 'it-IT-ElsaNeural',
-  'ja': 'ja-JP-NanamiNeural',
-  'ko': 'ko-KR-SunHiNeural',
-  'lt': 'lt-LT-OnaNeural',
-  'lv': 'lv-LV-EveritaNeural',
-  'nl': 'nl-NL-ColetteNeural',
-  'pl': 'pl-PL-ZofiaNeural',
-  'pt': 'pt-BR-FranciscaNeural',
-  'ro': 'ro-RO-AlinaNeural',
-  'ru': 'ru-RU-SvetlanaNeural',
-  'sk': 'sk-SK-ViktoriaNeural',
-  'sl': 'sl-SI-PetraNeural',
-  'sv': 'sv-SE-HilleviNeural',
-  'tr': 'tr-TR-EmelNeural',
-  'uk': 'uk-UA-PolinaNeural',
-  'vi': 'vi-VN-HoaiMyNeural',
-};
+/// The four Edge neural voices documented for 77 languages / 91 locales — a
+/// superset of the app's 31 TTS codes. Each is ONE speaker across every
+/// language, which is what makes a mixed-language reply sound like one person.
+/// Microsoft describes Emma as friendly and light-hearted and suited to
+/// education, so she is the default; the others are one-line alternatives.
+const List<String> kEdgePersonas = [
+  'en-US-EmmaMultilingualNeural', // female, education / conversation
+  'en-US-AvaMultilingualNeural', // female, conversation
+  'en-US-BrianMultilingualNeural', // male, conversation
+  'en-US-AndrewMultilingualNeural', // male, conversation
+];
 
-/// Fallback for an unknown code. This voice speaks several languages with the
-/// right accent, so a code outside the map is still speakable.
-const String kEdgeFallbackVoice = 'en-US-EmmaMultilingualNeural';
-
-/// Edge voice for [lang]. Unknown codes use the multilingual fallback rather
-/// than failing the request.
-String edgeVoiceFor(String lang) =>
-    kEdgeVoices[lang.toLowerCase()] ?? kEdgeFallbackVoice;
+/// The persona used for every language. Changing this single constant switches
+/// the whole online voice consistently; there is deliberately no per-language
+/// lookup, because locale-specific voices are different speakers.
+const String kEdgePersona = 'en-US-EmmaMultilingualNeural';
 
 /// Converts the app's 0.6–2.0 speed into an SSML `prosody rate`.
 ///
@@ -171,24 +145,30 @@ String edgeTimestamp([DateTime? now]) {
 }
 
 class EdgeTtsClient {
-  EdgeTtsClient({HttpClient? client}) : _client = client ?? HttpClient();
+  EdgeTtsClient({HttpClient? client, this.voice = kEdgePersona})
+      : _client = client ?? HttpClient();
 
   final HttpClient _client;
+
+  /// One persona for every language. Injected so tests can pin consistency
+  /// without a network call; production always uses [kEdgePersona].
+  final String voice;
+
   double _clockSkewSeconds = 0;
   bool _closed = false;
 
-  /// Synthesizes [text] with one voice. [lang] selects the voice; [speed]
-  /// becomes an SSML rate. Long text is split into separate requests and their
-  /// MP3 byte streams are concatenated (MP3 frames are self-synchronising).
+  /// Synthesizes [text] with the single configured persona. [lang] is kept for
+  /// diagnostics and for the caller's label: it does NOT change the voice.
+  /// [speed] becomes an SSML rate. Long text is split into separate requests
+  /// and their MP3 streams are concatenated (MP3 frames self-synchronise).
   Future<EdgeTtsAudio> synthesize(
     String text, {
     required String lang,
     double speed = 1.0,
   }) async {
     if (text.trim().isEmpty) {
-      return EdgeTtsAudio(Uint8List(0), 0, edgeVoiceFor(lang));
+      return EdgeTtsAudio(Uint8List(0), 0, voice);
     }
-    final voice = edgeVoiceFor(lang);
     final rate = edgeRateForSpeed(speed);
     final escaped = escapeForSsml(text.trim());
     final parts = _splitByBytes(escaped, _kMaxTextBytes);
@@ -200,7 +180,7 @@ class EdgeTtsClient {
     // 48 kbps mono CBR: 6000 bytes per second, one 48 ms frame = 288 bytes.
     final durationMs = (mp3.length / 6).round();
     DebugLog.log('TTS-EDGE',
-        'lang=$lang voice=$voice rate=$rate bytes=${mp3.length} (~${durationMs}ms)');
+        'lang=$lang persona=$voice rate=$rate bytes=${mp3.length} (~${durationMs}ms)');
     return EdgeTtsAudio(mp3, durationMs, voice);
   }
 

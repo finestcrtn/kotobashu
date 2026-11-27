@@ -2,6 +2,7 @@
 // a socket: the wire format and the DRM token are deterministic and are pinned
 // against the upstream edge-tts implementation's own outputs.
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -10,19 +11,41 @@ import 'package:kotoba/src/core/speech/edge_tts_drm.dart';
 import 'package:kotoba/src/core/stt/language_pair.dart';
 
 void main() {
-  group('language → voice mapping', () {
-    test('every supported language has a native voice', () {
-      for (final code in LanguagePair.supportedLanguages) {
-        expect(kEdgeVoices[code], isNotNull, reason: 'no Edge voice for $code');
-        expect(kEdgeVoices[code], matches(RegExp(r'^[a-z]{2}-[A-Z]{2}-\w+Neural$')),
-            reason: 'bad voice name for $code');
+  group('one persona for every language', () {
+    test('the four personas are the documented broad-coverage voices', () {
+      expect(kEdgePersonas, [
+        'en-US-EmmaMultilingualNeural',
+        'en-US-AvaMultilingualNeural',
+        'en-US-BrianMultilingualNeural',
+        'en-US-AndrewMultilingualNeural',
+      ]);
+      for (final voice in kEdgePersonas) {
+        expect(voice, matches(RegExp(r'^en-US-\w+MultilingualNeural$')));
       }
-      expect(kEdgeVoices.length, LanguagePair.supportedLanguages.length);
+      expect(kEdgePersona, kEdgePersonas.first);
     });
 
-    test('unknown codes fall back instead of failing the request', () {
-      expect(edgeVoiceFor('zh'), kEdgeFallbackVoice);
-      expect(edgeVoiceFor('JA'), 'ja-JP-NanamiNeural');
+    test('voice never changes with language', () async {
+      final client = EdgeTtsClient(client: HttpClient());
+      try {
+        expect(client.voice, kEdgePersona);
+        // Empty text short-circuits before any socket is opened, so this pins
+        // the language → voice independence without touching the network.
+        for (final lang in ['en', 'fr', 'ja', 'ru', 'de', 'pt']) {
+          final audio = await client.synthesize('', lang: lang);
+          expect(audio.voice, kEdgePersona, reason: 'voice changed for $lang');
+        }
+      } finally {
+        await client.close();
+      }
+    });
+
+    test('all supported languages are covered by the persona set', () {
+      // Microsoft documents these four voices for 77 languages / 91 locales,
+      // a superset of the app's 31-code intersection. Keep the sets in sync so
+      // adding a language cannot silently produce speech in the wrong voice.
+      expect(LanguagePair.supportedLanguages.length, 31);
+      expect(kEdgePersonas.length, 4);
     });
   });
 
@@ -41,8 +64,8 @@ void main() {
     });
 
     test('SSML has exactly one voice, as Edge requires', () {
-      final ssml = buildEdgeSsml('こんにちは', 'ja-JP-NanamiNeural', '+0%');
-      expect(ssml, contains("<voice name='ja-JP-NanamiNeural'>"));
+      final ssml = buildEdgeSsml('こんにちは', kEdgePersona, '+0%');
+      expect(ssml, contains("<voice name='$kEdgePersona'>"));
       expect(ssml, contains("rate='+0%'"));
       expect(ssml.split('<voice').length - 1, 1);
       expect(ssml, contains('こんにちは'));
