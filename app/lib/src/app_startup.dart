@@ -132,6 +132,9 @@ class _StartupState extends State<Startup> {
       kConfigOnlineTts: picked.onlineTts,
       kConfigOnlineTtsVoice: kEdgePersona,
       kConfigOnlineTtsSpeed: kDefaultSpeechSpeed,
+      // Grammar proofreading is opt-in. Off means a manual button on the last
+      // user bubble, no extra LLM call after each reply.
+      kConfigAutoGrammarCheck: false,
       'voiceId': kDefaultVoiceId,
       'ttsSpeed': kDefaultSpeechSpeed,
       // Recorded rather than inferred: a later "why is it downloading 5 GB" can

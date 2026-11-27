@@ -71,6 +71,12 @@ const String kConfigOnlineTts = 'onlineTts';
 const String kConfigOnlineTtsVoice = 'onlineTtsVoice';
 const String kConfigOnlineTtsSpeed = 'onlineTtsSpeed';
 
+/// When true, the hidden proofreader runs automatically after every reply.
+/// Off by default: an absent key keeps the old install behaviour of a manual
+/// "Check grammar" button next to the last user bubble instead of an extra
+/// LLM call per turn.
+const String kConfigAutoGrammarCheck = 'autoGrammarCheck';
+
 /// Reads the setting defensively: an unknown or hand-edited value means the
 /// original Google backend, never a half-configured LLM resolver.
 String wordLookupSourceFromConfig(Object? raw) =>

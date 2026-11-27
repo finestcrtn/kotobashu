@@ -320,6 +320,12 @@ class _ChatPageState extends State<ChatPage>
   /// switch, this mirror is applied to [SpeechService] at boot and on change.
   bool _onlineTts = false;
 
+  /// Whether the hidden proofreader runs after every reply. Off by default;
+  /// with it off the last user bubble shows a manual "Check grammar" button.
+  /// [AutoGrammarCheckController] serves the menu switch, this mirror gates
+  /// the automatic call in `_sendText`.
+  bool _autoGrammarCheck = false;
+
   /// Online voice settings. Mirrors of the static notifiers, applied to the
   /// service at boot and on change so a reply never reads the config directly.
   String _onlineVoice = kEdgePersona;
@@ -1099,6 +1105,10 @@ class _ChatPageState extends State<ChatPage>
       OnlineTtsController.setFromConfig(cfg?[kConfigOnlineTts]);
       _onlineTts = OnlineTtsController.enabled.value;
       _speech.setOnlineTts(_onlineTts);
+      AutoGrammarCheckController.setFromConfig(
+        cfg?[kConfigAutoGrammarCheck],
+      );
+      _autoGrammarCheck = AutoGrammarCheckController.enabled.value;
       OnlineTtsVoiceController.setFromConfig(cfg?[kConfigOnlineTtsVoice]);
       OnlineTtsSpeedController.setFromConfig(cfg?[kConfigOnlineTtsSpeed]);
       _onlineVoice = OnlineTtsVoiceController.persona.value;
@@ -1210,6 +1220,7 @@ class _ChatPageState extends State<ChatPage>
     int? voiceId,
     double? ttsSpeed,
     bool? ttsMuted,
+    bool? autoGrammarCheck,
     String? themeMode,
     String? themePreset,
     bool? onlineTranslations,
@@ -1229,6 +1240,9 @@ class _ChatPageState extends State<ChatPage>
     if (voiceId != null) cfg['voiceId'] = voiceId;
     if (ttsSpeed != null) cfg['ttsSpeed'] = ttsSpeed;
     if (ttsMuted != null) cfg['ttsMuted'] = ttsMuted;
+    if (autoGrammarCheck != null) {
+      cfg[kConfigAutoGrammarCheck] = autoGrammarCheck;
+    }
     if (themeMode != null) cfg['themeMode'] = themeMode;
     if (themePreset != null) cfg['themePreset'] = themePreset;
     if (onlineTranslations != null) {
@@ -2471,7 +2485,8 @@ class _ChatPageState extends State<ChatPage>
         // Roleplay sends the initiator as `text` while the user only sees
         // `shown`: that hidden, model-facing line is NOT user input and must
         // never be proofread. Use the display text and skip when they differ.
-        if (shouldCorrectUserTurn(
+        if (_autoGrammarCheck &&
+            shouldCorrectUserTurn(
               hidden: hidden,
               sent: trimmed,
               shown: shown,
@@ -4161,6 +4176,25 @@ class _ChatPageState extends State<ChatPage>
     );
   }
 
+  /// Turns the automatic grammar proofreader on or off. The notifier is set
+  /// first so the switch flips inside the open settings menu; the mirror
+  /// decides whether the next reply fires LLM-D or leaves the manual button
+  /// on the last user bubble.
+  Future<void> _setAutoGrammarCheck(bool value) async {
+    AutoGrammarCheckController.enabled.value = value;
+    _autoGrammarCheck = value;
+    setState(() {});
+    await _writeConfig(autoGrammarCheck: value);
+    if (!mounted) return;
+    showAppToast(
+      context,
+      value
+          ? 'Auto grammar check on — replies will be proofread.'
+          : 'Auto grammar check off — use Check grammar under your last message.',
+      icon: Icons.spellcheck_rounded,
+    );
+  }
+
   /// Switches between the bundled voice and Microsoft Edge's online neural
   /// voices. The notifier is set first so the switch flips inside the open
   /// settings menu; the mirror is applied to the service immediately, so the
@@ -4380,6 +4414,16 @@ class _ChatPageState extends State<ChatPage>
                       unawaited(_setOnlineTranslations(value)),
                 ),
               ),
+              // Off by default. With it off the last user bubble keeps a
+              // manual "Check grammar" button; with it on the proofreader
+              // runs after every reply and the button is hidden.
+              PopupMenuItem<String>(
+                enabled: false,
+                height: 56,
+                child: AutoGrammarCheckSwitch(
+                  onChanged: (value) => unawaited(_setAutoGrammarCheck(value)),
+                ),
+              ),
               // Online voice is deliberately independent of the pair: the
               // labeler picks a native voice per chunk for ANY built-in or
               // custom pair, so there is nothing to configure per pair.
@@ -4581,6 +4625,11 @@ class _ChatPageState extends State<ChatPage>
         break;
       }
     }
+    final canUndoLast = lastUser != null &&
+        canUndoMessage(
+          _messages,
+          _messages.lastIndexWhere((m) => m.id == lastUser!.id),
+        );
     // The most recent assistant reply is what the subtitle card is showing.
     ChatMessage? lastAssistant;
     for (final m in _messages.reversed) {
@@ -4658,26 +4707,56 @@ class _ChatPageState extends State<ChatPage>
               ),
             ),
             const SizedBox(height: 6),
-            // Undo, shown only when there is a stored turn to actually take
-            // back. A message without a turnIndex was never persisted, so there
-            // would be nothing to undo and the button would be a lie.
-            if (canUndoMessage(
-              _messages,
-              _messages.lastIndexWhere((m) => m.id == lastUser!.id),
-            ))
+            // With automatic proofreading off, the bubble still needs a way to
+            // trigger it. Both actions are small, centred buttons under the
+            // bubble; the grammar one disappears as soon as auto is on.
+            if (!_autoGrammarCheck || canUndoLast)
               Center(
-                child: TextButton.icon(
-                  onPressed: () => _undoMessage(
-                    _messages.lastIndexWhere((m) => m.id == lastUser!.id),
-                  ),
-                  icon: const Icon(Icons.undo_rounded, size: 16),
-                  label: const Text('Undo'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: cs.primary.withValues(alpha: 0.55),
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    textStyle: const TextStyle(fontSize: 13),
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!_autoGrammarCheck)
+                      TextButton.icon(
+                        key: const ValueKey('check-grammar-button'),
+                        onPressed: () {
+                          final userMsgId = lastUser!.id;
+                          final userText = lastUser.text;
+                          final gen = _tools.generation;
+                          unawaited(
+                            _checkCorrection(
+                              userMsgId: userMsgId,
+                              userText: userText,
+                              generation: gen,
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.spellcheck_rounded, size: 16),
+                        label: const Text('Check grammar'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: cs.primary.withValues(alpha: 0.55),
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          textStyle: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                    if (!_autoGrammarCheck && canUndoLast)
+                      const SizedBox(width: 8),
+                    // Undo stays only when there is a stored turn to take back.
+                    if (canUndoLast)
+                      TextButton.icon(
+                        onPressed: () => _undoMessage(
+                          _messages.lastIndexWhere((m) => m.id == lastUser!.id),
+                        ),
+                        icon: const Icon(Icons.undo_rounded, size: 16),
+                        label: const Text('Undo'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: cs.primary.withValues(alpha: 0.55),
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          textStyle: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             const SizedBox(height: 8),

@@ -898,6 +898,20 @@ abstract final class OnlineTtsSpeedController {
       : kDefaultSpeechSpeed;
 }
 
+/// Whether the hidden grammar proofreader runs after every reply.
+///
+/// Same static-notifier pattern as the other settings toggles: the switch
+/// lives in the open settings popup, which ChatPage cannot rebuild, so both
+/// the switch and the page listen to this notifier. Off by default: a missing
+/// key leaves an existing install with the manual button instead of an extra
+/// LLM call on every turn.
+abstract final class AutoGrammarCheckController {
+  static final ValueNotifier<bool> enabled = ValueNotifier(false);
+
+  static void setFromConfig(Object? value) =>
+      enabled.value = value is bool ? value : false;
+}
+
 abstract final class AppTheme {
   static ThemePreset get defaultPreset => _preset(kDefaultThemePresetId);
 

@@ -6,6 +6,30 @@ import 'package:flutter/material.dart';
 import '../../core/lang/pair_config.dart';
 import '../../core/theme/app_theme.dart';
 
+/// Compact switch for running the grammar proofreader after every reply.
+/// Off by default; when it is off the last user bubble offers a manual button
+/// instead. Listens to the notifier so it flips inside the open settings menu.
+class AutoGrammarCheckSwitch extends StatelessWidget {
+  const AutoGrammarCheckSwitch({super.key, required this.onChanged});
+
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: AutoGrammarCheckController.enabled,
+      builder: (context, enabled, _) => SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        title: const Text('Auto grammar check'),
+        secondary: const Icon(Icons.spellcheck_rounded),
+        value: enabled,
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
 /// Compact switch for the optional online TTS provider. Mirrors the other two
 /// toggles in the settings hub: it listens to the static notifier so it flips
 /// inside the already-open popup, while the host persists the choice.
