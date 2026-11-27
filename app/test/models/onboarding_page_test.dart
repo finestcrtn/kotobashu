@@ -56,7 +56,7 @@ void main() {
     } catch (_) {}
   });
 
-  /// Theme → model → preferences → language pair → voice → download.
+  /// Theme → model → preferences → language pair → download.
   Future<void> goToModel(WidgetTester tester) async {
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
@@ -72,9 +72,6 @@ void main() {
 
   Future<void> goToDownload(WidgetTester tester) async {
     await goToPair(tester);
-    // Pair → voice → download.
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
   }
@@ -82,9 +79,6 @@ void main() {
   Future<void> goOnlineToDownload(WidgetTester tester) async {
     await goToModel(tester);
     await tester.tap(find.text('Use an online model instead'));
-    await tester.pumpAndSettle();
-    // Preferences → pair → voice → download.
-    await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
@@ -160,11 +154,9 @@ void main() {
       // Tapping a different one moves the selection.
       await tester.tap(find.text('LFM2.5 1.2B'));
       await tester.pumpAndSettle();
-      // Already on the model screen: go through preferences, the language-pair
-      // page and the voice page to reach the download screen.
+      // Already on the model screen: go through preferences and the new
+      // language-pair page to reach the download screen.
       await tester.tap(find.text('Next'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
@@ -320,23 +312,26 @@ void main() {
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
 
-      Color cardColor(String title) => tester.widget<Card>(
-            find.ancestor(
-              of: find.text(title),
-              matching: find.byType(Card),
-            ).first,
-          ).color!;
+      Future<Color> cardColor(String title) async {
+        await tester.scrollUntilVisible(find.text(title), 200);
+        return tester.widget<Card>(
+          find.ancestor(
+            of: find.text(title),
+            matching: find.byType(Card),
+          ).first,
+        ).color!;
+      }
 
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('onboarding-choice-Online translation')),
         200,
       );
-      final llmColor = cardColor('LLM translation');
+      final llmColor = await cardColor('LLM translation');
       await tester.tap(
           find.byKey(const ValueKey('onboarding-choice-Online translation')));
       await tester.pumpAndSettle();
-      expect(cardColor('LLM translation'), isNot(llmColor));
-      expect(cardColor('Online translation'), llmColor);
+      expect(await cardColor('LLM translation'), isNot(llmColor));
+      expect(await cardColor('Online translation'), llmColor);
 
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('onboarding-choice-LLM lookup')),
@@ -345,7 +340,7 @@ void main() {
       await tester.tap(
           find.byKey(const ValueKey('onboarding-choice-LLM lookup')));
       await tester.pumpAndSettle();
-      expect(cardColor('LLM lookup'), isNot(cardColor('Online API')));
+      expect(await cardColor('LLM lookup'), isNot(await cardColor('Online API')));
     });
 
     testWidgets('choices reach onComplete', (tester) async {
@@ -395,9 +390,6 @@ void main() {
       expect(find.byKey(const ValueKey('onboarding-level-3')), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('onboarding-level-3')));
-      await tester.pumpAndSettle();
-      // Pair → voice → download → done.
-      await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
@@ -538,65 +530,56 @@ void main() {
     });
   });
 
-  group('voice provider and voice', () {
-    Future<void> goToVoice(WidgetTester tester) async {
-      // A tall surface keeps every voice row on screen without scrolling.
-      tester.view.physicalSize = const Size(1200, 1400);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-      await goToPair(tester);
-      await tester.tap(find.text('Continue'));
+  group('speech choice on the preferences page', () {
+    Future<void> goToPreferences(WidgetTester tester) async {
+      await goToModel(tester);
+      await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
     }
 
-    testWidgets('offers Local and Online, and the selected local voice is saved',
+    testWidgets('offers Local and Online speech beside the other choices',
         (tester) async {
-      provision();
       await tester.pumpWidget(host());
-      await goToVoice(tester);
+      await goToPreferences(tester);
 
-      expect(find.text('How should replies be spoken?'), findsOneWidget);
-      expect(find.byKey(const ValueKey('onboarding-tts-local')), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('onboarding-tts-online')),
-        findsOneWidget,
+      expect(find.text('How should it work?'), findsOneWidget);
+      expect(find.text('Translate replies'), findsOneWidget);
+      expect(find.text('Word lookup'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('onboarding-choice-Local speech')),
+        200,
       );
       expect(
-        find.byKey(const ValueKey('onboarding-local-voice-9')),
+        find.byKey(const ValueKey('onboarding-choice-Local speech')),
         findsOneWidget,
       );
-
-      await tester.tap(find.byKey(const ValueKey('onboarding-local-voice-9')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      // Download → done → OK.
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('OK'));
-      await tester.pumpAndSettle();
-
-      expect(recordedChoices!.onlineTts, isFalse);
-      expect(recordedChoices!.localVoiceId, 9);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('onboarding-choice-Online speech')),
+        200,
+      );
+      expect(
+        find.byKey(const ValueKey('onboarding-choice-Online speech')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Sounds a bit more natural'), findsOneWidget);
+      expect(find.textContaining('Needs a model download'), findsOneWidget);
     });
 
-    testWidgets('online choice skips the voice download and saves the persona',
+    testWidgets('the choice is saved and online skips the voice download',
         (tester) async {
       provision();
       await tester.pumpWidget(host());
-      await goToVoice(tester);
+      await goToPreferences(tester);
 
-      await tester.tap(find.byKey(const ValueKey('onboarding-tts-online')));
-      await tester.pumpAndSettle();
-      const brian = 'en-US-BrianMultilingualNeural';
-      expect(
-        find.byKey(ValueKey('onboarding-online-voice-$brian')),
-        findsOneWidget,
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('onboarding-choice-Online speech')),
+        200,
       );
-      await tester.tap(find.byKey(ValueKey('onboarding-online-voice-$brian')));
+      await tester.tap(
+        find.byKey(const ValueKey('onboarding-choice-Online speech')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
@@ -613,11 +596,13 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(recordedChoices!.onlineTts, isTrue);
-      expect(recordedChoices!.onlineVoice, brian);
     });
 
     test('the manifest omits voice only when asked', () {
-      final all = ResourceManifest(paths: paths, chatModel: LocalModelCatalog.gemmaE4B);
+      final all = ResourceManifest(
+        paths: paths,
+        chatModel: LocalModelCatalog.gemmaE4B,
+      );
       expect(all.items().map((i) => i.id), ['llm', 'tts', 'stt']);
       final onlineVoice = ResourceManifest(
         paths: paths,
@@ -655,3 +640,5 @@ void _provision(Map<String, int> virtualArtifacts, String path, int bytes) {
   // fixture files to the system temp directory.
   virtualArtifacts[p.normalize(path)] = bytes;
 }
+
+

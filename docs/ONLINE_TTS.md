@@ -4,10 +4,12 @@ Kotobashu normally speaks replies with the bundled Supertonic 3 model. Settings 
 **Online voice** switches speech to Microsoft Edge's neural service. It is off by
 default: an install without a network connection keeps working exactly as before.
 
-Onboarding now asks this before the download step: Local or Online, then the
-starting voice (a bank voice or one of the four Edge personas). Choosing Online
-skips the 145 MB Supertonic download entirely — nothing is fetched that will not
-be used. If you change your mind later, Settings → Voice → Local shows a
+Onboarding asks this alongside the other starting choices on the "How should it
+work?" page: Local speech or Online speech. Voices are not picked there —
+they cannot be auditioned before the models exist — so the choice is just one
+pair of cards, with the voice pickers living in Settings → Voice. Choosing
+Online speech skips the 145 MB Supertonic download entirely — nothing is fetched
+that will not be used. If you change your mind later, Settings → Voice → Local shows a
 verified, resumable download button for the offline voice and starts the local
 engine as soon as it finishes; no restart is needed.
 

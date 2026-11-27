@@ -31,8 +31,8 @@ void main() {
     expect(chat, contains('OnlineTtsSpeedController.setFromConfig('));
     expect(chat, contains('cfg[kConfigOnlineTtsVoice] = onlineTtsVoice'));
     expect(chat, contains('cfg[kConfigOnlineTtsSpeed] = onlineTtsSpeed'));
-    expect(startup, contains('kConfigOnlineTtsVoice: edgePersonaFromConfig('));
-    expect(startup, contains('kConfigOnlineTtsSpeed: picked.onlineTtsSpeed'));
+    expect(startup, contains('kConfigOnlineTtsVoice: kEdgePersona'));
+    expect(startup, contains('kConfigOnlineTtsSpeed: kDefaultSpeechSpeed'));
   });
 
   test('the service keeps its own online voice and speed', () {

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'core/debug/debug_log.dart';
 import 'core/lang/pair_config.dart';
 import 'core/speech/edge_tts_client.dart';
+import 'core/speech/voice_bank.dart';
 import 'core/speech/voice_catalog.dart';
 import 'core/storage/app_paths.dart';
 import 'core/storage/app_paths_flutter.dart';
@@ -99,9 +100,10 @@ class _StartupState extends State<Startup> {
         wordLookupSourceFromConfig(picked.wordLookupSource);
     AppThemeController.setFromConfig(picked.themeMode, picked.themePreset);
     OnlineTtsController.enabled.value = picked.onlineTts;
-    OnlineTtsVoiceController.persona.value =
-        edgePersonaFromConfig(picked.onlineVoice);
-    OnlineTtsSpeedController.speed.value = picked.onlineTtsSpeed;
+    // Onboarding now chooses only the provider. Voice and rate keep their
+    // shipped defaults; the settings page owns them from here on.
+    OnlineTtsVoiceController.persona.value = kEdgePersona;
+    OnlineTtsSpeedController.speed.value = kDefaultSpeechSpeed;
     await _storage!.writeJson(_storage!.configFile(), {
       'onboarded': true,
       'localModel': modelId,
@@ -128,9 +130,9 @@ class _StartupState extends State<Startup> {
       // keys the TTS settings page writes; onboarding only sets starting values.
       // Picking online here is why the local voice family can be skipped below.
       kConfigOnlineTts: picked.onlineTts,
-      kConfigOnlineTtsVoice: edgePersonaFromConfig(picked.onlineVoice),
-      kConfigOnlineTtsSpeed: picked.onlineTtsSpeed,
-      'voiceId': picked.localVoiceId,
+      kConfigOnlineTtsVoice: kEdgePersona,
+      kConfigOnlineTtsSpeed: kDefaultSpeechSpeed,
+      'voiceId': kDefaultVoiceId,
       'ttsSpeed': kDefaultSpeechSpeed,
       // Recorded rather than inferred: a later "why is it downloading 5 GB" can
       // be answered from the config, and a reinstall that skips the fetch is

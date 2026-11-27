@@ -22,9 +22,9 @@ void main() {
       "kConfigNativeLang: picked.nativeLang",
       "'level': picked.level",
       "kConfigOnlineTts: picked.onlineTts",
-      "kConfigOnlineTtsVoice: edgePersonaFromConfig(",
-      "kConfigOnlineTtsSpeed: picked.onlineTtsSpeed",
-      "'voiceId': picked.localVoiceId",
+      "kConfigOnlineTtsVoice: kEdgePersona",
+      "kConfigOnlineTtsSpeed: kDefaultSpeechSpeed",
+      "'voiceId': kDefaultVoiceId",
     ]) {
       expect(startup, contains(key), reason: '$key missing from _markOnboarded');
     }
@@ -40,7 +40,7 @@ void main() {
     expect(onboarding, contains('stepTheme'));
     expect(onboarding, contains('stepPreferences'));
     expect(onboarding, contains('stepPair'));
-    expect(onboarding, contains('stepVoice'));
+
     expect(onboarding, contains("'Your language pair'"));
     expect(onboarding, contains('How should it work?'));
     expect(onboarding, contains('Starting values only'));
