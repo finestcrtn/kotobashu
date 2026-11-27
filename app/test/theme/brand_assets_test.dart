@@ -38,7 +38,8 @@ void main() {
     expect(banner, contains('#FFFFFF'));
     expect(banner, contains('viewBox="0 0 200 80"'));
     expect(banner, contains('rx="10"'));
-    expect(banner, contains('scale(0.19765625)'));
+    expect(banner, contains('viewBox="49 40 756 169"'));
+    expect(banner, contains('width="184"'));
     for (final path in [
       '../docs/assets/kotobashu-symbol-color.svg',
       '../docs/assets/kotobashu-horizontal-color.svg',
