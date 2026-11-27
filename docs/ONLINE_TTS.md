@@ -54,8 +54,8 @@ adds a handshake per chunk on top of that.
 
 Four Edge voices are documented for 77 languages / 91 locales, a superset of
 the app's 31 codes. All four are selectable in **Settings → Voice → Online**:
-Emma (female, friendly), Ava (female, lively), Brian (male, calm) and Andrew
-(male, clear). The default is Emma. Each is ONE speaker across every language,
+Ava (female, lively), Emma (female, friendly), Brian (male, calm) and Andrew
+(male, clear). Ava is first in the picker and is the default. Each is ONE speaker across every language,
 so a mixed-language reply sounds like one person. There is deliberately no
 per-language voice lookup: locale-specific Edge voices are different speakers,
 and no persona in the catalog has versions across our languages. Tapping play

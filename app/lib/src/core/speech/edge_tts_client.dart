@@ -34,11 +34,11 @@ import 'edge_tts_drm.dart';
 /// The four Edge neural voices documented for 77 languages / 91 locales — a
 /// superset of the app's 31 TTS codes. Each is ONE speaker across every
 /// language, which is what makes a mixed-language reply sound like one person.
-/// Microsoft describes Emma as friendly and light-hearted and suited to
-/// education, so she is the default; the others are one-line alternatives.
+/// Ava is first in the picker and is the default: bright and conversational,
+/// with a natural feel for dialogue. The others are one-line alternatives.
 const List<String> kEdgePersonas = [
+  'en-US-AvaMultilingualNeural', // female, conversation — default
   'en-US-EmmaMultilingualNeural', // female, education / conversation
-  'en-US-AvaMultilingualNeural', // female, conversation
   'en-US-BrianMultilingualNeural', // male, conversation
   'en-US-AndrewMultilingualNeural', // male, conversation
 ];
@@ -46,7 +46,7 @@ const List<String> kEdgePersonas = [
 /// The persona used for every language. Changing this single constant switches
 /// the whole online voice consistently; there is deliberately no per-language
 /// lookup, because locale-specific voices are different speakers.
-const String kEdgePersona = 'en-US-EmmaMultilingualNeural';
+const String kEdgePersona = 'en-US-AvaMultilingualNeural';
 
 /// Display metadata for one selectable persona. Edge exposes only a technical
 /// voice id, so the friendly name and style live here (as they do for the local
@@ -70,19 +70,19 @@ class EdgePersonaInfo {
 /// The four personas in selection order.
 const List<EdgePersonaInfo> kEdgePersonaInfo = [
   EdgePersonaInfo(
+    id: 'en-US-AvaMultilingualNeural',
+    name: 'Ava',
+    gender: 'Female',
+    tagline: 'bright and conversational',
+    description: 'Lively and natural, like a friend talking alongside you.',
+  ),
+  EdgePersonaInfo(
     id: 'en-US-EmmaMultilingualNeural',
     name: 'Emma',
     gender: 'Female',
     tagline: 'friendly and light-hearted',
     description: 'Warm, relaxed and easy to follow. A good all-round voice for '
         'learning and everyday conversation.',
-  ),
-  EdgePersonaInfo(
-    id: 'en-US-AvaMultilingualNeural',
-    name: 'Ava',
-    gender: 'Female',
-    tagline: 'bright and conversational',
-    description: 'Lively and natural, like a friend talking alongside you.',
   ),
   EdgePersonaInfo(
     id: 'en-US-BrianMultilingualNeural',

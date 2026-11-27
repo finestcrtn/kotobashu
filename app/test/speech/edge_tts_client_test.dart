@@ -14,8 +14,8 @@ void main() {
   group('one persona for every language', () {
     test('the four personas are the documented broad-coverage voices', () {
       expect(kEdgePersonas, [
-        'en-US-EmmaMultilingualNeural',
         'en-US-AvaMultilingualNeural',
+        'en-US-EmmaMultilingualNeural',
         'en-US-BrianMultilingualNeural',
         'en-US-AndrewMultilingualNeural',
       ]);
