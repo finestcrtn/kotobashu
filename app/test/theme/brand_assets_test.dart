@@ -31,8 +31,10 @@ void main() {
     final readme = File('../README.md').readAsStringSync();
     expect(readme, contains('docs/assets/kotobashu-github.svg'));
     final banner = File('../docs/assets/kotobashu-github.svg').readAsStringSync();
-    expect(banner, contains('#0D1117'));
+    expect(banner, contains('#161616'));
     expect(banner, contains('#FFFFFF'));
+    expect(banner, contains('viewBox="0 0 200 80"'));
+    expect(banner, contains('rx="10"'));
     for (final path in [
       '../docs/assets/kotobashu-symbol-color.svg',
       '../docs/assets/kotobashu-horizontal-color.svg',
