@@ -95,15 +95,18 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
                 },
               ),
             ),
-            // Same shape and placement as "Add provider" on the AI settings
-            // page: the way to create a persona should be visible, not an
-            // unlabelled plus hidden in the app bar.
-            WideAction(
-              child: FilledButton.tonalIcon(
-                key: const ValueKey('add-persona-button'),
-                onPressed: () => _edit(context, null),
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('Add new persona'),
+            // Same shape as "Add provider" on the AI settings page. It sits
+            // below the list, but with a real gap and bottom inset so it does
+            // not look glued to the bottom edge of the window.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+              child: WideAction(
+                child: FilledButton.tonalIcon(
+                  key: const ValueKey('add-persona-button'),
+                  onPressed: () => _edit(context, null),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Add new persona'),
+                ),
               ),
             ),
           ],
