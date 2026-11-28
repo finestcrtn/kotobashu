@@ -1,5 +1,6 @@
 // The shipped app must not wear Flutter's default dart icon, and the GitHub
 // README uses its own dark-tile lockup so it reads in both GitHub themes.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -46,6 +47,23 @@ void main() {
       '../docs/BRAND_GUIDELINES.md',
     ]) {
       expect(File(path).existsSync(), isTrue, reason: path);
+    }
+  });
+
+  test('README media is committed, animated WebP and has no placeholders', () {
+    final readme = File('../README.md').readAsStringSync();
+    expect(readme.toUpperCase(), isNot(contains('PLACEHOLDER')));
+    final refs = RegExp(
+      r'docs/assets/media/[a-z0-9.-]+\.webp',
+    ).allMatches(readme).map((m) => m.group(0)!).toSet();
+    expect(refs, hasLength(6), reason: 'hero + four feature clips + settings');
+    for (final ref in refs) {
+      final bytes = File('../$ref').readAsBytesSync();
+      expect(bytes.sublist(0, 4), ascii.encode('RIFF'), reason: ref);
+      expect(bytes.sublist(8, 12), ascii.encode('WEBP'), reason: ref);
+      expect(bytes.sublist(12, 16), ascii.encode('VP8X'), reason: ref);
+      // VP8X flag bit 1 marks an animated image, which autoplays in an <img>.
+      expect(bytes[20] & 0x02, isNonZero, reason: '$ref must animate');
     }
   });
 

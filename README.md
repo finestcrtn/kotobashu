@@ -6,6 +6,9 @@
 
 <p align="center">Real conversations, instant corrections, and no keys or subscriptions. Local by default, yours to change, online when you want it.</p>
 
+<p align="center"><b>Learn Japanese, Korean, German, Spanish, French, Italian, Portuguese, Russian or English.</b><br>
+<i>Nine pairs built in. Add any of the 31 supported languages yourself — no code, no rebuild.</i></p>
+
 <p align="center">
   <a href="#download-and-quick-start">Download</a> ·
   <a href="#features">Features</a> ·
@@ -15,8 +18,7 @@
 </p>
 
 <p align="center">
-  <b>[HERO VIDEO PLACEHOLDER]</b><br>
-  <i>15–25 seconds: tap the mic, say a sentence, get a reply, tap a correction, add a card. Replace with a video or GIF.</i>
+  <img src="docs/assets/media/hero.webp" alt="Kotobashu in action: talk, get corrected, translate, and review" width="800">
 </p>
 
 Kotobashu is a speaking-first language app. You talk, it answers in the language you are learning, and it keeps the conversation going with corrections, explanations and suggested lines.
@@ -37,10 +39,10 @@ Everything about that partner can be changed: prompts, personas, languages and v
 
 <table>
 <tr>
-<td align="center" width="25%"><b>[IMAGE 1 — CONVERSATION]</b><br><i>Speak a sentence, hear the reply.</i></td>
-<td align="center" width="25%"><b>[IMAGE 2 — CORRECTION]</b><br><i>A mistake with its fix and a short reason.</i></td>
-<td align="center" width="25%"><b>[IMAGE 3 — REVIEW CARDS]</b><br><i>A card with its meaning and rating buttons.</i></td>
-<td align="center" width="25%"><b>[IMAGE 4 — LOOKUP]</b><br><i>A tapped word and its meaning in context.</i></td>
+<td align="center" width="25%"><img src="docs/assets/media/chat.webp" alt="Conversation with corrections and suggestions" width="180"><br><b>Conversation</b></td>
+<td align="center" width="25%"><img src="docs/assets/media/correct.webp" alt="A mistake with its fix and explanation" width="180"><br><b>Corrections</b></td>
+<td align="center" width="25%"><img src="docs/assets/media/cards.webp" alt="Review cards with spaced repetition" width="180"><br><b>Review cards</b></td>
+<td align="center" width="25%"><img src="docs/assets/media/lookup.webp" alt="A tapped word with its meaning in context" width="180"><br><b>Word lookup</b></td>
 </tr>
 </table>
 
@@ -59,8 +61,6 @@ Get them on the [Releases page](https://github.com/finestcrtn/kotobashu/releases
 ### Talk, don't tap
 
 Speak and get answered in the language you are learning. Roleplay puts you in a café, a train station or a job interview instead of a worksheet.
-
-> **[ANIMATED GIF PLACEHOLDER — ROLEPLAY]** The scene card, the AI's first line, and the user answering aloud.
 
 ### Corrections, explanations and suggestions
 
@@ -83,6 +83,8 @@ Anki-style cards bring words back just before you forget them. A separate mistak
 | **Localhost / custom** | Point it at an OpenAI-compatible server you run yourself, on your machine or elsewhere. |
 
 Keep several providers configured, switch in a tap, rotate keys on one endpoint. Your keys stay in your config; none are shipped with the app.
+
+<p align="center"><img src="docs/assets/media/settings.webp" alt="Kotobashu settings: personas, voices, languages and online providers" width="640"></p>
 
 ### Voices, local or online
 
@@ -113,8 +115,6 @@ Everything the app says to the AI lives in a `references/` folder in the app's d
 - `topics.jsonl`, `scenarios.jsonl`, `levels.json` — starters, roleplays and level rules
 
 Edit, save, and the app uses your version on the next launch. Change the tone, difficulty or behaviour of any tool without rebuilding. Drop a dictionary zip into a pair's folder and lookups switch to it automatically.
-
-> **[IMAGE PLACEHOLDER — CUSTOMIZATION]** A prompt file in a text editor beside the app behaving differently after the edit.
 
 ---
 
