@@ -88,6 +88,33 @@ void main() {
     expect(find.byIcon(Icons.check_circle_rounded), findsNothing);
   });
 
+  testWidgets('unchanged rewrite still shows the explanation', (tester) async {
+    // The exact logged failure: the model reported a mistake but echoed the
+    // message unchanged. "Checked" must not sit over a bubble with no feedback.
+    const note = 'The particle を should be に when indicating a direction or '
+        'destination of movement.';
+    await tester.pumpWidget(wrap(const UserTurnCard(
+      text: '本を売きません',
+      correction: UserCorrection(
+        corrected: '本を売きません',
+        explanations: const [note],
+        hasMistakes: true,
+      ),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('本を売きません'), findsOneWidget);
+    expect(find.text(note), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_rounded), findsNothing);
+    final spans = spansOf(tester);
+    expect(
+      spans.any((s) =>
+          s.style?.decoration == TextDecoration.lineThrough ||
+          s.style?.color == kFixColor),
+      isFalse,
+      reason: 'no invented red/green diff for an unchanged rewrite',
+    );
+  });
+
   testWidgets('multiple mistakes → EVERY explanation is rendered',
       (tester) async {
     // The headline requirement: a message with 3 errors must surface 3

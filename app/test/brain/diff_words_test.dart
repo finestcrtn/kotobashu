@@ -32,6 +32,20 @@ void main() {
       expect(segs, hasLength(1));
       expect(segs.single.op, DiffOp.same);
       expectRoundTrip('学生です。', '学生です。');
+      expect(hasCorrectionDiff(segs), isFalse);
+    });
+
+    test('hasCorrectionDiff needs BOTH a removal and an insertion', () {
+      expect(
+        hasCorrectionDiff(diffWords('本を売きません', '本に売きません')),
+        isTrue,
+      );
+      expect(
+        hasCorrectionDiff(diffWords('本を売きません', '本を売きません')),
+        isFalse,
+      );
+      expect(hasCorrectionDiff(diffWords('abc', 'ab')), isFalse);
+      expect(hasCorrectionDiff(diffWords('ab', 'abc')), isFalse);
     });
 
     test('insertion and deletion', () {

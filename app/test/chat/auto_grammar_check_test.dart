@@ -91,6 +91,8 @@ void main() {
     expect(chat, contains('turnIndex: msg.turnIndex'));
     expect(chat, contains('id: msg.id'));
     expect(chat, contains('_checkCorrection('));
+    expect(chat, contains('CORRECT-RETRY'));
+    expect(chat, contains('hasCorrectionDiff('));
     expect(chat, contains('kConfigAutoGrammarCheck'));
     expect(chat, contains('bool? autoGrammarCheck,'));
     expect(chat, contains('cfg[kConfigAutoGrammarCheck] = autoGrammarCheck'));
@@ -103,6 +105,7 @@ void main() {
     ).readAsStringSync();
     expect(card, contains('void didUpdateWidget(covariant UserTurnCard'));
     expect(card, contains('_anim.forward(from: 0)'));
+    expect(card, contains('_UserState.explained'));
   });
 
   testWidgets('a verdict attached later appears in the existing bubble', (

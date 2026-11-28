@@ -5305,7 +5305,7 @@ class _ChatPageState extends State<ChatPage>
     required int generation,
   }) async {
     final token = _tools.start();
-    final CorrectionResult? result;
+    CorrectionResult? result;
     try {
       result = await correctUserMessage(
         client: _brain.client,
@@ -5315,6 +5315,30 @@ class _ChatPageState extends State<ChatPage>
         nativeLang: _configuredPair.native_,
         cancelToken: token,
       );
+      // A small model sometimes claims a mistake but echoes the message
+      // unchanged in corrected_message. That verdict cannot be drawn as a
+      // diff, and a "Checked" chip over a plain bubble looks like a dead
+      // feature. Ask once more with an explicit output rule before settling
+      // for the explanation-only fallback in UserTurnCard.
+      final idxNow = _messages.indexWhere((m) => m.id == userMsgId);
+      final textNow = idxNow >= 0 ? _messages[idxNow].text : userText;
+      if (result != null &&
+          result.hasMistakes &&
+          !hasCorrectionDiff(diffWords(textNow, result.correctedMessage)) &&
+          !_tools.isStale(generation)) {
+        DebugLog.log('CORRECT-RETRY', 'rewrite came back unchanged');
+        result = await correctUserMessage(
+          client: _brain.client,
+          message: userText,
+          systemPrompt: '$_correctPrompt\n\n'
+              'HARD OUTPUT RULE: when has_mistakes is true, corrected_message '
+              'MUST apply the fix and therefore differ from the message. '
+              'Never echo the original unchanged.',
+          targetLang: _configuredPair.target,
+          nativeLang: _configuredPair.native_,
+          cancelToken: token,
+        );
+      }
     } finally {
       _tools.done(token);
       // The manual button shows a spinner from the tap until here — success,
@@ -5352,13 +5376,12 @@ class _ChatPageState extends State<ChatPage>
         id: msg.id,
       );
     });
-    // Bank real mistakes only: the diff must carry actual del+ins spans
-    // (a degenerate verdict renders plain and saves nothing — same rule as
-    // the card's own degrade path).
-    final segs = diffWords(msg.text, result.correctedMessage);
-    final useful =
-        segs.any((s) => s.op == DiffOp.del) &&
-        segs.any((s) => s.op == DiffOp.ins);
+    // Bank real mistakes only: the diff must carry actual del+ins spans.
+    // A degenerate verdict shows its explanation but saves nothing — the
+    // card and the bank use the same hasCorrectionDiff check.
+    final useful = hasCorrectionDiff(
+      diffWords(msg.text, result.correctedMessage),
+    );
     if (result.hasMistakes && useful) {
       try {
         await _ensureMistakeStore();

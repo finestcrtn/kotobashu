@@ -26,6 +26,14 @@ class DiffSeg {
   String toString() => '${op.name}:«$text»';
 }
 
+/// True when a diff actually shows a rewrite: at least one removed span AND
+/// at least one inserted span. A run of [same] spans only means the two texts
+/// are equal — the card cannot draw a correction from that. Shared by the card
+/// and the caller so "is this verdict displayable?" has one definition.
+bool hasCorrectionDiff(List<DiffSeg> segs) =>
+    segs.any((s) => s.op == DiffOp.del) &&
+    segs.any((s) => s.op == DiffOp.ins);
+
 /// Diffs [a] (original) into [b] (corrected). Forward order; substitutions
 /// come out as del-then-ins (git word-diff style). Adjacent same-op runs are
 /// merged, so rendering is one span per run.

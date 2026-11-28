@@ -26,11 +26,12 @@ const kFixColor = AppColors.fixHighlight;
 ///   explanation in a small bubble below.
 /// - **Good** (checked + clean): soft "you're good" confirmation (check pulse
 ///   + tint).
+/// - **Explained** (checked, mistakes reported, but the model echoed the text
+///   unchanged): plain bubble plus the explanation, so a finished check always
+///   leaves visible feedback instead of a "Checked" chip over nothing.
 /// - **Plain** (unchecked, skipped, or malformed result): neutral bubble —
 ///   deliberately NO tick. A tick without a real check is a lie, so the
 ///   absence of a correction result never decorates.
-/// - Degenerate diffs (no del/ins spans) always degrade to plain; nothing
-///   breaks.
 class UserTurnCard extends StatefulWidget {
   const UserTurnCard({
     super.key,
@@ -68,7 +69,7 @@ class UserTurnCard extends StatefulWidget {
   State<UserTurnCard> createState() => _UserTurnCardState();
 }
 
-enum _UserState { plain, corrected, good }
+enum _UserState { plain, corrected, good, explained }
 
 class _UserTurnCardState extends State<UserTurnCard>
     with TickerProviderStateMixin {
@@ -91,9 +92,7 @@ class _UserTurnCardState extends State<UserTurnCard>
       vsync: this,
       duration: const Duration(milliseconds: 850),
     );
-    if (_state == _UserState.corrected || _state == _UserState.good) {
-      _anim.forward();
-    }
+    if (_state != _UserState.plain) _anim.forward();
   }
 
   /// A correction can land after this widget is already on screen: the auto
@@ -112,7 +111,7 @@ class _UserTurnCardState extends State<UserTurnCard>
       _state = derived.$1;
       _segs = derived.$2;
     });
-    if (_state == _UserState.corrected || _state == _UserState.good) {
+    if (_state != _UserState.plain) {
       _anim.forward(from: 0);
     } else {
       _anim.reset();
@@ -120,17 +119,19 @@ class _UserTurnCardState extends State<UserTurnCard>
   }
 
   /// Returns the state plus the segments to render (non-empty only when the
-  /// state is corrected with a usable diff).
+  /// state is corrected with a usable diff). A verdict that reports mistakes
+  /// but returns the text unchanged still shows its explanations — otherwise
+  /// the "Checked" chip would sit over a plain bubble with no feedback.
   (_UserState, List<DiffSeg>) _deriveState() {
     final c = widget.correction;
     if (c == null) return (_UserState.plain, const []);
     if (!c.hasMistakes) return (_UserState.good, const []);
     final segs = c.segments(widget.text);
-    final useful =
-        segs.any((s) => s.op == DiffOp.del) &&
-        segs.any((s) => s.op == DiffOp.ins);
-    if (!useful) return (_UserState.plain, const []);
-    return (_UserState.corrected, segs);
+    if (hasCorrectionDiff(segs)) return (_UserState.corrected, segs);
+    if (_clean(c.explanations).isNotEmpty) {
+      return (_UserState.explained, const []);
+    }
+    return (_UserState.plain, const []);
   }
 
   @override
@@ -146,6 +147,8 @@ class _UserTurnCardState extends State<UserTurnCard>
         return _buildCorrected(context);
       case _UserState.good:
         return _buildGood(context);
+      case _UserState.explained:
+        return _buildExplained(context);
       case _UserState.plain:
         return _buildBubble(context);
     }
@@ -310,6 +313,23 @@ class _UserTurnCardState extends State<UserTurnCard>
       ),
       cs,
       glow: true,
+    );
+  }
+
+  /// The model claimed a mistake but sent the line back unchanged. There is
+  /// no diff to draw, so show the note it wrote and the original text — a
+  /// visible result for a finished check, with no invented red/green spans.
+  Widget _buildExplained(BuildContext context) {
+    final explanations = _clean(
+      widget.correction?.explanations ?? const <String>[],
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildBubble(context),
+        if (explanations.isNotEmpty)
+          _AnimatedExplanation(animation: _anim, explanations: explanations),
+      ],
     );
   }
 
