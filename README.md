@@ -39,10 +39,12 @@ Everything about that partner can be changed: prompts, personas, languages and v
 
 <table>
 <tr>
-<td align="center" width="25%"><img src="docs/assets/media/chat.webp" alt="Conversation with corrections and suggestions" width="180"><br><b>Conversation</b></td>
-<td align="center" width="25%"><img src="docs/assets/media/correct.webp" alt="A mistake with its fix and explanation" width="180"><br><b>Corrections</b></td>
-<td align="center" width="25%"><img src="docs/assets/media/cards.webp" alt="Review cards with spaced repetition" width="180"><br><b>Review cards</b></td>
-<td align="center" width="25%"><img src="docs/assets/media/lookup.webp" alt="A tapped word with its meaning in context" width="180"><br><b>Word lookup</b></td>
+<td align="center" width="50%"><img src="docs/assets/media/chat.webp" alt="Conversation with corrections and suggestions" width="420"><br><b>Conversation</b></td>
+<td align="center" width="50%"><img src="docs/assets/media/correct.webp" alt="A mistake with its fix and explanation" width="420"><br><b>Corrections</b></td>
+</tr>
+<tr>
+<td align="center" width="50%"><img src="docs/assets/media/cards.webp" alt="Review cards with spaced repetition" width="420"><br><b>Review cards</b></td>
+<td align="center" width="50%"><img src="docs/assets/media/lookup.webp" alt="A tapped word with its meaning in context" width="420"><br><b>Word lookup</b></td>
 </tr>
 </table>
 
