@@ -652,7 +652,10 @@ exec "$@"
 
     final healthClient = HttpClient();
     Future<void> pollHealth() async {
-      for (var i = 0; i < 300 && !baseUrlCompleter.isCompleted; i++) {
+      // Cold Metal shader compilation on macOS can take well over 30s on
+      // first launch from a fresh app bundle. Keep polling for the full
+      // startup window (see _serverStartTimeout).
+      for (var i = 0; i < 1800 && !baseUrlCompleter.isCompleted; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
         if (baseUrlCompleter.isCompleted) break;
         try {
@@ -670,7 +673,11 @@ exec "$@"
 
     pollHealth();
 
-    // Give the server up to ~30s to start listening.
+    // Cold Metal shader compilation on a freshly installed macOS app can
+    // take ~40s (the shader cache is keyed to the app bundle). A 30s timeout
+    // killed the server mid-compile, so the cache never completed and every
+    // launch failed. Give it a generous window; warm launches are ~1s.
+    const serverStartTimeout = Duration(seconds: 180);
     final baseUrlOrExit = await Future.any<String>([
       baseUrlCompleter.future,
       process.exitCode.then((code) {
@@ -680,7 +687,7 @@ exec "$@"
           '(gpu-layers=$gpuLayers).$tail',
         );
       }),
-    ]).timeout(const Duration(seconds: 30), onTimeout: () {
+    ]).timeout(serverStartTimeout, onTimeout: () {
       throw StateError('Timed out waiting for llama-server to listen '
           '(gpu-layers=$gpuLayers).');
     });
