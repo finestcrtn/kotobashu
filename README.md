@@ -54,9 +54,16 @@ Everything about that partner can be changed: prompts, personas, languages and v
 |---|---|
 | Linux | `Kotobashu-x86_64.AppImage` |
 | Windows | `Kotobashu-windows-x64.zip` |
-| macOS | `Kotobashu-macos.dmg` |
+| macOS — Intel | `Kotobashu-macos-x64.dmg` |
+| macOS — Apple Silicon (M1/M2/M3/M4) | `Kotobashu-macos-arm64.dmg` |
 
-Get them on the [Releases page](https://github.com/finestcrtn/kotobashu/releases). Run the file for your platform, pick a language pair, model and voice. First launch downloads the models (~5.5 GB for the default setup); after that you are offline.
+Get them on the [Releases page](https://github.com/finestcrtn/kotobashu/releases).
+
+- **macOS:** download the DMG for your chip, open it, then **double-click `Install Kotobashu.command`**. It copies the app into Applications, clears quarantine and launches it. Do **not** drag files into Applications yourself.
+- **Windows:** unzip `Kotobashu-windows-x64.zip` and run `kotoba.exe`.
+- **Linux:** make `Kotobashu-x86_64.AppImage` executable (`chmod +x`) and run it.
+
+Then pick a language pair, model and voice. First launch downloads the models (~5.5 GB for the default setup); after that you are offline.
 
 ## Features
 
