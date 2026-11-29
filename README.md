@@ -55,7 +55,7 @@ Everything about that partner can be changed: prompts, personas, languages and v
 | Linux | `Kotobashu-x86_64.AppImage` |
 | Windows | `Kotobashu-windows-x64.zip` |
 | macOS — Intel | `Kotobashu-macos-x64.dmg` |
-| macOS — Apple Silicon (M1/M2/M3/M4) | `Kotobashu-macos-arm64.dmg` |
+| macOS — Apple Silicon | `Kotobashu-macos-arm64.dmg` |
 
 Get them on the [Releases page](https://github.com/finestcrtn/kotobashu/releases).
 
