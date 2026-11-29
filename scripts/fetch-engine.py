@@ -2,7 +2,7 @@
 """Download and verify a pinned engine bundle from the kotobashu-engines-v1 release.
 
 Usage: fetch-engine.py <platform> <output-archive-path>
-  platform: linux | windows | macos
+  platform: linux | windows | macos | macos-arm64
 """
 import hashlib, json, os, sys, urllib.request
 
@@ -10,11 +10,12 @@ PLATFORM_ASSETS = {
     "linux": ("kotobashu-engines-linux-x64.tar.gz", "1109bfe50e548bb3a67c633e50cc48b40a578c0561fbdf69600187e756612f9f"),
     "windows": ("kotobashu-engines-windows-x64.zip", "e80e613a3fc804595a4af1f1454938498d3c75ce1f39ff773da4c27d1ee2c48e"),
     "macos": ("kotobashu-engines-macos-x64.zip", "309bd61978815c5a40923cc2b02ed12483f5cb91028bc1c9e9db1521c05f5f06"),
+    "macos-arm64": ("kotobashu-engines-macos-arm64.zip", "936774f01e9f3b27a3c94b09bb3eb2f4937c396bbc75eab27d9ef1354e5dc717"),
 }
 
 def main():
     if len(sys.argv) != 3:
-        raise SystemExit("Usage: fetch-engine.py <linux|windows|macos> <output-archive-path>")
+        raise SystemExit("Usage: fetch-engine.py <linux|windows|macos|macos-arm64> <output-archive-path>")
     platform, out = sys.argv[1], sys.argv[2]
     if platform not in PLATFORM_ASSETS:
         raise SystemExit(f"Unknown platform: {platform}")

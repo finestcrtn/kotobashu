@@ -21,6 +21,14 @@
       "status": "available",
       "architecture": "x86_64",
       "note": "Intel Macs only (AMD Radeon Pro 5500M verified). Apple Silicon must use a separate arm64 bundle."
+    },
+    "macos-arm64": {
+      "asset": "kotobashu-engines-macos-arm64.zip",
+      "sha256": "936774f01e9f3b27a3c94b09bb3eb2f4937c396bbc75eab27d9ef1354e5dc717",
+      "archive_type": "zip",
+      "status": "available",
+      "architecture": "arm64",
+      "note": "Apple Silicon Macs (native arm64, Metal). Built from the same pinned engine commits as the x64 bundle."
     }
   }
 }

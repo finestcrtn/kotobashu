@@ -20,6 +20,7 @@ Current bundle: `kotobashu-engines-v1`
 | Windows x64 | `kotobashu-engines-windows-x64.zip` | Available |
 | Linux x64 | `kotobashu-engines-linux-x64.tar.gz` | Available |
 | macOS x64 | `kotobashu-engines-macos-x64.zip` | Available (Intel only) |
+| macOS arm64 | `kotobashu-engines-macos-arm64.zip` | Available (Apple Silicon, native) |
 
 The lock file is `engines/engines.lock.json`.
 
@@ -29,7 +30,11 @@ Run one script for your platform after checking out the repository:
 
 - Windows: `powershell -File scripts/build-windows.ps1`
 - Linux: `bash scripts/build-linux.sh`
-- macOS: not ready until the macOS engine bundle is uploaded
+- macOS x64: `bash scripts/build-macos.sh` (Intel; picks the x64 engine bundle automatically)
+- macOS arm64: `bash scripts/build-macos.sh` on Apple Silicon (picks the arm64 engine bundle automatically)
+
+The two macOS engine bundles are architecture-specific. Use the one matching
+your Mac; the Flutter app binary itself is universal and needs no separate build.
 
 Each script checks for required tools, downloads and verifies the pinned engine
 bundle, stages it beside the app, builds the release app, and verifies that the

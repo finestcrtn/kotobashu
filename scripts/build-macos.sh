@@ -4,8 +4,14 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_DIR="$REPO_ROOT/app"
 ENGINE_RELEASE="kotobashu-engines-v1"
-ENGINE_ASSET="kotobashu-engines-macos-x64.zip"
-ENGINE_SHA256="309BD61978815C5A40923CC2B02ED12483F5CB91028BC1C9E9DB1521C05F5F06"
+HOST_ARCH="$(uname -m)"
+if [[ "$HOST_ARCH" == "arm64" || "$HOST_ARCH" == "aarch64" ]]; then
+  ENGINE_ASSET="kotobashu-engines-macos-arm64.zip"
+  ENGINE_SHA256="936774F01E9F3B27A3C94B09BB3EB2F4937C396BBC75EAB27D9EF1354E5DC717"
+else
+  ENGINE_ASSET="kotobashu-engines-macos-x64.zip"
+  ENGINE_SHA256="309BD61978815C5A40923CC2B02ED12483F5CB91028BC1C9E9DB1521C05F5F06"
+fi
 ENGINE_URL="https://github.com/finestcrtn/kotobashu/releases/download/$ENGINE_RELEASE/$ENGINE_ASSET"
 ENGINE_DIR="$APP_DIR/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/engines"
 TEMP_DIR="${TMPDIR:-/tmp}/kotobashu-build"
@@ -90,4 +96,4 @@ if [[ ! -f "$APP_DIR/build/macos/Build/Products/Release/kotoba.app/Contents/MacO
 fi
 
 echo "Build complete: $APP_DIR/build/macos/Build/Products/Release/kotoba.app"
-echo "NOTE: this bundle is x86_64 (Intel) only. Apple Silicon needs a separate arm64 bundle."
+echo "NOTE: engines are $HOST_ARCH ($ENGINE_ASSET). Use the matching release DMG for your Mac: Kotobashu-macos-x64.dmg (Intel) or Kotobashu-macos-arm64.dmg (Apple Silicon)."
