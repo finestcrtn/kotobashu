@@ -17,6 +17,9 @@ import '../models/model_downloader.dart' show formatBytes;
 import '../models/tts_model_catalog.dart';
 import '../stt/language_pair.dart';
 import '../stt/script_check.dart';
+import '../platform/app_platform.dart';
+import '../models/stt_model_catalog.dart';
+import '../stt/android_whisper_engine.dart';
 import '../stt/stt_model_locator.dart';
 import '../stt/stt_service.dart';
 import '../stt/whisper_engine.dart';
@@ -344,21 +347,48 @@ class SpeechService {
       // channel, but the app must still open, and the user must be able to see
       // WHY speech is unavailable rather than find a dead button. The reason is
       // recorded and surfaced by the caller.
-      final sttLoc = _sttLocator ?? SttModelLocator.forApp(await _appPaths());
-      final stt = sttLoc.resolve();
-      if (stt == null) {
-        DebugLog.log('STT-LIFECYCLE', 'unavailable: ${sttLoc.explain()}');
-        _sttMissingReason = sttLoc.explain();
-      } else {
-        _stt = SttService(
-            engine: WhisperEngine(
-              binary: stt.whisperBin,
-              model: stt.whisperModel,
-              vadBinary: stt.vadBin,
-              sileroModel: stt.sileroModel,
+      if (AppPlatform.isAndroid) {
+        // Native whisper.cpp on Android: reuse the same downloaded GGML model
+        // and Silero file, but no subprocess and no ffmpeg.
+        final ap = await _appPaths();
+        final modelPath =
+            SttModelCatalog.localPath(ap, SttModelCatalog.whisperForPlatform);
+        final vadPath = SttModelCatalog.localPath(ap, SttModelCatalog.sileroVad);
+        if (!File(modelPath).existsSync()) {
+          _sttMissingReason = 'Speech recognition model is not downloaded yet.';
+          DebugLog.log('STT-ANDROID', 'missing model: $modelPath');
+        } else {
+          _stt = SttService(
+            engine: AndroidWhisperEngine(
+              modelPath: modelPath,
+              native: _pendingPair.native_,
+              target: _pendingPair.target,
+              vadModelPath: File(vadPath).existsSync() ? vadPath : null,
             ),
             languagePair: _pendingPair,
-            checks: _pendingChecks);
+            checks: _pendingChecks,
+            allowRepeats: true,
+          );
+        }
+      } else {
+        final sttLoc = _sttLocator ?? SttModelLocator.forApp(await _appPaths());
+        final stt = sttLoc.resolve();
+        if (stt == null) {
+          DebugLog.log('STT-LIFECYCLE', 'unavailable: ${sttLoc.explain()}');
+          _sttMissingReason = sttLoc.explain();
+        } else {
+          _stt = SttService(
+              engine: WhisperEngine(
+                binary: stt.whisperBin,
+                model: stt.whisperModel,
+                vadBinary: stt.vadBin,
+                sileroModel: stt.sileroModel,
+                native: _pendingPair.native_,
+                target: _pendingPair.target,
+              ),
+              languagePair: _pendingPair,
+              checks: _pendingChecks);
+        }
       }
 
       _player = AudioPlayer();

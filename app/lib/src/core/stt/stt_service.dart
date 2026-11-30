@@ -7,14 +7,16 @@ import 'hallucination.dart';
 import 'language_pair.dart';
 import 'script_check.dart';
 import 'stt_result.dart';
-import 'whisper_engine.dart';
 
 /// A speech-to-text engine. Implementations are swappable.
 abstract class SttEngine {
   Future<void> load();
   Future<void> unload();
   bool get isLoaded;
-  Future<RawTranscript> decode(Float32List pcm16k);
+  /// [language] requests a forced decoding language for the cascade; null
+  /// lets the engine auto-detect. Desktop and Android both implement it, so
+  /// the cascade no longer has to type-check a specific engine.
+  Future<RawTranscript> decode(Float32List pcm16k, {String? language});
 }
 
 /// Public facade for STT with script-check cascade.
@@ -23,7 +25,13 @@ class SttService {
     required this.engine,
     required this.languagePair,
     this.checks,
+    this.allowRepeats = false,
   });
+
+  /// Push-to-talk users legitimately repeat practice phrases. Android enables
+  /// this; desktop Whisper output has historically used repetition as a
+  /// hallucination signal, so the default stays conservative there.
+  final bool allowRepeats;
 
   /// The pack's behavioural rules, from `checks.json`.
   ///
@@ -59,7 +67,9 @@ class SttService {
     // Hallucination check.
     final audioLen = Duration(milliseconds: pcm16k.length ~/ 16);
     if (HallucinationFilter.isHallucination(text,
-        audioLength: audioLen, blocklist: checks?.hallucinationBlocklist)) {
+        audioLength: audioLen,
+        allowRepeats: allowRepeats,
+        blocklist: checks?.hallucinationBlocklist)) {
       DebugLog.log('STT-HALLU', 'rejected: «${_truncate(text)}»');
       return SttResult(text: '', lang: 'und', confidence: 0,
           pass: SttPass.auto, elapsed: sw.elapsed);
@@ -69,25 +79,22 @@ class SttService {
     if (!ScriptCheck.isValid(text, languagePair)) {
       DebugLog.log('STT-SCRIPT', 'bad scripts: «${_truncate(text)}»');
 
-      // Cascade: try forced target, then forced native.
-      if (engine is WhisperEngine) {
-        final forced = await (engine as WhisperEngine).decodeForced(
-            pcm16k, languagePair.target);
-        final forcedText = forced.text.trim();
-        if (ScriptCheck.isValid(forcedText, languagePair) && forcedText.isNotEmpty) {
-          DebugLog.log('STT-CASCADE', 'forced-${languagePair.target} OK');
-          return SttResult(text: forcedText, lang: languagePair.target,
-              confidence: 0.7, pass: SttPass.forced, elapsed: sw.elapsed);
-        }
+      // Cascade: try forced target, then forced native. Both engines support
+      // a forced language, so this is engine-agnostic.
+      final forced = await engine.decode(pcm16k, language: languagePair.target);
+      final forcedText = forced.text.trim();
+      if (ScriptCheck.isValid(forcedText, languagePair) && forcedText.isNotEmpty) {
+        DebugLog.log('STT-CASCADE', 'forced-${languagePair.target} OK');
+        return SttResult(text: forcedText, lang: languagePair.target,
+            confidence: 0.7, pass: SttPass.forced, elapsed: sw.elapsed);
+      }
 
-        final forcedN = await (engine as WhisperEngine).decodeForced(
-            pcm16k, languagePair.native_);
-        final forcedNText = forcedN.text.trim();
-        if (ScriptCheck.isValid(forcedNText, languagePair) && forcedNText.isNotEmpty) {
-          DebugLog.log('STT-CASCADE', 'forced-${languagePair.native_} OK');
-          return SttResult(text: forcedNText, lang: languagePair.native_,
-              confidence: 0.7, pass: SttPass.forced, elapsed: sw.elapsed);
-        }
+      final forcedN = await engine.decode(pcm16k, language: languagePair.native_);
+      final forcedNText = forcedN.text.trim();
+      if (ScriptCheck.isValid(forcedNText, languagePair) && forcedNText.isNotEmpty) {
+        DebugLog.log('STT-CASCADE', 'forced-${languagePair.native_} OK');
+        return SttResult(text: forcedNText, lang: languagePair.native_,
+            confidence: 0.7, pass: SttPass.forced, elapsed: sw.elapsed);
       }
 
       // All attempts failed — empty result, user retries.

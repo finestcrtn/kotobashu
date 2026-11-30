@@ -13,6 +13,7 @@ class HallucinationFilter {
     String text, {
     required Duration audioLength,
     List<String>? blocklist,
+    bool allowRepeats = false,
   }) {
     final t = text.toLowerCase().trim();
     if (t.isEmpty) return false;
@@ -22,8 +23,11 @@ class HallucinationFilter {
       if (t.contains(b.toLowerCase())) return true;
     }
 
-    // Repetition check: if >55% of trigrams repeat, it's a hallucination.
-    if (_repetitionRatio(text) > 0.55) return true;
+    // Repetition check: if >55% of trigrams repeat, it's usually a
+    // hallucination. Users practising a language legitimately say the same
+    // phrase several times, so Android push-to-talk skips this check and
+    // relies on the blocklist instead.
+    if (!allowRepeats && _repetitionRatio(text) > 0.55) return true;
 
     // Speed check: too many chars for the audio length.
     if (audioLength.inMilliseconds > 0) {

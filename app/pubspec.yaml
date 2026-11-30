@@ -22,6 +22,9 @@ dependencies:
   sqlite3: ^2.7.5
   archive: ^4.0.4
   lang_id: ^0.3.0
+  whisper_cpp_flutter_plus:
+    path: plugins/whisper_cpp_flutter_plus
+  sqlite3_flutter_libs: ^0.5.31
 dev_dependencies:
   flutter_test:
     sdk: flutter

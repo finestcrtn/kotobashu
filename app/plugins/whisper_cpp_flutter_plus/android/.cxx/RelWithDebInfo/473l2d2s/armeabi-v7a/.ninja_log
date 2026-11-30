@@ -1,0 +1,39 @@
+# ninja log v5
+1	528	1796037568188451895	whisper-build/ggml/src/CMakeFiles/ggml-base.dir/ggml-alloc.c.o	a727531c6f5e123b
+4	872	1796037568527463964	whisper-build/ggml/src/CMakeFiles/ggml-base.dir/ggml-threading.cpp.o	27d7b6dd87b6e0fb
+877	897	1796037568559465104	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/hbm.cpp.o	c73d8693458ab81e
+1	1287	1796037568940478669	whisper-build/ggml/src/CMakeFiles/ggml-base.dir/ggml.cpp.o	f00681dcb97469bb
+7	1469	1796037569125485245	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ggml-cpu.c.o	aac703029a9c03d8
+7	1522	1796037569163486595	whisper-build/ggml/src/CMakeFiles/ggml.dir/ggml-backend-dl.cpp.o	78fee43799609cdc
+897	2121	1796037569778508442	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/quants.c.o	75b166d565657507
+8	2230	1796037569867511603	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ggml-cpu.cpp.o	813cbcab6a9b9ee2
+1290	2570	1796037570225524303	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/traits.cpp.o	c12c273dcbcde924
+1470	2734	1796037570390530151	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/amx/amx.cpp.o	cbdd919ec8531573
+0	2893	1796037570532535183	CMakeFiles/whisper_flutter.dir/ios/whisper_cpp_flutter_plus/Sources/WhisperCppFlutterBridge/whisper_flutter.cpp.o	30e642c18bf3bb0f
+3	3090	1796037570734542343	whisper-build/ggml/src/CMakeFiles/ggml-base.dir/ggml-backend.cpp.o	3e86f90a995aa30e
+1524	3300	1796037570949549963	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/amx/mmq.cpp.o	54d32087fb663847
+7	3363	1796037570966550566	whisper-build/ggml/src/CMakeFiles/ggml.dir/ggml-backend-reg.cpp.o	26fcdecf0269be11
+0	3908	1796037571551571255	whisper-build/ggml/src/CMakeFiles/ggml-base.dir/ggml.c.o	38799981fff5287
+3	4133	1796037571775579177	whisper-build/ggml/src/CMakeFiles/ggml-base.dir/ggml-opt.cpp.o	6a4a6d70b0cd11d8
+2894	4160	1796037571816580627	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/arch/arm/quants.c.o	4e056449f7b2f5cb
+2571	4192	1796037571843581581	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/vec.cpp.o	2de865e8e292025c
+3090	4554	1796037572212594613	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/arch/arm/repack.cpp.o	f3352ae8469ee632
+4	4638	1796037572285597189	whisper-build/ggml/src/CMakeFiles/ggml-base.dir/ggml-quants.c.o	a650332a3975f1df
+2121	5211	1796037572861617512	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/binary-ops.cpp.o	63a517d902c85bf
+4	6263	1796037573896653958	whisper-build/ggml/src/CMakeFiles/ggml-base.dir/ggml-backend-meta.cpp.o	5b3cd4acab5fbd90
+2232	7129	1796037574767684559	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/unary-ops.cpp.o	350a379f5cc8cb40
+6	7449	1796037575077695441	whisper-build/ggml/src/CMakeFiles/ggml-base.dir/gguf.cpp.o	9e72f65f87e8dda9
+528	7492	1796037575129697263	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/repack.cpp.o	a8d0a836623cf972
+7449	7512	1796037575163698455	bin/libggml-base.so	5af727532dd6ebbb
+3363	10534	1796037578160803204	whisper-build/src/CMakeFiles/parakeet.dir/parakeet.cpp.o	96d3fd59d2d21568
+2734	11623	1796037579246840984	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ops.cpp.o	7bec8e77ab26c88e
+11623	11667	1796037579326843763	bin/libggml-cpu.so	e40390aacb59d50c
+11667	11699	1796037579358844874	bin/libggml.so	c497676a656e9b02
+11699	11743	1796037579400846332	bin/libparakeet.so	924702d7398de3de
+3300	23413	1796037590957242512	whisper-build/src/CMakeFiles/whisper.dir/whisper.cpp.o	82f5ec3571f6820a
+23413	23466	1796037591123248125	bin/libwhisper.so	d68f12ac7e182a56
+23466	23565	1796037591227251640	/home/finestcrtn/Documents/speak proj/app/build/whisper_cpp_flutter_plus/intermediates/cxx/RelWithDebInfo/473l2d2s/obj/armeabi-v7a/libwhisper_flutter.so	950863ac7645b18a
+2	863	1796040103638334795	CMakeFiles/whisper_flutter.dir/ios/whisper_cpp_flutter_plus/Sources/WhisperCppFlutterBridge/whisper_flutter.cpp.o	30e642c18bf3bb0f
+2	10529	1796040113230992290	whisper-build/src/CMakeFiles/whisper.dir/whisper.cpp.o	82f5ec3571f6820a
+10529	10581	1796040113362987594	bin/libwhisper.so	d68f12ac7e182a56
+10581	10597	1796040113379986989	/home/finestcrtn/Documents/speak proj/app/build/whisper_cpp_flutter_plus/intermediates/cxx/RelWithDebInfo/473l2d2s/obj/armeabi-v7a/libwhisper_flutter.so	950863ac7645b18a

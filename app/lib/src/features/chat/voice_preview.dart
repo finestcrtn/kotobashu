@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/debug/debug_log.dart';
+import '../../core/platform/app_platform.dart';
 import '../../core/speech/speech_service.dart';
 import '../../core/speech/voice_catalog.dart';
 
@@ -17,6 +18,14 @@ import '../../core/speech/voice_catalog.dart';
 /// platform's previews were always broken. Generating them from the TTS
 /// engine on first launch guarantees the format is the one that platform
 /// can actually play, because it is the format the TTS path already uses.
+/// Android has no ffmpeg either, so previews stay WAV there (as on Windows
+/// and macOS). Only Linux uses ffmpeg-encoded OGG.
+String get _previewExt => (Platform.isWindows ||
+        Platform.isMacOS ||
+        AppPlatform.isAndroid)
+    ? 'wav'
+    : 'ogg';
+
 Future<Directory> voicePreviewDir() async {
   final support = await getApplicationSupportDirectory();
   final dir = Directory(p.join(support.path, 'voice_previews'));
@@ -30,7 +39,7 @@ Future<bool> voicePreviewsPresent(int voiceCount) async {
   for (var i = 0; i < voiceCount; i++) {
     final v = voiceById(i);
     final name = v?.name.toLowerCase() ?? 'voice_$i';
-    final ext = (Platform.isWindows || Platform.isMacOS) ? 'wav' : 'ogg';
+    final ext = _previewExt;
     if (!File(p.join(dir.path, '$name.$ext')).existsSync()) return false;
   }
   return true;
@@ -46,7 +55,7 @@ Future<int> generateVoicePreviews(SpeechService tts, int voiceCount) async {
   for (var i = 0; i < voiceCount; i++) {
     final v = voiceById(i);
     final name = v?.name.toLowerCase() ?? 'voice_$i';
-    final ext = (Platform.isWindows || Platform.isMacOS) ? 'wav' : 'ogg';
+    final ext = _previewExt;
     final path = p.join(dir.path, '$name.$ext');
     if (File(path).existsSync()) continue;
     final ok = await tts.synthesizePreview(i, 'これが私の声です', path, speed: 0.8);
@@ -71,7 +80,7 @@ class VoicePreviewPlayer {
 
     final dir = await voicePreviewDir();
     final name = voiceById(voiceId)?.name.toLowerCase() ?? 'voice_$voiceId';
-    final ext = (Platform.isWindows || Platform.isMacOS) ? 'wav' : 'ogg';
+    final ext = _previewExt;
     final file = File(p.join(dir.path, '$name.$ext'));
     if (!file.existsSync()) return null;
     _files[voiceId] = file;

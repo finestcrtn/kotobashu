@@ -11,6 +11,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/debug/debug_log.dart';
 import '../../core/models/model_downloader.dart';
 import '../../core/models/resource_manifest.dart';
+import '../../core/platform/app_platform.dart';
 import '../../core/storage/app_paths.dart';
 
 const int stepTheme = 0;
@@ -115,10 +116,16 @@ class OnboardingPage extends StatefulWidget {
     required this.selectedModelId,
     required this.onComplete,
     this.onUseLocalFiles,
+    this.forceOnline = false,
   });
 
   final AppPaths paths;
   final String selectedModelId;
+
+  /// Android has no local LLM engine. Skip the model step entirely and start
+  /// with the online defaults for the tools that would otherwise spend local
+  /// (or LLM) resources.
+  final bool forceOnline;
 
   /// Called with the chosen model id, whether anything was downloaded, and the
   /// four starting preferences. The host writes them to the same config keys
@@ -230,6 +237,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.forceOnline) {
+      _online = true;
+      _onlineTts = true;
+      _onlineTranslations = true;
+      _wordLookupSource = kWordLookupSourceGoogle;
+    }
     _loadLevels();
   }
 
@@ -364,7 +377,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
             ),
             _footer(context, [
               FilledButton(
-                onPressed: () => setState(() => _step = stepModel),
+                onPressed: () => setState(() => _step = AppPlatform.isAndroid
+                    ? stepPreferences
+                    : stepModel),
                 child: const Text('Continue'),
               ),
             ]),
@@ -543,8 +558,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   _choiceCard(
                     context,
                     title: 'LLM translation',
-                    detail: 'More accurate and works offline, but slower and '
-                        'uses your device. Pick this if you have a strong GPU.',
+                    detail: AppPlatform.isAndroid
+                        ? 'More accurate, but slower and spends tokens from '
+                            'your online AI provider.'
+                        : 'More accurate and works offline, but slower and '
+                            'uses your device. Pick this if you have a strong GPU.',
                     icon: Icons.psychology_outlined,
                     selected: !_onlineTranslations,
                     onTap: () =>
@@ -577,8 +595,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   _choiceCard(
                     context,
                     title: 'LLM lookup',
-                    detail: 'Uses the sentence you tapped for a more accurate '
-                        'meaning. Slower, but no internet needed.',
+                    detail: AppPlatform.isAndroid
+                        ? 'Uses the sentence you tapped for a more accurate '
+                            'meaning. Slower, and spends online AI tokens.'
+                        : 'Uses the sentence you tapped for a more accurate '
+                            'meaning. Slower, but no internet needed.',
                     icon: Icons.translate_outlined,
                     selected: _wordLookupSource == kWordLookupSourceLlm,
                     onTap: () => setState(
@@ -616,7 +637,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
               ),
               const SizedBox(height: 8),
               TextButton(
-                onPressed: () => setState(() => _step = stepModel),
+                onPressed: () => setState(() => _step = AppPlatform.isAndroid
+                    ? stepTheme
+                    : stepModel),
                 child: const Text('Back'),
               ),
             ]),

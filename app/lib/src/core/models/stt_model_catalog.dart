@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import '../platform/app_platform.dart';
 import '../storage/app_paths.dart';
 import 'model_downloader.dart';
 
@@ -31,6 +32,19 @@ class SttModelCatalog {
     licence: 'MIT',
   );
 
+  /// Whisper base, q5_1. 57 MB — the mobile default. Same pinned commit and
+  /// the same GGML format as [whisperSmall], so the native engine, locator and
+  /// decoding path are unchanged; only the weights are smaller. SHA-256 came
+  /// from the repo's `lfs.oid`, cross-checked with a real download.
+  static final whisperBase = ModelArtifact(
+    repo: 'ggerganov/whisper.cpp',
+    commit: '5359861c739e955e79d9a303bcbc70fb988958b1',
+    path: 'ggml-base-q5_1.bin',
+    sizeBytes: 59707625,
+    sha256: '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898',
+    licence: 'MIT',
+  );
+
   /// Silero VAD. 885 KB, and it is what makes long recordings usable: without
   /// segmentation the whole file is decoded as one utterance.
   static final sileroVad = ModelArtifact(
@@ -43,7 +57,12 @@ class SttModelCatalog {
     licence: 'MIT',
   );
 
-  static final List<ModelArtifact> all = [whisperSmall, sileroVad];
+  /// The Whisper model used on the current platform. Android uses the smaller
+  /// base weights; desktop keeps small for accuracy (unchanged behaviour).
+  static ModelArtifact get whisperForPlatform =>
+      AppPlatform.isAndroid ? whisperBase : whisperSmall;
+
+  static List<ModelArtifact> get all => [whisperForPlatform, sileroVad];
 
   static int get totalBytes => all.fold(0, (s, a) => s + a.sizeBytes);
 

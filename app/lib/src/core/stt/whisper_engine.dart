@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import '../debug/debug_log.dart';
 import 'stt_result.dart';
 import 'stt_service.dart';
+import 'stt_tuning.dart';
 
 /// SttEngine implementation that runs `whisper-cli` as a subprocess.
 ///
@@ -17,7 +18,9 @@ class WhisperEngine implements SttEngine {
     required this.vadBinary,
     required this.sileroModel,
     this.silenceMinMs = 200,
-    this.threads = 4,
+    this.threads = kSttThreads,
+    this.native,
+    this.target,
   });
 
   final String binary;
@@ -26,6 +29,12 @@ class WhisperEngine implements SttEngine {
   final String sileroModel;
   final int silenceMinMs;
   final int threads;
+
+  /// The two languages of the active pair. Whisper's auto detection scores
+  /// all 99 languages; a result outside the pair is re-decoded with the pair's
+  /// native language so only the languages the learner actually uses win.
+  final String? native;
+  final String? target;
 
   // Development overrides. These are paths on the machine that built the app
   // and were hardcoded, which is the single reason STT could not run anywhere
@@ -47,7 +56,9 @@ class WhisperEngine implements SttEngine {
   Future<void> unload() async {}
 
   @override
-  Future<RawTranscript> decode(Float32List pcm16k) async {
+  @override
+  Future<RawTranscript> decode(Float32List pcm16k, {String? language}) async {
+    if (language != null) return decodeForced(pcm16k, language);
     if (pcm16k.isEmpty) return const RawTranscript(text: '');
     if (!File(binary).existsSync() || !File(model).existsSync()) {
       throw StateError('whisper-cli or model not found');
@@ -108,8 +119,8 @@ class WhisperEngine implements SttEngine {
       }
 
       if (segments.isEmpty) {
-        final text = await _transcribeWholeClip(wav);
-        return RawTranscript(text: text, lang: 'auto');
+        final res = await _transcribeWholeClip(wav);
+        return RawTranscript(text: res.text ?? '', lang: res.lang ?? 'auto');
       }
 
       final parts = <String>[];
@@ -135,8 +146,8 @@ class WhisperEngine implements SttEngine {
        }
 
       if (parts.isEmpty) {
-        final text = await _transcribeWholeClip(wav);
-        return RawTranscript(text: text, lang: 'auto');
+        final res = await _transcribeWholeClip(wav);
+        return RawTranscript(text: res.text ?? '', lang: res.lang ?? 'auto');
       }
 
       return RawTranscript(text: parts.join(' '), lang: 'auto');
@@ -147,10 +158,8 @@ class WhisperEngine implements SttEngine {
     }
   }
 
-  Future<String> _transcribeWholeClip(File wav) async {
-    final res = await _transcribeOnce(wav.path);
-    return res.text ?? '';
-  }
+  Future<({String? text, String? lang})> _transcribeWholeClip(File wav) =>
+      _transcribeOnce(wav.path);
 
   Future<({String? text, String? lang})> _transcribeOnce(
     String wavPath, {
@@ -159,6 +168,21 @@ class WhisperEngine implements SttEngine {
     var r = await _runWhisper(wavPath, noGpu: false, language: language);
     if (r.text == null) {
       r = await _runWhisper(wavPath, noGpu: true, language: language);
+    }
+    // Pair-aware gate: whisper auto-detect may pick a language the learner is
+    // not studying. Re-run forced with the pair's native language in that
+    // case, exactly like the Android acoustic-LID routing.
+    if (language == null && native != null && target != null) {
+      final detected = r.lang;
+      if (detected != null && detected != native && detected != target) {
+        DebugLog.log('STT-PAIR',
+            'detected $detected outside $native/$target; retrying forced-$native');
+        var forced = await _runWhisper(wavPath, noGpu: false, language: native);
+        if (forced.text == null) {
+          forced = await _runWhisper(wavPath, noGpu: true, language: native);
+        }
+        if (forced.text != null) return forced;
+      }
     }
     return r;
   }
@@ -174,8 +198,9 @@ class WhisperEngine implements SttEngine {
       '-l', language ?? 'auto',
       '-nt',
       '-t', threads.toString(),
-      '-bs', '5',
-      '-bo', '5',
+      '-ac', sttAudioContext(_wavSamples(wavPath)).toString(),
+      '-bs', kSttBeamSize.toString(),
+      '-tp', kSttTemperature.toString(),
       '-nf',
     ];
     if (noGpu) args.add('-ng');
@@ -203,6 +228,16 @@ class WhisperEngine implements SttEngine {
       sw.stop();
       DebugLog.log('STT-TIME', 'whisper FAILED ${sw.elapsedMilliseconds}ms');
       return (text: null, lang: null);
+    }
+  }
+
+  /// 16 kHz mono 16-bit WAV: (bytes - 44) / 2 samples.
+  static int _wavSamples(String wavPath) {
+    try {
+      final len = File(wavPath).lengthSync();
+      return len > 44 ? (len - 44) ~/ 2 : 0;
+    } catch (_) {
+      return 0;
     }
   }
 

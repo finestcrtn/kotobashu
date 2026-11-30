@@ -1,0 +1,85 @@
+{
+  "buildFiles": [
+    "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/CMakeLists.txt",
+    "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/CMakeLists.txt",
+    "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/cmake/build-info.cmake",
+    "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/cmake/parakeet-config.cmake.in",
+    "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/cmake/whisper-config.cmake.in",
+    "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/ggml/CMakeLists.txt",
+    "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/ggml/cmake/common.cmake",
+    "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/ggml/cmake/ggml-config.cmake.in",
+    "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/ggml/src/CMakeLists.txt",
+    "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/ggml/src/ggml-cpu/CMakeLists.txt",
+    "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/src/CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "/home/finestcrtn/Android/Sdk/cmake/3.22.1/bin/ninja",
+      "-C",
+      "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "/home/finestcrtn/Android/Sdk/cmake/3.22.1/bin/ninja",
+    "-C",
+    "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "whisper::@5c4c08eb26cb9fe5feee": {
+      "artifactName": "whisper",
+      "abi": "arm64-v8a",
+      "output": "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a/bin/libwhisper.so",
+      "runtimeFiles": [
+        "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a/bin/libggml.so",
+        "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a/bin/libggml-cpu.so",
+        "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a/bin/libggml-base.so"
+      ]
+    },
+    "parakeet::@5c4c08eb26cb9fe5feee": {
+      "artifactName": "parakeet",
+      "abi": "arm64-v8a",
+      "output": "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a/bin/libparakeet.so",
+      "runtimeFiles": [
+        "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a/bin/libggml.so",
+        "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a/bin/libggml-cpu.so",
+        "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a/bin/libggml-base.so"
+      ]
+    },
+    "ggml::@fe13e92dabd0655ddef2": {
+      "artifactName": "ggml",
+      "abi": "arm64-v8a",
+      "output": "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a/bin/libggml.so",
+      "runtimeFiles": [
+        "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a/bin/libggml-cpu.so",
+        "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a/bin/libggml-base.so"
+      ]
+    },
+    "ggml-base::@fe13e92dabd0655ddef2": {
+      "artifactName": "ggml-base",
+      "abi": "arm64-v8a",
+      "output": "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a/bin/libggml-base.so",
+      "runtimeFiles": []
+    },
+    "whisper_flutter::@6890427a1f51a3e7e1df": {
+      "artifactName": "whisper_flutter",
+      "abi": "arm64-v8a",
+      "output": "/home/finestcrtn/Documents/speak proj/app/build/whisper_cpp_flutter_plus/intermediates/cxx/RelWithDebInfo/473l2d2s/obj/arm64-v8a/libwhisper_flutter.so",
+      "runtimeFiles": [
+        "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a/bin/libwhisper.so",
+        "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a/bin/libggml.so",
+        "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a/bin/libggml-cpu.so",
+        "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a/bin/libggml-base.so"
+      ]
+    },
+    "ggml-cpu::@fe13e92dabd0655ddef2": {
+      "artifactName": "ggml-cpu",
+      "abi": "arm64-v8a",
+      "output": "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a/bin/libggml-cpu.so",
+      "runtimeFiles": [
+        "/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/android/.cxx/RelWithDebInfo/473l2d2s/arm64-v8a/bin/libggml-base.so"
+      ]
+    }
+  }
+}
