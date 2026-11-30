@@ -4650,27 +4650,18 @@ class _ChatPageState extends State<ChatPage>
         break;
       }
     }
-    final showMainTranslate =
+    // The chips are a stable part of the reply card. They used to be gated by
+    // hasTargetLanguageText, which for same-script pairs relies on a finite
+    // word list: a reply without one of those words lost both chips, so the
+    // card changed shape between turns. The gate still guards the LLM calls
+    // inside translateToEnglish/explainMessage; visibility must not depend on
+    // how a particular reply happened to be worded.
+    final showMainTools =
         lastAssistant != null &&
         !_awaitingUserTurn &&
-        (hasTargetLanguageText(
-              text: lastAssistant.text,
-              target: _configuredPair.target,
-              native: _configuredPair.native_,
-            ) ||
-            _translatedById.containsKey(lastAssistant.id));
-    // The explain tool uses the same app-side gate as corrections: a Latin
-    // letter alone does not make a sentence German. Native-only bubbles get no
-    // Explain button and never make a call.
-    final showMainExplain =
-        lastAssistant != null &&
-        !_awaitingUserTurn &&
-        (hasTargetLanguageText(
-              text: lastAssistant.text,
-              target: _configuredPair.target,
-              native: _configuredPair.native_,
-            ) ||
-            _explainedById.containsKey(lastAssistant.id));
+        lastAssistant.text.trim().isNotEmpty;
+    final showMainTranslate = showMainTools;
+    final showMainExplain = showMainTools;
     // Card text is DERIVED from translate state at build time — when this
     // reply is showing its translation, the card displays the all-English
     // version; otherwise the original sentences. This is what makes the

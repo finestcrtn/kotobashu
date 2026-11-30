@@ -5,7 +5,6 @@ import 'message.dart';
 
 import 'package:intl/intl.dart';
 
-import '../../core/brain/correction_gate.dart' show hasTargetLanguageText;
 import '../../core/brain/output/reply_parser.dart';
 import '../lookup/lookup_engine.dart';
 import '../lookup/word_resolver.dart';
@@ -570,13 +569,12 @@ class _MessageMetaRow extends StatelessWidget {
           ),
           if (message.isAssistant && message.text.isNotEmpty) ...[
             const SizedBox(width: 8),
-            if ((onTranslateToggle != null) &&
-                (translatedText != null ||
-                    hasTargetLanguageText(
-                      text: message.text,
-                      target: targetLang,
-                      native: nativeLang,
-                    ))) ...[
+            // Keep both controls on every assistant bubble with text. The
+            // visibility used to be gated by hasTargetLanguageText, whose
+            // same-script word list is necessarily finite, so a perfectly
+            // good German reply could lose both buttons while the previous
+            // one still had them. The gate remains inside the LLM calls.
+            if (onTranslateToggle != null) ...[
               _TranslateButton(
                 onTap: () => onTranslateToggle!(message),
                 isActive: showingTranslated,
@@ -585,13 +583,7 @@ class _MessageMetaRow extends StatelessWidget {
               ),
               const SizedBox(width: 8),
             ],
-            if ((onExplainToggle != null) &&
-                (explainedText != null ||
-                    hasTargetLanguageText(
-                      text: message.text,
-                      target: targetLang,
-                      native: nativeLang,
-                    ))) ...[
+            if (onExplainToggle != null) ...[
               _ExplainButton(
                 onTap: () => onExplainToggle!(message),
                 isActive: explainedText != null,

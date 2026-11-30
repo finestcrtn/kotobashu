@@ -79,6 +79,29 @@ const Map<String, List<String>> kTargetLanguageHints = {
     'schon',
     'auch',
     'aber',
+    // A same-script pair cannot be gated by "has a Latin letter". These are
+    // common German words with no ordinary English spelling, so a German
+    // reply that happens to contain none of the function words above still
+    // reaches the translate/explain/correction tools. Without them a reply
+    // like "Wo willst du essen gehen?" was treated as native-only and the
+    // buttons vanished from the bubble entirely.
+    'du', 'bist', 'warst', 'seid', 'sind', 'bin', 'waren',
+    'wo', 'wohin', 'woher', 'wie', 'was', 'wen', 'wem', 'wann', 'welche',
+    'welcher', 'welches', 'wenn', 'ob', 'oder',
+    'willst', 'wollen', 'wollte', 'möchtest', 'möchten', 'soll', 'sollst',
+    'sollen', 'sollte', 'darf', 'darfst', 'dürfen', 'brauche', 'braucht',
+    'gehen', 'gehe', 'gehst', 'geht', 'gegangen', 'essen', 'esse', 'isst',
+    'gegessen', 'machst', 'machen', 'mache', 'gemacht', 'kommt', 'kommen',
+    'kam', 'sage', 'sagst', 'sagen', 'sagte', 'weiß', 'wissen', 'wusste',
+    'denke', 'denken', 'dachte', 'finde', 'finden', 'fand',
+    'habe', 'hatte', 'hatten', 'hast',
+    'jetzt', 'eigentlich', 'echt', 'ziemlich', 'wahrscheinlich', 'jedenfalls',
+    'entspannt', 'locker', 'nett', 'schön', 'gut', 'super', 'später', 'früh',
+    'spät', 'gerne', 'hallo', 'tschüss', 'ja', 'etwas', 'nichts', 'alles',
+    'viele', 'viel', 'wenig', 'kein', 'keine', 'keinen', 'keinem',
+    'sehr', 'total', 'gar', 'hier', 'da', 'drin', 'draußen', 'mal', 'gleich',
+    'bald', 'er', 'es', 'ihn', 'ihm', 'sie', 'ihre', 'ihren', 'euer', 'eure',
+    'deine', 'deinem', 'deinen', 'meine', 'meinem', 'meinen', 'unsere',
   ],
   // Spanish. Only words that never occur in ordinary English: a shared word
   // such as "no" or "son" would let an English-only message through to the

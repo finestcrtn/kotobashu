@@ -41,6 +41,18 @@ void main() {
       expect(de('müde'), isTrue, reason: 'umlaut is a strong German signal');
     });
 
+    test('common German replies pass the same-script gate', () {
+      expect(
+        de('Du bist echt so chill. So entspannt. Was machst du jetzt '
+            'eigentlich?'),
+        isTrue,
+      );
+      expect(
+        de('Cool. Wo willst du essen gehen? Where do you want to go eat?'),
+        isTrue,
+      );
+    });
+
     test('English-only sentences are skipped for a German target', () {
       expect(de('What did you do yesterday?'), isFalse);
       expect(de('I think the weather is nice today.'), isFalse);
