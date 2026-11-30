@@ -1,0 +1,11 @@
+/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/CMakeLists.txt
+/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/CMakeLists.txt
+/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/cmake/build-info.cmake
+/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/cmake/parakeet-config.cmake.in
+/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/cmake/whisper-config.cmake.in
+/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/ggml/CMakeLists.txt
+/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/ggml/cmake/common.cmake
+/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/ggml/cmake/ggml-config.cmake.in
+/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/ggml/src/CMakeLists.txt
+/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/ggml/src/ggml-cpu/CMakeLists.txt
+/home/finestcrtn/Documents/speak proj/app/plugins/whisper_cpp_flutter_plus/ios/whisper_cpp_flutter_plus/Sources/WhisperCppCore/src/CMakeLists.txt

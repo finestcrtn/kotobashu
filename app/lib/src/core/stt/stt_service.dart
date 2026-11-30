@@ -25,7 +25,13 @@ class SttService {
     required this.engine,
     required this.languagePair,
     this.checks,
+    this.allowRepeats = false,
   });
+
+  /// Push-to-talk users legitimately repeat practice phrases. Android enables
+  /// this; desktop Whisper output has historically used repetition as a
+  /// hallucination signal, so the default stays conservative there.
+  final bool allowRepeats;
 
   /// The pack's behavioural rules, from `checks.json`.
   ///
@@ -61,7 +67,9 @@ class SttService {
     // Hallucination check.
     final audioLen = Duration(milliseconds: pcm16k.length ~/ 16);
     if (HallucinationFilter.isHallucination(text,
-        audioLength: audioLen, blocklist: checks?.hallucinationBlocklist)) {
+        audioLength: audioLen,
+        allowRepeats: allowRepeats,
+        blocklist: checks?.hallucinationBlocklist)) {
       DebugLog.log('STT-HALLU', 'rejected: «${_truncate(text)}»');
       return SttResult(text: '', lang: 'und', confidence: 0,
           pass: SttPass.auto, elapsed: sw.elapsed);

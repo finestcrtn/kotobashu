@@ -360,10 +360,13 @@ class SpeechService {
           _stt = SttService(
             engine: AndroidWhisperEngine(
               modelPath: modelPath,
+              native: _pendingPair.native_,
+              target: _pendingPair.target,
               vadModelPath: File(vadPath).existsSync() ? vadPath : null,
             ),
             languagePair: _pendingPair,
             checks: _pendingChecks,
+            allowRepeats: true,
           );
         }
       } else {
