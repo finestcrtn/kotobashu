@@ -19,19 +19,8 @@ import 'package:whisper_cpp_flutter_plus/whisper_cpp_flutter_plus.dart';
 
 import '../debug/debug_log.dart';
 import 'stt_result.dart';
+import 'stt_tuning.dart';
 import 'stt_service.dart';
-
-// Build-time tuning knobs. Rebuild with e.g.
-//   flutter build apk --release --split-per-abi \
-//     --dart-define=KOTOBA_STT_BEAM=5 --dart-define=KOTOBA_STT_TEMP=0.1
-// to try a different accuracy/speed balance without touching source.
-const int kSttBeamSize =
-    int.fromEnvironment('KOTOBA_STT_BEAM', defaultValue: 3);
-// Dart has no double.fromEnvironment; pass temp in hundredths (0, 1, 2...).
-const double kSttTemperature =
-    int.fromEnvironment('KOTOBA_STT_TEMP', defaultValue: 0) / 100.0;
-const int kSttThreads =
-    int.fromEnvironment('KOTOBA_STT_THREADS', defaultValue: 4);
 
 class AndroidWhisperEngine implements SttEngine {
   AndroidWhisperEngine({
@@ -167,10 +156,7 @@ class AndroidWhisperEngine implements SttEngine {
   /// whisper.cpp pads to a 1500-frame (30 s) audio context unless told
   /// otherwise. A 1.3 s clip only needs ~130 mel frames (100 per second).
   /// Keeping the context short is the single biggest speed win.
-  static int _audioContext(Float32List chunk) {
-    final frames = (chunk.length / 160).ceil() + 16;
-    return frames < 160 ? 160 : (frames / 32).ceil() * 32;
-  }
+  static int _audioContext(Float32List chunk) => sttAudioContext(chunk.length);
 
   /// Whisper's own acoustic language probabilities, masked to the active
   /// pair. A language outside the pair can never win.

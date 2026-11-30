@@ -383,6 +383,8 @@ class SpeechService {
                 model: stt.whisperModel,
                 vadBinary: stt.vadBin,
                 sileroModel: stt.sileroModel,
+                native: _pendingPair.native_,
+                target: _pendingPair.target,
               ),
               languagePair: _pendingPair,
               checks: _pendingChecks);
