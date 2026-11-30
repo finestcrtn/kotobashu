@@ -21,6 +21,18 @@ import '../debug/debug_log.dart';
 import 'stt_result.dart';
 import 'stt_service.dart';
 
+// Build-time tuning knobs. Rebuild with e.g.
+//   flutter build apk --release --split-per-abi \
+//     --dart-define=KOTOBA_STT_BEAM=5 --dart-define=KOTOBA_STT_TEMP=0.1
+// to try a different accuracy/speed balance without touching source.
+const int kSttBeamSize =
+    int.fromEnvironment('KOTOBA_STT_BEAM', defaultValue: 3);
+// Dart has no double.fromEnvironment; pass temp in hundredths (0, 1, 2...).
+const double kSttTemperature =
+    int.fromEnvironment('KOTOBA_STT_TEMP', defaultValue: 0) / 100.0;
+const int kSttThreads =
+    int.fromEnvironment('KOTOBA_STT_THREADS', defaultValue: 4);
+
 class AndroidWhisperEngine implements SttEngine {
   AndroidWhisperEngine({
     required this.modelPath,
@@ -165,7 +177,7 @@ class AndroidWhisperEngine implements SttEngine {
   Future<String> _pickLanguage(WhisperEngine engine, Float32List chunk) async {
     try {
       final probs = await engine.languageProbs(chunk,
-          threads: threads, audioContext: _audioContext(chunk));
+          threads: kSttThreads, audioContext: _audioContext(chunk));
       final n = probs[native] ?? 0.0;
       final t = probs[target] ?? 0.0;
       final picked = t > n ? target : native;
@@ -180,25 +192,26 @@ class AndroidWhisperEngine implements SttEngine {
   }
 
   Future<RawTranscript?> _transcribe(
-      WhisperEngine engine, Float32List pcm16k, String language) async {
+      WhisperEngine engine, Float32List pcm16k, String language,
+      {bool detectLanguage = false}) async {
     try {
       final result = await engine
           .transcribe(
             pcm16k,
             options: TranscribeOptions(
               language: language,
-              detectLanguage: false,
-              threads: threads,
-              // Mobile defaults are far heavier than push-to-talk needs:
-              // best-of-5 sampling, token timestamps and a 16k-token context
-              // roughly quadruple decode time on a phone.
-              greedyBestOf: 1,
-              beamSize: 1,
-              tokenTimestamps: false,
-              maxTextContext: 512,
+              detectLanguage: detectLanguage,
+              threads: kSttThreads,
+              // Beam search + temperature tuning are configurable at build time
+              // via KOTOBA_STT_BEAM / KOTOBA_STT_TEMP dart-defines.
+              strategy: WhisperSamplingStrategy.beamSearch,
+              beamSize: kSttBeamSize,
+              temperature: kSttTemperature,
               // Never loop through whisper's temperature fallbacks: on a
               // noisy short chunk that repeats the full decode up to 6 times.
               temperatureIncrement: 0,
+              tokenTimestamps: false,
+              maxTextContext: 512,
               audioContext: _audioContext(pcm16k),
             ),
           )
