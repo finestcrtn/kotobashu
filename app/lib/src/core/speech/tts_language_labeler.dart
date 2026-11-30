@@ -20,8 +20,10 @@ import 'dart:typed_data';
 import 'package:lang_id/lang_id.dart';
 
 import '../debug/debug_log.dart';
+import '../lang/pack_checks.dart';
 import '../stt/language_pair.dart';
 import '../stt/script_check.dart';
+import 'tts_segmenter.dart';
 
 /// A minimal seam around the classifier so tests can supply a fake.
 abstract class LanguageScorer {
@@ -67,6 +69,11 @@ class TtsLanguageLabel {
 /// Chooses the language of one already-split TTS chunk.
 class TtsLanguageLabeler {
   TtsLanguageLabeler({LanguageScorer? scorer}) : _scorer = scorer;
+
+  /// The process-wide detector. Loaded once at startup from the bundled
+  /// lid.176 model and shared with the translate/explain/correction gates,
+  /// which need the same language decision the TTS chunk labeler makes.
+  static final TtsLanguageLabeler shared = TtsLanguageLabeler();
 
   LanguageScorer? _scorer;
 
@@ -144,6 +151,83 @@ class TtsLanguageLabeler {
     required String native,
   }) =>
       labelDetailed(text, target: target, native: native).lang;
+
+  /// Does [text] contain the target language rather than the native one?
+  ///
+  /// Same decision as [label], but quiet (no debug-log line per call) and
+  /// explicit about the boolean, so the translate/explain/correction gates
+  /// can use it without carrying a hand-maintained list of "typical" words.
+  bool hasTarget(
+    String text, {
+    required String target,
+    required String native,
+  }) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return false;
+    final scorer = _scorer;
+    if (scorer != null) {
+      // Score exactly the units TTS renders, then short word windows inside
+      // them. Replies regularly switch language inside one sentence ("I said
+      // Quels films aimez-vous ? today"), and a whole-string score is then
+      // dominated by the native half. Windows let the same detector see the
+      // target phrase without any vocabulary tables.
+      var decided = false;
+      for (final chunk in TtsSegmenter.segments(
+        trimmed,
+        target: target,
+        native: native,
+      )) {
+        final whole = _scoresAsTarget(chunk, target, native, scorer);
+        if (whole == true) return true;
+        if (whole != null) decided = true;
+        for (final window in _wordWindows(chunk)) {
+          final decision = _scoresAsTarget(window, target, native, scorer);
+          if (decision == true) return true;
+          if (decision != null) decided = true;
+        }
+      }
+      // The detector gave a clear answer and it was "native" everywhere.
+      if (decided) return false;
+    }
+    // Model unavailable or wholly undecided. Scripts are a deterministic
+    // floor and need no vocabulary tables.
+    return PackChecks.forTarget(target, native).hasAnyTarget(trimmed);
+  }
+
+  /// `null` when the scores are absent or too close to decide, otherwise
+  /// whether this unit reads as [target] rather than [native].
+  static bool? _scoresAsTarget(
+    String text,
+    String target,
+    String native,
+    LanguageScorer scorer,
+  ) {
+    final scores = <String, double>{};
+    for (final p in scorer.scoreAll(text)) {
+      scores[p.label] = p.probability;
+    }
+    final t = scores[target] ?? 0.0;
+    final n = scores[native] ?? 0.0;
+    if (t <= 0 && n <= 0) return null;
+    // A near-tie on a short window carries no information.
+    if ((t - n).abs() < 0.01) return null;
+    return t > n;
+  }
+
+  /// Bounded sliding windows of 3-6 words. Enough to isolate a foreign phrase
+  /// in a mixed sentence, capped so a long reply cannot make thousands of
+  /// classifier calls on the UI isolate.
+  static List<String> _wordWindows(String text) {
+    final words = text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    if (words.length < 3) return const [];
+    final out = <String>[];
+    for (var size = 3; size <= 6 && out.length < 120; size++) {
+      for (var i = 0; i + size <= words.length && out.length < 120; i += 2) {
+        out.add(words.sublist(i, i + size).join(' '));
+      }
+    }
+    return out;
+  }
 
   static String _scriptFallback(
     String text, {

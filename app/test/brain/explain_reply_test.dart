@@ -4,6 +4,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/brain/explain_reply.dart';
 import 'package:kotoba/src/core/brain/llm_client.dart';
+import '../support/language_model.dart';
 
 class _ExplainClient extends LlmClient {
   _ExplainClient() : super(baseUrl: 'http://fake');
@@ -28,6 +29,7 @@ class _ExplainClient extends LlmClient {
 }
 
 void main() {
+  ensureLanguageModelLoaded();
   _ExplainClient client() => _ExplainClient();
 
   Future<String?> call(

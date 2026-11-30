@@ -22,6 +22,7 @@ import 'package:kotoba/src/core/lang/lookup_backend.dart';
 import 'package:kotoba/src/core/lang/pack_store.dart';
 import 'package:kotoba/src/core/stt/language_pair.dart';
 import 'package:kotoba/src/core/stt/script_check.dart';
+import '../support/language_model.dart';
 
 class ApiPairSpec {
   const ApiPairSpec({
@@ -70,6 +71,7 @@ class ApiPairSpec {
 }
 
 void checkApiPair(ApiPairSpec s) {
+  ensureLanguageModelLoaded();
   final src = 'assets/packs/${s.id}';
   String read(String f) => File('$src/$f').readAsStringSync();
   Map<String, dynamic> readJson(String f) =>

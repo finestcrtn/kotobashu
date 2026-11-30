@@ -179,7 +179,10 @@ class SpeechService {
   /// Per-segment language labels. Loaded from the bundled fastText model at
   /// init; a missing model degrades to the script-based fallback, never to a
   /// silent language-agnostic synthesis.
-  final TtsLanguageLabeler _languageLabeler = TtsLanguageLabeler();
+  // Shared with the translate/explain/correction gates: the same fastText
+  // decision that labels TTS chunks also decides whether a reply contains
+  // the target language.
+  final TtsLanguageLabeler _languageLabeler = TtsLanguageLabeler.shared;
   AudioPlayer? _player;
   AudioRecorder? _recorder;
   bool _initialized = false;

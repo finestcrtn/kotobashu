@@ -2,8 +2,10 @@
 // native-language sentence is not a target-language mistake.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/brain/correction_gate.dart';
+import '../support/language_model.dart';
 
 void main() {
+  ensureLanguageModelLoaded();
   group('hidden turns are never corrected', () {
     test('a normal user turn is eligible', () {
       expect(

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/brain/llm_client.dart';
 import 'package:kotoba/src/core/brain/translate_reply.dart';
+import '../support/language_model.dart';
 
 /// Records the messages passed to the hidden translate call so tests can assert
 /// the exact QC call shape (system = prompt with {msg} filled, user = raw
@@ -27,6 +28,7 @@ class _TranslateClient extends LlmClient {
 }
 
 void main() {
+  ensureLanguageModelLoaded();
   group('hasAnyTarget (app-side skip gate, target=ja)', () {
     test('mixed EN+JP → true', () {
       expect(hasAnyTarget('I want to eat. 食べたいです。 行きましょう。', 'ja'), isTrue);
