@@ -1171,7 +1171,7 @@ class _VirtualConversationHandle implements ConversationHandle {
   }
 
   @override
-  SessionMetrics getSessionMetrics() => SessionMetrics();
+  SessionMetrics getSessionMetrics() => client.getVirtualSessionMetrics(token);
 
   @override
   void close() {

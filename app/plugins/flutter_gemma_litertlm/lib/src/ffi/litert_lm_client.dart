@@ -1574,6 +1574,22 @@ class LiteRtLmFfiClient {
     _cancelOn(conv);
   }
 
+  /// Metrics for the completed turn belonging to a virtual chat session.
+  ///
+  /// `openChat()` uses virtual sessions because LiteRT-LM supports one native
+  /// conversation at a time. Return the native benchmark metrics while that
+  /// session still owns the live conversation; the session wrapper calls this
+  /// after generation and before `close()`. Returning empty metrics here used
+  /// to make the public `getSessionMetrics()` API silently report zero tokens
+  /// for every `openChat()` turn, even though benchmark collection is enabled.
+  SessionMetrics getVirtualSessionMetrics(Object conversationToken) {
+    final conv = _virtualConv;
+    if (conv == null || _virtualActiveToken != conversationToken) {
+      return SessionMetrics();
+    }
+    return _getMetricsOn(conv);
+  }
+
   /// Tear down the live virtual conversation if it belongs to
   /// [conversationToken]. Called when a virtual session closes so its native
   /// conversation doesn't linger. If a different session is active, this is a
