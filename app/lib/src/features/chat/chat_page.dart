@@ -2309,9 +2309,14 @@ class _ChatPageState extends State<ChatPage>
       }
       await _sendText(text);
     } catch (e) {
+      DebugLog.log('STT', 'transcription failed: $e');
       if (mounted) {
-        setState(() => _statusText = 'Error: $e');
-        _resetToIdle();
+        // Keep the real error on screen long enough to be read/reported;
+        // resetting immediately made STT failures look like "nothing happened".
+        setState(() => _statusText = 'Speech error: $e');
+        unawaited(Future<void>.delayed(const Duration(seconds: 5), () {
+          if (mounted) _resetToIdle();
+        }));
       }
     }
   }

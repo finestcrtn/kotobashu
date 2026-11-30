@@ -38,8 +38,13 @@ class AndroidWhisperEngine implements SttEngine {
     if (!File(modelPath).existsSync()) {
       throw StateError('Whisper model not found: $modelPath');
     }
-    _engine = await WhisperEngine.load(modelPath);
-    DebugLog.log('STT-ANDROID', 'whisper.cpp engine loaded');
+    try {
+      _engine = await WhisperEngine.load(modelPath);
+      DebugLog.log('STT-ANDROID', 'whisper.cpp engine loaded');
+    } catch (e) {
+      DebugLog.log('STT-ANDROID', 'engine load FAILED: $e');
+      rethrow;
+    }
   }
 
   @override
@@ -69,6 +74,9 @@ class AndroidWhisperEngine implements SttEngine {
           ),
         )
         .result;
+    DebugLog.log('STT-ANDROID',
+        'decoded lang=${result.language} chars=${result.text.trim().length} '
+        '${result.text.trim().substring(0, result.text.trim().length.clamp(0, 60))}');
     return RawTranscript(text: result.text.trim(), lang: result.language);
   }
 }
