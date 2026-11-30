@@ -351,7 +351,8 @@ class SpeechService {
         // Native whisper.cpp on Android: reuse the same downloaded GGML model
         // and Silero file, but no subprocess and no ffmpeg.
         final ap = await _appPaths();
-        final modelPath = SttModelCatalog.localPath(ap, SttModelCatalog.whisperSmall);
+        final modelPath =
+            SttModelCatalog.localPath(ap, SttModelCatalog.whisperForPlatform);
         final vadPath = SttModelCatalog.localPath(ap, SttModelCatalog.sileroVad);
         if (!File(modelPath).existsSync()) {
           _sttMissingReason = 'Speech recognition model is not downloaded yet.';

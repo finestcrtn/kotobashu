@@ -1,0 +1,35 @@
+# ninja log v5
+0	147	1796041728084248742	whisper-build/ggml/src/CMakeFiles/ggml-base.dir/ggml-alloc.c.o	75a0ee67b7fde913
+1	333	1796041728268249385	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ggml-cpu.c.o	464925130f990f88
+333	363	1796041728298249490	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/hbm.cpp.o	1a99d7bba4631f73
+1	649	1796041728579250471	whisper-build/ggml/src/CMakeFiles/ggml-base.dir/ggml-quants.c.o	925319be40579545
+1	811	1796041728740251033	whisper-build/ggml/src/CMakeFiles/ggml-base.dir/ggml-threading.cpp.o	c04716c797ddc895
+363	818	1796041728754251082	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/quants.c.o	2ffc89a98c1ef353
+0	834	1796041728762251110	whisper-build/ggml/src/CMakeFiles/ggml-base.dir/ggml.c.o	d14963d213571d7d
+1	877	1796041728806251264	whisper-build/ggml/src/CMakeFiles/ggml.dir/ggml-backend-dl.cpp.o	5600577967271b2f
+0	1188	1796041729114252335	whisper-build/ggml/src/CMakeFiles/ggml-base.dir/ggml.cpp.o	fc58d762305973d
+1	1310	1796041729237252760	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ggml-cpu.cpp.o	e0fca8c6837a8c34
+0	1501	1796041729429253424	CMakeFiles/whisper_flutter.dir/ios/whisper_cpp_flutter_plus/Sources/WhisperCppFlutterBridge/whisper_flutter.cpp.o	5ecad11420c941ed
+650	1653	1796041729577253935	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/traits.cpp.o	1ad6ef49d7309bdc
+818	1701	1796041729630254118	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/amx/mmq.cpp.o	9f3cf6aebc0f7a65
+0	1911	1796041729832254816	whisper-build/ggml/src/CMakeFiles/ggml-base.dir/ggml-opt.cpp.o	e49ea050df2842a3
+1501	1925	1796041729859254909	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/arch/arm/quants.c.o	6d9cbcda5ff312ce
+0	2004	1796041729924255134	whisper-build/ggml/src/CMakeFiles/ggml-base.dir/ggml-backend.cpp.o	fc9ba976ceb4112a
+1189	2188	1796041730118255800	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/vec.cpp.o	93541f3084868611
+812	2209	1796041730139255872	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/amx/amx.cpp.o	5ece35bfb0811bd5
+1654	2476	1796041730411256801	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/arch/arm/repack.cpp.o	19abad8851580ea6
+1	2738	1796041730663257663	whisper-build/ggml/src/CMakeFiles/ggml.dir/ggml-backend-reg.cpp.o	76f0b00d40037033
+834	3392	1796041731318259890	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/binary-ops.cpp.o	ecb1ae0756ecbb77
+0	4039	1796041731961262064	whisper-build/ggml/src/CMakeFiles/ggml-base.dir/ggml-backend-meta.cpp.o	4db3ed6046853a4b
+1	4738	1796041732657264393	whisper-build/ggml/src/CMakeFiles/ggml-base.dir/gguf.cpp.o	c171df74ccc92fa1
+4738	4776	1796041732711264574	bin/libggml-base.so	9ee0e5cfe80b02a3
+878	4868	1796041732795264855	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/unary-ops.cpp.o	1e52e019cdf07b51
+148	6248	1796041734162269378	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/repack.cpp.o	6182c4580dc92df5
+1912	7129	1796041735038272242	whisper-build/src/CMakeFiles/parakeet.dir/parakeet.cpp.o	21c08edaaa2b413a
+1310	7747	1796041735661274257	whisper-build/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ops.cpp.o	221950371ac14a8
+7748	7767	1796041735706274403	bin/libggml-cpu.so	58eea3a47c5f50d8
+7767	7786	1796041735724274461	bin/libggml.so	d4e72aeaa5ad5565
+7786	7813	1796041735750274545	bin/libparakeet.so	2d085a238c443bf4
+1701	13335	1796041741199291578	whisper-build/src/CMakeFiles/whisper.dir/whisper.cpp.o	497a2aabf20a3fce
+13335	13369	1796041741305291898	bin/libwhisper.so	fd117000828d0536
+13369	13385	1796041741324291955	/home/finestcrtn/Documents/speak proj/app/build/whisper_cpp_flutter_plus/intermediates/cxx/Debug/n5v1z5y1/obj/armeabi-v7a/libwhisper_flutter.so	439c00b8c9bb6cec
