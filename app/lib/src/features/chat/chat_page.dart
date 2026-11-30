@@ -41,6 +41,7 @@ import '../../core/lang/pack_content.dart';
 import '../../core/lang/pack_resolver.dart';
 import '../../core/lang/pair_registry.dart';
 import '../../core/lang/pack_store.dart';
+import '../../core/platform/app_platform.dart';
 import '../../core/brain/llm_client.dart';
 import '../../core/brain/lookup_reply.dart';
 import '../../core/brain/prompts/word_lookup_prompt.dart';
@@ -1119,12 +1120,15 @@ class _ChatPageState extends State<ChatPage>
       _onlineSpeechSpeed = OnlineTtsSpeedController.speed.value;
       _speech.setOnlineVoice(_onlineVoice);
       _speech.setOnlineSpeed(_onlineSpeechSpeed);
-      _provider =
-          (cfg?['provider'] is String &&
-              (cfg!['provider'] == _providerLocal ||
-                  cfg['provider'] == _providerOnline))
-          ? cfg['provider'] as String
-          : _providerLocal;
+      // Android has no local engine (local_llm_service throws UnsupportedError
+      // there), so a stored 'local' value must never select it.
+      _provider = AppPlatform.isAndroid
+          ? _providerOnline
+          : (cfg?['provider'] is String &&
+                  (cfg!['provider'] == _providerLocal ||
+                      cfg['provider'] == _providerOnline))
+              ? cfg['provider'] as String
+              : _providerLocal;
       // Which local GGUF to run. An id that is no longer in the catalogue (an
       // older build, a hand-edited config.json) falls back to the default
       // rather than leaving the app unable to start local AI.
@@ -3373,10 +3377,11 @@ class _ChatPageState extends State<ChatPage>
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Configure online provider'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Use local AI'),
-          ),
+          if (!AppPlatform.isAndroid)
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Use local AI'),
+            ),
         ],
       ),
     ).then((useLocal) {
@@ -3461,6 +3466,13 @@ class _ChatPageState extends State<ChatPage>
   }
 
   Future<void> _switchProvider(String next) async {
+    if (AppPlatform.isAndroid && next == _providerLocal) {
+      // The local engine is desktop-only; keep Android on the online path.
+      if (_providerStore.activeProvider == null) {
+        _showProviderSetupDialog();
+      }
+      return;
+    }
     if (next == _providerOnline && _providerStore.activeProvider == null) {
       _showProviderSetupDialog();
       return;
@@ -5749,11 +5761,12 @@ class _ChatPageState extends State<ChatPage>
             label: const Text('Configure online provider'),
           ),
           const SizedBox(height: 8),
-          FilledButton.icon(
-            onPressed: () => _switchProvider(_providerLocal),
-            icon: const Icon(Icons.memory_rounded),
-            label: const Text('Use local AI'),
-          ),
+          if (!AppPlatform.isAndroid)
+            FilledButton.icon(
+              onPressed: () => _switchProvider(_providerLocal),
+              icon: const Icon(Icons.memory_rounded),
+              label: const Text('Use local AI'),
+            ),
           const Spacer(flex: 2),
         ],
       ),

@@ -47,7 +47,9 @@ class WhisperEngine implements SttEngine {
   Future<void> unload() async {}
 
   @override
-  Future<RawTranscript> decode(Float32List pcm16k) async {
+  @override
+  Future<RawTranscript> decode(Float32List pcm16k, {String? language}) async {
+    if (language != null) return decodeForced(pcm16k, language);
     if (pcm16k.isEmpty) return const RawTranscript(text: '');
     if (!File(binary).existsSync() || !File(model).existsSync()) {
       throw StateError('whisper-cli or model not found');

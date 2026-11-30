@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import '../../core/llm/local_model.dart';
 import '../../core/llm/provider_store.dart';
 import '../../core/models/model_downloader.dart';
+import '../../core/platform/app_platform.dart';
 import '../../core/theme/app_theme.dart';
 import 'local_model_settings.dart';
 import 'provider_settings.dart';
@@ -75,14 +76,16 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
   @override
   void initState() {
     super.initState();
-    _section = widget.initialSection ?? widget.mode;
-    _appliedMode = widget.mode;
+    // Android has no local engine; force the online section there.
+    _section = AppPlatform.isAndroid ? llmModeOnline : (widget.initialSection ?? widget.mode);
+    _appliedMode = AppPlatform.isAndroid ? llmModeOnline : widget.mode;
   }
 
   bool get _onlineIsSetUp => widget.providerStore.activeProvider != null;
 
   Future<void> _selectSection(String section) async {
     if (_busy || section == _section) return;
+    if (AppPlatform.isAndroid && section == llmModeLocal) return;
     setState(() => _section = section);
     if (section == _appliedMode) return;
     // Selecting Online before any provider exists must not fire a doomed
@@ -118,7 +121,7 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
   }
 
   Future<void> _openFullPage() async {
-    final Widget page = _section == llmModeOnline
+    final Widget page = (AppPlatform.isAndroid || _section == llmModeOnline)
         ? ProviderSettingsPage(store: widget.providerStore)
         : LocalModelSettingsPage(
             selected: widget.selectedModel,
@@ -136,7 +139,7 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final online = _section == llmModeOnline;
+    final online = AppPlatform.isAndroid || _section == llmModeOnline;
 
     return Scaffold(
       appBar: AppBar(
@@ -222,16 +225,18 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
                       const SizedBox(height: 12),
                       Row(
                         children: [
-                          Expanded(
-                            child: _modeCard(
-                              key: const ValueKey('llm-mode-local'),
-                              mode: llmModeLocal,
-                              icon: Icons.memory_rounded,
-                              title: 'Local',
-                              subtitle: 'Offline · runs on this device',
+                          if (!AppPlatform.isAndroid) ...[
+                            Expanded(
+                              child: _modeCard(
+                                key: const ValueKey('llm-mode-local'),
+                                mode: llmModeLocal,
+                                icon: Icons.memory_rounded,
+                                title: 'Local',
+                                subtitle: 'Offline · runs on this device',
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 12),
+                            const SizedBox(width: 12),
+                          ],
                           Expanded(
                             child: _modeCard(
                               key: const ValueKey('llm-mode-online'),

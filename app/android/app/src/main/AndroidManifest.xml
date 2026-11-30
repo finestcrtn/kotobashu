@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Required for first-launch model/TTS downloads and online services.
+         Debug/profile manifests had it, but the release build did not. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:label="kotoba"
         android:name="${applicationName}"
