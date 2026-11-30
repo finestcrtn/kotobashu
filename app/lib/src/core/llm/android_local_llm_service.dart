@@ -7,6 +7,7 @@ import 'package:flutter_gemma_litertlm/flutter_gemma_litertlm.dart';
 
 import '../brain/context_budget.dart';
 import '../debug/debug_log.dart';
+import 'android_runtime_diagnostics.dart';
 
 /// Android-only local chat engine.
 ///
@@ -64,6 +65,7 @@ class AndroidLocalLlmService {
     // registers the external path and protects it from cleanup; it does NOT
     // copy the 2.59 GB file. `ModelDownloader` remains the owner of the bytes,
     // resume state and hash verification.
+    final loadTimer = Stopwatch()..start();
     await FlutterGemma.installModel(
       modelType: ModelType.gemma4,
       fileType: ModelFileType.litertlm,
@@ -77,6 +79,7 @@ class AndroidLocalLlmService {
       preferredBackend: PreferredBackend.gpu,
       enableSpeculativeDecoding: true,
     );
+    loadTimer.stop();
 
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen(
@@ -92,6 +95,11 @@ class AndroidLocalLlmService {
       'LLM-ENGINE',
       'Android LiteRT-LM ready backend=${model.activeBackend?.name ?? 'unknown'} '
           'url=$baseUrl',
+    );
+    AndroidRuntimeDiagnostics.log(
+      'model_ready backend=${model.activeBackend?.name ?? 'unknown'} '
+      'load_ms=${loadTimer.elapsedMilliseconds} context=$contextSize '
+      'speculative=true',
     );
     return baseUrl!;
   }
@@ -167,10 +175,7 @@ class AndroidLocalLlmService {
         .whenComplete(done.complete);
   }
 
-  Future<void> _generate(
-    HttpRequest request,
-    Map<String, dynamic> body,
-  ) async {
+  Future<void> _generate(HttpRequest request, Map<String, dynamic> body) async {
     final model = _model;
     if (model == null) {
       request.response
@@ -219,7 +224,10 @@ class AndroidLocalLlmService {
             : m.content;
         if (text.trim().isEmpty) continue;
         await chat.addQueryChunk(
-          Message.text(text: text, isUser: m.role == 'user' || m.role == 'tool'),
+          Message.text(
+            text: text,
+            isUser: m.role == 'user' || m.role == 'tool',
+          ),
         );
       }
 
@@ -254,13 +262,18 @@ class AndroidLocalLlmService {
     final modelName = (body['model'] as String?) ?? 'gemma-4-e2b';
     final response = request.response
       ..statusCode = HttpStatus.ok
-      ..headers.contentType = ContentType('text', 'event-stream', charset: 'utf-8')
+      ..headers.contentType = ContentType(
+        'text',
+        'event-stream',
+        charset: 'utf-8',
+      )
       ..headers.set('Cache-Control', 'no-cache');
 
     final id = 'chatcmpl-${DateTime.now().microsecondsSinceEpoch}';
     final created = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final calls = <_ToolCall>[];
     var index = 0;
+    final generationTimer = Stopwatch()..start();
 
     void emit(Map<String, dynamic> delta, {String? finish}) {
       response.write(
@@ -270,11 +283,7 @@ class AndroidLocalLlmService {
           'created': created,
           'model': modelName,
           'choices': [
-            {
-              'index': 0,
-              'delta': delta,
-              'finish_reason': finish,
-            },
+            {'index': 0, 'delta': delta, 'finish_reason': finish},
           ],
         })}\n\n',
       );
@@ -298,6 +307,7 @@ class AndroidLocalLlmService {
           break;
       }
     }
+    _logGenerationMetrics(chat, generationTimer, mode: 'stream');
 
     if (calls.isNotEmpty) {
       emit({
@@ -329,6 +339,7 @@ class AndroidLocalLlmService {
     final text = StringBuffer();
     final calls = <_ToolCall>[];
     var index = 0;
+    final generationTimer = Stopwatch()..start();
 
     await for (final part in chat.generateChatResponseAsync()) {
       switch (part) {
@@ -346,6 +357,7 @@ class AndroidLocalLlmService {
           break;
       }
     }
+    _logGenerationMetrics(chat, generationTimer, mode: 'complete');
 
     final message = <String, dynamic>{
       'role': 'assistant',
@@ -383,6 +395,31 @@ class AndroidLocalLlmService {
         }),
       );
     await request.response.close();
+  }
+
+  void _logGenerationMetrics(
+    InferenceChat chat,
+    Stopwatch timer, {
+    required String mode,
+  }) {
+    timer.stop();
+    try {
+      // LiteRT-LM returns accurate benchmark token counts after generation.
+      // No request or response text is included in this event.
+      final metrics = chat.session.getSessionMetrics();
+      AndroidRuntimeDiagnostics.log(
+        'generation mode=$mode elapsed_ms=${timer.elapsedMilliseconds} '
+        'input_tokens=${metrics.inputTokens} '
+        'output_tokens=${metrics.outputTokens} '
+        'ttft_ms=${metrics.timeToFirstTokenMs?.toStringAsFixed(1) ?? 'na'} '
+        'tokens_per_second=${metrics.tokensPerSecond?.toStringAsFixed(2) ?? 'na'}',
+      );
+    } catch (e) {
+      AndroidRuntimeDiagnostics.log(
+        'generation mode=$mode elapsed_ms=${timer.elapsedMilliseconds} '
+        'metrics=unavailable error=${e.runtimeType}',
+      );
+    }
   }
 
   // ---------------------------------------------------------------------------

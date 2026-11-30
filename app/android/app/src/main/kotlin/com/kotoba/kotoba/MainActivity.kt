@@ -64,6 +64,26 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // Release Dart stdout is not reliably available through logcat.
+        // Surface only model/runtime diagnostics here; the Dart side never
+        // forwards prompts, replies, or user content.
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "kotoba/llm_diagnostics",
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "event") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val message = call.argument<String>("message")
+            if (message.isNullOrBlank()) {
+                result.error("invalid_event", "Missing diagnostic message", null)
+            } else {
+                Log.i("KotobaLLM", message.take(512))
+                result.success(null)
+            }
+        }
     }
 
     private fun requestNotificationPermission() {
