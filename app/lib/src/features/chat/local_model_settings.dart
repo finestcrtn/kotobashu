@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/llm/local_model.dart';
+import '../../core/models/download_foreground.dart';
 import '../../core/models/download_mode.dart';
 import '../../core/debug/debug_log.dart';
 import '../../core/models/model_downloader.dart';
@@ -21,7 +22,12 @@ class LocalModelSettingsPage extends StatefulWidget {
     required this.onSelect,
     this.downloader,
     this.hfToken,
+    this.models = LocalModelCatalog.all,
   });
+
+  /// Platform catalogue. Defaults to the desktop GGUF list; Android passes its
+  /// single LiteRT-LM entry.
+  final List<LocalModel> models;
 
   /// When supplied, a model with no file on disk gets a download button.
   ///
@@ -53,6 +59,7 @@ class _LocalModelSettingsPageState extends State<LocalModelSettingsPage> {
           onSelect: widget.onSelect,
           downloader: widget.downloader,
           hfToken: widget.hfToken,
+          models: widget.models,
         ),
       );
 }
@@ -65,12 +72,14 @@ class LocalModelSettingsBody extends StatefulWidget {
     required this.onSelect,
     this.downloader,
     this.hfToken,
+    this.models = LocalModelCatalog.all,
   });
 
   final ModelDownloader? downloader;
   final String? hfToken;
   final String selected;
   final Future<void> Function(LocalModel model) onSelect;
+  final List<LocalModel> models;
 
   @override
   State<LocalModelSettingsBody> createState() => _LocalModelSettingsBodyState();
@@ -104,7 +113,7 @@ class _LocalModelSettingsBodyState extends State<LocalModelSettingsBody> {
   void initState() {
     super.initState();
     _paths = {
-      for (final m in LocalModelCatalog.all) m.id: LocalModelCatalog.locate(m),
+      for (final m in widget.models) m.id: LocalModelCatalog.locate(m),
     };
   }
 
@@ -146,7 +155,7 @@ class _LocalModelSettingsBodyState extends State<LocalModelSettingsBody> {
             _forcedBanner(context, cs),
             const SizedBox(height: 12),
           ],
-          for (final m in LocalModelCatalog.all) ...[
+          for (final m in widget.models) ...[
             _card(context, m, cs),
             const SizedBox(height: 12),
           ],
@@ -399,12 +408,17 @@ class _LocalModelSettingsBodyState extends State<LocalModelSettingsBody> {
     await dl.reapAbandonedParts();
     final token = CancellationToken();
     _cancels[m.id] = token;
+    await DownloadForeground.start(
+      'Downloading ${m.displayName}',
+      totalBytes: a.sizeBytes,
+    );
     try {
       await dl.download(
         a,
         hfTokenOverride: widget.hfToken,
         cancel: token,
         onProgress: (p) {
+          DownloadForeground.update(p);
           if (mounted) setState(() => _progress[m.id] = p);
         },
       );
@@ -436,6 +450,7 @@ class _LocalModelSettingsBodyState extends State<LocalModelSettingsBody> {
       });
     } finally {
       _cancels.remove(m.id);
+      await DownloadForeground.stop();
     }
   }
 

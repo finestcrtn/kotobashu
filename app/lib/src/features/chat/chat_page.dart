@@ -66,6 +66,7 @@ import '../../core/brain/warmup.dart';
 import '../../core/debug/debug_log.dart';
 import '../../core/storage/app_paths.dart';
 import '../../core/storage/app_paths_flutter.dart';
+import '../../core/llm/android_local_llm_service.dart';
 import '../../core/llm/local_llm_service.dart';
 import '../../core/llm/local_model.dart';
 import '../../core/personality/personality_store.dart';
@@ -155,6 +156,10 @@ class _ChatPageState extends State<ChatPage>
   /// Created in `initState` so it always exists — a provider switch or a dispose
   /// can happen before boot finishes, and a `late` field read then throws.
   late final LocalLlmService _localLlm;
+
+  /// Android's in-process LiteRT-LM engine. Desktop never starts it; the
+  /// desktop path stays `_localLlm` (llama.cpp/GGUF).
+  final AndroidLocalLlmService _androidLlm = AndroidLocalLlmService();
   late ProviderStore _providerStore;
   late PersonalityStore _personalityStore;
   bool _settingsReady = false;
@@ -1120,27 +1125,32 @@ class _ChatPageState extends State<ChatPage>
       _onlineSpeechSpeed = OnlineTtsSpeedController.speed.value;
       _speech.setOnlineVoice(_onlineVoice);
       _speech.setOnlineSpeed(_onlineSpeechSpeed);
-      // Android has no local engine (local_llm_service throws UnsupportedError
-      // there), so a stored 'local' value must never select it.
-      _provider = AppPlatform.isAndroid
-          ? _providerOnline
-          : (cfg?['provider'] is String &&
-                  (cfg!['provider'] == _providerLocal ||
-                      cfg['provider'] == _providerOnline))
-              ? cfg['provider'] as String
-              : _providerLocal;
-      // Which local GGUF to run. An id that is no longer in the catalogue (an
-      // older build, a hand-edited config.json) falls back to the default
-      // rather than leaving the app unable to start local AI.
-      _localModelId = LocalModelCatalog.resolveId(cfg?['localModel'] as String?)
-          .id;
+      // Both platforms now have a local engine: llama.cpp/GGUF on desktop,
+      // LiteRT-LM on Android. A stored value outside those two still falls
+      // back to local, so an unset config behaves as it always has.
+      _provider = (cfg?['provider'] is String &&
+              (cfg!['provider'] == _providerLocal ||
+                  cfg['provider'] == _providerOnline))
+          ? cfg['provider'] as String
+          : _providerLocal;
+      // Which local model to run. Android's catalogue has one entry; the
+      // platform-aware resolver keeps a config written by the other platform
+      // (or an old Android build) from selecting a file this one cannot run.
+      _localModelId = LocalModelCatalog.resolveIdFor(
+        cfg?['localModel'] as String?,
+        android: AppPlatform.isAndroid,
+      ).id;
       // The same rule as the online check below, at the same point: local AI
       // needs a GGUF that is ACTUALLY here. Deciding this before the
       // reference/asset work means a slow or broken pack load cannot strand
       // the user on a spinner when the honest screen is already known.
       _localModelsMissing =
           _provider == _providerLocal &&
-          LocalModelCatalog.preferredInstalled(_localModelId) == null;
+          LocalModelCatalog.preferredInstalledFor(
+                _localModelId,
+                android: AppPlatform.isAndroid,
+              ) ==
+              null;
       // Load provider store and configure brain with active provider.
       await _providerStore.load();
       _personalityStore = PersonalityStore(_storage.path);
@@ -2110,7 +2120,10 @@ class _ChatPageState extends State<ChatPage>
       // reached through `_localModelsMissing`. What stays forbidden is trying
       // to run an uninstalled file, which used to "select" the default Gemma
       // on machines that never downloaded it and die on a bare Model-not-found.
-      model = LocalModelCatalog.preferredInstalled(_localModelId);
+      model = LocalModelCatalog.preferredInstalledFor(
+        _localModelId,
+        android: AppPlatform.isAndroid,
+      );
       if (model == null) {
         DebugLog.log(
           'LLM-ENGINE',
@@ -2153,21 +2166,36 @@ class _ChatPageState extends State<ChatPage>
       if (mounted) {
         setState(() => _modelLoadStatus = 'Loading model into memory…');
       }
-      final cores = Platform.numberOfProcessors;
-      final threads = cores > 4 ? cores - 2 : cores;
-      final baseUrl = await _localLlm.start(
-        modelPath: modelPath,
-        contextSize: kLocalContextTokens,
-        threads: threads,
-      );
+      // Android uses LiteRT-LM in-process; desktop still spawns llama-server.
+      // The returned URL is the same contract either way, so warmup and the
+      // brain do not know which runtime is behind it.
+      final String baseUrl;
+      if (AppPlatform.isAndroid) {
+        baseUrl = await _androidLlm.start(
+          modelPath: modelPath,
+          contextSize: kLocalContextTokens,
+        );
+      } else {
+        final cores = Platform.numberOfProcessors;
+        final threads = cores > 4 ? cores - 2 : cores;
+        baseUrl = await _localLlm.start(
+          modelPath: modelPath,
+          contextSize: kLocalContextTokens,
+          threads: threads,
+        );
+      }
       DebugLog.log(
         'PROVIDER-SWITCH',
-        'local url=$baseUrl ctx=$kLocalContextTokens',
+        'local url=$baseUrl ctx=$kLocalContextTokens '
+            'engine=${AppPlatform.isAndroid ? 'litertlm' : 'llama.cpp'}',
       );
+      final localName = modelPath.split('/').last
+          .replaceAll('.gguf', '')
+          .replaceAll('.litertlm', '');
       await _finishProviderReady(
         isLocal: true,
         baseUrl: baseUrl,
-        localModelName: modelPath.split('/').last.replaceAll('.gguf', ''),
+        localModelName: localName,
       );
     } catch (e) {
       DebugLog.log('LLM-ENGINE', 'local init failed: $e');
@@ -2195,6 +2223,7 @@ class _ChatPageState extends State<ChatPage>
     // supported and the async _kill() may not complete before the process exits,
     // leaving orphan llama-server instances consuming RAM.
     _localLlm.stop();
+    _androidLlm.stop();
     // Abort any in-flight hidden tool before the client/socket goes away.
     _tools.cancelAll();
     _lookupOverlay?.remove();
@@ -3377,18 +3406,17 @@ class _ChatPageState extends State<ChatPage>
         title: const Text('Online AI is not set up'),
         content: Text(
           'No online provider is configured, so there is nothing to warm up. '
-          '${AppPlatform.isAndroid ? 'Add a provider to use online AI.' : 'Add a provider to use online AI, or continue with the local model.'}',
+          'Add a provider to use online AI, or continue with the local model.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Configure online provider'),
           ),
-          if (!AppPlatform.isAndroid)
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Use local AI'),
-            ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Use local AI'),
+          ),
         ],
       ),
     ).then((useLocal) {
@@ -3417,7 +3445,10 @@ class _ChatPageState extends State<ChatPage>
           mode: _provider,
           initialSection: section,
           providerStore: _providerStore,
-          selectedModel: _localModelId ?? LocalModelCatalog.fallback.id,
+          selectedModel: LocalModelCatalog.resolveIdFor(
+            _localModelId,
+            android: AppPlatform.isAndroid,
+          ).id,
           // A downloader rooted at the app's own models directory, so a fetched
           // GGUF lands where `LocalModelCatalog.locate` will find it.
           downloader: ModelDownloader(
@@ -3466,20 +3497,17 @@ class _ChatPageState extends State<ChatPage>
     // second look even if "use" was never pressed.
     if (_provider == _providerLocal &&
         _localModelsMissing &&
-        LocalModelCatalog.preferredInstalled(_localModelId) != null) {
+        LocalModelCatalog.preferredInstalledFor(
+              _localModelId,
+              android: AppPlatform.isAndroid,
+            ) !=
+            null) {
       await _startLocalProvider();
     }
     if (mounted) setState(() {});
   }
 
   Future<void> _switchProvider(String next) async {
-    if (AppPlatform.isAndroid && next == _providerLocal) {
-      // The local engine is desktop-only; keep Android on the online path.
-      if (_providerStore.activeProvider == null) {
-        _showProviderSetupDialog();
-      }
-      return;
-    }
     if (next == _providerOnline && _providerStore.activeProvider == null) {
       _showProviderSetupDialog();
       return;
@@ -3489,6 +3517,7 @@ class _ChatPageState extends State<ChatPage>
     await _writeConfig(provider: next);
     if (next == _providerOnline) {
       _localLlm.stop();
+      _androidLlm.stop();
       _brainReady = false;
       _onlineProviderMissing = _providerStore.activeProvider == null;
       _localModelsMissing = false;
@@ -4497,9 +4526,14 @@ class _ChatPageState extends State<ChatPage>
                       _provider == _providerOnline
                           ? (_providerStore.activeProvider?.name ??
                               'Online · not set up')
-                          : (LocalModelCatalog.preferredInstalled(
-                                  _localModelId) ??
-                              LocalModelCatalog.resolveId(_localModelId))
+                          : (LocalModelCatalog.preferredInstalledFor(
+                                    _localModelId,
+                                    android: AppPlatform.isAndroid,
+                                  ) ??
+                              LocalModelCatalog.resolveIdFor(
+                                _localModelId,
+                                android: AppPlatform.isAndroid,
+                              ))
                               .displayName,
                       style: const TextStyle(fontSize: 11),
                     ),
@@ -5755,11 +5789,8 @@ class _ChatPageState extends State<ChatPage>
           ),
           const SizedBox(height: 8),
           Text(
-            AppPlatform.isAndroid
-                ? 'No online provider is configured. Add a provider to start '
-                    'chatting.'
-                : 'No online provider is configured. Add a provider, or use the '
-                    'local model to keep going offline.',
+            'No online provider is configured. Add a provider, or use the '
+            'local model to keep going offline.',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: cs.onSurfaceVariant),
@@ -5771,12 +5802,11 @@ class _ChatPageState extends State<ChatPage>
             label: const Text('Configure online provider'),
           ),
           const SizedBox(height: 8),
-          if (!AppPlatform.isAndroid)
-            FilledButton.icon(
-              onPressed: () => _switchProvider(_providerLocal),
-              icon: const Icon(Icons.memory_rounded),
-              label: const Text('Use local AI'),
-            ),
+          FilledButton.icon(
+            onPressed: () => _switchProvider(_providerLocal),
+            icon: const Icon(Icons.memory_rounded),
+            label: const Text('Use local AI'),
+          ),
           const Spacer(flex: 2),
         ],
       ),

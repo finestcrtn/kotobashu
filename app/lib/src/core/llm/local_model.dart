@@ -144,7 +144,44 @@ class LocalModelCatalog {
     ),
   );
 
+  /// Android's one local model.
+  ///
+  /// Deliberately NOT in [all]: desktop keeps its GGUF/llama.cpp catalogue and
+  /// must never be offered a `.litertlm` file it cannot run. Android has the
+  /// opposite constraint — one model, LiteRT-LM, GPU when available.
+  static const gemma4Mobile = LocalModel(
+    id: 'gemma-4-e2b-litertlm',
+    fileName: 'gemma-4-E2B-it.litertlm',
+    displayName: 'Gemma 4 E2B',
+    sizeBytes: 2588147712,
+    blurb: 'Built for phones. GPU-accelerated, about 1 GB of active memory, '
+        'and fully offline after the download.',
+    // Ungated, first-party LiteRT community release. The file is the one the
+    // model card benchmarks on Android CPU and GPU, and it carries the MTP
+    // drafter used by speculative decoding.
+    artifact: ModelArtifact(
+      repo: 'litert-community/gemma-4-E2B-it-litert-lm',
+      commit: '2e12bfd869b2962984f97a1f2a26807316d534cc',
+      path: 'gemma-4-E2B-it.litertlm',
+      sizeBytes: 2588147712,
+      sha256:
+          '181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c',
+      licence: 'apache-2.0',
+    ),
+  );
+
   static const List<LocalModel> all = [gemmaE4B, gemmaE2B, lfmSmall];
+
+  /// The catalogue Android shows: exactly one model.
+  static const List<LocalModel> androidAll = [gemma4Mobile];
+
+  /// Catalogue for the current platform, without importing `AppPlatform` here.
+  static List<LocalModel> modelsFor({required bool android}) =>
+      android ? androidAll : all;
+
+  /// Platform-aware [fallback].
+  static LocalModel fallbackFor({required bool android}) =>
+      android ? gemma4Mobile : fallback;
 
   /// Models the app can download, in catalogue order. Models without an
   /// artifact are still selectable if their file is already on disk — being
@@ -170,6 +207,20 @@ class LocalModelCatalog {
   /// back rather than throwing, because a stale `config.json` must never be the
   /// reason the app will not start.
   static LocalModel resolveId(String? id) => byId(id) ?? fallback;
+
+  /// Platform-aware [resolveId].
+  ///
+  /// A config written by the other platform (or by an older Android build that
+  /// only offered desktop GGUF ids) must land on the model this platform can
+  /// actually run. On Android that is always [gemma4Mobile].
+  static LocalModel resolveIdFor(String? id, {required bool android}) {
+    if (!android) return resolveId(id);
+    if (id == null) return gemma4Mobile;
+    for (final m in androidAll) {
+      if (m.id == id) return m;
+    }
+    return gemma4Mobile;
+  }
 
   /// Directories searched in addition to the derived ones.
   ///
@@ -254,6 +305,29 @@ class LocalModelCatalog {
       return configured;
     }
     for (final m in all) {
+      if (locateIn(where, m) != null) return m;
+    }
+    return null;
+  }
+
+  /// Platform-aware [preferredInstalled].
+  ///
+  /// Same rule — a configured id wins only when its file is really there — but
+  /// the fallback list is the platform's own catalogue. Desktop must not run a
+  /// `.litertlm`, Android must not run a GGUF.
+  static LocalModel? preferredInstalledFor(
+    String? configuredId, {
+    required bool android,
+    List<String>? dirs,
+  }) {
+    if (!android) return preferredInstalled(configuredId, dirs: dirs);
+    final where = dirs ?? searchDirs();
+    if (configuredId != null) {
+      for (final m in androidAll) {
+        if (m.id == configuredId && locateIn(where, m) != null) return m;
+      }
+    }
+    for (final m in androidAll) {
       if (locateIn(where, m) != null) return m;
     }
     return null;

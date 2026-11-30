@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../core/models/download_foreground.dart';
 import '../../core/models/model_downloader.dart';
 import '../../core/models/tts_model_catalog.dart';
 import '../../core/storage/app_paths.dart';
@@ -491,6 +492,10 @@ class _LocalTtsDownloadCardState extends State<LocalTtsDownloadCard> {
     await dl.reapAbandonedParts();
     final token = CancellationToken();
     _cancel = token;
+    await DownloadForeground.start(
+      'Downloading voice',
+      totalBytes: TtsModelCatalog.totalBytes,
+    );
     try {
       for (final a in TtsModelCatalog.all) {
         if (widget.paths.artifactExistsWithSize(
@@ -503,6 +508,7 @@ class _LocalTtsDownloadCardState extends State<LocalTtsDownloadCard> {
           a,
           cancel: token,
           onProgress: (p) {
+            DownloadForeground.update(p);
             if (mounted) setState(() => _progress = p);
           },
         );
@@ -529,6 +535,7 @@ class _LocalTtsDownloadCardState extends State<LocalTtsDownloadCard> {
       });
     } finally {
       _cancel = null;
+      await DownloadForeground.stop();
     }
   }
 

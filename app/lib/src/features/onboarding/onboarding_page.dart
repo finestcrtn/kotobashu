@@ -9,6 +9,7 @@ import '../../core/llm/local_model.dart';
 import '../../core/models/download_mode.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/debug/debug_log.dart';
+import '../../core/models/download_foreground.dart';
 import '../../core/models/model_downloader.dart';
 import '../../core/models/resource_manifest.dart';
 import '../../core/platform/app_platform.dart';
@@ -116,16 +117,17 @@ class OnboardingPage extends StatefulWidget {
     required this.selectedModelId,
     required this.onComplete,
     this.onUseLocalFiles,
-    this.forceOnline = false,
+    this.androidLeanDefaults = false,
   });
 
   final AppPaths paths;
   final String selectedModelId;
 
-  /// Android has no local LLM engine. Skip the model step entirely and start
-  /// with the online defaults for the tools that would otherwise spend local
-  /// (or LLM) resources.
-  final bool forceOnline;
+  /// Android defaults the parts that historically spent a large download
+  /// (voice and LLM translation/lookup) to their online variants, while still
+  /// offering the local chat model. The user can change every one of them on
+  /// the preferences screen.
+  final bool androidLeanDefaults;
 
   /// Called with the chosen model id, whether anything was downloaded, and the
   /// four starting preferences. The host writes them to the same config keys
@@ -223,7 +225,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
   bool _busy = false;
   bool _fetched = false;
 
-  LocalModel get _model => LocalModelCatalog.resolveId(_modelId);
+  LocalModel get _model => LocalModelCatalog.resolveIdFor(
+    _modelId,
+    android: AppPlatform.isAndroid,
+  );
+
+  List<LocalModel> get _models =>
+      LocalModelCatalog.modelsFor(android: AppPlatform.isAndroid);
 
   ResourceManifest get _manifest => ResourceManifest(
     paths: widget.paths,
@@ -237,8 +245,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
   @override
   void initState() {
     super.initState();
-    if (widget.forceOnline) {
-      _online = true;
+    if (widget.androidLeanDefaults) {
+      // Keep Android's small-download defaults for voice and the LLM tools,
+      // but do NOT force the whole flow online: the local chat model is the
+      // choice this screen now offers.
       _onlineTts = true;
       _onlineTranslations = true;
       _wordLookupSource = kWordLookupSourceGoogle;
@@ -377,9 +387,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
             ),
             _footer(context, [
               FilledButton(
-                onPressed: () => setState(() => _step = AppPlatform.isAndroid
-                    ? stepPreferences
-                    : stepModel),
+                onPressed: () => setState(() => _step = stepModel),
                 child: const Text('Continue'),
               ),
             ]),
@@ -412,7 +420,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         ?.copyWith(color: cs.onSurfaceVariant),
                   ),
                   const SizedBox(height: 16),
-                  for (final m in LocalModelCatalog.all) ...[
+                  for (final m in _models) ...[
                     _modelRow(context, m),
                     const SizedBox(height: 8),
                   ],
@@ -558,11 +566,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   _choiceCard(
                     context,
                     title: 'LLM translation',
-                    detail: AppPlatform.isAndroid
-                        ? 'More accurate, but slower and spends tokens from '
-                            'your online AI provider.'
-                        : 'More accurate and works offline, but slower and '
-                            'uses your device. Pick this if you have a strong GPU.',
+                    detail: 'More accurate and works offline, but slower and '
+                        'uses your device. Pick this if you have a strong GPU.',
                     icon: Icons.psychology_outlined,
                     selected: !_onlineTranslations,
                     onTap: () =>
@@ -595,11 +600,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   _choiceCard(
                     context,
                     title: 'LLM lookup',
-                    detail: AppPlatform.isAndroid
-                        ? 'Uses the sentence you tapped for a more accurate '
-                            'meaning. Slower, and spends online AI tokens.'
-                        : 'Uses the sentence you tapped for a more accurate '
-                            'meaning. Slower, but no internet needed.',
+                    detail: 'Uses the sentence you tapped for a more accurate '
+                        'meaning. Slower, but no internet needed.',
                     icon: Icons.translate_outlined,
                     selected: _wordLookupSource == kWordLookupSourceLlm,
                     onTap: () => setState(
@@ -637,9 +639,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
               ),
               const SizedBox(height: 8),
               TextButton(
-                onPressed: () => setState(() => _step = AppPlatform.isAndroid
-                    ? stepTheme
-                    : stepModel),
+                onPressed: () => setState(() => _step = stepModel),
                 child: const Text('Back'),
               ),
             ]),
@@ -1168,6 +1168,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
           // "the retry is broken too" even when it was succeeding.
           if (mounted) setState(() => _failures.remove(item.id));
           final dl = item.downloaderFor(widget.paths);
+          // Hold a foreground service for as long as this family downloads:
+          // onboarding can run for a multi-gigabyte model, and locking the
+          // phone must not pause it.
+          await DownloadForeground.start(
+            'Downloading ${item.label.toLowerCase()}',
+            totalBytes: remaining.fold<int>(0, (sum, a) => sum + a.sizeBytes),
+          );
           // `remaining` both renames to the names the resolvers look for and drops
           // what is already present. Downloading the repository's spelling
           // produced a verified file the app could never find, and re-fetching a
@@ -1177,6 +1184,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
               a,
               cancel: token,
               onProgress: (p) {
+                DownloadForeground.update(p);
                 if (mounted) setState(() => _progress[item.id] = p);
               },
             );
@@ -1210,6 +1218,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
       if (mounted) {
         setState(() => _failures[currentItemId] = '$e');
       }
+    } finally {
+      await DownloadForeground.stop();
     }
     if (!mounted) return;
     setState(() => _busy = false);

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'core/debug/debug_log.dart';
 import 'core/lang/pair_config.dart';
+import 'core/llm/local_model.dart';
 import 'core/platform/app_platform.dart';
 import 'core/speech/edge_tts_client.dart';
 import 'core/speech/voice_bank.dart';
@@ -112,9 +113,7 @@ class _StartupState extends State<Startup> {
       // online provider, everything else defaults to local/offline. A missing
       // key elsewhere falls back to local, so this is what makes "online only
       // if the user asked for it" true.
-      'provider': (AppPlatform.isAndroid || modelId == 'cloud')
-          ? 'online'
-          : 'local',
+      'provider': modelId == 'cloud' ? 'online' : 'local',
       // These are the SAME keys the settings UI writes. Onboarding chooses
       // starting values; nothing about these settings is onboarding-owned.
       kConfigOnlineTranslations: picked.onlineTranslations,
@@ -178,8 +177,13 @@ class _StartupState extends State<Startup> {
           }
           return OnboardingPage(
             paths: paths,
-            selectedModelId: 'gemma-4-e4b',
-            forceOnline: AppPlatform.isAndroid,
+            // Android has exactly one local model; desktop keeps its existing
+            // default. The onboarding screen resolves this per platform too.
+            selectedModelId: LocalModelCatalog.resolveIdFor(
+              'gemma-4-e4b',
+              android: AppPlatform.isAndroid,
+            ).id,
+            androidLeanDefaults: AppPlatform.isAndroid,
             onComplete: (modelId, fetched, choices) async {
               await _markOnboarded(
                 modelId,
