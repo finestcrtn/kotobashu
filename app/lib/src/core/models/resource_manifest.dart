@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../llm/local_model.dart';
+import '../platform/app_platform.dart';
 import '../storage/app_paths.dart';
 import 'download_mode.dart';
 import 'model_downloader.dart';
@@ -347,7 +348,10 @@ class ResourcePreflight {
     // see" as "full" is the bug that disabled every download on Windows: a
     // machine with 5 GB free was told it had no space because `df` reported
     // the wrong filesystem.
-    if (Platform.isWindows) return 0;
+    // Android's `df` is not usable from an app sandbox: HOME points at a tiny
+    // tmpfs, so it reports ~50 MB free and silently disables every download.
+    // Unknown (0) means "do not block", exactly like the Windows case.
+    if (Platform.isWindows || AppPlatform.isAndroid) return 0;
     try {
       final r = Process.runSync('df', ['-k', _dataProbeDir()]);
       if (r.exitCode != 0) return 0;

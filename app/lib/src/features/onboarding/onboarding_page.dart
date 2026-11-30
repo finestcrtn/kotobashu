@@ -558,8 +558,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   _choiceCard(
                     context,
                     title: 'LLM translation',
-                    detail: 'More accurate and works offline, but slower and '
-                        'uses your device. Pick this if you have a strong GPU.',
+                    detail: AppPlatform.isAndroid
+                        ? 'More accurate, but slower and spends tokens from '
+                            'your online AI provider.'
+                        : 'More accurate and works offline, but slower and '
+                            'uses your device. Pick this if you have a strong GPU.',
                     icon: Icons.psychology_outlined,
                     selected: !_onlineTranslations,
                     onTap: () =>
@@ -592,8 +595,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   _choiceCard(
                     context,
                     title: 'LLM lookup',
-                    detail: 'Uses the sentence you tapped for a more accurate '
-                        'meaning. Slower, but no internet needed.',
+                    detail: AppPlatform.isAndroid
+                        ? 'Uses the sentence you tapped for a more accurate '
+                            'meaning. Slower, and spends online AI tokens.'
+                        : 'Uses the sentence you tapped for a more accurate '
+                            'meaning. Slower, but no internet needed.',
                     icon: Icons.translate_outlined,
                     selected: _wordLookupSource == kWordLookupSourceLlm,
                     onTap: () => setState(

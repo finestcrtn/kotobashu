@@ -2224,7 +2224,9 @@ class _ChatPageState extends State<ChatPage>
   }
 
   Future<void> _generateVoicePreviews() async {
-    if (!_speech.initialized) return;
+    // Android starts on the online voice; the local voice bank is not
+    // downloaded, so there is nothing to preview.
+    if (AppPlatform.isAndroid || !_speech.initialized) return;
     try {
       final present = await voicePreviewsPresent(_speech.voiceCount);
       if (present) return;
@@ -3368,9 +3370,9 @@ class _ChatPageState extends State<ChatPage>
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Online AI is not set up'),
-        content: const Text(
+        content: Text(
           'No online provider is configured, so there is nothing to warm up. '
-          'Add a provider to use online AI, or continue with the local model.',
+          '${AppPlatform.isAndroid ? 'Add a provider to use online AI.' : 'Add a provider to use online AI, or continue with the local model.'}',
         ),
         actions: [
           TextButton(
@@ -5748,8 +5750,11 @@ class _ChatPageState extends State<ChatPage>
           ),
           const SizedBox(height: 8),
           Text(
-            'No online provider is configured. Add a provider, or use the '
-            'local model to keep going offline.',
+            AppPlatform.isAndroid
+                ? 'No online provider is configured. Add a provider to start '
+                    'chatting.'
+                : 'No online provider is configured. Add a provider, or use the '
+                    'local model to keep going offline.',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: cs.onSurfaceVariant),
