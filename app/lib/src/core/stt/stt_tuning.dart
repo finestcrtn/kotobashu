@@ -19,7 +19,7 @@ const int kSttThreads = int.fromEnvironment('KOTOBA_STT_THREADS', defaultValue: 
 int sttAudioContext(int samples16k) {
   final frames = (samples16k / 160).ceil() + 16;
   final rounded = (frames / 32).ceil() * 32;
-  // whisper.cpp models have 1500 audio-context positions (30 s). Asking for
-  // more would allocate oversized tensors or fail outright on long clips.
-  return rounded.clamp(160, 1500);
+  // Below ~5 s (500 frames) whisper.cpp hallucinates repetition on the short
+  // audio context; 500 is the safe floor. 1500 is the model's max (30 s).
+  return rounded.clamp(500, 1500);
 }

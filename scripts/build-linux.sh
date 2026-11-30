@@ -8,7 +8,7 @@ ENGINE_ASSET="kotobashu-engines-linux-x64.tar.gz"
 ENGINE_SHA256="1109BFE50E548BB3A67C633E50CC48B40A578C0561FBDF69600187E756612F9F"
 ENGINE_URL="https://github.com/finestcrtn/kotobashu/releases/download/$ENGINE_RELEASE/$ENGINE_ASSET"
 ENGINE_DIR="$APP_DIR/build/linux/x64/release/bundle/engines"
-TEMP_DIR="${TMPDIR:-/tmp}/kotobashu-build"
+TEMP_DIR="/tmp/kotobashu-build"
 ARCHIVE="$TEMP_DIR/$ENGINE_ASSET"
 
 mkdir -p "$TEMP_DIR"
@@ -75,6 +75,15 @@ if [[ ! -f "$APP_DIR/build/linux/x64/release/bundle/kotoba" ]]; then
   echo "ERROR: build finished but kotoba was not produced."
   exit 1
 fi
+
+echo "==> Building desktop STT LID library (same whisper.cpp as Android)"
+mkdir -p "$TEMP_DIR/wfbuild"
+cmake -S "$REPO_ROOT/app/plugins/whisper_cpp_flutter_plus" -B "$TEMP_DIR/wfbuild" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON >/dev/null 2>&1
+cmake --build "$TEMP_DIR/wfbuild" -j"$(nproc)" >/dev/null 2>&1
+mkdir -p "$APP_DIR/build/linux/x64/release/bundle/lib"
+cp "$TEMP_DIR/wfbuild/libwhisper_flutter.so" "$APP_DIR/build/linux/x64/release/bundle/lib/"
+chmod +x "$APP_DIR/build/linux/x64/release/bundle/lib/libwhisper_flutter.so"
+chmod +x "$APP_DIR/build/linux/x64/release/bundle/lib/libwhisper_flutter.so"
 
 echo "==> Staging engines"
 mkdir -p "$APP_DIR/build/linux/x64/release/bundle"

@@ -130,7 +130,6 @@ class SttModelLocator {
   /// machine. Same weights, different spelling.
   static const _sileroNames = ['silero_vad.onnx', 'ggml-silero-v6.2.0.bin'];
   static const _whisperNames = [
-    'ggml-small-q5_1.bin',
     'ggml-base-q5_1.bin',
     'ggml-tiny-q5_1.bin',
   ];

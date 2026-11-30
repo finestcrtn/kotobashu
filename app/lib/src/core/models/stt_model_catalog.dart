@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import '../platform/app_platform.dart';
 import '../storage/app_paths.dart';
 import 'model_downloader.dart';
 
@@ -20,22 +19,11 @@ import 'model_downloader.dart';
 class SttModelCatalog {
   SttModelCatalog._();
 
-  /// Whisper small, q5_1. ~182 MB.
-  static final whisperSmall = ModelArtifact(
-    repo: 'ggerganov/whisper.cpp',
-    commit: '5359861c739e955e79d9a303bcbc70fb988958b1',
-    path: 'ggml-small-q5_1.bin',
-    sizeBytes: 190085487,
-    // Verified two ways: the repo's `lfs.oid`, and a real download of that file
-    // at that commit.
-    sha256: 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb',
-    licence: 'MIT',
-  );
-
-  /// Whisper base, q5_1. 57 MB — the mobile default. Same pinned commit and
-  /// the same GGML format as [whisperSmall], so the native engine, locator and
-  /// decoding path are unchanged; only the weights are smaller. SHA-256 came
-  /// from the repo's `lfs.oid`, cross-checked with a real download.
+  /// Whisper base, q5_1. 57 MB — the STT model on every platform. Same pinned
+  /// commit and GGML format the engine has always used; with the dynamic audio
+  /// context and pair-aware LID it is accurate and fast on phones and desktops
+  /// alike. SHA-256 came from the repo's `lfs.oid`, cross-checked with a real
+  /// download.
   static final whisperBase = ModelArtifact(
     repo: 'ggerganov/whisper.cpp',
     commit: '5359861c739e955e79d9a303bcbc70fb988958b1',
@@ -57,10 +45,8 @@ class SttModelCatalog {
     licence: 'MIT',
   );
 
-  /// The Whisper model used on the current platform. Android uses the smaller
-  /// base weights; desktop keeps small for accuracy (unchanged behaviour).
-  static ModelArtifact get whisperForPlatform =>
-      AppPlatform.isAndroid ? whisperBase : whisperSmall;
+  /// The single Whisper model used on every platform.
+  static ModelArtifact get whisperForPlatform => whisperBase;
 
   static List<ModelArtifact> get all => [whisperForPlatform, sileroVad];
 

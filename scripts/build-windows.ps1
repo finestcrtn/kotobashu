@@ -59,6 +59,22 @@ if (-not (Test-Path $exe)) {
     exit 1
 }
 
+Write-Step "Building desktop STT LID library"
+$WfBuild = Join-Path $TempDir "wfbuild"
+if (-not (Test-Path $WfBuild)) { New-Item -ItemType Directory -Path $WfBuild | Out-Null }
+$cmake = Get-Command cmake -ErrorAction SilentlyContinue
+if ($cmake) {
+    & cmake -S (Join-Path $AppDir "..\plugins\whisper_cpp_flutter_plus") -B $WfBuild -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON 2>&1 | Out-Null
+    & cmake --build $WfBuild --config Release 2>&1 | Out-Null
+    $dll = Join-Path $WfBuild "Release\libwhisper_flutter.dll"
+    if (-not (Test-Path $dll)) { $dll = Join-Path $WfBuild "libwhisper_flutter.dll" }
+    if (Test-Path $dll) {
+        Copy-Item -Path $dll -Destination (Join-Path $ReleaseDir "libwhisper_flutter.dll") -Force
+    }
+} else {
+    Write-Host "cmake not found; skipping native STT LID library (STT falls back to auto-detect)."
+}
+
 Write-Step "Fetching pinned engine bundle"
 if (-not (Test-Path $Archive)) {
     $apiHeaders = @{ 'User-Agent' = 'kotobashu-build' }

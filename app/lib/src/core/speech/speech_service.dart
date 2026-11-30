@@ -530,8 +530,7 @@ class SpeechService {
     _pendingPair = pair;
     final stt = _stt;
     if (stt != null) {
-      _stt = SttService(
-          engine: stt.engine, languagePair: pair, checks: _pendingChecks);
+      stt.updateLanguagePair(pair);
     }
   }
 

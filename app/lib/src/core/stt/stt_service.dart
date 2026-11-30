@@ -17,6 +17,15 @@ abstract class SttEngine {
   /// lets the engine auto-detect. Desktop and Android both implement it, so
   /// the cascade no longer has to type-check a specific engine.
   Future<RawTranscript> decode(Float32List pcm16k, {String? language});
+
+  /// The active pair can change at runtime (Settings / onboarding). Engines
+  /// that route by pair language must update here — otherwise a fresh pair
+  /// keeps the languages captured when the engine was first constructed.
+  void updateLanguagePair({required String native, required String target});
+
+  /// Optional diagnostic: per-language acoustic scores for the last decode,
+  /// used by the debug log to explain why a language was chosen.
+  Map<String, double> get lastLanguageScores => const {};
 }
 
 /// Public facade for STT with script-check cascade.
@@ -44,7 +53,7 @@ class SttService {
 
 
   final SttEngine engine;
-  final LanguagePair languagePair;
+  LanguagePair languagePair;
 
   /// Load the engine (call on button press-down).
   Future<void> prewarm() async {
@@ -113,6 +122,12 @@ class SttService {
         '«${_truncate(text)}»');
     return SttResult(text: text, lang: lang, confidence: 0.9,
         pass: SttPass.auto, elapsed: sw.elapsed);
+  }
+
+  /// Keeps the engine's pair-aware LID in sync with the UI selection.
+  void updateLanguagePair(LanguagePair pair) {
+    languagePair = pair;
+    engine.updateLanguagePair(native: pair.native_, target: pair.target);
   }
 
   /// Free engine RAM.

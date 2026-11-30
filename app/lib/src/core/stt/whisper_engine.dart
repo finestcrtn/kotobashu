@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import '../debug/debug_log.dart';
 import 'stt_result.dart';
+import 'desktop_lid.dart';
 import 'stt_service.dart';
 import 'stt_tuning.dart';
 
@@ -33,8 +34,20 @@ class WhisperEngine implements SttEngine {
   /// The two languages of the active pair. Whisper's auto detection scores
   /// all 99 languages; a result outside the pair is re-decoded with the pair's
   /// native language so only the languages the learner actually uses win.
-  final String? native;
-  final String? target;
+  String? native;
+  String? target;
+  Map<String, double> _lastScores = const {};
+  DesktopLanguageScorer? _scorer;
+
+  @override
+  Map<String, double> get lastLanguageScores => _lastScores;
+
+  @override
+  void updateLanguagePair({required String native, required String target}) {
+    DebugLog.log('STT-PAIR', 'engine pair updated: $native/$target (was $this.native/$this.target)');
+    this.native = native;
+    this.target = target;
+  }
 
   // Development overrides. These are paths on the machine that built the app
   // and were hardcoded, which is the single reason STT could not run anywhere
@@ -165,26 +178,43 @@ class WhisperEngine implements SttEngine {
     String wavPath, {
     String? language,
   }) async {
-    var r = await _runWhisper(wavPath, noGpu: false, language: language);
-    if (r.text == null) {
-      r = await _runWhisper(wavPath, noGpu: true, language: language);
-    }
-    // Pair-aware gate: whisper auto-detect may pick a language the learner is
-    // not studying. Re-run forced with the pair's native language in that
-    // case, exactly like the Android acoustic-LID routing.
-    if (language == null && native != null && target != null) {
-      final detected = r.lang;
-      if (detected != null && detected != native && detected != target) {
-        DebugLog.log('STT-PAIR',
-            'detected $detected outside $native/$target; retrying forced-$native');
-        var forced = await _runWhisper(wavPath, noGpu: false, language: native);
-        if (forced.text == null) {
-          forced = await _runWhisper(wavPath, noGpu: true, language: native);
-        }
-        if (forced.text != null) return forced;
+    // Exact Android approach: score the audio with whisper's own acoustic
+    // detector, keep ONLY the two active pair languages, force the higher one,
+    // then decode. No 99-language auto-detection wins by default.
+    var chosen = language;
+    if (chosen == null && native != null && target != null) {
+      try {
+        _scorer ??= await DesktopLanguageScorer.open(model: model);
+        final scores = await _scorer!.scores(_wavPcm(File(wavPath)),
+            threads: threads, audioContext: sttAudioContext(_wavPcm(File(wavPath)).length));
+        final n = scores[native] ?? 0.0;
+        final t = scores[target] ?? 0.0;
+        _lastScores = {native!: n, target!: t};
+        chosen = t > n ? target : native;
+        DebugLog.log('STT-LID',
+            'desktop LID: $native=${n.toStringAsFixed(3)} '
+            '$target=${t.toStringAsFixed(3)} -> $chosen (${scores.length} langs)');
+      } catch (e) {
+        DebugLog.log('STT-LID', 'scorer unavailable ($e); using auto');
       }
     }
+    var r = await _runWhisper(wavPath, noGpu: false, language: chosen);
+    if (r.text == null) {
+      r = await _runWhisper(wavPath, noGpu: true, language: chosen);
+    }
     return r;
+  }
+
+  /// Reads a 16 kHz mono 16-bit WAV into normalized Float32 PCM.
+  static Float32List _wavPcm(File file) {
+    final bytes = file.readAsBytesSync();
+    final n = bytes.length > 44 ? (bytes.length - 44) ~/ 2 : 0;
+    final out = Float32List(n);
+    final bd = ByteData.sublistView(bytes);
+    for (var i = 0; i < n; i++) {
+      out[i] = bd.getInt16(44 + i * 2, Endian.little) / 32768.0;
+    }
+    return out;
   }
 
   Future<({String? text, String? lang})> _runWhisper(
@@ -221,7 +251,10 @@ class WhisperEngine implements SttEngine {
       sw.stop();
       DebugLog.log('STT-TIME', 'whisper ${sw.elapsedMilliseconds}ms exit=${r.exitCode}');
       if (r.exitCode != 0) return (text: null, lang: null);
-      final text = (r.stdout as String).trim();
+      final raw = (r.stdout as String);
+      DebugLog.log('STT-CMD', 'stdout len=${raw.length} stderr len=${(r.stderr as String).length}');
+      DebugLog.log('STT-CMD', 'stdout=${raw.trim().substring(0, raw.trim().length.clamp(0,80))}');
+      final text = raw.trim();
       final lang = language == null ? _detectedLang('${r.stderr}') : null;
       return (text: text.isEmpty ? null : text, lang: lang);
     } catch (_) {

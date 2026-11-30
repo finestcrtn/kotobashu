@@ -32,8 +32,19 @@ class AndroidWhisperEngine implements SttEngine {
   });
 
   final String modelPath;
-  final String native;
-  final String target;
+  String native;
+  String target;
+  Map<String, double> _lastScores = const {};
+
+  @override
+  Map<String, double> get lastLanguageScores => _lastScores;
+
+  @override
+  void updateLanguagePair({required String native, required String target}) {
+    DebugLog.log('STT-ANDROID', 'pair updated: $native/$target (was ${this.native}/${this.target})');
+    this.native = native;
+    this.target = target;
+  }
   final String? vadModelPath;
   final int threads;
 
@@ -164,12 +175,16 @@ class AndroidWhisperEngine implements SttEngine {
     try {
       final probs = await engine.languageProbs(chunk,
           threads: kSttThreads, audioContext: _audioContext(chunk));
-      final n = probs[native] ?? 0.0;
-      final t = probs[target] ?? 0.0;
+      _lastScores = {
+        for (final e in probs.entries)
+          if (e.key == native || e.key == target) e.key: e.value,
+      };
+      final n = _lastScores[native] ?? 0.0;
+      final t = _lastScores[target] ?? 0.0;
       final picked = t > n ? target : native;
       DebugLog.log('STT-ANDROID',
           'LID chunk: $native=${n.toStringAsFixed(3)} '
-          '$target=${t.toStringAsFixed(3)} -> $picked');
+          '$target=${t.toStringAsFixed(3)} -> $picked  all=${probs.length} langs');
       return picked;
     } catch (e) {
       DebugLog.log('STT-ANDROID', 'LID failed ($e); using $native');

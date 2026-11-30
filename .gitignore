@@ -21,3 +21,4 @@ app/.flutter-plugins-dependencies
 *.AppImage
 
 .DS_Store
+app/plugins/whisper_cpp_flutter_plus/android/.cxx/
