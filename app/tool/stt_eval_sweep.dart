@@ -35,10 +35,19 @@ class Setting {
 
 Float32List pcm16(File f) {
   final b = f.readAsBytesSync();
-  final n = b.length > 44 ? (b.length - 44) ~/ 2 : 0;
+  // ffmpeg inserts a LIST/INFO chunk before `data`, so the samples do not
+  // always start at byte 44. Find the real data chunk.
+  var start = 44;
+  for (var i = 0; i + 8 < b.length; i++) {
+    if (b[i] == 0x64 && b[i + 1] == 0x61 && b[i + 2] == 0x74 && b[i + 3] == 0x61) {
+      start = i + 8;
+      break;
+    }
+  }
+  final n = b.length > start ? (b.length - start) ~/ 2 : 0;
   final out = Float32List(n);
   final bd = ByteData.sublistView(b);
-  for (var i = 0; i < n; i++) out[i] = bd.getInt16(44 + i * 2, Endian.little) / 32768.0;
+  for (var i = 0; i < n; i++) out[i] = bd.getInt16(start + i * 2, Endian.little) / 32768.0;
   return out;
 }
 
