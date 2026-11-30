@@ -106,7 +106,10 @@ class WhisperEngine implements SttEngine {
     try {
       final r = await Process.run(binary, [
         '-m', model, '-f', wav.path,
-        '-l', language, '-nt', '-t', threads.toString(), '-bs', '5', '-bo', '5', '-nf',
+        '-l', language, '-nt', '-t', threads.toString(),
+        '-ac', sttAudioContext(pcm16k.length).toString(),
+        '-bs', kSttBeamSize.toString(), '-bo', '5',
+        '-tp', kSttTemperature.toString(), '-nf',
       ], stdoutEncoding: utf8, stderrEncoding: utf8,
         environment: Platform.isMacOS
             ? {...Platform.environment, 'GGML_METAL_CONCURRENCY_DISABLE': '1'}

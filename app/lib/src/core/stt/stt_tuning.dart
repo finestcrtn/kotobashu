@@ -7,7 +7,10 @@
 // Temp is expressed in hundredths because Dart has no double.fromEnvironment.
 library;
 
-const int kSttBeamSize = int.fromEnvironment('KOTOBA_STT_BEAM', defaultValue: 3);
+const int kSttBeamSize = int.fromEnvironment('KOTOBA_STT_BEAM', defaultValue: 7);
+// Keep this at 0. The grid showed that ANY temperature > 0 (even 0.01)
+// reintroduces repetition loops and turns Japanese 散歩 into 3本. Beam search
+// at temperature 0 is the only stable combination.
 const double kSttTemperature =
     int.fromEnvironment('KOTOBA_STT_TEMP', defaultValue: 0) / 100.0;
 const int kSttThreads = int.fromEnvironment('KOTOBA_STT_THREADS', defaultValue: 4);
@@ -19,7 +22,11 @@ const int kSttThreads = int.fromEnvironment('KOTOBA_STT_THREADS', defaultValue: 
 int sttAudioContext(int samples16k) {
   final frames = (samples16k / 160).ceil() + 16;
   final rounded = (frames / 32).ceil() * 32;
-  // Below ~5 s (500 frames) whisper.cpp hallucinates repetition on the short
-  // audio context; 500 is the safe floor. 1500 is the model's max (30 s).
-  return rounded.clamp(500, 1500);
+  // Measured on 22 local-TTS clips (single + mixed, 17 languages): below
+  // 650 frames whisper.cpp either loops a decoded phrase forever (Hindi,
+  // Spanish, German) or silently drops the tail of the utterance (Hindi at
+  // 550-625). 650 is the smallest context that keeps the full transcript;
+  // 1500 is the model's max (30 s). See tool/stt_eval_gen.dart and
+  // tool/stt_eval_sweep.dart for the reproducible grid.
+  return rounded.clamp(650, 1500);
 }

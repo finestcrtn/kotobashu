@@ -8,8 +8,8 @@ import 'package:kotoba/src/core/stt/stt_tuning.dart';
 
 void main() {
   test('short clips get the minimum safe context', () {
-    expect(sttAudioContext(16000), 500); // 1 s -> 500 floor
-    expect(sttAudioContext(8000), 500); // 0.5 s -> 500 floor
+    expect(sttAudioContext(16000), 650); // 1 s -> 650 floor
+    expect(sttAudioContext(8000), 650); // 0.5 s -> 650 floor
   });
 
   test('context scales with clip length, capped at the model maximum', () {
@@ -20,7 +20,7 @@ void main() {
   });
 
   test('never returns a negative or zero context', () {
-    expect(sttAudioContext(0), 500);
-    expect(sttAudioContext(-1), 500);
+    expect(sttAudioContext(0), 650);
+    expect(sttAudioContext(-1), 650);
   });
 }
