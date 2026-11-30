@@ -1,11 +1,9 @@
 import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
-import 'package:flutter/material.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../../core/debug/debug_log.dart';
+import '../../core/speech/edge_audio_file.dart';
 import '../../core/speech/edge_tts_client.dart';
 import '../../core/speech/voice_catalog.dart';
 
@@ -59,6 +57,13 @@ class OnlineVoicePreviewPlayer {
     try {
       await _player.stop();
     } catch (_) {}
+    final old = _file;
+    _file = null;
+    if (old != null) {
+      try {
+        if (old.existsSync()) old.deleteSync();
+      } catch (_) {}
+    }
     _playing = null;
     _generating = null;
     _busy = false;
@@ -91,12 +96,13 @@ class OnlineVoicePreviewPlayer {
         lastError = 'No audio returned';
         return;
       }
-      final dir = await getTemporaryDirectory();
-      final file = File(p.join(dir.path, 'kotoba_edge_preview.mp3'));
-      await file.writeAsBytes(audio.mp3);
+      final path = await writeEdgeAudioForPlayback(
+        audio.mp3,
+        name: 'kotoba_edge_preview_${_epoch}',
+      );
       if (myEpoch != _epoch) return;
-      _file = file;
-      await _player.play(DeviceFileSource(file.path));
+      _file = File(path);
+      await _player.play(DeviceFileSource(path));
       _playing = voice;
       DebugLog.log('TTS-PREVIEW', 'online $voice ${audio.mp3.length} bytes');
     } catch (e) {

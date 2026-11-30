@@ -32,6 +32,7 @@ import 'pcm_silence_trimmer.dart';
 import 'tts_segmenter.dart';
 import 'tts_language_labeler.dart';
 import 'speech_worker.dart';
+import 'edge_audio_file.dart';
 import 'edge_tts_client.dart';
 
 /// TTS reads kana/Han (Japanese) and Hangul (Korean) noticeably faster than
@@ -1097,9 +1098,10 @@ class SpeechService {
       if (audio.mp3.isEmpty) {
         throw const EdgeTtsException('service returned no audio');
       }
-      final dir = await getTemporaryDirectory();
-      path = p.join(dir.path, 'kotoba_edge_${_encodeSerial++}_0.mp3');
-      await File(path).writeAsBytes(audio.mp3);
+      path = await writeEdgeAudioForPlayback(
+        audio.mp3,
+        name: 'kotoba_edge_${_encodeSerial++}_0',
+      );
       if (!_replyActive || _replySessionId != sessionId) {
         return finishReply();
       }

@@ -73,9 +73,9 @@ abstract class GoogleFetcher {
 }
 
 class HttpGoogleFetcher implements GoogleFetcher {
-  HttpGoogleFetcher();
+  HttpGoogleFetcher({HttpClient? client}) : _client = client ?? HttpClient();
 
-  final HttpClient _client = HttpClient();
+  final HttpClient _client;
 
   @override
   Future<GoogleTranslation> fetch(String text, String langPair) async {
@@ -85,29 +85,87 @@ class HttpGoogleFetcher implements GoogleFetcher {
     }
     final sl = googleLanguageCode(pair.first);
     final tl = googleLanguageCode(pair.last);
-    final uri = Uri.https('translate.googleapis.com', '/translate_a/single')
-        .replace(
-          query:
-              'client=gtx'
-              '&sl=${Uri.encodeQueryComponent(sl)}'
-              '&tl=${Uri.encodeQueryComponent(tl)}'
-              '&dt=t'
-              '&dt=bd'
-              '&q=${Uri.encodeQueryComponent(text)}',
-        );
-    final request = await _client
-        .getUrl(uri)
-        .timeout(const Duration(seconds: 6));
-    request.headers.set('User-Agent', 'kotoba/1.0');
-    final response = await request.close().timeout(const Duration(seconds: 12));
-    final body = await utf8.decoder.bind(response).join();
-    if (response.statusCode != 200) {
-      throw HttpException('Google Translate returned ${response.statusCode}');
+
+    // Primary: the web endpoint Google's own Translate UI calls. It carries
+    // dictionary senses (dt=bd) as well as the translation, so it gives the
+    // richest result when it is reachable.
+    Object? primaryError;
+    try {
+      final uri = Uri.https('translate.googleapis.com', '/translate_a/single')
+          .replace(
+            query:
+                'client=gtx'
+                '&sl=${Uri.encodeQueryComponent(sl)}'
+                '&tl=${Uri.encodeQueryComponent(tl)}'
+                '&dt=t'
+                '&dt=bd'
+                '&q=${Uri.encodeQueryComponent(text)}',
+          );
+      final request = await _client
+          .getUrl(uri)
+          .timeout(const Duration(seconds: 6));
+      request.headers.set('User-Agent', 'kotoba/1.0');
+      final response =
+          await request.close().timeout(const Duration(seconds: 12));
+      final body = await utf8.decoder.bind(response).join();
+      if (response.statusCode == 200) {
+        return parseGoogleTranslation(jsonDecode(body));
+      }
+      primaryError =
+          HttpException('Google Translate returned ${response.statusCode}');
+    } catch (e) {
+      primaryError = e;
     }
-    return parseGoogleTranslation(jsonDecode(body));
+
+    // Still Google — the endpoint Chrome's built-in translation uses. Some
+    // networks (shared/VPN exits) get HTTP 429 "automated queries" from the
+    // primary host while this Google host answers normally. It returns the
+    // translation only, with no dictionary senses.
+    try {
+      final uri = Uri.https('clients5.google.com', '/translate_a/t', {
+        'client': 'dict-chrome-ex',
+        'sl': sl,
+        'tl': tl,
+        'q': text,
+      });
+      final request = await _client
+          .getUrl(uri)
+          .timeout(const Duration(seconds: 6));
+      request.headers.set('User-Agent', 'kotoba/1.0');
+      final response =
+          await request.close().timeout(const Duration(seconds: 12));
+      final body = await utf8.decoder.bind(response).join();
+      if (response.statusCode == 200) {
+        return parseChromeTranslation(jsonDecode(body));
+      }
+      throw HttpException('Google returned ${response.statusCode}');
+    } catch (e) {
+      throw HttpException('Google translation unavailable: $e '
+          '(primary endpoint: $primaryError)');
+    }
   }
 
   void dispose() => _client.close();
+}
+
+/// Parses the flat `["translation", ...]` array returned by the Chrome
+/// translation endpoint into the same shape the lookup resolver expects.
+GoogleTranslation parseChromeTranslation(Object? decoded) {
+  if (decoded is! List) {
+    throw const FormatException('not a Google translation response');
+  }
+  final values = decoded
+      .whereType<String>()
+      .map((s) => _decodeEntities(s).trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+  if (values.isEmpty) {
+    throw const FormatException('Google returned no translation');
+  }
+  return GoogleTranslation(
+    primary: values.first,
+    alternatives: values.skip(1).toList(),
+  );
 }
 
 /// Parses Google's mixed-type array. `d[0]` is a list of segments, each

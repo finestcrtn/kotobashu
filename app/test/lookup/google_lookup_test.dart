@@ -112,6 +112,29 @@ void main() {
       );
     });
 
+    test('Chrome endpoint flat array: first value is primary', () {
+      final r = parseChromeTranslation(jsonDecode('["Hallo","Guten Tag"]'));
+      expect(r.primary, 'Hallo');
+      expect(r.alternatives, ['Guten Tag']);
+      expect(r.partOfSpeech, isNull);
+    });
+
+    test('Chrome endpoint decodes entities and drops blanks', () {
+      final r = parseChromeTranslation(
+          jsonDecode('["Tom &amp; Jerry","  ",""]'));
+      expect(r.primary, 'Tom & Jerry');
+      expect(r.alternatives, isEmpty);
+    });
+
+    test('Chrome endpoint rejects empty and non-list responses', () {
+      expect(() => parseChromeTranslation('nope'),
+          throwsA(isA<FormatException>()));
+      expect(() => parseChromeTranslation([]),
+          throwsA(isA<FormatException>()));
+      expect(() => parseChromeTranslation(['  ']),
+          throwsA(isA<FormatException>()));
+    });
+
     test('all 31 pair codes pass through the language map unchanged', () {
       for (final code in kGoogleLanguageCodes.keys) {
         expect(googleLanguageCode(code), code);
