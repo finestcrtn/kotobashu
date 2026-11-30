@@ -4204,6 +4204,10 @@ int whisper_n_len_from_state(struct whisper_state * state) {
     return state->mel.n_len_org;
 }
 
+void whisper_set_audio_ctx_with_state(struct whisper_state * state, int n_ctx) {
+    if (state) state->exp_n_audio_ctx = n_ctx > 0 ? n_ctx : 0;
+}
+
 int whisper_n_len(struct whisper_context * ctx) {
     return ctx->state->mel.n_len_org;
 }

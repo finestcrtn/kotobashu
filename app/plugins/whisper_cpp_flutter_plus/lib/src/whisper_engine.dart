@@ -447,9 +447,10 @@ final class WhisperEngine {
   /// decoder uses — so no second model is loaded. Callers can restrict the
   /// result to the two languages of the active pair before transcribing.
   Future<Map<String, double>> languageProbs(Float32List pcm16k,
-      {int threads = 4}) async {
+      {int threads = 4, int audioContext = 0}) async {
     if (_disposed) throw const WhisperException('Engine is disposed');
-    final invocation = _LangProbsInvocation(_context.address, pcm16k, threads);
+    final invocation = _LangProbsInvocation(
+        _context.address, pcm16k, threads, audioContext);
     return Isolate.run(invocation.run);
   }
 
@@ -471,11 +472,13 @@ final class WhisperEngine {
 
 /// Exposes whisper.cpp's acoustic language probabilities to Dart.
 class _LangProbsInvocation {
-  const _LangProbsInvocation(this.contextAddress, this.samples, this.threads);
+  const _LangProbsInvocation(
+      this.contextAddress, this.samples, this.threads, this.audioContext);
 
   final int contextAddress;
   final Float32List samples;
   final int threads;
+  final int audioContext;
 
   Map<String, double> run() {
     final n = NativeBindings.instance;
@@ -484,8 +487,8 @@ class _LangProbsInvocation {
       for (var i = 0; i < samples.length; i++) {
         ptr[i] = samples[i];
       }
-      final out = n.langProbs(
-          Pointer<Void>.fromAddress(contextAddress), ptr, samples.length, threads);
+      final out = n.langProbs(Pointer<Void>.fromAddress(contextAddress), ptr,
+          samples.length, threads, audioContext);
       if (out == nullptr) {
         throw WhisperException(n.lastError().toDartString());
       }

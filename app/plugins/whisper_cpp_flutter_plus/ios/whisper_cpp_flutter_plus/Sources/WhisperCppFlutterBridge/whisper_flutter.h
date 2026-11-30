@@ -22,7 +22,7 @@ WF_API int wf_job_progress(void * job);
 WF_API char * wf_run(void * context, void * job, const float * samples, int n_samples);
 // Returns {"top":"en","probs":[float,...]} with one entry per whisper language
 // id. Uses one encoder pass only; caller frees with wf_string_free.
-WF_API char * wf_lang_probs(void * context, const float * samples, int n_samples, int threads);
+WF_API char * wf_lang_probs(void * context, const float * samples, int n_samples, int threads, int audio_ctx);
 WF_API void * wf_vad_create(const char * model_path, int use_gpu, int threads);
 WF_API void wf_vad_free(void * context);
 WF_API int wf_vad_is_speech(void * context, const float * samples, int n_samples, int continuous);

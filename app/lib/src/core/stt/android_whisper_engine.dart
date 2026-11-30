@@ -74,14 +74,27 @@ class AndroidWhisperEngine implements SttEngine {
       return r ?? const RawTranscript(text: '');
     }
 
+    final splitWatch = Stopwatch()..start();
     final chunks = await _chunks(pcm16k);
+    splitWatch.stop();
+    DebugLog.log('STT-TIME',
+        'VAD split=${splitWatch.elapsedMilliseconds}ms chunks=${chunks.length} '
+        'lengths=${chunks.map((c) => c.length ~/ 16).join(',')}s');
     final buffer = StringBuffer();
     String detected = native;
-    for (final chunk in chunks) {
+    for (var i = 0; i < chunks.length; i++) {
+      final chunk = chunks[i];
       if (chunk.isEmpty) continue;
+      final lidWatch = Stopwatch()..start();
       final lang = await _pickLanguage(engine, chunk);
-      detected = lang;
+      lidWatch.stop();
+      final decWatch = Stopwatch()..start();
       final r = await _transcribe(engine, chunk, lang);
+      decWatch.stop();
+      DebugLog.log('STT-TIME',
+          'chunk#$i ${chunk.length ~/ 16}s LID=${lidWatch.elapsedMilliseconds}ms '
+          'decode=${decWatch.elapsedMilliseconds}ms');
+      detected = lang;
       final text = r?.text.trim() ?? '';
       if (text.isNotEmpty) {
         if (buffer.isNotEmpty) buffer.write(' ');
@@ -106,7 +119,7 @@ class AndroidWhisperEngine implements SttEngine {
       // Duration is 100x too large. Convert back to 16 kHz sample indices:
       // seconds = ms / 100000, samples = seconds * 16000 = ms * 16 / 100.
       int sampleIndex(Duration d) => (d.inMilliseconds * 16) ~/ 100;
-      return [
+      final parts = [
         for (final s in segments)
           Float32List.sublistView(
             pcm16k,
@@ -114,6 +127,23 @@ class AndroidWhisperEngine implements SttEngine {
             sampleIndex(s.end).clamp(0, pcm16k.length),
           ),
       ];
+      // Tiny VAD blips (<0.6 s) are mostly noise: LID accuracy collapses and
+      // Whisper enters its temperature-fallback loop on them. Fold them into
+      // the previous speech chunk instead.
+      final merged = <Float32List>[];
+      for (final part in parts) {
+        if (part.isEmpty) continue;
+        if (part.length < 9600 && merged.isNotEmpty) {
+          final prev = merged.removeLast();
+          final combined = Float32List(prev.length + part.length);
+          combined.setAll(0, prev);
+          combined.setRange(prev.length, combined.length, part);
+          merged.add(combined);
+        } else {
+          merged.add(part);
+        }
+      }
+      return merged.isEmpty ? [pcm16k] : merged;
     } catch (e) {
       DebugLog.log('STT-ANDROID', 'VAD split failed ($e); using whole clip');
       return [pcm16k];
@@ -122,11 +152,20 @@ class AndroidWhisperEngine implements SttEngine {
     }
   }
 
+  /// whisper.cpp pads to a 1500-frame (30 s) audio context unless told
+  /// otherwise. A 1.3 s clip only needs ~130 mel frames (100 per second).
+  /// Keeping the context short is the single biggest speed win.
+  static int _audioContext(Float32List chunk) {
+    final frames = (chunk.length / 160).ceil() + 16;
+    return frames < 160 ? 160 : (frames / 32).ceil() * 32;
+  }
+
   /// Whisper's own acoustic language probabilities, masked to the active
   /// pair. A language outside the pair can never win.
   Future<String> _pickLanguage(WhisperEngine engine, Float32List chunk) async {
     try {
-      final probs = await engine.languageProbs(chunk, threads: threads);
+      final probs = await engine.languageProbs(chunk,
+          threads: threads, audioContext: _audioContext(chunk));
       final n = probs[native] ?? 0.0;
       final t = probs[target] ?? 0.0;
       final picked = t > n ? target : native;
@@ -157,6 +196,10 @@ class AndroidWhisperEngine implements SttEngine {
               beamSize: 1,
               tokenTimestamps: false,
               maxTextContext: 512,
+              // Never loop through whisper's temperature fallbacks: on a
+              // noisy short chunk that repeats the full decode up to 6 times.
+              temperatureIncrement: 0,
+              audioContext: _audioContext(pcm16k),
             ),
           )
           .result;

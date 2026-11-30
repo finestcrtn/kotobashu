@@ -401,6 +401,10 @@ extern "C" {
 
     WHISPER_API int whisper_n_len           (struct whisper_context * ctx); // mel length
     WHISPER_API int whisper_n_len_from_state(struct whisper_state * state); // mel length
+    // Limit the audio context (in mel frames, 100 per second) used by the
+    // encoder. 0 restores the 1500-frame (30 s) default. Must be set before
+    // encoding / language detection on this state.
+    WHISPER_API void whisper_set_audio_ctx_with_state(struct whisper_state * state, int n_ctx);
     WHISPER_API int whisper_n_vocab         (struct whisper_context * ctx);
     WHISPER_API int whisper_n_text_ctx      (struct whisper_context * ctx);
     WHISPER_API int whisper_n_audio_ctx     (struct whisper_context * ctx);

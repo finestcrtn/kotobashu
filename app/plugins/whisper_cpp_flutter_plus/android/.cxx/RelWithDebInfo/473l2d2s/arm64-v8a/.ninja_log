@@ -33,3 +33,7 @@
 3331	23732	1796037566391387737	whisper-build/src/CMakeFiles/whisper.dir/whisper.cpp.o	3096e3fca85e25e8
 23732	23800	1796037566570394138	bin/libwhisper.so	cb9547ada4d6f4bb
 23800	23834	1796037566612395641	/home/finestcrtn/Documents/speak proj/app/build/whisper_cpp_flutter_plus/intermediates/cxx/RelWithDebInfo/473l2d2s/obj/arm64-v8a/libwhisper_flutter.so	8e768507348bfc41
+8	1084	1796040091876757923	CMakeFiles/whisper_flutter.dir/ios/whisper_cpp_flutter_plus/Sources/WhisperCppFlutterBridge/whisper_flutter.cpp.o	d25ba400cc6016ab
+8	11875	1796040102591372317	whisper-build/src/CMakeFiles/whisper.dir/whisper.cpp.o	3096e3fca85e25e8
+11875	11931	1796040102731367298	bin/libwhisper.so	cb9547ada4d6f4bb
+11931	11949	1796040102750366616	/home/finestcrtn/Documents/speak proj/app/build/whisper_cpp_flutter_plus/intermediates/cxx/RelWithDebInfo/473l2d2s/obj/arm64-v8a/libwhisper_flutter.so	8e768507348bfc41

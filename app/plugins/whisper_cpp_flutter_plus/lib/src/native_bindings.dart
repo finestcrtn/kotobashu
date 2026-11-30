@@ -81,8 +81,9 @@ final class NativeBindings {
     benchmark = lib.lookupFunction<Pointer<Utf8> Function(Int32),
         Pointer<Utf8> Function(int)>('wf_benchmark');
     langProbs = lib.lookupFunction<
-        Pointer<Utf8> Function(Pointer<Void>, Pointer<Float>, Int32, Int32),
-        Pointer<Utf8> Function(Pointer<Void>, Pointer<Float>, int, int)>(
+        Pointer<Utf8> Function(
+            Pointer<Void>, Pointer<Float>, Int32, Int32, Int32),
+        Pointer<Utf8> Function(Pointer<Void>, Pointer<Float>, int, int, int)>(
         'wf_lang_probs');
   }
   static final instance = NativeBindings._();
@@ -111,6 +112,6 @@ final class NativeBindings {
   late final Pointer<Utf8> Function(Pointer<Void>) modelInfo;
   late final Pointer<Utf8> Function(Pointer<Void>, Pointer<Utf8>) tokenize;
   late final Pointer<Utf8> Function(int) benchmark;
-  late final Pointer<Utf8> Function(Pointer<Void>, Pointer<Float>, int, int)
-      langProbs;
+  late final Pointer<Utf8> Function(
+      Pointer<Void>, Pointer<Float>, int, int, int) langProbs;
 }

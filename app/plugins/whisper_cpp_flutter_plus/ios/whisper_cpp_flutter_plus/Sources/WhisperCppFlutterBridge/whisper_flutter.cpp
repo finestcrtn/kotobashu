@@ -121,13 +121,15 @@ char * wf_run(void *c,void *jp,const float *samples,int n){auto*ctx=static_cast<
   auto us=std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-start).count();
   o<<"],\"text\":\""<<esc(full.c_str())<<"\",\"processing_us\":"<<us<<'}'; return copy(o.str());
 }
-char * wf_lang_probs(void *c, const float *samples, int n, int threads) {
+char * wf_lang_probs(void *c, const float *samples, int n, int threads, int audio_ctx) {
   error.clear();
   auto *ctx = static_cast<whisper_context *>(c);
   if (!ctx || !samples || n <= 0) { error = "Invalid language detection input"; return nullptr; }
   const int nt = threads > 0 ? threads : 1;
   auto *state = whisper_init_state(ctx);
   if (!state) { error = "Unable to allocate whisper state"; return nullptr; }
+  // Without this the encoder runs 1500 frames (30 s) even for a 1 s clip.
+  whisper_set_audio_ctx_with_state(state, audio_ctx > 0 ? audio_ctx : 0);
   if (whisper_pcm_to_mel_with_state(ctx, state, samples, n, nt) != 0) {
     error = "Unable to compute mel spectrogram";
     whisper_free_state(state);
