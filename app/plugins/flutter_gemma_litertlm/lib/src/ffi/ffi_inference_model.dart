@@ -737,6 +737,13 @@ class RecoveringConversationHandle implements ConversationHandle {
     this.windDownTimeout = _windDownTimeout,
   });
 
+  @override
+  void seedHistory(List<Map<String, Object?>> history) {
+    throw UnsupportedError(
+      'This conversation handle does not support replay history',
+    );
+  }
+
   /// How long a turn waits for a stopped one to record itself. See [_turn].
   final Duration windDownTimeout;
 
@@ -1174,10 +1181,31 @@ class _VirtualConversationHandle implements ConversationHandle {
   SessionMetrics getSessionMetrics() => client.getVirtualSessionMetrics(token);
 
   @override
+  void seedHistory(List<Map<String, Object?>> history) {
+    _history
+      ..clear()
+      ..addAll(history);
+  }
+
+  @override
   void close() {
     if (_closed) return;
     _closed = true;
     _history.clear();
     client.releaseVirtualConversation(token);
+  }
+}
+
+/// Seeds the structured replay history of a chat created with `openChat()`.
+///
+/// `InferenceChat.addQueryChunk()` concatenates staged messages into one text
+/// buffer; on `.litertlm` that text reaches the Conversation API as a single
+/// role-less user message. An OpenAI-compatible bridge must instead replay
+/// previous turns as real messages, which the virtual session does through a
+/// `messages_json` preface. Call this BEFORE adding the final user message.
+void seedChatHistory(InferenceChat chat, List<Map<String, Object?>> history) {
+  final session = chat.session;
+  if (session is FfiInferenceModelSession) {
+    session.handle.seedHistory(history);
   }
 }

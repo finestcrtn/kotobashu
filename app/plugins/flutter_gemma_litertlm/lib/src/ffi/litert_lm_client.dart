@@ -19,25 +19,28 @@ import 'litert_default_scope.dart';
 import 'litert_lm_bindings.dart';
 
 /// Callback typedef with Uint8 for bool (C _Bool = 1 byte)
-typedef _StreamCallbackNative = Void Function(
-  Pointer<Void> callbackData,
-  Pointer<Char> chunk,
-  Uint8 isFinal,
-  Pointer<Char> errorMsg,
-);
+typedef _StreamCallbackNative =
+    Void Function(
+      Pointer<Void> callbackData,
+      Pointer<Char> chunk,
+      Uint8 isFinal,
+      Pointer<Char> errorMsg,
+    );
 
 /// stream_proxy_create: creates a proxy that strdup's strings before
 /// forwarding to the Dart callback (prevents use-after-free).
-typedef _ProxyCreateNative = Pointer<Void> Function(
-  Pointer<NativeFunction<_StreamCallbackNative>> dartCallback,
-  Pointer<Void> dartData,
-  Pointer<Pointer<NativeFunction<_StreamCallbackNative>>> outProxyFn,
-);
-typedef _ProxyCreateDart = Pointer<Void> Function(
-  Pointer<NativeFunction<_StreamCallbackNative>> dartCallback,
-  Pointer<Void> dartData,
-  Pointer<Pointer<NativeFunction<_StreamCallbackNative>>> outProxyFn,
-);
+typedef _ProxyCreateNative =
+    Pointer<Void> Function(
+      Pointer<NativeFunction<_StreamCallbackNative>> dartCallback,
+      Pointer<Void> dartData,
+      Pointer<Pointer<NativeFunction<_StreamCallbackNative>>> outProxyFn,
+    );
+typedef _ProxyCreateDart =
+    Pointer<Void> Function(
+      Pointer<NativeFunction<_StreamCallbackNative>> dartCallback,
+      Pointer<Void> dartData,
+      Pointer<Pointer<NativeFunction<_StreamCallbackNative>>> outProxyFn,
+    );
 
 /// Free a strdup'd string from the proxy callback.
 typedef _ProxyFreeStringNative = Void Function(Pointer<Char> str);
@@ -101,6 +104,18 @@ abstract class ConversationHandle {
   SessionMetrics getSessionMetrics();
 
   void close();
+
+  /// Replaces the structured replay history of a virtual session.
+  ///
+  /// `openChat()` sessions replay prior turns through a `messages_json`
+  /// preface, which is the only way the Conversation API sees real user /
+  /// assistant roles. Handles backed by a single native conversation have no
+  /// such history and reject this call.
+  void seedHistory(List<Map<String, Object?>> history) {
+    throw UnsupportedError(
+      'This conversation handle does not support replay history',
+    );
+  }
 }
 
 /// One conversation owned by a [LiteRtLmFfiClient]. Each call to
@@ -123,6 +138,13 @@ abstract class ConversationHandle {
 /// client closes any remaining handles on [LiteRtLmFfiClient.shutdown].
 class LiteRtLmConversationHandle implements ConversationHandle {
   LiteRtLmConversationHandle._(this._client, this._conversation);
+
+  @override
+  void seedHistory(List<Map<String, Object?>> history) {
+    throw UnsupportedError(
+      'This conversation handle does not support replay history',
+    );
+  }
 
   final LiteRtLmFfiClient _client;
   Pointer<LiteRtLmConversation>? _conversation;
@@ -479,8 +501,9 @@ class LiteRtLmFfiClient {
     try {
       final f = File(p);
       if (!f.existsSync()) return null;
-      final match = RegExp(r'section_backend_constraint:\s*(\w+)')
-          .firstMatch(f.readAsStringSync());
+      final match = RegExp(
+        r'section_backend_constraint:\s*(\w+)',
+      ).firstMatch(f.readAsStringSync());
       return match?.group(1);
     } catch (_) {
       return null;

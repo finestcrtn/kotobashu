@@ -44,3 +44,8 @@ export 'src/embedding/litert_embedding_backend_web.dart'
 // picks dart:io or browser fetch internally).
 export 'src/manifest/litertlm_manifest_resolver.dart'
     show LitertlmManifestResolver, ManifestFetch, ManifestFetchException;
+
+// Structured conversation history for `openChat()` sessions. The app's
+// OpenAI-compatible bridge needs to replay prior turns as real messages;
+// staging them as text produces one flat user message with no roles.
+export 'src/ffi/ffi_inference_model.dart' show seedChatHistory;

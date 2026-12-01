@@ -213,23 +213,41 @@ class AndroidLocalLlmService {
     );
 
     try {
-      for (final m in messages) {
-        if (m.role == 'system') continue;
-        // The app's hidden tools send `role: tool` results; LiteRT's native
-        // tool lane is used only when `tools` were declared in this request.
-        // A tool result is still useful context, so it goes in as user text
-        // rather than being dropped.
-        final text = m.role == 'tool'
-            ? 'Tool result:\n${m.content}'
-            : m.content;
-        if (text.trim().isEmpty) continue;
+      // Replay prior turns as STRUCTURED messages. Staging every message via
+      // addQueryChunk() concatenates them into one text buffer, which reaches
+      // the Conversation API as a single role-less user message. The model
+      // then sees the system prompt plus one flat blob, so a roleplay scene
+      // repeats its opening line no matter what the user says next.
+      final replayable = messages.where((m) => m.role != 'system').toList();
+      final historyEnd = replayable.isEmpty ? 0 : replayable.length - 1;
+      final history = <Map<String, Object?>>[
+        for (final m in replayable.take(historyEnd))
+          {
+            'role': m.role == 'assistant' ? 'assistant' : 'user',
+            'content': [
+              {
+                'type': 'text',
+                'text': m.role == 'tool'
+                    ? 'Tool result:\n${m.content}'
+                    : m.content,
+              },
+            ],
+          },
+      ];
+      seedChatHistory(chat, history);
+      final latest = replayable.isEmpty ? null : replayable.last;
+      if (latest != null && latest.content.trim().isNotEmpty) {
+        // Only the NEW message goes through Dart's query buffer; earlier turns
+        // are replayed by LiteRT with their real roles.
         await chat.addQueryChunk(
-          Message.text(
-            text: text,
-            isUser: m.role == 'user' || m.role == 'tool',
-          ),
+          Message.text(text: latest.content, isUser: true),
         );
       }
+      AndroidRuntimeDiagnostics.log(
+        'turn_context history=${history.length} '
+        'roles=${history.map((m) => m['role']).join(',')} '
+        'latest=${latest?.role ?? 'none'}',
+      );
 
       if (streaming) {
         await _streamResponse(request, chat, body);
