@@ -19,7 +19,10 @@ android {
         applicationId = "com.kotoba.kotoba"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // LiteRT-LM's Android native runtime requires API 30+. The app is
+        // arm64-only for the same reason: the pinned engine bundle ships no
+        // 32-bit or x86 Android library.
+        minSdk = 30
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
@@ -34,6 +37,20 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    // `ndk.abiFilters` only governs what the NDK builds; plugins ship prebuilt
+    // `jniLibs`, which AGP would otherwise package for every ABI they contain.
+    // LiteRT-LM's Android runtime is arm64-only, and the 32-bit/x86 copies of
+    // the other native plugins are dead weight (the old 261 MB fat APK).
+    packaging {
+        jniLibs {
+            excludes += listOf(
+                "lib/armeabi-v7a/**",
+                "lib/x86/**",
+                "lib/x86_64/**",
+            )
         }
     }
 }

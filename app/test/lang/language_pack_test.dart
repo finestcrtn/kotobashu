@@ -184,8 +184,8 @@ void main() {
     });
   });
 
-  group('the rest of the pack is unchanged', () {
-    test('topics and scenarios seed from the same consts', () {
+  group('pack topic and scenario seed data', () {
+    test('topics and scenarios seed from their source consts', () {
       expect(
         identical(LanguagePack.engJp.topicSeedJsonl, topicSeedJsonl),
         isTrue,
@@ -199,7 +199,7 @@ void main() {
             .split('\n')
             .where((l) => l.trim().isNotEmpty)
             .length,
-        45,
+        65,
       );
       expect(
         LanguagePack.engJp.scenarioSeedJsonl

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../core/models/download_foreground.dart';
 import '../../core/models/model_downloader.dart';
 import '../../core/models/tts_model_catalog.dart';
+import '../../core/platform/app_platform.dart';
 import '../../core/storage/app_paths.dart';
 import '../../core/speech/voice_catalog.dart';
 import 'app_toast.dart';
@@ -77,20 +79,20 @@ class VoiceSettingsPage extends StatefulWidget {
 class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Voice'), leading: const BackButton()),
-        body: VoiceSettingsBody(
-          voiceId: widget.voiceId,
-          speed: widget.speed,
-          voiceCount: widget.voiceCount,
-          playerFactory: widget.playerFactory,
-          onBeforePreview: widget.onBeforePreview,
-          onVoiceChanged: widget.onVoiceChanged,
-          onSpeedChanged: widget.onSpeedChanged,
-          paths: widget.paths,
-          ttsDownloader: widget.ttsDownloader,
-          onLocalTtsDownloaded: widget.onLocalTtsDownloaded,
-        ),
-      );
+    appBar: AppBar(title: const Text('Voice'), leading: const BackButton()),
+    body: VoiceSettingsBody(
+      voiceId: widget.voiceId,
+      speed: widget.speed,
+      voiceCount: widget.voiceCount,
+      playerFactory: widget.playerFactory,
+      onBeforePreview: widget.onBeforePreview,
+      onVoiceChanged: widget.onVoiceChanged,
+      onSpeedChanged: widget.onSpeedChanged,
+      paths: widget.paths,
+      ttsDownloader: widget.ttsDownloader,
+      onLocalTtsDownloaded: widget.onLocalTtsDownloaded,
+    ),
+  );
 }
 
 /// The local voice picker and speed control, without a Scaffold, so the TTS
@@ -241,17 +243,17 @@ class SettingsSectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-        child: Text(
-          text.toUpperCase(),
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.6,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-      );
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+    child: Text(
+      text.toUpperCase(),
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.6,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    ),
+  );
 }
 
 class _VoiceTile extends StatelessWidget {
@@ -364,7 +366,11 @@ class _VoiceTile extends StatelessWidget {
 /// 0.5–1.0; SSML accepts more, but an inconsistent second scale would be worse
 /// than the extra headroom.
 class SpeechSpeedControl extends StatelessWidget {
-  const SpeechSpeedControl({super.key, required this.speed, required this.onChanged});
+  const SpeechSpeedControl({
+    super.key,
+    required this.speed,
+    required this.onChanged,
+  });
 
   final double speed;
   final ValueChanged<double> onChanged;
@@ -485,14 +491,20 @@ class _LocalTtsDownloadCardState extends State<LocalTtsDownloadCard> {
 
   Future<void> _download() async {
     final dl = widget.downloader;
+    // Android uses the ARM-optimized ONNX pack; desktop keeps the int8 one.
+    final models = TtsModelCatalog.modelsFor(android: AppPlatform.isAndroid);
+    final totalBytes = TtsModelCatalog.totalBytesFor(
+      android: AppPlatform.isAndroid,
+    );
     setState(() => _failure = null);
     // A `.part` left by an abandoned download is dead weight; the LLM page
     // does the same before starting.
     await dl.reapAbandonedParts();
     final token = CancellationToken();
     _cancel = token;
+    await DownloadForeground.start('Downloading voice', totalBytes: totalBytes);
     try {
-      for (final a in TtsModelCatalog.all) {
+      for (final a in models) {
         if (widget.paths.artifactExistsWithSize(
           TtsModelCatalog.localPath(widget.paths, a),
           a.sizeBytes,
@@ -503,6 +515,7 @@ class _LocalTtsDownloadCardState extends State<LocalTtsDownloadCard> {
           a,
           cancel: token,
           onProgress: (p) {
+            DownloadForeground.update(p);
             if (mounted) setState(() => _progress = p);
           },
         );
@@ -529,16 +542,21 @@ class _LocalTtsDownloadCardState extends State<LocalTtsDownloadCard> {
       });
     } finally {
       _cancel = null;
+      await DownloadForeground.stop();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (TtsModelCatalog.isComplete(widget.paths)) {
+    final android = AppPlatform.isAndroid;
+    if (TtsModelCatalog.isCompleteFor(widget.paths, android: android)) {
       return const SizedBox.shrink();
     }
     final cs = Theme.of(context).colorScheme;
-    final missing = TtsModelCatalog.missing(widget.paths).length;
+    final missing = TtsModelCatalog.missingFor(
+      widget.paths,
+      android: android,
+    ).length;
     final prog = _progress;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -572,9 +590,11 @@ class _LocalTtsDownloadCardState extends State<LocalTtsDownloadCard> {
               ),
               const SizedBox(height: 8),
               Text(
-                '${formatBytes(TtsModelCatalog.totalBytes)} · '
-                '$missing of ${TtsModelCatalog.all.length} files missing · MIT '
-                'licence. Online voice works without it.',
+                '${formatBytes(TtsModelCatalog.totalBytesFor(android: android))} · '
+                '$missing of '
+                '${TtsModelCatalog.modelsFor(android: android).length} files '
+                'missing · ${android ? 'OpenRAIL-M' : 'MIT'} licence. '
+                'Online voice works without it.',
                 style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
               ),
               if (prog != null) ...[
@@ -594,7 +614,10 @@ class _LocalTtsDownloadCardState extends State<LocalTtsDownloadCard> {
                         '${(prog.fraction * 100).toStringAsFixed(0)}%  ·  '
                         '${formatBytes(prog.received)} of '
                         '${formatBytes(prog.total)}',
-                        style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: cs.onSurfaceVariant,
+                        ),
                       ),
                     ),
                     TextButton(
@@ -610,7 +633,7 @@ class _LocalTtsDownloadCardState extends State<LocalTtsDownloadCard> {
                   onPressed: _download,
                   icon: const Icon(Icons.download_rounded, size: 18),
                   label: Text(
-                    'Download ${formatBytes(TtsModelCatalog.totalBytes)}',
+                    'Download ${formatBytes(TtsModelCatalog.totalBytesFor(android: android))}',
                   ),
                 ),
               ],
@@ -629,4 +652,3 @@ class _LocalTtsDownloadCardState extends State<LocalTtsDownloadCard> {
     );
   }
 }
-

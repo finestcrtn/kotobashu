@@ -365,7 +365,7 @@ void main() {
           .where((l) => l.trim().isNotEmpty)
           .map((l) => Map<String, dynamic>.from(jsonDecode(l)))
           .toList();
-      expect(rows.length, 45);
+      expect(rows.length, 65);
       for (final r in rows) {
         expect(_ru.hasMatch(r['question'] as String), isTrue,
             reason: 'question "${r['question']}" is not Russian');

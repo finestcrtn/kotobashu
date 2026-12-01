@@ -61,7 +61,7 @@ void main() {
       final dir = '${tmp.path}/legacy';
       await Directory(dir).create();
       final pool = await loadTopics(dir);
-      expect(pool, hasLength(45));
+      expect(pool, hasLength(65));
       expect(File('$dir/topics.jsonl').existsSync(), isTrue);
     });
   });
@@ -99,7 +99,7 @@ void main() {
       await Directory(packDir).create();
       await File('$packDir/topics.jsonl').writeAsString(File(src).readAsStringSync());
       final pool = await loadTopics(packDir, seed: LanguagePack.ruEn.topicSeedJsonl);
-      expect(pool, hasLength(45));
+      expect(pool, hasLength(65));
       expect(pool.first.question, contains(RegExp(r'[А-Яа-я]')));
     });
   });

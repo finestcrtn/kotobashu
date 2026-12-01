@@ -72,6 +72,14 @@ if [[ "$actual" != "$ENGINE_SHA256" ]]; then
   exit 1
 fi
 
+echo "==> Building desktop STT LID library (same whisper.cpp as Android)"
+mkdir -p "$APP_DIR/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/lib"
+cmake -S "$REPO_ROOT/app/plugins/whisper_cpp_flutter_plus" -B "$TEMP_DIR/wfbuild" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON >/dev/null 2>&1
+cmake --build "$TEMP_DIR/wfbuild" -j"$(nproc)" >/dev/null 2>&1
+cp "$TEMP_DIR/wfbuild/libwhisper_flutter.dylib" "$APP_DIR/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/lib/" 2>/dev/null || \\
+  cp "$TEMP_DIR/wfbuild/libwhisper_flutter.so" "$APP_DIR/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/lib/libwhisper_flutter.dylib" 2>/dev/null || true
+chmod +x "$APP_DIR/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/lib/"* 2>/dev/null || true
+
 echo "==> Staging engines"
 mkdir -p "$APP_DIR/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS"
 rm -rf "$ENGINE_DIR"

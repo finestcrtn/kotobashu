@@ -162,7 +162,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('1.07 GB'), findsWidgets);
+      expect(find.textContaining('937 MB'), findsWidgets);
     });
 
     testWidgets('online choice goes to voice and dictation downloads', (
@@ -408,7 +408,7 @@ void main() {
       await tester.pumpWidget(host());
       await goToDownload(tester);
 
-      expect(find.textContaining('5.57 GB to download'), findsOneWidget);
+      expect(find.textContaining('5.44 GB to download'), findsOneWidget);
       expect(find.text('Download'), findsOneWidget);
     });
 

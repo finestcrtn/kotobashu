@@ -10,7 +10,7 @@
 {"topic":"family","question":"Do you have brothers or sisters?","target":"Hast du Geschwister?"}
 {"topic":"pets","question":"Do you have a pet?","target":"Hast du ein Haustier?"}
 {"topic":"books","question":"What was the last book you read?","target":"Was war das letzte Buch, das du gelesen hast?"}
-{"topic":"sports","question":"Do you play any sport?","target":"Machst du einen Sport?"}
+{"topic":"sports","question":"Do you play any sport?","target":"Treibst du Sport?"}
 {"topic":"city","question":"What do you like about the city you live in?","target":"Was gefällt dir an deiner Stadt?"}
 {"topic":"morning","question":"What do you usually do in the morning?","target":"Was machst du morgens normalerweise?"}
 {"topic":"dreams","question":"What would your dream holiday look like?","target":"Wie würde dein Traumurlaub aussehen?"}
@@ -27,6 +27,26 @@
 {"topic":"surprises","question":"What was a nice surprise recently?","target":"Was war neulich eine schöne Überraschung?"}
 {"topic":"technology","question":"Which device do you use the most?","target":"Welches Gerät benutzt du am meisten?"}
 {"topic":"plans","question":"What are you planning to do next week?","target":"Was hast du für nächste Woche geplant?"}
-{"topic":"memories","question":"What is a memory you would never forget?","target":"Was ist eine Erinnerung, die du nie vergessen würdest?"}
+{"topic":"memories","question":"What's a memory you'll never forget?","target":"An welches Erlebnis wirst du dich immer erinnern?"}
 {"topic":"feelings","question":"How are you feeling today?","target":"Wie geht es dir heute?"}
 {"topic":"opinions","question":"What is something you strongly believe in?","target":"Woran glaubst du fest?"}
+{"topic":"nearby-place","question":"Is there a place nearby you like to visit?","target":"Gibt es einen Ort in der Nähe, den du gerne besuchst?"}
+{"topic":"recent-learning","question":"What have you learned recently?","target":"Was hast du in letzter Zeit gelernt?"}
+{"topic":"relax","question":"What helps you relax after a busy day?","target":"Was hilft dir, dich nach einem anstrengenden Tag zu entspannen?"}
+{"topic":"early-or-late","question":"Do you prefer getting up early or staying up late?","target":"Stehst du lieber früh auf oder gehst du lieber spät ins Bett?"}
+{"topic":"rainy-day","question":"How do you like to spend a rainy day?","target":"Wie verbringst du gerne einen Regentag?"}
+{"topic":"new-skill","question":"Is there a skill you'd like to learn?","target":"Gibt es eine Fähigkeit, die du gerne lernen würdest?"}
+{"topic":"local-recommendation","question":"What place nearby would you recommend to a visitor?","target":"Welchen Ort in der Nähe würdest du Besuchern empfehlen?"}
+{"topic":"signature-dish","question":"What is a dish you can cook well?","target":"Welches Gericht kannst du gut kochen?"}
+{"topic":"stay-fit","question":"What do you do to stay fit?","target":"Was tust du, um fit zu bleiben?"}
+{"topic":"solo-time","question":"What do you enjoy doing when you have time to yourself?","target":"Was machst du gerne, wenn du Zeit für dich hast?"}
+{"topic":"birthday","question":"How do you like to celebrate your birthday?","target":"Wie feierst du am liebsten deinen Geburtstag?"}
+{"topic":"household-chores","question":"Which household chore do you dislike the most?","target":"Welche Hausarbeit machst du am wenigsten gern?"}
+{"topic":"planning-style","question":"Do you prefer planning ahead or being spontaneous?","target":"Planst du lieber im Voraus oder entscheidest du spontan?"}
+{"topic":"laughter","question":"What made you laugh recently?","target":"Was hat dich in letzter Zeit zum Lachen gebracht?"}
+{"topic":"try-something","question":"What is something you'd like to try someday?","target":"Was würdest du gerne einmal ausprobieren?"}
+{"topic":"quiet-or-lively","question":"Do you prefer quiet places or lively ones?","target":"Magst du lieber ruhige oder lebhafte Orte?"}
+{"topic":"special-occasions","question":"How do you usually celebrate special occasions?","target":"Wie feierst du normalerweise besondere Anlässe?"}
+{"topic":"everyday-carry","question":"What is one thing you always take with you?","target":"Was hast du immer dabei?"}
+{"topic":"simple-meal","question":"What simple meal do you enjoy?","target":"Welches einfache Gericht magst du?"}
+{"topic":"unexpected-free-hour","question":"What do you like to do when you unexpectedly have an hour free?","target":"Was machst du gerne, wenn du unerwartet eine Stunde frei hast?"}

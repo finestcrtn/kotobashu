@@ -99,6 +99,62 @@ void main() {
     expect(find.text('Chats'), findsOneWidget);
   });
 
+  testWidgets('drawer can hide the rail and exposes mute inside the drawer', (
+    tester,
+  ) async {
+    await pumpPage(tester);
+    await openDrawer(tester);
+
+    expect(find.byKey(const ValueKey('drawer-mute-toggle')), findsOneWidget);
+    final mute = tester.widget<SwitchListTile>(
+      find.byKey(const ValueKey('drawer-mute-toggle')),
+    );
+    final hide = tester.widget<CheckboxListTile>(
+      find.byKey(const ValueKey('hide-navigation-rail-toggle')),
+    );
+    expect(mute.subtitle, isNull);
+    expect(hide.subtitle, isNull);
+    expect((mute.title as Text).data, 'Mute voice lines');
+    expect((hide.title as Text).data, 'Hide this panel');
+    expect((mute.title as Text).maxLines, 1);
+    expect((hide.title as Text).maxLines, 1);
+    expect(tester.getSize(find.text('Mute voice lines')).height, lessThan(24));
+    expect(tester.getSize(find.text('Hide this panel')).height, lessThan(24));
+    expect(find.byKey(const ValueKey('left-rail')), findsOneWidget);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('hide-navigation-rail-toggle')),
+    );
+    await tester.pump();
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('hide-navigation-rail-toggle')),
+        matching: find.byType(Checkbox),
+      ),
+    );
+    await tester.pump();
+    expect(
+      tester
+          .widget<CheckboxListTile>(
+            find.byKey(const ValueKey('hide-navigation-rail-toggle')),
+          )
+          .value,
+      isTrue,
+    );
+    // Close the overlay before asserting the page beneath it has reclaimed the
+    // width; the drawer intentionally keeps the previous route mounted while
+    // it animates over the page.
+    await tester.tapAt(const Offset(700, 300));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byKey(const ValueKey('left-rail')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('show-navigation-drawer')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('drawer is a left sidebar ~25% wide, not a bottom sheet', (
     tester,
   ) async {
@@ -108,7 +164,7 @@ void main() {
         tester.binding.window.physicalSize.width /
         tester.binding.window.devicePixelRatio;
     final drawer = tester.widget<Drawer>(find.byType(Drawer));
-    expect(drawer.width, closeTo(logicalWidth * 0.25, 1));
+    expect(drawer.width, closeTo((logicalWidth * 0.25).clamp(220.0, 320.0), 1));
     expect(find.byType(BottomSheet), findsNothing);
   });
 

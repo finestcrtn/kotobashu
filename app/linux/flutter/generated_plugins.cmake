@@ -4,6 +4,7 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   audioplayers_linux
+  flutter_gemma
   record_linux
   sqlite3_flutter_libs
 )

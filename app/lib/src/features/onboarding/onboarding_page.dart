@@ -9,6 +9,7 @@ import '../../core/llm/local_model.dart';
 import '../../core/models/download_mode.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/debug/debug_log.dart';
+import '../../core/models/download_foreground.dart';
 import '../../core/models/model_downloader.dart';
 import '../../core/models/resource_manifest.dart';
 import '../../core/platform/app_platform.dart';
@@ -37,6 +38,22 @@ const int stepDone = 5;
 ///
 /// Nothing auto-downloads. With a 4.9 GB default, starting unasked is not
 /// defensible, and Jan stopped auto-downloading in v0.8.3 for the same reason.
+/// Starting values for the "How should it work?" step.
+///
+/// Android used to force online speech and online translations, which skipped
+/// the local voice download entirely. Now it keeps the same local-voice /
+/// local-LLM defaults as desktop and only leaves translations online — the
+/// one place where a phone is materially faster in the cloud.
+///
+/// Choosing "Online speech" in the UI is how a user declines the voice
+/// download; both platforms show it as an explicit alternative.
+({bool onlineTranslations, String wordLookupSource, bool onlineTts})
+onboardingDefaultsFor({required bool android}) => (
+  onlineTranslations: android,
+  wordLookupSource: kWordLookupSourceGoogle,
+  onlineTts: false,
+);
+
 class OnboardingPage extends StatefulWidget {
   /// The one big progress bar, as a fraction of everything being fetched.
   ///
@@ -116,22 +133,16 @@ class OnboardingPage extends StatefulWidget {
     required this.selectedModelId,
     required this.onComplete,
     this.onUseLocalFiles,
-    this.forceOnline = false,
   });
 
   final AppPaths paths;
   final String selectedModelId;
 
-  /// Android has no local LLM engine. Skip the model step entirely and start
-  /// with the online defaults for the tools that would otherwise spend local
-  /// (or LLM) resources.
-  final bool forceOnline;
-
   /// Called with the chosen model id, whether anything was downloaded, and the
   /// four starting preferences. The host writes them to the same config keys
   /// the settings UI writes, so onboarding never owns these settings.
   final void Function(String modelId, bool fetched, OnboardingChoices choices)
-      onComplete;
+  onComplete;
 
   /// Developer escape hatch: skip everything and use the files already on this
   /// machine. Removed before release.
@@ -223,7 +234,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
   bool _busy = false;
   bool _fetched = false;
 
-  LocalModel get _model => LocalModelCatalog.resolveId(_modelId);
+  LocalModel get _model =>
+      LocalModelCatalog.resolveIdFor(_modelId, android: AppPlatform.isAndroid);
+
+  List<LocalModel> get _models =>
+      LocalModelCatalog.modelsFor(android: AppPlatform.isAndroid);
 
   ResourceManifest get _manifest => ResourceManifest(
     paths: widget.paths,
@@ -237,12 +252,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
   @override
   void initState() {
     super.initState();
-    if (widget.forceOnline) {
-      _online = true;
-      _onlineTts = true;
-      _onlineTranslations = true;
-      _wordLookupSource = kWordLookupSourceGoogle;
-    }
+    final defaults = onboardingDefaultsFor(android: AppPlatform.isAndroid);
+    _onlineTranslations = defaults.onlineTranslations;
+    _wordLookupSource = defaults.wordLookupSource;
+    _onlineTts = defaults.onlineTts;
     _loadLevels();
   }
 
@@ -290,37 +303,37 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   Text(
                     'Changes apply as you tap. Pick what feels right — or just '
                     'continue to keep the current one.',
-                    style: tt.bodyMedium
-                        ?.copyWith(color: cs.onSurfaceVariant),
+                    style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                   ),
                   const SizedBox(height: 12),
                   WideAction(
                     child: SegmentedButton<ThemeMode>(
-                    key: const ValueKey('onboarding-theme-mode'),
-                    segments: const [
-                      ButtonSegment(
-                        value: ThemeMode.light,
-                        label: Text('Light'),
-                        icon: Icon(Icons.light_mode_outlined),
-                      ),
-                      ButtonSegment(
-                        value: ThemeMode.dark,
-                        label: Text('Dark'),
-                        icon: Icon(Icons.dark_mode_outlined),
-                      ),
-                    ],
-                    selected: {
-                      _themeMode == 'dark' ? ThemeMode.dark : ThemeMode.light,
-                    },
-                    onSelectionChanged: (values) {
-                      final dark = values.first == ThemeMode.dark;
-                      setState(() => _themeMode = dark ? 'dark' : 'light');
-                      // Live feedback: main.dart rebuilds MaterialApp from
-                      // this notifier, so the whole screen repaints now rather
-                      // than only after onboarding finishes.
-                      AppThemeController.themeMode.value =
-                          dark ? ThemeMode.dark : ThemeMode.light;
-                    },
+                      key: const ValueKey('onboarding-theme-mode'),
+                      segments: const [
+                        ButtonSegment(
+                          value: ThemeMode.light,
+                          label: Text('Light'),
+                          icon: Icon(Icons.light_mode_outlined),
+                        ),
+                        ButtonSegment(
+                          value: ThemeMode.dark,
+                          label: Text('Dark'),
+                          icon: Icon(Icons.dark_mode_outlined),
+                        ),
+                      ],
+                      selected: {
+                        _themeMode == 'dark' ? ThemeMode.dark : ThemeMode.light,
+                      },
+                      onSelectionChanged: (values) {
+                        final dark = values.first == ThemeMode.dark;
+                        setState(() => _themeMode = dark ? 'dark' : 'light');
+                        // Live feedback: main.dart rebuilds MaterialApp from
+                        // this notifier, so the whole screen repaints now rather
+                        // than only after onboarding finishes.
+                        AppThemeController.themeMode.value = dark
+                            ? ThemeMode.dark
+                            : ThemeMode.light;
+                      },
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -357,12 +370,15 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         ),
                         subtitle: Text(
                           preset.description,
-                          style: tt.bodySmall
-                              ?.copyWith(color: cs.onSurfaceVariant),
+                          style: tt.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
                         ),
                         trailing: preset.id == _themePreset
-                            ? Icon(Icons.check_circle_rounded,
-                                color: cs.primary)
+                            ? Icon(
+                                Icons.check_circle_rounded,
+                                color: cs.primary,
+                              )
                             : null,
                         onTap: () {
                           setState(() => _themePreset = preset.id);
@@ -377,9 +393,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
             ),
             _footer(context, [
               FilledButton(
-                onPressed: () => setState(() => _step = AppPlatform.isAndroid
-                    ? stepPreferences
-                    : stepModel),
+                onPressed: () => setState(() => _step = stepModel),
                 child: const Text('Continue'),
               ),
             ]),
@@ -412,7 +426,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         ?.copyWith(color: cs.onSurfaceVariant),
                   ),
                   const SizedBox(height: 16),
-                  for (final m in LocalModelCatalog.all) ...[
+                  for (final m in _models) ...[
                     _modelRow(context, m),
                     const SizedBox(height: 8),
                   ],
@@ -549,8 +563,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   Text(
                     'Starting values only — you can change all of these later '
                     'in settings.',
-                    style: tt.bodyMedium
-                        ?.copyWith(color: cs.onSurfaceVariant),
+                    style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                   ),
                   const SizedBox(height: 16),
                   Text('Translate replies', style: tt.titleSmall),
@@ -558,21 +571,19 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   _choiceCard(
                     context,
                     title: 'LLM translation',
-                    detail: AppPlatform.isAndroid
-                        ? 'More accurate, but slower and spends tokens from '
-                            'your online AI provider.'
-                        : 'More accurate and works offline, but slower and '
-                            'uses your device. Pick this if you have a strong GPU.',
+                    detail:
+                        'More accurate and works offline, but slower and '
+                        'uses your device. Pick this if you have a strong GPU.',
                     icon: Icons.psychology_outlined,
                     selected: !_onlineTranslations,
-                    onTap: () =>
-                        setState(() => _onlineTranslations = false),
+                    onTap: () => setState(() => _onlineTranslations = false),
                   ),
                   const SizedBox(height: 8),
                   _choiceCard(
                     context,
                     title: 'Online translation',
-                    detail: 'Needs internet, but fast on low-end devices. '
+                    detail:
+                        'Needs internet, but fast on low-end devices. '
                         'Less accurate than the LLM tool.',
                     icon: Icons.cloud_outlined,
                     selected: _onlineTranslations,
@@ -584,26 +595,27 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   _choiceCard(
                     context,
                     title: 'Online API',
-                    detail: 'Fast and cached, but needs internet and can be '
+                    detail:
+                        'Fast and cached, but needs internet and can be '
                         'less accurate.',
                     icon: Icons.flash_on_outlined,
                     selected: _wordLookupSource == kWordLookupSourceGoogle,
-                    onTap: () => setState(() =>
-                        _wordLookupSource = kWordLookupSourceGoogle),
+                    onTap: () => setState(
+                      () => _wordLookupSource = kWordLookupSourceGoogle,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   _choiceCard(
                     context,
                     title: 'LLM lookup',
-                    detail: AppPlatform.isAndroid
-                        ? 'Uses the sentence you tapped for a more accurate '
-                            'meaning. Slower, and spends online AI tokens.'
-                        : 'Uses the sentence you tapped for a more accurate '
-                            'meaning. Slower, but no internet needed.',
+                    detail:
+                        'Uses the sentence you tapped for a more accurate '
+                        'meaning. Slower, but no internet needed.',
                     icon: Icons.translate_outlined,
                     selected: _wordLookupSource == kWordLookupSourceLlm,
                     onTap: () => setState(
-                        () => _wordLookupSource = kWordLookupSourceLlm),
+                      () => _wordLookupSource = kWordLookupSourceLlm,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   Text('Speech', style: tt.titleSmall),
@@ -611,7 +623,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   _choiceCard(
                     context,
                     title: 'Local speech',
-                    detail: 'Needs a model download. Usually fast, but less '
+                    detail:
+                        'Needs a model download. Usually fast, but less '
                         'natural; speed depends on your device.',
                     icon: Icons.record_voice_over_outlined,
                     selected: !_onlineTts,
@@ -621,7 +634,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   _choiceCard(
                     context,
                     title: 'Online speech',
-                    detail: 'Sounds a bit more natural, but can be slower '
+                    detail:
+                        'Sounds a bit more natural, but can be slower '
                         'depending on your internet.',
                     icon: Icons.cloud_outlined,
                     selected: _onlineTts,
@@ -637,9 +651,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
               ),
               const SizedBox(height: 8),
               TextButton(
-                onPressed: () => setState(() => _step = AppPlatform.isAndroid
-                    ? stepTheme
-                    : stepModel),
+                onPressed: () => setState(() => _step = stepModel),
                 child: const Text('Back'),
               ),
             ]),
@@ -670,10 +682,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
       ),
       child: ListTile(
         key: ValueKey('onboarding-choice-$title'),
-        leading: Icon(
-          icon,
-          color: selected ? cs.primary : cs.outline,
-        ),
+        leading: Icon(icon, color: selected ? cs.primary : cs.outline),
         title: Text(
           title,
           style: TextStyle(
@@ -683,9 +692,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
         ),
         subtitle: Text(
           detail,
-          style: Theme.of(context)
-              .textTheme
-              .bodySmall
+          style: Theme.of(context).textTheme.bodySmall
               ?.copyWith(color: cs.onSurfaceVariant),
         ),
         trailing: selected
@@ -707,9 +714,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
   Widget _choosePairAndLevel(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final natives = <String>{
-      for (final p in LanguagePack.all) p.native,
-    }.toList();
+    final natives = <String>{for (final p in LanguagePack.all) p.native}
+        .toList();
     final targets = <String>{
       for (final p in LanguagePack.all)
         if (p.native == _pair.native) p.target,
@@ -730,8 +736,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   Text(
                     'Pick a ready-made pair to start with. You can create a '
                     'custom pair later in Settings → Language pair.',
-                    style:
-                        tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                    style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                   ),
                   const SizedBox(height: 12),
                   _pairAxisTile(
@@ -744,11 +749,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       final next = LanguagePack.shippedFor(_pair.target, code);
                       setState(() {
                         _pair = next ?? LanguagePack.fallback;
-                        if (next == null) _pair = LanguagePack.shippedFor(
-                              targetsFor(code).first,
-                              code,
-                            ) ??
-                            LanguagePack.fallback;
+                        if (next == null)
+                          _pair =
+                              LanguagePack.shippedFor(
+                                targetsFor(code).first,
+                                code,
+                              ) ??
+                              LanguagePack.fallback;
                       });
                     },
                   ),
@@ -773,8 +780,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       child: Text(
                         'Levels will use the default until the level file is '
                         'available.',
-                        style: tt.bodySmall
-                            ?.copyWith(color: cs.onSurfaceVariant),
+                        style: tt.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
                       ),
                     )
                   else
@@ -829,15 +837,19 @@ class _OnboardingPageState extends State<OnboardingPage> {
       child: ListTile(
         key: ValueKey('onboarding-pair-$label'),
         leading: Icon(icon, color: cs.primary),
-        title: Text(label,
-            style: Theme.of(context)
-                .textTheme
-                .labelLarge
-                ?.copyWith(color: cs.onSurfaceVariant)),
-        subtitle: Text(LanguagePair.nameOf(code),
-            style: Theme.of(context).textTheme.titleMedium),
-        trailing: Icon(Icons.arrow_drop_down_rounded,
-            color: cs.onSurfaceVariant),
+        title: Text(
+          label,
+          style: Theme.of(context).textTheme.labelLarge
+              ?.copyWith(color: cs.onSurfaceVariant),
+        ),
+        subtitle: Text(
+          LanguagePair.nameOf(code),
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        trailing: Icon(
+          Icons.arrow_drop_down_rounded,
+          color: cs.onSurfaceVariant,
+        ),
         onTap: () async {
           final picked = await showModalBottomSheet<String>(
             context: context,
@@ -902,9 +914,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
             Text(
               _onlineTts
                   ? 'Online AI writes replies and the online voice speaks '
-                      'them. Only dictation stays on this device.'
+                        'them. Only dictation stays on this device.'
                   : 'Online AI writes replies. Voice and dictation stay on '
-                      'this device; missing files will be downloaded.',
+                        'this device; missing files will be downloaded.',
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: cs.onSurfaceVariant),
             ),
@@ -926,7 +938,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
             Text(
               _onlineTts
                   ? 'Dictation is already on this machine. The online voice '
-                      'needs no files.'
+                        'needs no files.'
                   : _online
                   ? 'Voice and dictation are already on this machine.'
                   : 'Every model is already on this machine.',
@@ -1149,8 +1161,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
     setState(() => _busy = true);
     // Only used if an unexpected error escapes the loop below. Derive it from
     // the manifest so a skipped TTS (or LLM) family cannot mislabel a failure.
-    var currentItemId =
-        manifest.items().isEmpty ? '' : manifest.items().first.id;
+    var currentItemId = manifest.items().isEmpty
+        ? ''
+        : manifest.items().first.id;
     // Skip whatever this screen already finished, rather than re-deriving the
     // work list from `manifest.pending`.
     try {
@@ -1168,6 +1181,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
           // "the retry is broken too" even when it was succeeding.
           if (mounted) setState(() => _failures.remove(item.id));
           final dl = item.downloaderFor(widget.paths);
+          // Hold a foreground service for as long as this family downloads:
+          // onboarding can run for a multi-gigabyte model, and locking the
+          // phone must not pause it.
+          await DownloadForeground.start(
+            'Downloading ${item.label.toLowerCase()}',
+            totalBytes: remaining.fold<int>(0, (sum, a) => sum + a.sizeBytes),
+          );
           // `remaining` both renames to the names the resolvers look for and drops
           // what is already present. Downloading the repository's spelling
           // produced a verified file the app could never find, and re-fetching a
@@ -1177,6 +1197,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
               a,
               cancel: token,
               onProgress: (p) {
+                DownloadForeground.update(p);
                 if (mounted) setState(() => _progress[item.id] = p);
               },
             );
@@ -1210,6 +1231,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
       if (mounted) {
         setState(() => _failures[currentItemId] = '$e');
       }
+    } finally {
+      await DownloadForeground.stop();
     }
     if (!mounted) return;
     setState(() => _busy = false);
@@ -1392,5 +1415,3 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
 /// Which of the five things a family row can be saying.
 enum OnboardingItemKind { pending, queued, downloading, ready, failed }
-
-

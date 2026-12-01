@@ -76,16 +76,18 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
   @override
   void initState() {
     super.initState();
-    // Android has no local engine; force the online section there.
-    _section = AppPlatform.isAndroid ? llmModeOnline : (widget.initialSection ?? widget.mode);
-    _appliedMode = AppPlatform.isAndroid ? llmModeOnline : widget.mode;
+    _section = widget.initialSection ?? widget.mode;
+    _appliedMode = widget.mode;
   }
 
   bool get _onlineIsSetUp => widget.providerStore.activeProvider != null;
 
+  /// Android offers exactly one LiteRT-LM model; desktop keeps its GGUF list.
+  List<LocalModel> get _models =>
+      LocalModelCatalog.modelsFor(android: AppPlatform.isAndroid);
+
   Future<void> _selectSection(String section) async {
     if (_busy || section == _section) return;
-    if (AppPlatform.isAndroid && section == llmModeLocal) return;
     setState(() => _section = section);
     if (section == _appliedMode) return;
     // Selecting Online before any provider exists must not fire a doomed
@@ -121,13 +123,14 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
   }
 
   Future<void> _openFullPage() async {
-    final Widget page = (AppPlatform.isAndroid || _section == llmModeOnline)
+    final Widget page = _section == llmModeOnline
         ? ProviderSettingsPage(store: widget.providerStore)
         : LocalModelSettingsPage(
             selected: widget.selectedModel,
             onSelect: widget.onSelectModel,
             downloader: widget.downloader,
             hfToken: widget.hfToken,
+            models: _models,
           );
     await Navigator.push(context, MaterialPageRoute(builder: (_) => page));
     if (!mounted) return;
@@ -139,7 +142,7 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final online = AppPlatform.isAndroid || _section == llmModeOnline;
+    final online = _section == llmModeOnline;
 
     return Scaffold(
       appBar: AppBar(
@@ -225,18 +228,16 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
                       const SizedBox(height: 12),
                       Row(
                         children: [
-                          if (!AppPlatform.isAndroid) ...[
-                            Expanded(
-                              child: _modeCard(
-                                key: const ValueKey('llm-mode-local'),
-                                mode: llmModeLocal,
-                                icon: Icons.memory_rounded,
-                                title: 'Local',
-                                subtitle: 'Offline · runs on this device',
-                              ),
+                          Expanded(
+                            child: _modeCard(
+                              key: const ValueKey('llm-mode-local'),
+                              mode: llmModeLocal,
+                              icon: Icons.memory_rounded,
+                              title: 'Local',
+                              subtitle: 'Offline · runs on this device',
                             ),
-                            const SizedBox(width: 12),
-                          ],
+                          ),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: _modeCard(
                               key: const ValueKey('llm-mode-online'),
@@ -267,6 +268,7 @@ class _LlmSettingsPageState extends State<LlmSettingsPage> {
                         onSelect: widget.onSelectModel,
                         downloader: widget.downloader,
                         hfToken: widget.hfToken,
+                        models: _models,
                       ),
               ),
             ],

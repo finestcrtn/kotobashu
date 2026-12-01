@@ -24,7 +24,22 @@ dependencies:
   lang_id: ^0.3.0
   whisper_cpp_flutter_plus:
     path: plugins/whisper_cpp_flutter_plus
+  # Android-only local chat model (Gemma 3n E2B via LiteRT-LM). Desktop keeps
+  # llama.cpp/GGUF. The package is imported behind AppPlatform.isAndroid so the
+  # desktop builds do not depend on its native runtime at compile time.
+  flutter_gemma: ^1.11.4
+  # LiteRT-LM engine behind flutter_gemma (`.litertlm` files, GPU/NPU).
+  # Vendored: `plugins/flutter_gemma_litertlm` is the upstream 1.8.6 source with
+  # ONE change — its native-assets hook refuses every target except Android.
+  # Upstream downloads and bundles LiteRT for Linux/Windows/macOS too, which
+  # this app never uses (desktop stays on llama.cpp). See dependency_overrides.
+  flutter_gemma_litertlm: ^1.8.6
   sqlite3_flutter_libs: ^0.5.31
+
+dependency_overrides:
+  flutter_gemma_litertlm:
+    path: plugins/flutter_gemma_litertlm
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

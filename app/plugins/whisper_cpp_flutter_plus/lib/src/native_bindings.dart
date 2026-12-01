@@ -13,7 +13,8 @@ final class NativeBindings {
   NativeBindings._()
       : lib = Platform.isAndroid
             ? DynamicLibrary.open('libwhisper_flutter.so')
-            : DynamicLibrary.process() {
+            : DynamicLibrary.open(Platform.environment['KOTOBA_WHISPER_FFI_LIB'] ??
+                'libwhisper_flutter.so') {
     contextCreate = lib.lookupFunction<
         NativeContext Function(
             Pointer<Utf8>, Int32, Int32, Int32, Int32, Int32),

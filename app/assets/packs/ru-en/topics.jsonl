@@ -22,7 +22,7 @@
 {"topic":"learning","question":"Зачем ты учишь английский?","target":"Why are you learning English?"}
 {"topic":"photos","question":"Ты много фотографируешь?","target":"Do you take a lot of photos?"}
 {"topic":"walking","question":"Тебе больше нравится гулять или ездить на метро?","target":"Do you prefer walking or taking the metro?"}
-{"topic":"tea","question":"Ты пьёшь чай или кофе?","target":"Do you drink tea or coffee?"}
+{"topic":"tea","question":"Что тебе больше нравится: чай или кофе?","target":"Which do you prefer, tea or coffee?"}
 {"topic":"festivals","question":"Ты любишь праздники?","target":"Do you like festivals?"}
 {"topic":"drawing","question":"Ты рисуешь?","target":"Do you draw?"}
 {"topic":"news","question":"Что ты читаешь утром?","target":"What do you read in the morning?"}
@@ -43,3 +43,23 @@
 {"topic":"holidays","question":"Какой праздник ты любишь больше всего?","target":"Which holiday do you like most?"}
 {"topic":"night city","question":"Тебе нравится гулять по ночам?","target":"Do you like walking around at night?"}
 {"topic":"tea ceremony","question":"Ты пробовал чайную церемонию?","target":"Have you tried a tea ceremony?"}
+{"topic":"nearby-place","question":"Есть ли поблизости место, куда тебе нравится ходить?","target":"Is there a place nearby you like to visit?"}
+{"topic":"recent-learning","question":"Что нового ты узнал в последнее время?","target":"What have you learned recently?"}
+{"topic":"relax","question":"Что помогает тебе расслабиться после насыщенного дня?","target":"What helps you relax after a busy day?"}
+{"topic":"early-or-late","question":"Ты предпочитаешь рано вставать или поздно ложиться?","target":"Do you prefer getting up early or staying up late?"}
+{"topic":"rainy-day","question":"Как ты любишь проводить дождливый день?","target":"How do you like to spend a rainy day?"}
+{"topic":"new-skill","question":"Есть ли навык, которому тебе хотелось бы научиться?","target":"Is there a skill you'd like to learn?"}
+{"topic":"local-recommendation","question":"Какое место поблизости стоит показать гостю?","target":"What place nearby would you recommend to a visitor?"}
+{"topic":"signature-dish","question":"Какое блюдо ты хорошо умеешь готовить?","target":"What is a dish you can cook well?"}
+{"topic":"stay-fit","question":"Что ты делаешь, чтобы быть в хорошей форме?","target":"What do you do to stay fit?"}
+{"topic":"solo-time","question":"Чем тебе нравится заниматься, когда ты можешь побыть наедине с собой?","target":"What do you enjoy doing when you have time to yourself?"}
+{"topic":"birthday","question":"Как ты любишь отмечать день рождения?","target":"How do you like to celebrate your birthday?"}
+{"topic":"household-chores","question":"Какую домашнюю работу ты не любишь больше всего?","target":"Which household chore do you dislike the most?"}
+{"topic":"planning-style","question":"Ты предпочитаешь планировать всё заранее или действовать спонтанно?","target":"Do you prefer planning ahead or being spontaneous?"}
+{"topic":"laughter","question":"Что недавно заставило тебя смеяться?","target":"What made you laugh recently?"}
+{"topic":"try-something","question":"Что бы тебе хотелось попробовать когда-нибудь?","target":"What is something you'd like to try someday?"}
+{"topic":"quiet-or-lively","question":"Тебе больше нравятся тихие или оживлённые места?","target":"Do you prefer quiet places or lively ones?"}
+{"topic":"special-occasions","question":"Как ты обычно отмечаешь особые события?","target":"How do you usually celebrate special occasions?"}
+{"topic":"everyday-carry","question":"Что ты всегда берёшь с собой?","target":"What is one thing you always take with you?"}
+{"topic":"simple-meal","question":"Какое простое блюдо тебе нравится?","target":"What simple meal do you enjoy?"}
+{"topic":"unexpected-free-hour","question":"Что тебе нравится делать, если неожиданно появляется свободный час?","target":"What do you like to do when you unexpectedly have an hour free?"}

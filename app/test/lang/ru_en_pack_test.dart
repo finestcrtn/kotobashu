@@ -502,10 +502,10 @@ void main() {
 
   group('the topics and scenarios are for this pair', () {
     test(
-      '45 topics, each with a Russian question and an English one',
+      '65 topics, each with a Russian question and an English one',
       () async {
         final topics = await loadTopics('${tmp.path}/ru-en');
-        expect(topics, hasLength(45));
+        expect(topics, hasLength(65));
         for (final t in topics) {
           expect(t.target, isNotEmpty, reason: '${t.topic} has no target text');
           expect(

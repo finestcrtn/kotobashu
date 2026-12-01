@@ -10,6 +10,21 @@ import 'package:sherpa_onnx/sherpa_onnx.dart';
 import '../debug/debug_log.dart';
 import 'wav.dart';
 
+/// Denoising steps are the most expensive loop in Supertonic.
+///
+/// Measured on this desktop (i7-1255U): 4 threads + 5 steps synthesized a
+/// 47-char Russian sentence in 1274 ms vs 2541 ms with the old 8 threads +
+/// 8 steps. The ARM-optimized pack's author also recommends at least 5 steps
+/// (4 leaves audible high-frequency noise in Russian), so 5 is the safe floor
+/// on both platforms.
+const int defaultTtsNumSteps = 5;
+
+/// Phone SoCs have 2-4 big cores; 8 threads makes them wait on efficiency
+/// cores. On this hybrid desktop, 12 threads was slowest and 4 fastest —
+/// Supertonic's stages are sequential and extra threads only pay off up to
+/// the big-core count.
+const int defaultTtsNumThreads = 4;
+
 /// Result of a TTS synthesis performed inside the worker isolate:
 /// the complete WAV bytes and the audio duration.
 class SynthResult {
@@ -66,7 +81,7 @@ class SpeechWorker {
   Future<SynthResult> synthesize(
     String text, {
     int sid = 0,
-    int numSteps = 8,
+    int? numSteps,
     double? speed,
     String? lang,
   }) async {
@@ -74,7 +89,7 @@ class SpeechWorker {
       'cmd': 'synthesize',
       'text': text,
       'sid': sid,
-      'numSteps': numSteps,
+      'numSteps': numSteps ?? defaultTtsNumSteps,
       if (speed != null) 'speed': speed,
       if (lang != null) 'lang': lang,
     });
@@ -88,19 +103,21 @@ class SpeechWorker {
   /// messages, followed by `{'cmd': 'ttsDone', 'totalSamples': int}`.
   /// [id] is a session tag echoed in every message so the listener can
   /// ignore stale chunks from a previous cancelled session.
-  void synthesizeStream(String text,
-      {int sid = 0,
-      int numSteps = 8,
-      double? speed,
-      int? id,
-      int? index,
-      String? lang}) {
+  void synthesizeStream(
+    String text, {
+    int sid = 0,
+    int? numSteps,
+    double? speed,
+    int? id,
+    int? index,
+    String? lang,
+  }) {
     final msgId = id ?? _nextId++;
     _sendPort!.send({
       'cmd': 'synthesizeStream',
       'text': text,
       'sid': sid,
-      'numSteps': numSteps,
+      'numSteps': numSteps ?? defaultTtsNumSteps,
       if (speed != null) 'speed': speed,
       if (lang != null) 'lang': lang,
       'id': msgId,
@@ -113,14 +130,19 @@ class SpeechWorker {
   /// sent back as it completes: `{'cmd': 'sentenceDone', 'index': i,
   /// 'text': sentence, 'totalSamples': int, 'sampleRate': int, 'samples':
   /// Float32List}`. After all sentences, `{'cmd': 'allSentencesDone'}` is sent.
-  void synthesizeSentences(String text,
-      {int sid = 0, int numSteps = 8, double? speed, String? lang}) {
+  void synthesizeSentences(
+    String text, {
+    int sid = 0,
+    int? numSteps,
+    double? speed,
+    String? lang,
+  }) {
     final id = _nextId++;
     _sendPort!.send({
       'cmd': 'synthesizeSentences',
       'text': text,
       'sid': sid,
-      'numSteps': numSteps,
+      'numSteps': numSteps ?? defaultTtsNumSteps,
       if (speed != null) 'speed': speed,
       if (lang != null) 'lang': lang,
       'id': id,
@@ -237,8 +259,7 @@ Future<void> _workerEntry(SendPort controlPort) async {
             break;
           case 'vadAccept':
             final samples = msg['samples'] as Float32List?;
-            DebugLog.log('STT-VAD',
-                'accept samples=${samples?.length ?? 0}');
+            DebugLog.log('STT-VAD', 'accept samples=${samples?.length ?? 0}');
             if (samples != null && samples.isNotEmpty) {
               vad?.acceptWaveform(samples);
               _drainVadSegments(controlPort, vad);
@@ -270,13 +291,16 @@ Future<void> _workerEntry(SendPort controlPort) async {
               tts,
               msg['text'] as String,
               msg['sid'] as int? ?? 0,
-              msg['numSteps'] as int? ?? 8,
+              (msg['numSteps'] as int?) ?? defaultTtsNumSteps,
               _speedOf(msg),
               msg['lang'] as String?,
             );
             controlPort.send({
               'id': id,
-              'result': {'wavData': result.wavData, 'durationMs': result.durationMs},
+              'result': {
+                'wavData': result.wavData,
+                'durationMs': result.durationMs,
+              },
             });
             break;
           case 'synthesizeStream':
@@ -285,7 +309,7 @@ Future<void> _workerEntry(SendPort controlPort) async {
               tts,
               msg['text'] as String,
               msg['sid'] as int? ?? 0,
-              msg['numSteps'] as int? ?? 8,
+              (msg['numSteps'] as int?) ?? defaultTtsNumSteps,
               msg['id'] as int? ?? 0,
               _speedOf(msg),
               msg['index'] as int? ?? -1,
@@ -298,7 +322,7 @@ Future<void> _workerEntry(SendPort controlPort) async {
               tts,
               msg['text'] as String,
               msg['sid'] as int? ?? 0,
-              msg['numSteps'] as int? ?? 8,
+              (msg['numSteps'] as int?) ?? defaultTtsNumSteps,
               _speedOf(msg),
               msg['lang'] as String?,
             );
@@ -361,55 +385,61 @@ OfflineTts _buildTts(String dir) {
           unicodeIndexer: p.join(dir, 'unicode_indexer.bin'),
           voiceStyle: p.join(dir, 'voice.bin'),
         ),
-        numThreads: 8,
+        numThreads: defaultTtsNumThreads,
       ),
     ),
   );
 }
 
 /// Runs Supertonic TTS and returns the WAV bytes plus duration in ms.
-  SynthResult _runTts(OfflineTts? tts, String text, int sid, int numSteps,
-      [double speed = 1.0, String? lang]) {
-    if (tts == null) throw StateError('TTS not initialized');
-    if (text.trim().isEmpty) return SynthResult(Uint8List(0), 0);
+SynthResult _runTts(
+  OfflineTts? tts,
+  String text,
+  int sid,
+  int numSteps, [
+  double speed = 1.0,
+  String? lang,
+]) {
+  if (tts == null) throw StateError('TTS not initialized');
+  if (text.trim().isEmpty) return SynthResult(Uint8List(0), 0);
 
-    // The language is supplied per segment by TtsLanguageLabeler. Supertonic
-    // reads it from `extra['lang']`; without it the model guesses, which is
-    // exactly what produced the foreign accent on a correctly split segment.
-    final audio = tts.generateWithConfig(
-      text: text,
-      config: OfflineTtsGenerationConfig(
-        sid: sid,
-        speed: speed,
-        numSteps: numSteps,
-        extra: generationExtra(lang),
-      ),
-    );
-    if (audio.samples.isEmpty || audio.sampleRate == 0) {
-      return SynthResult(Uint8List(0), 0);
-    }
-
-    final durationMs = (audio.samples.length * 1000 / audio.sampleRate).round();
-    return SynthResult(encodeWav(audio.samples, audio.sampleRate), durationMs);
+  // The language is supplied per segment by TtsLanguageLabeler. Supertonic
+  // reads it from `extra['lang']`; without it the model guesses, which is
+  // exactly what produced the foreign accent on a correctly split segment.
+  final audio = tts.generateWithConfig(
+    text: text,
+    config: OfflineTtsGenerationConfig(
+      sid: sid,
+      speed: speed,
+      numSteps: numSteps,
+      extra: generationExtra(lang),
+    ),
+  );
+  if (audio.samples.isEmpty || audio.sampleRate == 0) {
+    return SynthResult(Uint8List(0), 0);
   }
 
-  /// Deterministic, reliability-first Supertonic generation knobs.
-  const _generationExtra = {
-    'seed': 20260828,
-    'temperature': 0.7,
-    'top_k': 50,
-    'top_p': 0.9,
-  };
+  final durationMs = (audio.samples.length * 1000 / audio.sampleRate).round();
+  return SynthResult(encodeWav(audio.samples, audio.sampleRate), durationMs);
+}
 
-  /// The per-request extras handed to Supertonic.
-  ///
-  /// `lang` is the ISO-639-1 code chosen for THIS segment. It is the only way
-  /// the model is told which language it is rendering; without it, a German
-  /// sentence cut out of a Russian reply is read with a Russian accent.
-  Map<String, Object> generationExtra(String? lang) => {
-    ..._generationExtra,
-    if (lang != null && lang.isNotEmpty) 'lang': lang,
-  };
+/// Deterministic, reliability-first Supertonic generation knobs.
+const _generationExtra = {
+  'seed': 20260828,
+  'temperature': 0.7,
+  'top_k': 50,
+  'top_p': 0.9,
+};
+
+/// The per-request extras handed to Supertonic.
+///
+/// `lang` is the ISO-639-1 code chosen for THIS segment. It is the only way
+/// the model is told which language it is rendering; without it, a German
+/// sentence cut out of a Russian reply is read with a Russian accent.
+Map<String, Object> generationExtra(String? lang) => {
+  ..._generationExtra,
+  if (lang != null && lang.isNotEmpty) 'lang': lang,
+};
 
 /// Runs streaming TTS via [generateWithCallback], sending PCM chunks back to
 /// the main isolate as they are generated. The callback fires synchronously

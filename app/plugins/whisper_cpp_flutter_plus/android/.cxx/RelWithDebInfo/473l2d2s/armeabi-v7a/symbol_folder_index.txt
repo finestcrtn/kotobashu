@@ -1,1 +1,0 @@
-/home/finestcrtn/Documents/speak proj/app/build/whisper_cpp_flutter_plus/intermediates/cxx/RelWithDebInfo/473l2d2s/obj/armeabi-v7a

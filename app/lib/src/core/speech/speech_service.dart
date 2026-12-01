@@ -268,7 +268,11 @@ class SpeechService {
     _pendingChecks = checks;
     final stt = _stt;
     if (stt != null) {
-      _stt = SttService(engine: stt.engine, languagePair: _pendingPair, checks: checks);
+      _stt = SttService(
+        engine: stt.engine,
+        languagePair: _pendingPair,
+        checks: checks,
+      );
     }
   }
 
@@ -334,8 +338,11 @@ class SpeechService {
         // How many voices the bank we are about to load actually holds.
         _voiceCount = voiceCountFromBank(p.join(ttsDir, 'voice.bin'));
         _voiceId = clampVoiceId(_voiceId, _voiceCount);
-        DebugLog.log('TTS-VOICE', 'bank loaded: $_voiceCount voices, '
-            'current sid=$_voiceId');
+        DebugLog.log(
+          'TTS-VOICE',
+          'bank loaded: $_voiceCount voices, '
+              'current sid=$_voiceId',
+        );
 
         _worker = SpeechWorker();
         await _worker!.start(modelDir: ttsDir);
@@ -351,9 +358,14 @@ class SpeechService {
         // Native whisper.cpp on Android: reuse the same downloaded GGML model
         // and Silero file, but no subprocess and no ffmpeg.
         final ap = await _appPaths();
-        final modelPath =
-            SttModelCatalog.localPath(ap, SttModelCatalog.whisperForPlatform);
-        final vadPath = SttModelCatalog.localPath(ap, SttModelCatalog.sileroVad);
+        final modelPath = SttModelCatalog.localPath(
+          ap,
+          SttModelCatalog.whisperForPlatform,
+        );
+        final vadPath = SttModelCatalog.localPath(
+          ap,
+          SttModelCatalog.sileroVad,
+        );
         if (!File(modelPath).existsSync()) {
           _sttMissingReason = 'Speech recognition model is not downloaded yet.';
           DebugLog.log('STT-ANDROID', 'missing model: $modelPath');
@@ -378,16 +390,17 @@ class SpeechService {
           _sttMissingReason = sttLoc.explain();
         } else {
           _stt = SttService(
-              engine: WhisperEngine(
-                binary: stt.whisperBin,
-                model: stt.whisperModel,
-                vadBinary: stt.vadBin,
-                sileroModel: stt.sileroModel,
-                native: _pendingPair.native_,
-                target: _pendingPair.target,
-              ),
-              languagePair: _pendingPair,
-              checks: _pendingChecks);
+            engine: WhisperEngine(
+              binary: stt.whisperBin,
+              model: stt.whisperModel,
+              vadBinary: stt.vadBin,
+              sileroModel: stt.sileroModel,
+              native: _pendingPair.native_,
+              target: _pendingPair.target,
+            ),
+            languagePair: _pendingPair,
+            checks: _pendingChecks,
+          );
         }
       }
 
@@ -402,8 +415,10 @@ class SpeechService {
         if (total <= 0) return;
         double progress;
         if (_sentenceTotalMs > 0) {
-          final localProgress =
-              (pos.inMilliseconds / _sentenceTotalMs).clamp(0.0, 1.0);
+          final localProgress = (pos.inMilliseconds / _sentenceTotalMs).clamp(
+            0.0,
+            1.0,
+          );
           progress =
               (_sentenceCompletedMs + localProgress * _sentenceTotalMs) / total;
         } else {
@@ -425,14 +440,15 @@ class SpeechService {
       // falls back to script detection and then to the active pair's target.
       try {
         final data = await rootBundle.load('assets/lid.176.ftz');
-        await _languageLabeler.load(data.buffer.asUint8List(
-          data.offsetInBytes,
-          data.lengthInBytes,
-        ));
+        await _languageLabeler.load(
+          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+        );
         DebugLog.log('TTS-LANG', 'fastText language model loaded');
       } catch (e) {
-        DebugLog.log('TTS-LANG',
-            'language model unavailable ($e); using script fallback only');
+        DebugLog.log(
+          'TTS-LANG',
+          'language model unavailable ($e); using script fallback only',
+        );
       }
 
       _initialized = true;
@@ -485,12 +501,13 @@ class SpeechService {
     }
     final paths = await _appPaths();
     final dir = paths.ttsDir;
-    final missing = TtsModelCatalog.missing(paths);
+    final android = AppPlatform.isAndroid;
+    final missing = TtsModelCatalog.missingFor(paths, android: android);
     if (missing.isNotEmpty) {
       final reason =
           'The voice models are not downloaded yet. Missing ${missing.length} of '
-          '${TtsModelCatalog.all.length} files '
-          '(${formatBytes(TtsModelCatalog.totalBytes)} total) in $dir';
+          '${TtsModelCatalog.modelsFor(android: android).length} files '
+          '(${formatBytes(TtsModelCatalog.totalBytesFor(android: android))} total) in $dir';
       _ttsMissingReason = reason;
       DebugLog.log('TTS-LIFECYCLE', 'unavailable: $reason');
       return null;
@@ -530,8 +547,7 @@ class SpeechService {
     _pendingPair = pair;
     final stt = _stt;
     if (stt != null) {
-      _stt = SttService(
-          engine: stt.engine, languagePair: pair, checks: _pendingChecks);
+      stt.updateLanguagePair(pair);
     }
   }
 
@@ -565,10 +581,12 @@ class SpeechService {
       sumSq += v * v;
     }
     final rms = pcm.isEmpty ? 0.0 : (sumSq / pcm.length);
-    DebugLog.log('STT-DECODE',
-        'samples=${pcm.length} (${(pcm.length / 16000.0).toStringAsFixed(2)}s) '
-        'peak=${peak.toStringAsFixed(5)} rms=${rms.toStringAsFixed(6)} '
-        '${peak < 0.001 ? "<<< SILENCE >>>" : "<<< HAS AUDIO >>>"}');
+    DebugLog.log(
+      'STT-DECODE',
+      'samples=${pcm.length} (${(pcm.length / 16000.0).toStringAsFixed(2)}s) '
+          'peak=${peak.toStringAsFixed(5)} rms=${rms.toStringAsFixed(6)} '
+          '${peak < 0.001 ? "<<< SILENCE >>>" : "<<< HAS AUDIO >>>"}',
+    );
   }
 
   /// Waits until the recorder has FINALIZED the file it is writing.
@@ -619,8 +637,10 @@ class SpeechService {
       if (size == lastSize && modified == lastModified) {
         stableTicks++;
         if (stableTicks >= 8) {
-          DebugLog.log('STT-MIC',
-              'recording settled (size stable): $size bytes');
+          DebugLog.log(
+            'STT-MIC',
+            'recording settled (size stable): $size bytes',
+          );
           return;
         }
       } else {
@@ -735,7 +755,8 @@ class SpeechService {
         audioBytes[0] == 0x52 && // 'R'
         audioBytes[1] == 0x49 && // 'I'
         audioBytes[2] == 0x46 && // 'F'
-        audioBytes[3] == 0x46) { // 'F'
+        audioBytes[3] == 0x46) {
+      // 'F'
       final parsed = _parseWav(audioBytes);
       if (parsed != null) {
         final Float32List mono = parsed.channels > 1
@@ -751,10 +772,18 @@ class SpeechService {
       final src = File('${dir.path}/in.m4a')..writeAsBytesSync(audioBytes);
       final rawWav = File('${dir.path}/out_s16le.raw');
       final ff = await Process.run('ffmpeg', [
-        '-y', '-i', src.path,
-        '-ar', '16000', '-ac', '1',
-        '-f', 's16le',
-        '-vn', '-sn', '-dn',
+        '-y',
+        '-i',
+        src.path,
+        '-ar',
+        '16000',
+        '-ac',
+        '1',
+        '-f',
+        's16le',
+        '-vn',
+        '-sn',
+        '-dn',
         rawWav.path,
       ]);
       if (ff.exitCode != 0 || !rawWav.existsSync()) return Float32List(0);
@@ -825,7 +854,10 @@ class SpeechService {
     if (frames <= 0) return null;
 
     final out = List<Float32List>.generate(
-        channels, (_) => Float32List(frames), growable: false);
+      channels,
+      (_) => Float32List(frames),
+      growable: false,
+    );
     for (var f = 0; f < frames; f++) {
       final base = dataStart + f * frameSize;
       if (base + frameSize > bytes.length) break;
@@ -969,11 +1001,19 @@ class SpeechService {
   /// Used by [VoicePreviewPlayer] to generate previews on first launch
   /// instead of bundling them. The format is platform-appropriate: OGG on
   /// Linux (via ffmpeg), WAV on Windows/macOS (native playback).
-  Future<bool> synthesizePreview(int voiceId, String text, String path,
-      {double speed = 0.8}) async {
+  Future<bool> synthesizePreview(
+    int voiceId,
+    String text,
+    String path, {
+    double speed = 0.8,
+  }) async {
     if (!_initialized || _worker == null) return false;
     try {
-      final result = await _worker!.synthesize(text, sid: voiceId, speed: speed);
+      final result = await _worker!.synthesize(
+        text,
+        sid: voiceId,
+        speed: speed,
+      );
       if (result.wavData.isEmpty || result.durationMs == 0) return false;
 
       final tempDir = await getTemporaryDirectory();
@@ -1004,7 +1044,6 @@ class SpeechService {
       return false;
     }
   }
-
 
   StreamSubscription<Map<String, dynamic>>? _ttsStreamSub;
 
@@ -1108,8 +1147,10 @@ class SpeechService {
             native: _pendingPair.native_,
           )
         : _pendingPair.target;
-    DebugLog.log('TTS-LANG-SEG',
-        'online whole reply lang=$lang chars=${clean.length}');
+    DebugLog.log(
+      'TTS-LANG-SEG',
+      'online whole reply lang=$lang chars=${clean.length}',
+    );
 
     if (clean.isEmpty) {
       return finishReply();
@@ -1146,8 +1187,10 @@ class SpeechService {
       _synthesisedSegments++;
       _replaySegmentsCapture.add(path);
       _oggQueue.add(0, _OggSegment(path, audio.durationMs, 0));
-      DebugLog.log('TTS-SEG',
-          'online ${audio.mp3.length} bytes -> ${audio.durationMs}ms playable');
+      DebugLog.log(
+        'TTS-SEG',
+        'online ${audio.mp3.length} bytes -> ${audio.durationMs}ms playable',
+      );
     } catch (e) {
       DebugLog.log('TTS-EDGE', 'online reply failed: $e');
       if (path != null) {
@@ -1215,16 +1258,20 @@ class SpeechService {
     _lockedRateCharsPerMs = r;
     DebugLog.log('KARAOKE', 'rate=${(r * 1000).toStringAsFixed(1)}ms/char');
   }
+
   void Function()? _firstAudioCb;
   int _sampleRate = 0;
+
   /// Trimmed audio, per segment index, while that segment is arriving.
   ///
   /// Keyed by the worker's own index rather than accumulated into one buffer and
   /// cut by a duration threshold. See [_flushBuffer] for why the threshold was a
   /// bug rather than an optimisation.
-  final Map<int, List<Float32List>> _segmentSamples = <int, List<Float32List>>{};
+  final Map<int, List<Float32List>> _segmentSamples =
+      <int, List<Float32List>>{};
   bool _drainingEngine = false;
   bool _firstAudioFired = false;
+
   /// Encoded segments awaiting playback.
   ///
   /// Ordered by submission, not completion: each segment gets its own ffmpeg
@@ -1236,6 +1283,7 @@ class SpeechService {
   final List<String> _replaySegmentsCapture = [];
   int _segIndex = 0;
   int _completedMs = 0;
+
   /// Encodes in flight right now, tagged with the epoch that started them.
   ///
   /// This replaces a bare counter, and the counter was a hang. `beginReply` set
@@ -1325,11 +1373,14 @@ class SpeechService {
     // Whatever is true here, the reply ends now. A partial reply with a visible
     // warning beats a button stuck on "playing" with no way out, and every one of
     // these lines is a bug report I did not anticipate.
-    DebugLog.log('TTS-WATCHDOG', 'no progress for ${quiet}ms -- ending the '
-        'reply. waiting to play: ${_oggQueue.length} segment(s), '
-        '$_pendingOggCount encode(s) in flight, $_outstandingTexts text(s) '
-        'outstanding, drain pump running: $_drainingEngine, '
-        'finished ${_oggQueue.lostOrders.length} segment(s) lost');
+    DebugLog.log(
+      'TTS-WATCHDOG',
+      'no progress for ${quiet}ms -- ending the '
+          'reply. waiting to play: ${_oggQueue.length} segment(s), '
+          '$_pendingOggCount encode(s) in flight, $_outstandingTexts text(s) '
+          'outstanding, drain pump running: $_drainingEngine, '
+          'finished ${_oggQueue.lostOrders.length} segment(s) lost',
+    );
     _stopSignal?.complete();
     final completer = _pendingCompleter;
     _replyActive = false;
@@ -1337,8 +1388,12 @@ class SpeechService {
     _pendingCompleter = null;
     playbackProgress.value = 1.0;
     if (completer != null && !completer.isCompleted) {
-      completer.complete(SpeakResult(_replyText.toString(),
-          Duration(milliseconds: _completedMs)));
+      completer.complete(
+        SpeakResult(
+          _replyText.toString(),
+          Duration(milliseconds: _completedMs),
+        ),
+      );
     }
   }
 
@@ -1544,45 +1599,50 @@ class SpeechService {
   }
 
   void _handleTtsMessage(Map<String, dynamic> msg, String? cmd) {
-
-      if (cmd == 'ttsChunk') {
-        final samples = msg['samples'] as Float32List?;
-        if (samples == null || samples.isEmpty) return;
-        if (_sampleRate == 0 && msg.containsKey('sampleRate')) {
-          _sampleRate = msg['sampleRate'] as int;
-        }
-        // Already edge-trimmed by the worker, which owns the per-sample work so
-        // that this isolate stays free to draw the app. Stored as-is: the
-        // trimmed samples are what is played, and the padding never is.
-        //
-        // Collected under the segment's own index. There used to be one buffer
-        // and a size threshold, on the reasoning that a synthesis arrives in
-        // pieces worth cutting up: that reasoning is how a segment's audio got
-        // filed under the wrong index, and how some of it got filed nowhere. One
-        // synthesis in, one segment out -- no threshold, nothing to guess.
-        final idx = msg['index'] as int? ?? _segIndex;
-        _segmentSamples.putIfAbsent(idx, () => <Float32List>[]).add(samples);
-      } else if (cmd == 'ttsDone') {
-        final sr = msg['sampleRate'] as int? ?? _sampleRate;
-        if (sr > 0) _sampleRate = sr;
-        _synthesisedSegments++;
-        final doneIndex = msg['index'] as int? ?? _segIndex;
-        DebugLog.log('TTS-SYNTH', 'segment $doneIndex synthesised, '
-            '${_outstandingTexts - 1} still queued'
-            '${(msg['totalSamples'] as int? ?? 0) == 0 ? ' (NO AUDIO)' : ''}');
-        if (msg['gaveUpOnLeadingTrim'] == true) {
-          // Padding was kept because a leading run was longer than framing
-          // silence should be. Loud on purpose: it is the difference between a
-          // slightly late-sounding reply and a reply that lost a word.
-          DebugLog.log('TTS-PAD', 'segment ${_segIndex} kept up to '
-              '${PcmSilenceTrimmer.maxPendingMs}ms of leading padding rather '
-              'than risk dropping the first word');
-        }
-        // The worker has finished this segment, so its audio is complete. Seal
-        // it and encode it. If it produced nothing, say so and close the slot, so
-        // playback moves on instead of waiting for audio that will never exist.
-        _flushBuffer(index: doneIndex);
+    if (cmd == 'ttsChunk') {
+      final samples = msg['samples'] as Float32List?;
+      if (samples == null || samples.isEmpty) return;
+      if (_sampleRate == 0 && msg.containsKey('sampleRate')) {
+        _sampleRate = msg['sampleRate'] as int;
       }
+      // Already edge-trimmed by the worker, which owns the per-sample work so
+      // that this isolate stays free to draw the app. Stored as-is: the
+      // trimmed samples are what is played, and the padding never is.
+      //
+      // Collected under the segment's own index. There used to be one buffer
+      // and a size threshold, on the reasoning that a synthesis arrives in
+      // pieces worth cutting up: that reasoning is how a segment's audio got
+      // filed under the wrong index, and how some of it got filed nowhere. One
+      // synthesis in, one segment out -- no threshold, nothing to guess.
+      final idx = msg['index'] as int? ?? _segIndex;
+      _segmentSamples.putIfAbsent(idx, () => <Float32List>[]).add(samples);
+    } else if (cmd == 'ttsDone') {
+      final sr = msg['sampleRate'] as int? ?? _sampleRate;
+      if (sr > 0) _sampleRate = sr;
+      _synthesisedSegments++;
+      final doneIndex = msg['index'] as int? ?? _segIndex;
+      DebugLog.log(
+        'TTS-SYNTH',
+        'segment $doneIndex synthesised, '
+            '${_outstandingTexts - 1} still queued'
+            '${(msg['totalSamples'] as int? ?? 0) == 0 ? ' (NO AUDIO)' : ''}',
+      );
+      if (msg['gaveUpOnLeadingTrim'] == true) {
+        // Padding was kept because a leading run was longer than framing
+        // silence should be. Loud on purpose: it is the difference between a
+        // slightly late-sounding reply and a reply that lost a word.
+        DebugLog.log(
+          'TTS-PAD',
+          'segment ${_segIndex} kept up to '
+              '${PcmSilenceTrimmer.maxPendingMs}ms of leading padding rather '
+              'than risk dropping the first word',
+        );
+      }
+      // The worker has finished this segment, so its audio is complete. Seal
+      // it and encode it. If it produced nothing, say so and close the slot, so
+      // playback moves on instead of waiting for audio that will never exist.
+      _flushBuffer(index: doneIndex);
+    }
   }
 
   /// Queues [text] for synthesis+playback in this session. Multiple calls are
@@ -1617,10 +1677,12 @@ class SpeechService {
       target: _pendingPair.target,
       native: _pendingPair.native_,
     );
-    DebugLog.log('TTS-SPLIT',
-        '${clean.length} chars -> ${segments.length} segment(s) '
-        'pair=${_pendingPair.native_}-${_pendingPair.target}'
-        '${segments.length > 1 ? ' «${_truncate(segments.join(" | "))}»' : ''}');
+    DebugLog.log(
+      'TTS-SPLIT',
+      '${clean.length} chars -> ${segments.length} segment(s) '
+          'pair=${_pendingPair.native_}-${_pendingPair.target}'
+          '${segments.length > 1 ? ' «${_truncate(segments.join(" | "))}»' : ''}',
+    );
 
     for (final seg in segments) {
       if (seg.trim().isEmpty) continue;
@@ -1629,9 +1691,11 @@ class SpeechService {
       _batchQueue.add((chars: seg.length, durMs: 0));
       _replyText.write(seg);
       _currentTotalMs = (_estChars * 125).clamp(2000, 120000);
-      DebugLog.log('TTS-ENQ',
-          'chars=${seg.length} totalChars=$_estChars '
-          'out=$_outstandingTexts text=«${_truncate(seg)}»');
+      DebugLog.log(
+        'TTS-ENQ',
+        'chars=${seg.length} totalChars=$_estChars '
+            'out=$_outstandingTexts text=«${_truncate(seg)}»',
+      );
       // The index is how the worker labels every message this synthesis
       // produces, and it is what lets the receiving side know which segment it is
       // looking at. The reply's stream id is the same for all of them, so it
@@ -1643,8 +1707,8 @@ class SpeechService {
       DebugLog.log(
         'TTS-SPEED',
         'global=${_activeSpeed.toStringAsFixed(2)} '
-        'chunk=${chunkSpeed.toStringAsFixed(2)} '
-        'text=«${_truncate(seg)}»',
+            'chunk=${chunkSpeed.toStringAsFixed(2)} '
+            'text=«${_truncate(seg)}»',
       );
       final lang = kTtsExplicitLanguage
           ? _languageLabeler.label(
@@ -1653,14 +1717,18 @@ class SpeechService {
               native: _pendingPair.native_,
             )
           : null;
-      DebugLog.log('TTS-LANG-SEG',
-          'segment #$_nextSegmentIndex lang=$lang text=«${_truncate(seg)}»');
-      _worker!.synthesizeStream(seg,
-          index: _nextSegmentIndex++,
-          sid: _activeSpeakerId,
-          speed: chunkSpeed,
-          id: _replySessionId,
-          lang: lang);
+      DebugLog.log(
+        'TTS-LANG-SEG',
+        'segment #$_nextSegmentIndex lang=$lang text=«${_truncate(seg)}»',
+      );
+      _worker!.synthesizeStream(
+        seg,
+        index: _nextSegmentIndex++,
+        sid: _activeSpeakerId,
+        speed: chunkSpeed,
+        id: _replySessionId,
+        lang: lang,
+      );
     }
   }
 
@@ -1685,7 +1753,8 @@ class SpeechService {
   /// all units done, all OGG conversions done (count==0), and the queue drained.
   void _tryCompleteEngine() {
     if (!_replyActive || !_finishAsked || _outstandingTexts != 0) return;
-    if (_oggQueue.isNotEmpty || _pendingOggCount != 0 || _drainingEngine) return;
+    if (_oggQueue.isNotEmpty || _pendingOggCount != 0 || _drainingEngine)
+      return;
 
     final completer = _pendingCompleter;
     if (completer == null || completer.isCompleted) return;
@@ -1703,9 +1772,11 @@ class SpeechService {
       clockMs = clock.elapsedMilliseconds;
       DebugLog.log('TTS-DONE', '${clock.elapsedMilliseconds}ms');
       if (_droppedSegments > 0) {
-        DebugLog.log('TTS-LOSS',
-            '$_droppedSegments segment(s) generated but never played '
-            '(${_droppedMs.round()}ms of audio missing from this reply)');
+        DebugLog.log(
+          'TTS-LOSS',
+          '$_droppedSegments segment(s) generated but never played '
+              '(${_droppedMs.round()}ms of audio missing from this reply)',
+        );
       }
     }
     DebugLog.log('LA', 'ttsTotal=${clockMs}ms');
@@ -1732,8 +1803,11 @@ class SpeechService {
       await f.timeout(const Duration(milliseconds: _playStartTimeoutMs));
       return true;
     } catch (e) {
-      DebugLog.log('TTS-STALL', '$what did not finish within '
-          '${_playStartTimeoutMs}ms: $e');
+      DebugLog.log(
+        'TTS-STALL',
+        '$what did not finish within '
+            '${_playStartTimeoutMs}ms: $e',
+      );
       return false;
     }
   }
@@ -1776,8 +1850,8 @@ class SpeechService {
         // The worker has synthesised every segment of this reply, and nothing is
         // being encoded. So if the next index is not ready, it never will be --
         // and waiting for it is the hang, not the cure.
-        final nothingLeftToArrive = _synthesisedSegments >= _enqueuedSegments &&
-            _pendingOggCount == 0;
+        final nothingLeftToArrive =
+            _synthesisedSegments >= _enqueuedSegments && _pendingOggCount == 0;
 
         if (_oggQueue.isReady) {
           final seg = _oggQueue.takeNext()!;
@@ -1818,10 +1892,12 @@ class SpeechService {
         // order. If nothing can still fill it, step over it; if something can,
         // wait for it.
         if (nothingLeftToArrive) {
-          DebugLog.log('TTS-HOLE',
-              'segment ${_oggQueue.nextOrder} never arrived; '
-              '${_oggQueue.length} segment(s) still queued, '
-              'losing ${_oggQueue.lostOrders.length}');
+          DebugLog.log(
+            'TTS-HOLE',
+            'segment ${_oggQueue.nextOrder} never arrived; '
+                '${_oggQueue.length} segment(s) still queued, '
+                'losing ${_oggQueue.lostOrders.length}',
+          );
           _oggQueue.skipPermanentGaps();
           continue;
         }
@@ -1837,17 +1913,25 @@ class SpeechService {
   ///
   /// Returns false only if playback could not be started at all, which abandons
   /// the reply rather than leaving it on "playing".
-  Future<bool> _playSegment(_OggSegment seg, Future<void> Function(int) wait) async {
+  Future<bool> _playSegment(
+    _OggSegment seg,
+    Future<void> Function(int) wait,
+  ) async {
     final player = _player;
     if (player == null) return false;
     try {
       await player.stop();
     } catch (_) {}
-    if (!await _bounded(player.play(DeviceFileSource(seg.path)),
-        'start segment #${seg.order}')) {
-      DebugLog.log('TTS-STALL', 'the player never started segment '
-          '#${seg.order} (${seg.durationMs}ms); abandoning this reply rather '
-          'than leaving it on "playing"');
+    if (!await _bounded(
+      player.play(DeviceFileSource(seg.path)),
+      'start segment #${seg.order}',
+    )) {
+      DebugLog.log(
+        'TTS-STALL',
+        'the player never started segment '
+            '#${seg.order} (${seg.durationMs}ms); abandoning this reply rather '
+            'than leaving it on "playing"',
+      );
       _droppedSegments++;
       _droppedMs += seg.durationMs;
       return false;
@@ -1899,9 +1983,12 @@ class SpeechService {
         // authoritative rather than waiting for a signal that is not coming.
         stuckPolls++;
         if (stuckPolls >= 20) {
-          DebugLog.log('TTS-STALL', 'the player stopped reporting position '
-              'during segment #${seg.order} at ${lastPos}ms of '
-              '${seg.durationMs}ms; finishing it on the clock instead');
+          DebugLog.log(
+            'TTS-STALL',
+            'the player stopped reporting position '
+                'during segment #${seg.order} at ${lastPos}ms of '
+                '${seg.durationMs}ms; finishing it on the clock instead',
+          );
           break;
         }
       }
@@ -1912,9 +1999,12 @@ class SpeechService {
     // Reported for every segment, because whether the cost is paid once per reply
     // or once per segment decides the shape of the next fix.
     if (biggestJump > _pollMs * 4) {
-      DebugLog.log('TTS-LEAD', 'segment #${seg.order} (${seg.durationMs}ms): '
-          'the player jumped ${biggestJump}ms between two samples, so that much '
-          'was consumed without being heard; lead-in is ${leadInMs}ms');
+      DebugLog.log(
+        'TTS-LEAD',
+        'segment #${seg.order} (${seg.durationMs}ms): '
+            'the player jumped ${biggestJump}ms between two samples, so that much '
+            'was consumed without being heard; lead-in is ${leadInMs}ms',
+      );
     }
     return true;
   }
@@ -1931,14 +2021,18 @@ class SpeechService {
   void _flushBuffer({required int index}) {
     final pieces = _segmentSamples.remove(index);
     if (_sampleRate == 0) return;
-    final total =
-        pieces == null ? 0 : pieces.fold<int>(0, (a, c) => a + c.length);
+    final total = pieces == null
+        ? 0
+        : pieces.fold<int>(0, (a, c) => a + c.length);
     if (total == 0) {
       // The model produced silence for this text. Close the slot explicitly:
       // the player must not wait on it, and the reason belongs in the log
       // because "one part of the reply was silent" is otherwise invisible.
-      DebugLog.log('TTS-SILENT', 'segment $index produced no audio at all; '
-          'skipping it so the rest of the reply still plays');
+      DebugLog.log(
+        'TTS-SILENT',
+        'segment $index produced no audio at all; '
+            'skipping it so the rest of the reply still plays',
+      );
       _oggQueue.markUnavailable(index);
       _droppedSegments++;
       _drainQueue();
@@ -1947,8 +2041,11 @@ class SpeechService {
     }
     var pcm = _assembleChunks(pieces ?? const <Float32List>[], total);
     if (pcm.length != total * 4) {
-      DebugLog.log('TTS-PCM', 'assembled ${pcm.length} bytes for $total '
-          'samples; expected ${total * 4}');
+      DebugLog.log(
+        'TTS-PCM',
+        'assembled ${pcm.length} bytes for $total '
+            'samples; expected ${total * 4}',
+      );
     }
     // Trimming is an optimisation: it removes the model's padding so consecutive
     // segments do not butt together with a gap. It is never worth losing audio
@@ -1958,8 +2055,11 @@ class SpeechService {
     try {
       pcm = _trimTrailingPcm(pcm, _sampleRate);
     } catch (e) {
-      DebugLog.log('TTS-THROW', 'trailing trim failed on segment $index '
-          '($total samples): $e -- playing it untrimmed rather than losing it');
+      DebugLog.log(
+        'TTS-THROW',
+        'trailing trim failed on segment $index '
+            '($total samples): $e -- playing it untrimmed rather than losing it',
+      );
     }
     // Lead-in silence.
     //
@@ -1988,13 +2088,19 @@ class SpeechService {
     final sampleCount = pcm.length ~/ 4;
     final durMs = (sampleCount * 1000 / _sampleRate).round();
     if (isOpener) {
-      DebugLog.log('TTS-LEAD', 'reply opens with ${leadInMs}ms of silence so '
-          'the sink can come up before the first word; later parts get '
-          '${interSegmentLeadInMs}ms each');
+      DebugLog.log(
+        'TTS-LEAD',
+        'reply opens with ${leadInMs}ms of silence so '
+            'the sink can come up before the first word; later parts get '
+            '${interSegmentLeadInMs}ms each',
+      );
     }
     if (durMs <= 0) {
-      DebugLog.log('TTS-SILENT', 'segment $index was $total samples of '
-          'silence, all trimmed away; skipping it');
+      DebugLog.log(
+        'TTS-SILENT',
+        'segment $index was $total samples of '
+            'silence, all trimmed away; skipping it',
+      );
       _oggQueue.markUnavailable(index);
       _droppedSegments++;
       _drainQueue();
@@ -2002,44 +2108,56 @@ class SpeechService {
       return;
     }
     if (_batchQueue.isNotEmpty) {
-      _batchQueue[0] =
-          (chars: _batchQueue[0].chars, durMs: _batchQueue[0].durMs + durMs);
+      _batchQueue[0] = (
+        chars: _batchQueue[0].chars,
+        durMs: _batchQueue[0].durMs + durMs,
+      );
     }
     final epoch = _encodeEpoch;
     _encodesInFlight[index] = epoch;
     if (epoch != _encodeEpoch) return;
-    _pcmToOgg(pcm, _sampleRate, tag: index).then((oggPath) {
-      _encodesInFlight.remove(index);
-      if (epoch != _encodeEpoch) return;
-      if (oggPath == null) {
-        DebugLog.log('TTS-DROP', 'segment $index ($sampleCount samples) '
-            'discarded - audio generated but never played');
-        _droppedSegments++;
-        _droppedMs += durMs;
-        // Close the hole, or every later segment is stranded behind it.
-        _oggQueue.markUnavailable(index);
-        _drainQueue();
-        _tryCompleteEngine();
-        return;
-      }
-      final ready = _ttsClock?.elapsedMilliseconds ?? -1;
-      DebugLog.log('TTS-SEG',
-          '#$index $sampleCount samples (${pcm.length} bytes) -> ${durMs}ms '
-          'playable at ${ready}ms');
-      _oggQueue.add(index, _OggSegment(oggPath, durMs, index));
-      _noteProgress();
-      _replaySegmentsCapture.add(oggPath);
-      _drainQueue();
-      _tryCompleteEngine();
-    }).catchError((e) {
-      _encodesInFlight.remove(index);
-      DebugLog.log('TTS-OGG', 'segment $index threw and will NOT be played: $e');
-      if (epoch != _encodeEpoch) return;
-      _droppedSegments++;
-      _oggQueue.markUnavailable(index);
-      _drainQueue();
-      _tryCompleteEngine();
-    });
+    _pcmToOgg(pcm, _sampleRate, tag: index)
+        .then((oggPath) {
+          _encodesInFlight.remove(index);
+          if (epoch != _encodeEpoch) return;
+          if (oggPath == null) {
+            DebugLog.log(
+              'TTS-DROP',
+              'segment $index ($sampleCount samples) '
+                  'discarded - audio generated but never played',
+            );
+            _droppedSegments++;
+            _droppedMs += durMs;
+            // Close the hole, or every later segment is stranded behind it.
+            _oggQueue.markUnavailable(index);
+            _drainQueue();
+            _tryCompleteEngine();
+            return;
+          }
+          final ready = _ttsClock?.elapsedMilliseconds ?? -1;
+          DebugLog.log(
+            'TTS-SEG',
+            '#$index $sampleCount samples (${pcm.length} bytes) -> ${durMs}ms '
+                'playable at ${ready}ms',
+          );
+          _oggQueue.add(index, _OggSegment(oggPath, durMs, index));
+          _noteProgress();
+          _replaySegmentsCapture.add(oggPath);
+          _drainQueue();
+          _tryCompleteEngine();
+        })
+        .catchError((e) {
+          _encodesInFlight.remove(index);
+          DebugLog.log(
+            'TTS-OGG',
+            'segment $index threw and will NOT be played: $e',
+          );
+          if (epoch != _encodeEpoch) return;
+          _droppedSegments++;
+          _oggQueue.markUnavailable(index);
+          _drainQueue();
+          _tryCompleteEngine();
+        });
   }
 
   /// Cancels any in-progress streaming TTS synthesis and stops playback.
@@ -2100,10 +2218,7 @@ class SpeechService {
         if (!File(path).existsSync()) continue;
         await _player!.stop();
         await _player!.play(DeviceFileSource(path));
-        await Future.any<void>([
-          _player!.onPlayerComplete.first,
-          done.future,
-        ]);
+        await Future.any<void>([_player!.onPlayerComplete.first, done.future]);
       }
     } finally {
       if (!done.isCompleted) done.complete();
@@ -2130,8 +2245,11 @@ class SpeechService {
   /// Converts raw PCM16 LE bytes to OGG via ffmpeg without writing a WAV.
   /// Pipes the PCM data to ffmpeg's stdin and reads the OGG from disk.
   /// [suffix] differentiates concurrent segment files (e.g. '_seg0').
-  Future<String?> _pcmToOgg(Uint8List pcm, int sampleRate,
-      {int tag = 0}) async {
+  Future<String?> _pcmToOgg(
+    Uint8List pcm,
+    int sampleRate, {
+    int tag = 0,
+  }) async {
     final tempDir = await getTemporaryDirectory();
     // A name no other encode has ever used, and never will again.
     //
@@ -2141,48 +2259,62 @@ class SpeechService {
     // exact files open or about to open, and the next reply's encode overwrote
     // them underneath the player. The audible result was a truncated opening:
     // the first word of a part simply not there.
-    final oggPath =
-        p.join(tempDir.path, 'kotoba_${_encodeSerial++}_$tag.ogg');
-     try {
-       // f32le, not s16le: the buffer holds the model's own floats and ffmpeg
-       // narrows them to int16 itself while encoding. Converting here instead
-       // meant a per-sample loop on the interface isolate, which is a freeze for
-       // a long reply. Both formats are little-endian on the platforms this runs
-       // on, which is also what the previous s16le pipe assumed.
-       final process = await Process.start('ffmpeg', [
-         '-y',
-         '-f', 'f32le',
-         '-ar', sampleRate.toString(),
-         '-ac', '1',
-         '-i', 'pipe:0',
-         '-c:a', 'libvorbis',
-         '-q:a', '4',
-         oggPath,
-       ]);
-       process.stdin.add(pcm);
-       await process.stdin.close();
-       final exitCode = await process.exitCode;
-       if (exitCode == 0 && File(oggPath).existsSync()) {
-         return oggPath;
-       }
-       DebugLog.log('TTS-OGG', 'ffmpeg failed (exit=$exitCode) for segment $tag '
-           '(${pcm.length ~/ 4} samples) — falling back to WAV');
-     } catch (e) {
-       DebugLog.log('TTS-OGG', 'ffmpeg unavailable for segment $tag: $e '
-           '(${pcm.length ~/ 4} samples) — falling back to WAV');
-     }
-     // Fallback: write a WAV directly so playback works without ffmpeg
-     // (e.g. on a stock Windows install). audioplayers plays WAV natively.
-     try {
-       final wavPath = p.join(tempDir.path, 'kotoba_${_encodeSerial++}_$tag.wav');
-       final aligned = pcm.length - (pcm.length % 4);
-       final samples = Float32List.sublistView(pcm, 0, aligned);
-       await File(wavPath).writeAsBytes(encodeWav(samples, sampleRate));
-       if (File(wavPath).existsSync()) return wavPath;
-     } catch (e) {
-       DebugLog.log('TTS-OGG', 'WAV fallback failed for segment $tag: $e');
-     }
-     return null;
+    final oggPath = p.join(tempDir.path, 'kotoba_${_encodeSerial++}_$tag.ogg');
+    try {
+      // f32le, not s16le: the buffer holds the model's own floats and ffmpeg
+      // narrows them to int16 itself while encoding. Converting here instead
+      // meant a per-sample loop on the interface isolate, which is a freeze for
+      // a long reply. Both formats are little-endian on the platforms this runs
+      // on, which is also what the previous s16le pipe assumed.
+      final process = await Process.start('ffmpeg', [
+        '-y',
+        '-f',
+        'f32le',
+        '-ar',
+        sampleRate.toString(),
+        '-ac',
+        '1',
+        '-i',
+        'pipe:0',
+        '-c:a',
+        'libvorbis',
+        '-q:a',
+        '4',
+        oggPath,
+      ]);
+      process.stdin.add(pcm);
+      await process.stdin.close();
+      final exitCode = await process.exitCode;
+      if (exitCode == 0 && File(oggPath).existsSync()) {
+        return oggPath;
+      }
+      DebugLog.log(
+        'TTS-OGG',
+        'ffmpeg failed (exit=$exitCode) for segment $tag '
+            '(${pcm.length ~/ 4} samples) — falling back to WAV',
+      );
+    } catch (e) {
+      DebugLog.log(
+        'TTS-OGG',
+        'ffmpeg unavailable for segment $tag: $e '
+            '(${pcm.length ~/ 4} samples) — falling back to WAV',
+      );
+    }
+    // Fallback: write a WAV directly so playback works without ffmpeg
+    // (e.g. on a stock Windows install). audioplayers plays WAV natively.
+    try {
+      final wavPath = p.join(
+        tempDir.path,
+        'kotoba_${_encodeSerial++}_$tag.wav',
+      );
+      final aligned = pcm.length - (pcm.length % 4);
+      final samples = Float32List.sublistView(pcm, 0, aligned);
+      await File(wavPath).writeAsBytes(encodeWav(samples, sampleRate));
+      if (File(wavPath).existsSync()) return wavPath;
+    } catch (e) {
+      DebugLog.log('TTS-OGG', 'WAV fallback failed for segment $tag: $e');
+    }
+    return null;
   }
 
   /// Assembles accumulated float32 chunks into a single PCM16 LE byte buffer.
@@ -2231,18 +2363,23 @@ class SpeechService {
     // visibly, instead of being assumed by whoever built the buffer.
     final aligned = pcm.length - (pcm.length % 4);
     if (aligned != pcm.length) {
-      DebugLog.log('TTS-PCM', 'trailing-trim received ${pcm.length} bytes, '
-          'which is not a whole number of float samples; using $aligned');
+      DebugLog.log(
+        'TTS-PCM',
+        'trailing-trim received ${pcm.length} bytes, '
+            'which is not a whole number of float samples; using $aligned',
+      );
     }
     final totalSamples = aligned ~/ 4;
     if (totalSamples <= hopSamples) return pcm;
-     final samples = Float32List.sublistView(pcm, 0, aligned);
+    final samples = Float32List.sublistView(pcm, 0, aligned);
 
     // Find the last 20ms hop that still contains real audio.
     var lastHot = -1;
     for (var t = totalSamples - hopSamples; t >= 0; t -= hopSamples) {
       var maxAbs = 0.0;
-      final end = (t + hopSamples) < totalSamples ? t + hopSamples : totalSamples;
+      final end = (t + hopSamples) < totalSamples
+          ? t + hopSamples
+          : totalSamples;
       for (var i = t; i < end; i++) {
         final a = samples[i].abs();
         if (a > maxAbs) maxAbs = a;
@@ -2264,10 +2401,19 @@ class SpeechService {
   Future<String> _convertToOgg(String wavPath, String oggPath) async {
     try {
       final result = await Process.run('ffmpeg', [
-        '-y', '-i', wavPath, '-c:a', 'libvorbis', '-q:a', '4', oggPath,
+        '-y',
+        '-i',
+        wavPath,
+        '-c:a',
+        'libvorbis',
+        '-q:a',
+        '4',
+        oggPath,
       ]);
       if (result.exitCode == 0 && File(oggPath).existsSync()) {
-        debugPrint('[TTS] Converted to OGG: ${File(oggPath).lengthSync()} bytes');
+        debugPrint(
+          '[TTS] Converted to OGG: ${File(oggPath).lengthSync()} bytes',
+        );
         return oggPath;
       }
       debugPrint('[TTS] ffmpeg conversion failed: ${result.stderr}');
@@ -2311,8 +2457,8 @@ class SpeechService {
     _initialized = false;
   }
 }
+
 /// Debug-log helper: keeps a TTS line greppable without flooding the console
 /// with a whole reply.
 String _truncate(String text, {int max = 200}) =>
     text.length <= max ? text : '${text.substring(0, max)}…';
-
