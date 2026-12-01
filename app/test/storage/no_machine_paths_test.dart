@@ -112,8 +112,9 @@ void main() {
     // And prove the regexes fire on the shapes they are meant to catch.
     expect(RegExp(r'''['"]/(home|Users)/[^'"\s/]+/''').hasMatch("'/home/someone/x.gguf'"),
         isTrue);
+    // A shaped fake: long enough to match the guard, but not a credential.
     expect(RegExp(r'''sk-[A-Za-z0-9_-]{20,}''')
-            .hasMatch("'sk-or-v1-536a3ce112003f631ed9e8fefbe72e354'"),
+            .hasMatch("'sk-or-v1-000000000000000000000000000000000000000000000000'"),
         isTrue,
         reason: 'the real OpenRouter key format must be caught');
   });

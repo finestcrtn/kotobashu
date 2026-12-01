@@ -288,11 +288,17 @@ Future<void> main(List<String> args) async {
     if (args[i] == '--mode' && i + 1 < args.length) mode = args[++i];
   }
 
-  // Configure provider — use second key for tests.
+  // Supply your own key at run time; none is stored in the repository.
+  final apiKey = Platform.environment['OPENROUTER_API_KEY'];
+  if (apiKey == null || apiKey.isEmpty) {
+    stderr.writeln('Set OPENROUTER_API_KEY to run this harness.');
+    exitCode = 64;
+    return;
+  }
   final provider = LlmProvider(
-    id: 'eval', name: 'OpenRouter #2',
+    id: 'eval', name: 'OpenRouter (environment key)',
     baseUrl: 'https://openrouter.ai/api/v1',
-    apiKey: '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',
+    apiKey: apiKey,
     apiFormat: ApiFormat.chatCompletions,
     models: ['inclusionai/ling-3.0-flash-fin:free'],
     activeModel: 'inclusionai/ling-3.0-flash-fin:free',
