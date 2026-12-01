@@ -4841,6 +4841,7 @@ class _ChatPageState extends State<ChatPage>
             const SizedBox(height: 10),
             _buildActionRow(cs),
             if (lastUser != null && !_awaitingUserTurn) ...[
+              const SizedBox(height: 12),
               Center(
                 child: UserTurnCard(
                   key: ValueKey('user-${lastUser.id}'),
@@ -5064,6 +5065,8 @@ class _ChatPageState extends State<ChatPage>
                   onToggleMinimize: () => _toggleMainExplain(lastAssistant!),
                 ),
             ],
+            if (showMainTranslate || showMainExplain)
+              const SizedBox(height: 12),
             if (_cannedReplies.isNotEmpty) ...[
               Center(
                 child: SuggestedReplies(
