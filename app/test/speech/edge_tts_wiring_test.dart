@@ -5,6 +5,10 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+/// Source pins that span lines must match on both LF and CRLF checkouts.
+String _source(String path) =>
+    File(path).readAsStringSync().replaceAll('\r\n', '\n');
+
 void main() {
   late String chat;
   late String startup;
@@ -13,17 +17,15 @@ void main() {
   late String appearance;
 
   setUp(() {
-    chat = File('lib/src/features/chat/chat_page.dart').readAsStringSync();
-    startup = File('lib/src/app_startup.dart').readAsStringSync();
-    theme = File('lib/src/core/theme/app_theme.dart').readAsStringSync();
-    speech = File('lib/src/core/speech/speech_service.dart').readAsStringSync();
-    appearance =
-        File('lib/src/features/chat/appearance_settings_page.dart')
-            .readAsStringSync();
+    chat = _source('lib/src/features/chat/chat_page.dart');
+    startup = _source('lib/src/app_startup.dart');
+    theme = _source('lib/src/core/theme/app_theme.dart');
+    speech = _source('lib/src/core/speech/speech_service.dart');
+    appearance = _source('lib/src/features/chat/appearance_settings_page.dart');
   });
 
   test('online TTS is opt-in and persisted under its own key', () {
-    final config = File('lib/src/core/lang/pair_config.dart').readAsStringSync();
+    final config = _source('lib/src/core/lang/pair_config.dart');
     expect(config, contains("kConfigOnlineTts = 'onlineTts'"));
     expect(theme, contains('class OnlineTtsController'));
     expect(theme, contains('ValueNotifier<bool> enabled = ValueNotifier(false)'));
