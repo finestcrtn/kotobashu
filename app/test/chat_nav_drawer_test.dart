@@ -106,10 +106,16 @@ void main() {
     await openDrawer(tester);
 
     expect(find.byKey(const ValueKey('drawer-mute-toggle')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('hide-navigation-rail-toggle')),
-      findsOneWidget,
+    final mute = tester.widget<SwitchListTile>(
+      find.byKey(const ValueKey('drawer-mute-toggle')),
     );
+    final hide = tester.widget<CheckboxListTile>(
+      find.byKey(const ValueKey('hide-navigation-rail-toggle')),
+    );
+    expect(mute.subtitle, isNull);
+    expect(hide.subtitle, isNull);
+    expect((mute.title as Text).maxLines, 1);
+    expect((hide.title as Text).maxLines, 1);
     expect(find.byKey(const ValueKey('left-rail')), findsOneWidget);
 
     await tester.ensureVisible(
@@ -124,9 +130,11 @@ void main() {
     );
     await tester.pump();
     expect(
-      tester.widget<CheckboxListTile>(
-        find.byKey(const ValueKey('hide-navigation-rail-toggle')),
-      ).value,
+      tester
+          .widget<CheckboxListTile>(
+            find.byKey(const ValueKey('hide-navigation-rail-toggle')),
+          )
+          .value,
       isTrue,
     );
     // Close the overlay before asserting the page beneath it has reclaimed the
