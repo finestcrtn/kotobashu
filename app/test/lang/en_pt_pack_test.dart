@@ -43,7 +43,7 @@ void main() {
       'e se', 'melhor', 'ao invés de', 'outra ideia', 'prefiro',
     ],
     firstTopicQuestion: 'What movies do you like?',
-    firstTopicTarget: 'Quais filmes você gosta?',
+    firstTopicTarget: 'De quais filmes você gosta?',
     translateTargetExample: 'Olá, como vai?',
     explainChunk: 'um pneu furado',
     correctWrong: 'Eu sou 25 anos.',

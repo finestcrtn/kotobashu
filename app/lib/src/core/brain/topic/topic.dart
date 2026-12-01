@@ -91,7 +91,7 @@ class RpTopic {
 const topicSeedJsonl = '''
 {"topic":"movies","question":"What movies do you like?","japanese":"どんな映画が好きですか"}
 {"topic":"food","question":"What is your favorite food?","japanese":"一番好きな食べ物は何ですか"}
-{"topic":"music","question":"What kind of music do you listen to?","japanese":"どんな音楽を聞きますか"}
+{"topic":"music","question":"What kind of music do you listen to?","japanese":"どんな音楽を聴きますか"}
 {"topic":"weekend","question":"What did you do last weekend?","japanese":"先週末は何をしましたか"}
 {"topic":"weather","question":"What is the weather like where you are?","japanese":"そちらの天気はどうですか"}
 {"topic":"hobbies","question":"What do you like to do in your free time?","japanese":"暇なときは何をしますか"}
@@ -101,19 +101,19 @@ const topicSeedJsonl = '''
 {"topic":"books","question":"What are you reading these days?","japanese":"最近は何を読んでいますか"}
 {"topic":"seasons","question":"Which season do you like best?","japanese":"一番好きな季節はどれですか"}
 {"topic":"morning","question":"What do you do in the morning?","japanese":"朝は何をしていますか"}
-{"topic":"work","question":"What do you do for work?","japanese":"しごとは何をしていますか"}
+{"topic":"work","question":"What do you do for work?","japanese":"どんな仕事をしていますか"}
 {"topic":"city","question":"Do you like living in a big city?","japanese":"大きな街に住むのは好きですか"}
-{"topic":"sports","question":"Do you play any sports?","japanese":"運動はしますか"}
+{"topic":"sports","question":"Do you play any sports?","japanese":"運動をしていますか"}
 {"topic":"coffee","question":"How do you take your coffee?","japanese":"コーヒーはどう飲みますか"}
-{"topic":"childhood","question":"What did you like to do as a child?","japanese":"子供のときは何が好きでしたか"}
-{"topic":"phone","question":"What apps do you use every day?","japanese":"毎日使うアプリは何ですか"}
+{"topic":"childhood","question":"What did you like to do as a child?","japanese":"子どものころは何をするのが好きでしたか"}
+{"topic":"phone","question":"Could I have your phone number?","japanese":"電話番号を教えてもらえますか"}
 {"topic":"shopping","question":"Do you shop online or in stores?","japanese":"ネットと店、どちらで買い物をしますか"}
 {"topic":"sleep","question":"What time do you usually go to bed?","japanese":"ふつう何時に寝ますか"}
-{"topic":"friends","question":"What do you do with your friends?","japanese":"友だちゃんと何をしますか"}
+{"topic":"friends","question":"What do you do with your friends?","japanese":"友達とは普段何をしますか"}
 {"topic":"learning","question":"Why are you learning this language?","japanese":"この言語を勉強する理由は何ですか"}
 {"topic":"photos","question":"Do you take a lot of photos?","japanese":"写真をたくさん撮りますか"}
-{"topic":"walking","question":"Do you prefer walking or taking the train?","japanese":"あるくのと電車、どちらが好きですか"}
-{"topic":"tea","question":"Do you drink tea or coffee?","japanese":"お茶とコーヒー、どちらが好きですか"}
+{"topic":"walking","question":"Do you prefer walking or taking the train?","japanese":"歩くのと電車に乗るのでは、どちらが好きですか"}
+{"topic":"tea","question":"Which do you prefer, tea or coffee?","japanese":"お茶とコーヒーなら、どちらが好きですか"}
 {"topic":"festivals","question":"Do you like festivals?","japanese":"お祭りは好きですか"}
 {"topic":"drawing","question":"Do you draw or paint?","japanese":"絵を描きますか"}
 {"topic":"news","question":"What do you read in the morning?","japanese":"朝は何を読みますか"}
@@ -121,19 +121,39 @@ const topicSeedJsonl = '''
 {"topic":"convenience store","question":"What do you buy at a convenience store?","japanese":"コンビニでは何を買いますか"}
 {"topic":"night","question":"What do you do late at night?","japanese":"よるは何をしますか"}
 {"topic":"flowers","question":"Do you like flowers?","japanese":"花は好きですか"}
-{"topic":"games","question":"Do you play video games?","japanese":"ゲームはしますか"}
+{"topic":"games","question":"Do you play video games?","japanese":"ビデオゲームをしますか"}
 {"topic":"clothes","question":"What do you like to wear?","japanese":"何を着るのが好きですか"}
-{"topic":"commute","question":"How do you get to work?","japanese":"しごとはどうやって行きますか"}
+{"topic":"commute","question":"How do you get to work?","japanese":"どうやって通勤していますか"}
 {"topic":"art","question":"Do you like art?","japanese":"アートは好きですか"}
-{"topic":"plans","question":"What are your plans for next month?","japanese":"来月のよこいは何ですか"}
-{"topic":"home cooking","question":"Do you like cooking at home?","japanese":"家でりょうりするのは好きですか"}
+{"topic":"plans","question":"What are your plans for next month?","japanese":"来月は何をする予定ですか"}
+{"topic":"home cooking","question":"Do you like cooking at home?","japanese":"家で料理をするのは好きですか"}
 {"topic":"snow","question":"Have you ever seen snow?","japanese":"雪を見たことがありますか"}
-{"topic":"smiles","question":"What made you smile today?","japanese":"今日は何がうれしかったです"}
-{"topic":"morning walk","question":"Do you walk in the morning?","japanese":"朝あるきますか"}
-{"topic":"songs","question":"Do you sing, even a little?","japanese":"少しはうたいますか"}
-{"topic":"holidays","question":"What is your favorite holiday?","japanese":"いちばんすきな休日は何ですか"}
-{"topic":"night city","question":"Do you like walking around at night?","japanese":"よるまちをあるくのは好きですか"}
-{"topic":"tea ceremony","question":"Would you like to try a tea ceremony?","japanese":"ちゃかいにさんかしてみますか"}
+{"topic":"smiles","question":"What made you smile today?","japanese":"今日は何が嬉しかったですか"}
+{"topic":"morning walk","question":"Do you walk in the morning?","japanese":"朝、散歩をしますか"}
+{"topic":"songs","question":"Do you sing, even a little?","japanese":"少しでも歌いますか"}
+{"topic":"holidays","question":"What is your favorite holiday?","japanese":"一番好きな祝日は何ですか"}
+{"topic":"night city","question":"Do you like walking around at night?","japanese":"夜に散歩するのは好きですか"}
+{"topic":"tea ceremony","question":"Have you ever taken part in a tea ceremony?","japanese":"茶道を体験したことがありますか"}
+{"topic":"nearby-place","question":"Is there a place nearby you like to visit?","japanese":"近くに、よく行くお気に入りの場所はありますか？"}
+{"topic":"recent-learning","question":"What have you learned recently?","japanese":"最近、何か新しいことを学びましたか？"}
+{"topic":"relax","question":"What helps you relax after a busy day?","japanese":"忙しい一日のあと、何をするとリラックスできますか？"}
+{"topic":"early-or-late","question":"Do you prefer getting up early or staying up late?","japanese":"早起きするのと夜遅くまで起きているのでは、どちらが好きですか？"}
+{"topic":"rainy-day","question":"How do you like to spend a rainy day?","japanese":"雨の日はどんなふうに過ごすのが好きですか？"}
+{"topic":"new-skill","question":"Is there a skill you'd like to learn?","japanese":"身につけてみたいスキルはありますか？"}
+{"topic":"local-recommendation","question":"What place nearby would you recommend to a visitor?","japanese":"この近くで、訪れた人におすすめしたい場所はどこですか？"}
+{"topic":"signature-dish","question":"What is a dish you can cook well?","japanese":"得意料理は何ですか？"}
+{"topic":"stay-fit","question":"What do you do to stay fit?","japanese":"健康のために、普段どんな運動をしていますか？"}
+{"topic":"solo-time","question":"What do you enjoy doing when you have time to yourself?","japanese":"一人の時間には、何をするのが好きですか？"}
+{"topic":"birthday","question":"How do you like to celebrate your birthday?","japanese":"誕生日はどんなふうにお祝いするのが好きですか？"}
+{"topic":"household-chores","question":"Which household chore do you dislike the most?","japanese":"家事の中で、一番嫌いなものは何ですか？"}
+{"topic":"planning-style","question":"Do you prefer planning ahead or being spontaneous?","japanese":"前もって計画するのと、その場で決めるのでは、どちらが好きですか？"}
+{"topic":"laughter","question":"What made you laugh recently?","japanese":"最近、何がきっかけで笑いましたか？"}
+{"topic":"try-something","question":"What is something you'd like to try someday?","japanese":"いつかやってみたいことはありますか？"}
+{"topic":"quiet-or-lively","question":"Do you prefer quiet places or lively ones?","japanese":"静かな場所とにぎやかな場所なら、どちらが好きですか？"}
+{"topic":"special-occasions","question":"How do you usually celebrate special occasions?","japanese":"特別な日は、普段どんなふうにお祝いしますか？"}
+{"topic":"everyday-carry","question":"What is one thing you always take with you?","japanese":"いつも持ち歩いているものは何ですか？"}
+{"topic":"simple-meal","question":"What simple meal do you enjoy?","japanese":"手軽に作れて好きな料理は何ですか？"}
+{"topic":"unexpected-free-hour","question":"What do you like to do when you unexpectedly have an hour free?","japanese":"急に一時間空いたら、何をして過ごしたいですか？"}
 ''';
 
 /// Loads (seeding on first run) the topic pool from `<refsDir>/topics.jsonl`.

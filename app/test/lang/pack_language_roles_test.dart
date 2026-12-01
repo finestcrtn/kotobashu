@@ -331,7 +331,7 @@ void main() {
         );
         n++;
       }
-      expect(n, 45);
+      expect(n, 65);
     });
   });
 

@@ -134,7 +134,7 @@ void main() {
       final act = activationFor(tmp.path);
       await act.run(LanguagePack.ruEn);
       final topics = await loadTopics(act.contentDir);
-      expect(topics, hasLength(45));
+      expect(topics, hasLength(65));
       final first = topics.first;
       expect(
         first.question,

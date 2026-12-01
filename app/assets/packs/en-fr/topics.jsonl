@@ -15,7 +15,7 @@
 {"topic":"city","question":"What is your city like?","target":"Comment est votre ville ?"}
 {"topic":"friends","question":"When did you last see your friends?","target":"Quand avez-vous vu vos amis pour la dernière fois ?"}
 {"topic":"feelings","question":"How are you feeling today?","target":"Comment vous sentez-vous aujourd'hui ?"}
-{"topic":"opinions","question":"What is something you strongly believe in?","target":"En quoi croyez-vous fermement ?"}
+{"topic":"opinions","question":"What is something you strongly believe in?","target":"Quelle est une conviction qui compte beaucoup pour vous ?"}
 {"topic":"shopping","question":"Where do you usually shop?","target":"Où faites-vous vos courses d'habitude ?"}
 {"topic":"health","question":"Do you sleep well?","target":"Dormez-vous bien ?"}
 {"topic":"technology","question":"How much time do you spend on your phone?","target":"Combien de temps passez-vous sur votre portable ?"}
@@ -26,11 +26,31 @@
 {"topic":"coffee","question":"How do you take your coffee?","target":"Comment prenez-vous votre café ?"}
 {"topic":"directions","question":"Can you tell me the way to the station?","target":"Pouvez-vous m'indiquer le chemin de la gare ?"}
 {"topic":"restaurant","question":"Are you ready to order?","target":"Êtes-vous prêt à commander ?"}
-{"topic":"phone","question":"Can I take your number?","target":"Puis-je avoir votre numéro ?"}
+{"topic":"phone","question":"Could I have your phone number?","target":"Puis-je avoir votre numéro de téléphone ?"}
 {"topic":"apology","question":"How do you say sorry in French?","target":"Comment dit-on pardon en français ?"}
 {"topic":"news","question":"What is the news today?","target":"Quelles sont les nouvelles aujourd'hui ?"}
 {"topic":"future","question":"What are you going to do tomorrow?","target":"Qu'allez-vous faire demain ?"}
 {"topic":"past weather","question":"Did it rain yesterday?","target":"A-t-il plu hier ?"}
 {"topic":"upbringing","question":"Where did you grow up?","target":"Où avez-vous grandi ?"}
-{"topic":"preferences","question":"Tea or coffee?","target":"Du thé ou du café ?"}
+{"topic":"preferences","question":"Which do you prefer, tea or coffee?","target":"Vous préférez le thé ou le café ?"}
 {"topic":"plans","question":"Are you doing anything tonight?","target":"Faites-vous quelque chose ce soir ?"}
+{"topic":"nearby-place","question":"Is there a place nearby you like to visit?","target":"Y a-t-il un endroit près de chez vous où vous aimez aller ?"}
+{"topic":"recent-learning","question":"What have you learned recently?","target":"Qu'avez-vous appris récemment ?"}
+{"topic":"relax","question":"What helps you relax after a busy day?","target":"Qu'est-ce qui vous aide à vous détendre après une journée bien remplie ?"}
+{"topic":"early-or-late","question":"Do you prefer getting up early or staying up late?","target":"Préférez-vous vous lever tôt ou vous coucher tard ?"}
+{"topic":"rainy-day","question":"How do you like to spend a rainy day?","target":"Comment aimez-vous passer une journée pluvieuse ?"}
+{"topic":"new-skill","question":"Is there a skill you'd like to learn?","target":"Y a-t-il une compétence que vous aimeriez acquérir ?"}
+{"topic":"local-recommendation","question":"What place nearby would you recommend to a visitor?","target":"Quel endroit des environs recommanderiez-vous à quelqu’un de passage ?"}
+{"topic":"signature-dish","question":"What is a dish you can cook well?","target":"Quel plat savez-vous bien cuisiner ?"}
+{"topic":"stay-fit","question":"What do you do to stay fit?","target":"Que faites-vous pour rester en forme ?"}
+{"topic":"solo-time","question":"What do you enjoy doing when you have time to yourself?","target":"Qu’aimez-vous faire quand vous avez un moment rien qu’à vous ?"}
+{"topic":"birthday","question":"How do you like to celebrate your birthday?","target":"Comment aimez-vous fêter votre anniversaire ?"}
+{"topic":"household-chores","question":"Which household chore do you dislike the most?","target":"Quelle tâche ménagère aimez-vous le moins ?"}
+{"topic":"planning-style","question":"Do you prefer planning ahead or being spontaneous?","target":"Préférez-vous tout prévoir à l’avance ou agir spontanément ?"}
+{"topic":"laughter","question":"What made you laugh recently?","target":"Qu'est-ce qui vous a fait rire récemment ?"}
+{"topic":"try-something","question":"What is something you'd like to try someday?","target":"Qu’aimeriez-vous essayer un jour ?"}
+{"topic":"quiet-or-lively","question":"Do you prefer quiet places or lively ones?","target":"Préférez-vous les endroits calmes ou animés ?"}
+{"topic":"special-occasions","question":"How do you usually celebrate special occasions?","target":"Comment célébrez-vous généralement les occasions spéciales ?"}
+{"topic":"everyday-carry","question":"What is one thing you always take with you?","target":"Quelle est la chose que vous emportez toujours avec vous ?"}
+{"topic":"simple-meal","question":"What simple meal do you enjoy?","target":"Quel plat simple aimez-vous ?"}
+{"topic":"unexpected-free-hour","question":"What do you like to do when you unexpectedly have an hour free?","target":"Qu’aimez-vous faire quand une heure se libère à l’improviste ?"}

@@ -26,11 +26,31 @@
 {"topic":"coffee","question":"How do you take your coffee?","target":"¿Cómo tomas el café?"}
 {"topic":"directions","question":"Can you tell me the way to the station?","target":"¿Puedes decirme cómo llegar a la estación?"}
 {"topic":"restaurant","question":"Are you ready to order?","target":"¿Estás listo para pedir?"}
-{"topic":"phone","question":"Can I take your number?","target":"¿Puedo tomar tu número?"}
+{"topic":"phone","question":"Could I have your phone number?","target":"¿Me das tu número de teléfono?"}
 {"topic":"apology","question":"How do you say sorry in Spanish?","target":"¿Cómo se dice perdón en español?"}
 {"topic":"news","question":"What is the news today?","target":"¿Qué noticias hay hoy?"}
 {"topic":"future","question":"What are you going to do tomorrow?","target":"¿Qué vas a hacer mañana?"}
 {"topic":"past weather","question":"Did it rain yesterday?","target":"¿Llovió ayer?"}
 {"topic":"upbringing","question":"Where did you grow up?","target":"¿Dónde creciste?"}
-{"topic":"preferences","question":"Tea or coffee?","target":"¿Té o café?"}
+{"topic":"preferences","question":"Which do you prefer, tea or coffee?","target":"¿Qué prefieres, el té o el café?"}
 {"topic":"plans","question":"Are you doing anything tonight?","target":"¿Haces algo esta noche?"}
+{"topic":"nearby-place","question":"Is there a place nearby you like to visit?","target":"¿Hay algún lugar cercano que te guste visitar?"}
+{"topic":"recent-learning","question":"What have you learned recently?","target":"¿Qué has aprendido últimamente?"}
+{"topic":"relax","question":"What helps you relax after a busy day?","target":"¿Qué te ayuda a relajarte después de un día ajetreado?"}
+{"topic":"early-or-late","question":"Do you prefer getting up early or staying up late?","target":"¿Prefieres levantarte temprano o acostarte más tarde?"}
+{"topic":"rainy-day","question":"How do you like to spend a rainy day?","target":"¿Cómo te gusta pasar un día lluvioso?"}
+{"topic":"new-skill","question":"Is there a skill you'd like to learn?","target":"¿Hay alguna habilidad que te gustaría aprender?"}
+{"topic":"local-recommendation","question":"What place nearby would you recommend to a visitor?","target":"¿Qué lugar de la zona recomendarías a alguien que está de visita?"}
+{"topic":"signature-dish","question":"What is a dish you can cook well?","target":"¿Qué plato sabes cocinar bien?"}
+{"topic":"stay-fit","question":"What do you do to stay fit?","target":"¿Qué haces para mantenerte en forma?"}
+{"topic":"solo-time","question":"What do you enjoy doing when you have time to yourself?","target":"¿Qué te gusta hacer cuando tienes un rato para ti?"}
+{"topic":"birthday","question":"How do you like to celebrate your birthday?","target":"¿Cómo te gusta celebrar tu cumpleaños?"}
+{"topic":"household-chores","question":"Which household chore do you dislike the most?","target":"¿Qué tarea doméstica te gusta menos?"}
+{"topic":"planning-style","question":"Do you prefer planning ahead or being spontaneous?","target":"¿Prefieres planificar con antelación o improvisar?"}
+{"topic":"laughter","question":"What made you laugh recently?","target":"¿Qué te hizo reír hace poco?"}
+{"topic":"try-something","question":"What is something you'd like to try someday?","target":"¿Qué te gustaría probar algún día?"}
+{"topic":"quiet-or-lively","question":"Do you prefer quiet places or lively ones?","target":"¿Prefieres los lugares tranquilos o los animados?"}
+{"topic":"special-occasions","question":"How do you usually celebrate special occasions?","target":"¿Cómo sueles celebrar las ocasiones especiales?"}
+{"topic":"everyday-carry","question":"What is one thing you always take with you?","target":"¿Qué cosa llevas siempre contigo?"}
+{"topic":"simple-meal","question":"What simple meal do you enjoy?","target":"¿Qué plato sencillo te gusta?"}
+{"topic":"unexpected-free-hour","question":"What do you like to do when you unexpectedly have an hour free?","target":"¿Qué te gusta hacer cuando de repente tienes una hora libre?"}

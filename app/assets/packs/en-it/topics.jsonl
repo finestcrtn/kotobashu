@@ -26,11 +26,31 @@
 {"topic":"coffee","question":"How do you take your coffee?","target":"Come prendi il caffè?"}
 {"topic":"directions","question":"Can you tell me the way to the station?","target":"Puoi dirmi come arrivare alla stazione?"}
 {"topic":"restaurant","question":"Are you ready to order?","target":"Sei pronto a ordinare?"}
-{"topic":"phone","question":"Can I take your number?","target":"Posso avere il tuo numero?"}
+{"topic":"phone","question":"Could I have your phone number?","target":"Posso avere il tuo numero di telefono?"}
 {"topic":"apology","question":"How do you say sorry in Italian?","target":"Come si dice mi dispiace in italiano?"}
 {"topic":"news","question":"What is the news today?","target":"Che notizie ci sono oggi?"}
 {"topic":"future","question":"What are you going to do tomorrow?","target":"Che cosa farai domani?"}
 {"topic":"past weather","question":"Did it rain yesterday?","target":"Ha piovuto ieri?"}
 {"topic":"upbringing","question":"Where did you grow up?","target":"Dove sei cresciuto?"}
-{"topic":"preferences","question":"Tea or coffee?","target":"Tè o caffè?"}
+{"topic":"preferences","question":"Which do you prefer, tea or coffee?","target":"Quale preferisci, il tè o il caffè?"}
 {"topic":"plans","question":"Are you doing anything tonight?","target":"Fai qualcosa stasera?"}
+{"topic":"nearby-place","question":"Is there a place nearby you like to visit?","target":"C’è un posto qui vicino che ti piace visitare?"}
+{"topic":"recent-learning","question":"What have you learned recently?","target":"Che cosa hai imparato di recente?"}
+{"topic":"relax","question":"What helps you relax after a busy day?","target":"Che cosa ti aiuta a rilassarti dopo una giornata impegnativa?"}
+{"topic":"early-or-late","question":"Do you prefer getting up early or staying up late?","target":"Preferisci alzarti presto o andare a letto più tardi?"}
+{"topic":"rainy-day","question":"How do you like to spend a rainy day?","target":"Come ti piace passare una giornata di pioggia?"}
+{"topic":"new-skill","question":"Is there a skill you'd like to learn?","target":"C’è un’abilità che ti piacerebbe imparare?"}
+{"topic":"local-recommendation","question":"What place nearby would you recommend to a visitor?","target":"Quale posto qui vicino consiglieresti a chi è in visita?"}
+{"topic":"signature-dish","question":"What is a dish you can cook well?","target":"Qual è un piatto che sai cucinare bene?"}
+{"topic":"stay-fit","question":"What do you do to stay fit?","target":"Cosa fai per mantenerti in forma?"}
+{"topic":"solo-time","question":"What do you enjoy doing when you have time to yourself?","target":"Cosa ti piace fare quando hai un po’ di tempo per te?"}
+{"topic":"birthday","question":"How do you like to celebrate your birthday?","target":"Come ti piace festeggiare il tuo compleanno?"}
+{"topic":"household-chores","question":"Which household chore do you dislike the most?","target":"Quale faccenda domestica ti piace di meno?"}
+{"topic":"planning-style","question":"Do you prefer planning ahead or being spontaneous?","target":"Preferisci pianificare in anticipo o decidere lì per lì?"}
+{"topic":"laughter","question":"What made you laugh recently?","target":"Che cosa ti ha fatto ridere di recente?"}
+{"topic":"try-something","question":"What is something you'd like to try someday?","target":"Che cosa ti piacerebbe provare un giorno?"}
+{"topic":"quiet-or-lively","question":"Do you prefer quiet places or lively ones?","target":"Preferisci i posti tranquilli o quelli più vivaci?"}
+{"topic":"special-occasions","question":"How do you usually celebrate special occasions?","target":"Come festeggi di solito le occasioni speciali?"}
+{"topic":"everyday-carry","question":"What is one thing you always take with you?","target":"Qual è una cosa che porti sempre con te?"}
+{"topic":"simple-meal","question":"What simple meal do you enjoy?","target":"Qual è un piatto semplice che ti piace?"}
+{"topic":"unexpected-free-hour","question":"What do you like to do when you unexpectedly have an hour free?","target":"Cosa ti piace fare quando ti capita all’improvviso un’ora libera?"}
