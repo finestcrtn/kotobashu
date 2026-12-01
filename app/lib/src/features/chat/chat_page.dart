@@ -22,6 +22,7 @@ import '../lookup/popup_placement.dart';
 import '../lookup/word_lookup_popup.dart';
 import '../lookup/word_resolver.dart';
 import 'explain_bubble.dart';
+import 'fixed_bottom_chat_layout.dart';
 import '../srs/deck_page.dart';
 import '../srs/srs_store.dart';
 
@@ -214,6 +215,10 @@ class _ChatPageState extends State<ChatPage>
   /// switches the drawer contents in place (with a back chevron) instead of
   /// pushing a second overlay, so the drawer never stacks on itself.
   bool _drawerShowsChats = false;
+
+  /// Hides the always-visible minimized navigation rail. The menu button moves
+  /// into the app bar, so chat content can use the recovered width.
+  bool _hideNavigationRail = false;
 
   /// True until the user has picked how to start their first chat. Set on boot
   /// when there are no saved chats at all (first launch, or "Reset
@@ -1202,6 +1207,7 @@ class _ChatPageState extends State<ChatPage>
       _speechSpeed = cfg?['ttsSpeed'] is num
           ? clampSpeechSpeed((cfg!['ttsSpeed'] as num).toDouble())
           : kDefaultSpeechSpeed;
+      _hideNavigationRail = cfg?['hideNavigationRail'] == true;
       // Absent (or non-bool) means the default audible behaviour. Only an
       // explicit true persists a mute across launches.
       _ttsMuted = cfg?['ttsMuted'] is bool ? cfg!['ttsMuted'] as bool : false;
@@ -1243,6 +1249,7 @@ class _ChatPageState extends State<ChatPage>
     int? voiceId,
     double? ttsSpeed,
     bool? ttsMuted,
+    bool? hideNavigationRail,
     bool? autoGrammarCheck,
     String? themeMode,
     String? themePreset,
@@ -1263,6 +1270,9 @@ class _ChatPageState extends State<ChatPage>
     if (voiceId != null) cfg['voiceId'] = voiceId;
     if (ttsSpeed != null) cfg['ttsSpeed'] = ttsSpeed;
     if (ttsMuted != null) cfg['ttsMuted'] = ttsMuted;
+    if (hideNavigationRail != null) {
+      cfg['hideNavigationRail'] = hideNavigationRail;
+    }
     if (autoGrammarCheck != null) {
       cfg[kConfigAutoGrammarCheck] = autoGrammarCheck;
     }
@@ -3696,6 +3706,7 @@ class _ChatPageState extends State<ChatPage>
     return Scaffold(
       key: _scaffoldKey,
       drawer: _buildDrawer(cs),
+      resizeToAvoidBottomInset: true,
       body: Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(
@@ -3707,8 +3718,10 @@ class _ChatPageState extends State<ChatPage>
         child: SafeArea(
           child: Row(
             children: [
-              // Minimized nav, always visible on the left.
-              _buildLeftRail(cs),
+              // The minimized nav rail is optional. When hidden, the menu
+              // button lives in the app bar and this row gives all width back
+              // to the actual chat.
+              if (!_hideNavigationRail) _buildLeftRail(cs),
               Expanded(
                 child: Stack(
                   children: [
@@ -3824,6 +3837,29 @@ class _ChatPageState extends State<ChatPage>
           'Chats',
           _showChatsPage,
           keepOpen: true,
+        ),
+        const Divider(height: 1),
+        SwitchListTile(
+          key: const ValueKey('drawer-mute-toggle'),
+          secondary: Icon(
+            _ttsMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+            color: cs.primary,
+          ),
+          title: const Text('Mute replies'),
+          subtitle: Text(_ttsMuted ? 'Speech is off' : 'Speech is on'),
+          value: _ttsMuted,
+          onChanged: (value) => unawaited(_setMuted(value)),
+        ),
+        CheckboxListTile(
+          key: const ValueKey('hide-navigation-rail-toggle'),
+          secondary: Icon(Icons.space_dashboard_outlined, color: cs.primary),
+          title: const Text('Always hide navigation rail'),
+          subtitle: const Text('Show only the menu button'),
+          value: _hideNavigationRail,
+          controlAffinity: ListTileControlAffinity.trailing,
+          onChanged: (value) {
+            if (value != null) unawaited(_setHideNavigationRail(value));
+          },
         ),
       ],
     );
@@ -4193,7 +4229,10 @@ class _ChatPageState extends State<ChatPage>
   /// synthesis) and persisted, so it survives a restart. When muting mid-speech
   /// the current playback is stopped; no new synthesis will start.
   Future<void> _toggleMute() async {
-    final next = !_ttsMuted;
+    await _setMuted(!_ttsMuted);
+  }
+
+  Future<void> _setMuted(bool next) async {
     setState(() => _ttsMuted = next);
     if (next) {
       // Stop anything already playing/streaming so a mute takes effect at once,
@@ -4210,6 +4249,11 @@ class _ChatPageState extends State<ChatPage>
       'mute ${next ? 'ON' : 'OFF'} — replies will '
           '${next ? 'skip synthesis' : 'be spoken'}',
     );
+  }
+
+  Future<void> _setHideNavigationRail(bool value) async {
+    setState(() => _hideNavigationRail = value);
+    await _writeConfig(hideNavigationRail: value);
   }
 
   Future<void> _setThemeMode(ThemeMode mode) async {
@@ -4335,10 +4379,10 @@ class _ChatPageState extends State<ChatPage>
     );
   }
 
-  /// Always-visible vertical icon rail pinned to the left edge: the hamburger
-  /// (which opens the labelled side menu) plus the three destinations, which
-  /// can be tapped directly WITHOUT opening anything. This is the "minimized"
-  /// form of the drawer — the drawer is the expanded form with labels.
+  /// Optional minimized vertical navigation rail: the hamburger (which opens
+  /// the labelled side menu) plus the three destinations, which can be tapped
+  /// directly WITHOUT opening anything. The user can hide the rail entirely
+  /// from the expanded drawer; the menu button then lives in the app bar.
   Widget _buildLeftRail(ColorScheme cs) {
     return Container(
       key: const ValueKey('left-rail'),
@@ -4440,8 +4484,17 @@ class _ChatPageState extends State<ChatPage>
       padding: const EdgeInsets.fromLTRB(8, 8, 16, 4),
       child: Row(
         children: [
-          // The hamburger lives in the left rail now, so the app bar carries
-          // only the title and the overflow menu.
+          if (_hideNavigationRail) ...[
+            IconButton(
+              key: const ValueKey('show-navigation-drawer'),
+              onPressed: _openDrawer,
+              tooltip: 'Menu',
+              icon: const Icon(Icons.menu_rounded, size: 22),
+            ),
+            const SizedBox(width: 4),
+          ],
+          // With the rail enabled, its hamburger opens the labelled side menu.
+          // When hidden, the compact menu button above has no persistent rail.
           Flexible(
             flex: 0,
             child: Text(
@@ -4665,21 +4718,27 @@ class _ChatPageState extends State<ChatPage>
     if (_messages.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: 6),
-            if (_speakMode == SpeakMode.thinking) ...[
-              _buildFirstReplyHint(cs),
+        child: FixedBottomChatLayout(
+          scrollKey: const ValueKey('main-chat-scroll'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               const SizedBox(height: 6),
+              if (_speakMode == SpeakMode.thinking) ...[
+                _buildFirstReplyHint(cs),
+                const SizedBox(height: 6),
+              ],
+              _buildStatusPill(cs),
+              const SizedBox(height: 6),
+              _buildWordLookupHint(cs),
             ],
-            _buildStatusPill(cs),
-            const SizedBox(height: 6),
-            _buildWordLookupHint(cs),
-            const Spacer(flex: 2),
-            _buildBottomControls(cs),
-            const SizedBox(height: 8),
-          ],
+          ),
+          bottom: Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 8),
+            child: _buildBottomControls(cs),
+          ),
         ),
       );
     }
@@ -4747,265 +4806,272 @@ class _ChatPageState extends State<ChatPage>
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 6),
-          if (_speakMode == SpeakMode.thinking) ...[
-            _buildFirstReplyHint(cs),
+      child: FixedBottomChatLayout(
+        scrollKey: const ValueKey('main-chat-scroll'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             const SizedBox(height: 6),
-          ],
-          _buildStatusPill(cs),
-          const SizedBox(height: 6),
-          _buildWordLookupHint(cs),
-          const SizedBox(height: 10),
-          _buildActionRow(cs),
-          const Spacer(flex: 2),
-          if (lastUser != null && !_awaitingUserTurn) ...[
-            Center(
-              child: UserTurnCard(
-                key: ValueKey('user-${lastUser.id}'),
-                text: lastUser.text,
-                correction: lastUser.correction,
-                lookupEngine: _lookupResolver,
-                onLookup: _handleLookup,
-                onMissedTap: _handleLookupMiss,
-                onLookupPending: _handleLookupPending,
-              ),
-            ),
+            if (_speakMode == SpeakMode.thinking) ...[
+              _buildFirstReplyHint(cs),
+              const SizedBox(height: 6),
+            ],
+            _buildStatusPill(cs),
             const SizedBox(height: 6),
-            // With automatic proofreading off, the bubble still needs a way to
-            // trigger it. Both actions are small, centred buttons under the
-            // bubble. The grammar button stays after a check but becomes a
-            // disabled "Checked" chip, so the user can see it was done.
-            if (showGrammarButton || canUndoLast)
+            _buildWordLookupHint(cs),
+            const SizedBox(height: 10),
+            _buildActionRow(cs),
+            if (lastUser != null && !_awaitingUserTurn) ...[
               Center(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (showGrammarButton)
-                      TextButton.icon(
-                        key: const ValueKey('check-grammar-button'),
-                        // Disabled while the call is in flight (no duplicate
-                        // LLM-D request) and once a verdict is attached.
-                        onPressed: grammarChecking || grammarChecked
-                            ? null
-                            : () {
-                                final userMsgId = lastUser!.id;
-                                final userText = lastUser.text;
-                                final gen = _tools.generation;
-                                setState(() => _grammarLoadingId = userMsgId);
-                                unawaited(
-                                  _checkCorrection(
-                                    userMsgId: userMsgId,
-                                    userText: userText,
-                                    generation: gen,
+                child: UserTurnCard(
+                  key: ValueKey('user-${lastUser.id}'),
+                  text: lastUser.text,
+                  correction: lastUser.correction,
+                  lookupEngine: _lookupResolver,
+                  onLookup: _handleLookup,
+                  onMissedTap: _handleLookupMiss,
+                  onLookupPending: _handleLookupPending,
+                ),
+              ),
+              const SizedBox(height: 6),
+              // With automatic proofreading off, the bubble still needs a way to
+              // trigger it. Both actions are small, centred buttons under the
+              // bubble. The grammar button stays after a check but becomes a
+              // disabled "Checked" chip, so the user can see it was done.
+              if (showGrammarButton || canUndoLast)
+                Center(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (showGrammarButton)
+                        TextButton.icon(
+                          key: const ValueKey('check-grammar-button'),
+                          // Disabled while the call is in flight (no duplicate
+                          // LLM-D request) and once a verdict is attached.
+                          onPressed: grammarChecking || grammarChecked
+                              ? null
+                              : () {
+                                  final userMsgId = lastUser!.id;
+                                  final userText = lastUser.text;
+                                  final gen = _tools.generation;
+                                  setState(() => _grammarLoadingId = userMsgId);
+                                  unawaited(
+                                    _checkCorrection(
+                                      userMsgId: userMsgId,
+                                      userText: userText,
+                                      generation: gen,
+                                    ),
+                                  );
+                                },
+                          icon: AnimatedSwitcher(
+                            duration: AppMotion.durationFor(
+                              context,
+                              AppMotion.quick,
+                            ),
+                            child: grammarChecking
+                                ? SizedBox(
+                                    key: const ValueKey('grammar-loading'),
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: cs.primary.withValues(alpha: 0.55),
+                                    ),
+                                  )
+                                : grammarChecked
+                                ? const Icon(
+                                    Icons.check_circle_rounded,
+                                    key: ValueKey('grammar-checked'),
+                                    size: 16,
+                                  )
+                                : const Icon(
+                                    Icons.spellcheck_rounded,
+                                    key: ValueKey('grammar-idle'),
+                                    size: 16,
                                   ),
-                                );
-                              },
-                        icon: AnimatedSwitcher(
-                          duration: AppMotion.durationFor(
-                            context,
-                            AppMotion.quick,
                           ),
-                          child: grammarChecking
-                              ? SizedBox(
-                                  key: const ValueKey('grammar-loading'),
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: cs.primary.withValues(alpha: 0.55),
-                                  ),
-                                )
-                              : grammarChecked
-                              ? const Icon(
-                                  Icons.check_circle_rounded,
-                                  key: ValueKey('grammar-checked'),
-                                  size: 16,
-                                )
-                              : const Icon(
-                                  Icons.spellcheck_rounded,
-                                  key: ValueKey('grammar-idle'),
-                                  size: 16,
-                                ),
-                        ),
-                        label: AnimatedSwitcher(
-                          duration: AppMotion.durationFor(
-                            context,
-                            AppMotion.quick,
-                          ),
-                          child: Text(
-                            grammarChecking
-                                ? 'Checking…'
-                                : (grammarChecked
-                                      ? 'Checked'
-                                      : 'Check for mistakes'),
-                            key: ValueKey(
-                              grammarChecking ? 2 : (grammarChecked ? 1 : 0),
+                          label: AnimatedSwitcher(
+                            duration: AppMotion.durationFor(
+                              context,
+                              AppMotion.quick,
+                            ),
+                            child: Text(
+                              grammarChecking
+                                  ? 'Checking…'
+                                  : (grammarChecked
+                                        ? 'Checked'
+                                        : 'Check for mistakes'),
+                              key: ValueKey(
+                                grammarChecking ? 2 : (grammarChecked ? 1 : 0),
+                              ),
                             ),
                           ),
+                          style: TextButton.styleFrom(
+                            foregroundColor: cs.primary.withValues(alpha: 0.55),
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            textStyle: const TextStyle(fontSize: 13),
+                          ),
                         ),
-                        style: TextButton.styleFrom(
-                          foregroundColor: cs.primary.withValues(alpha: 0.55),
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          textStyle: const TextStyle(fontSize: 13),
+                      if (showGrammarButton && canUndoLast)
+                        const SizedBox(width: 8),
+                      // Undo stays only when there is a stored turn to take back.
+                      if (canUndoLast)
+                        TextButton.icon(
+                          onPressed: () => _undoMessage(
+                            _messages.lastIndexWhere(
+                              (m) => m.id == lastUser!.id,
+                            ),
+                          ),
+                          icon: const Icon(Icons.undo_rounded, size: 16),
+                          label: const Text('Undo'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: cs.primary.withValues(alpha: 0.55),
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            textStyle: const TextStyle(fontSize: 13),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 8),
+            ],
+            // [speaker] [LLM-A card] glued together and centred as a unit.
+            //
+            // LayoutBuilder + an explicit TIGHT width is required, not optional:
+            // ReplySubtitles wraps its card in an internal `Center`, which expands
+            // to any LOOSE max width and then centres the 0.72-width card inside
+            // itself. Given only a loose constraint (Expanded or Flexible) the
+            // card therefore floats centred while the button stays pinned to the
+            // row's left edge, leaving a big gap — which is exactly the bug this
+            // replaces. A tight width leaves the internal Centre nothing to
+            // distribute, so the card fills its box and sits against the button.
+            // The width is also capped by what is actually free, so the pair can
+            // never overflow a narrow window.
+            LayoutBuilder(
+              builder: (context, constraints) {
+                // Only when there is something to replay AND nothing else is
+                // happening.
+                //
+                // `hasReplayAudio` alone was wrong. It is cleared in beginReply,
+                // which runs AFTER the model has answered, so for the whole of the
+                // "thinking" stage the button was still up offering the PREVIOUS
+                // reply's audio -- clicking it during your own turn played the last
+                // thing the app said. And because the bubble is empty while the
+                // model is thinking, a lone button in a centred row left the thing
+                // parked in the middle of the screen.
+                //
+                // The user asked for it to appear only once the new TTS is ready
+                // and before they reply, which is precisely SpeakMode.idle: not
+                // thinking, not recording, not speaking.
+                final hasReplay =
+                    _speech.hasReplayAudio && _speakMode == SpeakMode.idle;
+                const buttonW = 44.0;
+                // 0 on purpose: ReplySubtitles carries its own 20px horizontal
+                // gutter inside its box, and that gutter is what visually
+                // separates the round button from the bubble. An explicit gap on
+                // top of it only reads as a stray gap.
+                const gap = 0.0;
+                final reserved = hasReplay ? buttonW + gap : 0.0;
+                // Ceiling only: short replies must not get a wide empty bubble,
+                // long ones still wrap at a comfortable measure.
+                final maxBoxW = math.min(
+                  MediaQuery.of(context).size.width * 0.72,
+                  constraints.maxWidth - reserved,
+                );
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    if (hasReplay) _buildReplayButton(cs),
+                    if (hasReplay) const SizedBox(width: gap),
+                    // Shrink-to-fit. ReplySubtitles fills whatever width it is
+                    // given (its internal Container is width: infinity), so a
+                    // plain box would make a two-word reply as wide as a
+                    // paragraph. IntrinsicWidth measures the text instead and
+                    // ConstrainedBox caps it at maxBoxW — which also keeps the
+                    // tight width the button-gluing fix depends on.
+                    IntrinsicWidth(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: maxBoxW),
+                        child: ReplySubtitles(
+                          sentences: mainCardSentences,
+                          maxWidth: double.infinity,
+                          fontSize: 22,
+                          minHeight: 110,
+                          lookupEngine: _lookupResolver,
+                          onLookup: _handleLookup,
+                          onMissedTap: _handleLookupMiss,
+                          onLookupPending: _handleLookupPending,
                         ),
                       ),
-                    if (showGrammarButton && canUndoLast)
-                      const SizedBox(width: 8),
-                    // Undo stays only when there is a stored turn to take back.
-                    if (canUndoLast)
-                      TextButton.icon(
-                        onPressed: () => _undoMessage(
-                          _messages.lastIndexWhere((m) => m.id == lastUser!.id),
-                        ),
-                        icon: const Icon(Icons.undo_rounded, size: 16),
-                        label: const Text('Undo'),
-                        style: TextButton.styleFrom(
-                          foregroundColor: cs.primary.withValues(alpha: 0.55),
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          textStyle: const TextStyle(fontSize: 13),
-                        ),
+                    ),
+                  ],
+                );
+              },
+            ),
+            if (showMainTranslate || showMainExplain) ...[
+              const SizedBox(height: 8),
+              Center(
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (showMainTranslate)
+                      _MainTranslateChip(
+                        isActive: _showingTranslatedId == lastAssistant.id,
+                        isLoading: _translateLoadingId == lastAssistant.id,
+                        onTap: () => _toggleMainTranslate(lastAssistant!),
+                        nativeLanguageName: _nativeLanguageName,
+                      ),
+                    if (showMainExplain)
+                      _MainExplainChip(
+                        isLoading: _explainLoadingId == lastAssistant.id,
+                        isVisible:
+                            _explainedById.containsKey(lastAssistant.id) &&
+                            !_hiddenExplanations.contains(lastAssistant.id),
+                        onTap: () => _toggleMainExplain(lastAssistant!),
                       ),
                   ],
                 ),
               ),
-            const SizedBox(height: 8),
+              if (_explainedById[lastAssistant?.id] != null)
+                ExplainBubble(
+                  text: _explainedById[lastAssistant!.id]!,
+                  minimized: _hiddenExplanations.contains(lastAssistant.id),
+                  onToggleMinimize: () => _toggleMainExplain(lastAssistant!),
+                ),
+            ],
+            if (_cannedReplies.isNotEmpty) ...[
+              Center(
+                child: SuggestedReplies(
+                  replies: _cannedReplies,
+                  onSelect: _handleSuggestionTap,
+                ),
+              ),
+              const SizedBox(height: 10),
+            ] else if (lastAssistant != null &&
+                lastAssistant.text.trim().isNotEmpty &&
+                !_awaitingUserTurn) ...[
+              Center(
+                child: _HintChip(
+                  isLoading: _suggestLoadingId == lastAssistant.id,
+                  onTap: _requestSuggestion,
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
           ],
-          // [speaker] [LLM-A card] glued together and centred as a unit.
-          //
-          // LayoutBuilder + an explicit TIGHT width is required, not optional:
-          // ReplySubtitles wraps its card in an internal `Center`, which expands
-          // to any LOOSE max width and then centres the 0.72-width card inside
-          // itself. Given only a loose constraint (Expanded or Flexible) the
-          // card therefore floats centred while the button stays pinned to the
-          // row's left edge, leaving a big gap — which is exactly the bug this
-          // replaces. A tight width leaves the internal Centre nothing to
-          // distribute, so the card fills its box and sits against the button.
-          // The width is also capped by what is actually free, so the pair can
-          // never overflow a narrow window.
-          LayoutBuilder(
-            builder: (context, constraints) {
-              // Only when there is something to replay AND nothing else is
-              // happening.
-              //
-              // `hasReplayAudio` alone was wrong. It is cleared in beginReply,
-              // which runs AFTER the model has answered, so for the whole of the
-              // "thinking" stage the button was still up offering the PREVIOUS
-              // reply's audio -- clicking it during your own turn played the last
-              // thing the app said. And because the bubble is empty while the
-              // model is thinking, a lone button in a centred row left the thing
-              // parked in the middle of the screen.
-              //
-              // The user asked for it to appear only once the new TTS is ready
-              // and before they reply, which is precisely SpeakMode.idle: not
-              // thinking, not recording, not speaking.
-              final hasReplay =
-                  _speech.hasReplayAudio && _speakMode == SpeakMode.idle;
-              const buttonW = 44.0;
-              // 0 on purpose: ReplySubtitles carries its own 20px horizontal
-              // gutter inside its box, and that gutter is what visually
-              // separates the round button from the bubble. An explicit gap on
-              // top of it only reads as a stray gap.
-              const gap = 0.0;
-              final reserved = hasReplay ? buttonW + gap : 0.0;
-              // Ceiling only: short replies must not get a wide empty bubble,
-              // long ones still wrap at a comfortable measure.
-              final maxBoxW = math.min(
-                MediaQuery.of(context).size.width * 0.72,
-                constraints.maxWidth - reserved,
-              );
-              return Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  if (hasReplay) _buildReplayButton(cs),
-                  if (hasReplay) const SizedBox(width: gap),
-                  // Shrink-to-fit. ReplySubtitles fills whatever width it is
-                  // given (its internal Container is width: infinity), so a
-                  // plain box would make a two-word reply as wide as a
-                  // paragraph. IntrinsicWidth measures the text instead and
-                  // ConstrainedBox caps it at maxBoxW — which also keeps the
-                  // tight width the button-gluing fix depends on.
-                  IntrinsicWidth(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: maxBoxW),
-                      child: ReplySubtitles(
-                        sentences: mainCardSentences,
-                        maxWidth: double.infinity,
-                        fontSize: 22,
-                        minHeight: 110,
-                        lookupEngine: _lookupResolver,
-                        onLookup: _handleLookup,
-                        onMissedTap: _handleLookupMiss,
-                        onLookupPending: _handleLookupPending,
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-          if (showMainTranslate || showMainExplain) ...[
-            const SizedBox(height: 8),
-            Center(
-              child: Wrap(
-                alignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (showMainTranslate)
-                    _MainTranslateChip(
-                      isActive: _showingTranslatedId == lastAssistant.id,
-                      isLoading: _translateLoadingId == lastAssistant.id,
-                      onTap: () => _toggleMainTranslate(lastAssistant!),
-                      nativeLanguageName: _nativeLanguageName,
-                    ),
-                  if (showMainExplain)
-                    _MainExplainChip(
-                      isLoading: _explainLoadingId == lastAssistant.id,
-                      isVisible:
-                          _explainedById.containsKey(lastAssistant.id) &&
-                          !_hiddenExplanations.contains(lastAssistant.id),
-                      onTap: () => _toggleMainExplain(lastAssistant!),
-                    ),
-                ],
-              ),
-            ),
-            if (_explainedById[lastAssistant?.id] != null)
-              ExplainBubble(
-                text: _explainedById[lastAssistant!.id]!,
-                minimized: _hiddenExplanations.contains(lastAssistant.id),
-                onToggleMinimize: () => _toggleMainExplain(lastAssistant!),
-              ),
-          ],
-          const Spacer(flex: 1),
-          if (_cannedReplies.isNotEmpty) ...[
-            Center(
-              child: SuggestedReplies(
-                replies: _cannedReplies,
-                onSelect: _handleSuggestionTap,
-              ),
-            ),
-            const SizedBox(height: 10),
-          ] else if (lastAssistant != null &&
-              lastAssistant.text.trim().isNotEmpty &&
-              !_awaitingUserTurn) ...[
-            Center(
-              child: _HintChip(
-                isLoading: _suggestLoadingId == lastAssistant.id,
-                onTap: _requestSuggestion,
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
-          _buildBottomControls(cs),
-          const SizedBox(height: 8),
-        ],
+        ),
+        bottom: Padding(
+          padding: const EdgeInsets.only(top: 6, bottom: 8),
+          child: _buildBottomControls(cs),
+        ),
       ),
     );
   }
