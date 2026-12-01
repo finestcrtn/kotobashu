@@ -2282,16 +2282,26 @@ class SpeechService {
         '4',
         oggPath,
       ]);
+      // ffmpeg prints its banner and progress to stderr. Process.start pipes
+      // both streams, and leaving them undrained fills the pipe buffer: ffmpeg
+      // blocks on stderr, stops reading stdin, and both stdin.close() and
+      // exitCode hang forever. The segment then stays "in flight" until the
+      // watchdog ends the reply with no audio at all. Drain both pipes.
+      final stderr = BytesBuilder();
+      process.stdout.listen((_) {});
+      final stderrSub = process.stderr.listen(stderr.add);
       process.stdin.add(pcm);
       await process.stdin.close();
       final exitCode = await process.exitCode;
+      await stderrSub.cancel();
       if (exitCode == 0 && File(oggPath).existsSync()) {
         return oggPath;
       }
       DebugLog.log(
         'TTS-OGG',
         'ffmpeg failed (exit=$exitCode) for segment $tag '
-            '(${pcm.length ~/ 4} samples) — falling back to WAV',
+            '(${pcm.length ~/ 4} samples) — falling back to WAV: '
+            '${utf8.decode(stderr.takeBytes(), allowMalformed: true).trim()}',
       );
     } catch (e) {
       DebugLog.log(
