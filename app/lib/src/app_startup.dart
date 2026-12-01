@@ -87,7 +87,8 @@ class _StartupState extends State<Startup> {
     required bool fetched,
     OnboardingChoices? choices,
   }) async {
-    final picked = choices ??
+    final picked =
+        choices ??
         OnboardingChoices(
           onlineTranslations: OnlineTranslationsController.enabled.value,
           wordLookupSource: WordLookupSourceController.source.value,
@@ -98,8 +99,9 @@ class _StartupState extends State<Startup> {
     // ChatPage re-reads all four at boot, but the theme is observed by main.dart
     // immediately, so leaving it stale would show one theme then switch.
     OnlineTranslationsController.enabled.value = picked.onlineTranslations;
-    WordLookupSourceController.source.value =
-        wordLookupSourceFromConfig(picked.wordLookupSource);
+    WordLookupSourceController.source.value = wordLookupSourceFromConfig(
+      picked.wordLookupSource,
+    );
     AppThemeController.setFromConfig(picked.themeMode, picked.themePreset);
     OnlineTtsController.enabled.value = picked.onlineTts;
     // Onboarding now chooses only the provider. Voice and rate keep their
@@ -183,13 +185,8 @@ class _StartupState extends State<Startup> {
               'gemma-4-e4b',
               android: AppPlatform.isAndroid,
             ).id,
-            androidLeanDefaults: AppPlatform.isAndroid,
             onComplete: (modelId, fetched, choices) async {
-              await _markOnboarded(
-                modelId,
-                fetched: fetched,
-                choices: choices,
-              );
+              await _markOnboarded(modelId, fetched: fetched, choices: choices);
               if (!mounted) return;
               setState(() {});
             },
