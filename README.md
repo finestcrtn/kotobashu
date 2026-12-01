@@ -4,7 +4,7 @@
 
 <p align="center"><b>Speak a new language with an AI partner you control.</b></p>
 
-<p align="center">Real conversations, instant corrections, and no keys or subscriptions. Local by default, yours to change, online when you want it.</p>
+<p align="center">Ultra-lightweight, local-first language practice — fast on-device AI chat, even on older budget Android phones. No cloud AI account or subscription required; online tools are optional.</p>
 
 <p align="center"><b>Learn Japanese, Korean, German, Spanish, French, Italian, Portuguese, Russian or English.</b><br>
 <i>Nine pairs built in. Add any of the 31 supported languages yourself — no code, no rebuild.</i></p>
@@ -52,6 +52,7 @@ Everything about that partner can be changed: prompts, personas, languages and v
 
 | Platform | File |
 |---|---|
+| Android (arm64, Android 11+) | `Kotobashu-android-arm64.apk` |
 | Linux | `Kotobashu-x86_64.AppImage` |
 | Windows | `Kotobashu-windows-x64.zip` |
 | macOS — Intel | `Kotobashu-macos-x64.dmg` |
@@ -60,6 +61,7 @@ Everything about that partner can be changed: prompts, personas, languages and v
 Get them on the [Releases page](https://github.com/finestcrtn/kotobashu/releases).
 
 - **macOS:** download the DMG for your chip, open it, then **double-click `Install Kotobashu.command`**. It copies the app into Applications, clears quarantine and launches it. Do **not** drag files into Applications yourself.
+- **Android:** download and install `Kotobashu-android-arm64.apk`. Android 11 or newer is required.
 - **Windows:** unzip `Kotobashu-windows-x64.zip` and run `kotoba.exe`.
 - **Linux:** make `Kotobashu-x86_64.AppImage` executable (`chmod +x`) and run it.
 
@@ -87,7 +89,7 @@ Anki-style cards bring words back just before you forget them. A separate mistak
 
 | Option | What it means |
 |---|---|
-| **Built-in** | A small local model downloaded on first launch. No setup, no account, no GPU — fast on a 2019 laptop. |
+| **Built-in** | Offline chat with Gemma 4 E2B on Android and a local llama.cpp model on desktop. Download the model once; no cloud AI account is needed. |
 | **Online** | Add your own provider and key (OpenAI, OpenRouter, DeepSeek, Anthropic, others) and pick any model. Chat Completions, Anthropic Messages and Responses APIs are supported. |
 | **Localhost / custom** | Point it at an OpenAI-compatible server you run yourself, on your machine or elsewhere. |
 
