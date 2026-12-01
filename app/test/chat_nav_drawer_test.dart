@@ -114,8 +114,12 @@ void main() {
     );
     expect(mute.subtitle, isNull);
     expect(hide.subtitle, isNull);
+    expect((mute.title as Text).data, 'Mute voice lines');
+    expect((hide.title as Text).data, 'Hide this panel');
     expect((mute.title as Text).maxLines, 1);
     expect((hide.title as Text).maxLines, 1);
+    expect(tester.getSize(find.text('Mute voice lines')).height, lessThan(24));
+    expect(tester.getSize(find.text('Hide this panel')).height, lessThan(24));
     expect(find.byKey(const ValueKey('left-rail')), findsOneWidget);
 
     await tester.ensureVisible(
@@ -160,7 +164,7 @@ void main() {
         tester.binding.window.physicalSize.width /
         tester.binding.window.devicePixelRatio;
     final drawer = tester.widget<Drawer>(find.byType(Drawer));
-    expect(drawer.width, closeTo(logicalWidth * 0.25, 1));
+    expect(drawer.width, closeTo((logicalWidth * 0.25).clamp(220.0, 320.0), 1));
     expect(find.byType(BottomSheet), findsNothing);
   });
 

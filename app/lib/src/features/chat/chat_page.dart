@@ -3780,7 +3780,7 @@ class _ChatPageState extends State<ChatPage>
   Widget _buildDrawer(ColorScheme cs) {
     final w = MediaQuery.of(context).size.width;
     return Drawer(
-      width: (w * 0.25).clamp(190.0, 320.0),
+      width: (w * 0.25).clamp(220.0, 320.0),
       backgroundColor: cs.surface,
       child: SafeArea(
         child: _drawerShowsChats ? _buildChatsDrawer(cs) : _buildNavDrawer(cs),
@@ -3850,7 +3850,7 @@ class _ChatPageState extends State<ChatPage>
             color: cs.primary,
           ),
           title: const Text(
-            'Mute voice',
+            'Mute voice lines',
             maxLines: 1,
             softWrap: false,
             overflow: TextOverflow.ellipsis,
@@ -3867,7 +3867,7 @@ class _ChatPageState extends State<ChatPage>
           horizontalTitleGap: 8,
           secondary: Icon(Icons.space_dashboard_outlined, color: cs.primary),
           title: const Text(
-            'Hide panel',
+            'Hide this panel',
             maxLines: 1,
             softWrap: false,
             overflow: TextOverflow.ellipsis,
@@ -4739,7 +4739,7 @@ class _ChatPageState extends State<ChatPage>
           scrollKey: const ValueKey('main-chat-scroll'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            mainAxisAlignment: MainAxisAlignment.start,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SizedBox(height: 6),
@@ -4827,7 +4827,7 @@ class _ChatPageState extends State<ChatPage>
         scrollKey: const ValueKey('main-chat-scroll'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          mainAxisAlignment: MainAxisAlignment.start,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const SizedBox(height: 6),
