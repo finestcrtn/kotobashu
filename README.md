@@ -60,7 +60,7 @@ Everything about that partner can be changed: prompts, personas, languages and v
 
 Get them on the [Releases page](https://github.com/finestcrtn/kotobashu/releases).
 
-- **macOS:** download the DMG for your chip, open it, then **double-click `Install Kotobashu.command`**. It copies the app into Applications, clears quarantine and launches it. Do **not** drag files into Applications yourself.
+- **macOS:** download the DMG for your chip, open it and drag `Kotobashu.app` into Applications, then launch it. If macOS blocks the first launch, go to **System Settings → Privacy & Security**, find the Kotobashu warning and click **Open Anyway**, then launch the app again.
 - **Android:** download and install `Kotobashu-android-arm64.apk`. Android 11 or newer is required.
 - **Windows:** unzip `Kotobashu-windows-x64.zip` and run `kotoba.exe`.
 - **Linux:** make `Kotobashu-x86_64.AppImage` executable (`chmod +x`) and run it.
