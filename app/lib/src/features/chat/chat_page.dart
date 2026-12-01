@@ -725,7 +725,8 @@ class _ChatPageState extends State<ChatPage>
         final japaneseLexicon = packs.pack.target == 'ja'
             ? await _japaneseBoundaryEngine(support)
             : null;
-        final useLlm = backend == LookupBackend.llm ||
+        final useLlm =
+            backend == LookupBackend.llm ||
             _wordLookupSource == kWordLookupSourceLlm;
         if (useLlm) {
           final resolver = LlmLookupResolver(
@@ -761,7 +762,10 @@ class _ChatPageState extends State<ChatPage>
             final added = await resolver.seedTranslations(
               seeds.map((k, v) => MapEntry(k, v.translations)),
             );
-            DebugLog.log('LLM-LOOKUP', 'seeded $added curated words for $packId');
+            DebugLog.log(
+              'LLM-LOOKUP',
+              'seeded $added curated words for $packId',
+            );
           }
           _llmResolver = resolver;
           _lookupResolver = resolver;
@@ -1088,8 +1092,10 @@ class _ChatPageState extends State<ChatPage>
         // (`en-ja`). Resolve it first and compare LANGUAGES, never strings —
         // those two spellings can never be equal even for the same pair.
         final pack = PairRegistry.resolve(storedPair);
-        final storedAsPair =
-            LanguagePair(target: pack.target, native_: pack.native);
+        final storedAsPair = LanguagePair(
+          target: pack.target,
+          native_: pack.native,
+        );
         if (storedAsPair == _configuredPair) {
           // Same languages: keep the configured pair and its id namespace.
           _configuredPackId = pack.id;
@@ -1115,9 +1121,7 @@ class _ChatPageState extends State<ChatPage>
       OnlineTtsController.setFromConfig(cfg?[kConfigOnlineTts]);
       _onlineTts = OnlineTtsController.enabled.value;
       _speech.setOnlineTts(_onlineTts);
-      AutoGrammarCheckController.setFromConfig(
-        cfg?[kConfigAutoGrammarCheck],
-      );
+      AutoGrammarCheckController.setFromConfig(cfg?[kConfigAutoGrammarCheck]);
       _autoGrammarCheck = AutoGrammarCheckController.enabled.value;
       OnlineTtsVoiceController.setFromConfig(cfg?[kConfigOnlineTtsVoice]);
       OnlineTtsSpeedController.setFromConfig(cfg?[kConfigOnlineTtsSpeed]);
@@ -1128,7 +1132,8 @@ class _ChatPageState extends State<ChatPage>
       // Both platforms now have a local engine: llama.cpp/GGUF on desktop,
       // LiteRT-LM on Android. A stored value outside those two still falls
       // back to local, so an unset config behaves as it always has.
-      _provider = (cfg?['provider'] is String &&
+      _provider =
+          (cfg?['provider'] is String &&
               (cfg!['provider'] == _providerLocal ||
                   cfg['provider'] == _providerOnline))
           ? cfg['provider'] as String
@@ -1495,7 +1500,9 @@ class _ChatPageState extends State<ChatPage>
       return parseTranslationSeed(jsonDecode(raw));
     } catch (e) {
       DebugLog.log(
-          'LANGPACK', '${pack.id}/translation_seed.json invalid ($e) — ignored');
+        'LANGPACK',
+        '${pack.id}/translation_seed.json invalid ($e) — ignored',
+      );
       return const {};
     }
   }
@@ -2058,7 +2065,9 @@ class _ChatPageState extends State<ChatPage>
         // 8k, or a much larger budget online so a cloud model is not forced to
         // forget context it could still have used.
         _brain.contextLimit = isLocal
-            ? kLocalContextTokens
+            ? (AppPlatform.isAndroid
+                  ? kAndroidLocalContextTokens
+                  : kLocalContextTokens)
             : kOnlineContextTokens;
         _modelLoadStatus = isLocal
             ? 'Warming up local model…'
@@ -2173,7 +2182,7 @@ class _ChatPageState extends State<ChatPage>
       if (AppPlatform.isAndroid) {
         baseUrl = await _androidLlm.start(
           modelPath: modelPath,
-          contextSize: kLocalContextTokens,
+          contextSize: kAndroidLocalContextTokens,
         );
       } else {
         final cores = Platform.numberOfProcessors;
@@ -2186,10 +2195,13 @@ class _ChatPageState extends State<ChatPage>
       }
       DebugLog.log(
         'PROVIDER-SWITCH',
-        'local url=$baseUrl ctx=$kLocalContextTokens '
+        'local url=$baseUrl '
+            'ctx=${AppPlatform.isAndroid ? kAndroidLocalContextTokens : kLocalContextTokens} '
             'engine=${AppPlatform.isAndroid ? 'litertlm' : 'llama.cpp'}',
       );
-      final localName = modelPath.split('/').last
+      final localName = modelPath
+          .split('/')
+          .last
           .replaceAll('.gguf', '')
           .replaceAll('.litertlm', '');
       await _finishProviderReady(
@@ -2343,9 +2355,11 @@ class _ChatPageState extends State<ChatPage>
         // Keep the real error on screen long enough to be read/reported;
         // resetting immediately made STT failures look like "nothing happened".
         setState(() => _statusText = 'Speech error: $e');
-        unawaited(Future<void>.delayed(const Duration(seconds: 5), () {
-          if (mounted) _resetToIdle();
-        }));
+        unawaited(
+          Future<void>.delayed(const Duration(seconds: 5), () {
+            if (mounted) _resetToIdle();
+          }),
+        );
       }
     }
   }
@@ -3484,8 +3498,7 @@ class _ChatPageState extends State<ChatPage>
     await _providerStore.load();
     final activeProv = _providerStore.activeProvider;
     final wasMissing = _onlineProviderMissing;
-    _onlineProviderMissing =
-        _provider == _providerOnline && activeProv == null;
+    _onlineProviderMissing = _provider == _providerOnline && activeProv == null;
     if (activeProv != null && _provider == _providerOnline) {
       _brain.client.configureProvider(activeProv);
       // Warm up only when a provider that had nothing before now has one, or
@@ -4241,9 +4254,7 @@ class _ChatPageState extends State<ChatPage>
     if (!mounted) return;
     showAppToast(
       context,
-      value
-          ? 'Auto grammar check on — replies will be proofread.'
-          : 'Auto grammar check off — use Check grammar under your last message.',
+      value ? 'Auto grammar check on — replies will be proofread.' : 'Auto grammar check off — use Check grammar under your last message.',
       icon: Icons.spellcheck_rounded,
     );
   }
@@ -4263,7 +4274,7 @@ class _ChatPageState extends State<ChatPage>
       context,
       value
           ? 'Online voice on — natural voices, needs internet. Replies and '
-              'replays work offline once generated.'
+                'replays work offline once generated.'
           : 'Online voice off — using the voice model on this device.',
       icon: Icons.cloud_outlined,
     );
@@ -4494,8 +4505,7 @@ class _ChatPageState extends State<ChatPage>
                 enabled: false,
                 height: 56,
                 child: WordLookupSourceSwitch(
-                  onChanged: (value) =>
-                      unawaited(_setWordLookupSource(value)),
+                  onChanged: (value) => unawaited(_setWordLookupSource(value)),
                 ),
               ),
               if (!_settingsReady)
@@ -4525,16 +4535,16 @@ class _ChatPageState extends State<ChatPage>
                     subtitle: Text(
                       _provider == _providerOnline
                           ? (_providerStore.activeProvider?.name ??
-                              'Online · not set up')
+                                'Online · not set up')
                           : (LocalModelCatalog.preferredInstalledFor(
-                                    _localModelId,
-                                    android: AppPlatform.isAndroid,
-                                  ) ??
-                              LocalModelCatalog.resolveIdFor(
-                                _localModelId,
-                                android: AppPlatform.isAndroid,
-                              ))
-                              .displayName,
+                                      _localModelId,
+                                      android: AppPlatform.isAndroid,
+                                    ) ??
+                                    LocalModelCatalog.resolveIdFor(
+                                      _localModelId,
+                                      android: AppPlatform.isAndroid,
+                                    ))
+                                .displayName,
                       style: const TextStyle(fontSize: 11),
                     ),
                   ),
@@ -4683,7 +4693,8 @@ class _ChatPageState extends State<ChatPage>
         break;
       }
     }
-    final canUndoLast = lastUser != null &&
+    final canUndoLast =
+        lastUser != null &&
         canUndoMessage(
           _messages,
           _messages.lastIndexWhere((m) => m.id == lastUser!.id),
@@ -4783,9 +4794,7 @@ class _ChatPageState extends State<ChatPage>
                                 final userMsgId = lastUser!.id;
                                 final userText = lastUser.text;
                                 final gen = _tools.generation;
-                                setState(
-                                  () => _grammarLoadingId = userMsgId,
-                                );
+                                setState(() => _grammarLoadingId = userMsgId);
                                 unawaited(
                                   _checkCorrection(
                                     userMsgId: userMsgId,
@@ -4830,8 +4839,8 @@ class _ChatPageState extends State<ChatPage>
                             grammarChecking
                                 ? 'Checking…'
                                 : (grammarChecked
-                                    ? 'Checked'
-                                    : 'Check for mistakes'),
+                                      ? 'Checked'
+                                      : 'Check for mistakes'),
                             key: ValueKey(
                               grammarChecking ? 2 : (grammarChecked ? 1 : 0),
                             ),
@@ -5374,7 +5383,8 @@ class _ChatPageState extends State<ChatPage>
         result = await correctUserMessage(
           client: _brain.client,
           message: userText,
-          systemPrompt: '$_correctPrompt\n\n'
+          systemPrompt:
+              '$_correctPrompt\n\n'
               'HARD OUTPUT RULE: when has_mistakes is true, corrected_message '
               'MUST apply the fix and therefore differ from the message. '
               'Never echo the original unchanged.',
@@ -5926,49 +5936,49 @@ class _ChatPageState extends State<ChatPage>
   /// before the first reply arrived, so the explanation is now part of the
   /// screen for exactly as long as the thinking state lasts.
   Widget _buildFirstReplyHint(ColorScheme cs) => Center(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.info_outline_rounded,
-              size: 13,
-              color: cs.onSurfaceVariant.withValues(alpha: 0.75),
-            ),
-            const SizedBox(width: 5),
-            Text(
-              'The first reply takes longer. The next ones are much faster.',
-              style: TextStyle(
-                color: cs.onSurfaceVariant.withValues(alpha: 0.8),
-                fontSize: 12,
-              ),
-            ),
-          ],
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          Icons.info_outline_rounded,
+          size: 13,
+          color: cs.onSurfaceVariant.withValues(alpha: 0.75),
         ),
-      );
+        const SizedBox(width: 5),
+        Text(
+          'The first reply takes longer. The next ones are much faster.',
+          style: TextStyle(
+            color: cs.onSurfaceVariant.withValues(alpha: 0.8),
+            fontSize: 12,
+          ),
+        ),
+      ],
+    ),
+  );
 
   /// A quiet companion to the "Tap to speak" pill: target-language words in
   /// the reply are tappable. Kept short so it reads as an affordance, not an
   /// instruction manual.
   Widget _buildWordLookupHint(ColorScheme cs) => Center(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.translate_outlined,
-              size: 13,
-              color: cs.onSurfaceVariant.withValues(alpha: 0.75),
-            ),
-            const SizedBox(width: 5),
-            Text(
-              'Tap a word to see its translation.',
-              style: TextStyle(
-                color: cs.onSurfaceVariant.withValues(alpha: 0.8),
-                fontSize: 12,
-              ),
-            ),
-          ],
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          Icons.translate_outlined,
+          size: 13,
+          color: cs.onSurfaceVariant.withValues(alpha: 0.75),
         ),
-      );
+        const SizedBox(width: 5),
+        Text(
+          'Tap a word to see its translation.',
+          style: TextStyle(
+            color: cs.onSurfaceVariant.withValues(alpha: 0.8),
+            fontSize: 12,
+          ),
+        ),
+      ],
+    ),
+  );
 
   Widget _buildStatusPill(ColorScheme cs) {
     final semanticColors =
@@ -6344,23 +6354,20 @@ ImportResult importDictionaryInIsolate(
 }
 
 Future<({int chars, bool complete, bool rebuilt})>
-    inspectDictionaryInBackground(String dbPath) async {
+inspectDictionaryInBackground(String dbPath) async {
   final port = ReceivePort();
-  await Isolate.spawn(
-    _inspectDictionaryEntry,
-    (port: port.sendPort, path: dbPath),
-  );
+  await Isolate.spawn(_inspectDictionaryEntry, (
+    port: port.sendPort,
+    path: dbPath,
+  ));
   try {
-    return await port.first
-        as ({int chars, bool complete, bool rebuilt});
+    return await port.first as ({int chars, bool complete, bool rebuilt});
   } finally {
     port.close();
   }
 }
 
-void _inspectDictionaryEntry(
-  ({SendPort port, String path}) message,
-) {
+void _inspectDictionaryEntry(({SendPort port, String path}) message) {
   message.port.send(inspectDictionaryInIsolate(message.path));
 }
 
@@ -6370,15 +6377,12 @@ Future<ImportResult> importDictionaryInBackground(
   String? label,
 }) async {
   final port = ReceivePort();
-  await Isolate.spawn(
-    _importDictionaryEntry,
-    (
-      port: port.sendPort,
-      zip: zipPath,
-      partial: partialDb,
-      label: label,
-    ),
-  );
+  await Isolate.spawn(_importDictionaryEntry, (
+    port: port.sendPort,
+    zip: zipPath,
+    partial: partialDb,
+    label: label,
+  ));
   try {
     return await port.first as ImportResult;
   } finally {

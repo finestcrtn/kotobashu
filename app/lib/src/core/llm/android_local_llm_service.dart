@@ -48,7 +48,7 @@ class AndroidLocalLlmService {
   /// path stops the old engine first: two models must never be resident.
   Future<String> start({
     required String modelPath,
-    int contextSize = kLocalContextTokens,
+    int contextSize = kAndroidLocalContextTokens,
   }) async {
     final running = baseUrl;
     if (running != null && _loadedPath == modelPath) return running;

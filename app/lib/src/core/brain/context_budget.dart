@@ -28,6 +28,11 @@ library;
 /// cache for it costs ~32 KB, which is noise next to the ~2 GB of weights.
 const int kLocalContextTokens = 8192;
 
+/// Android's local model has a different runtime (LiteRT-LM) but the same
+/// budgeting rule. Kept separate so an A/B on the phone can change only the
+/// Android window without touching desktop behaviour.
+const int kAndroidLocalContextTokens = 8192;
+
 /// Budget used for ONLINE providers. Their windows are much larger than the
 /// local model's, so a small local-sized budget would throw away conversation
 /// the cloud model could still have used. Conservative but not lossy.
@@ -80,7 +85,8 @@ class ContextUsage {
   int get headroom => budget - totalTokens;
 
   @override
-  String toString() => 'ContextUsage(${totalTokens}/$limit, '
+  String toString() =>
+      'ContextUsage(${totalTokens}/$limit, '
       'budget=$budget, messages=$messageCount, willCompact=$willCompact)';
 }
 
@@ -127,7 +133,7 @@ class CompactionReport {
   @override
   String toString() => compacted
       ? 'compacted $messagesBefore->$messagesAfter msgs '
-          '($tokensBefore->$tokensAfter tokens)'
+            '($tokensBefore->$tokensAfter tokens)'
       : 'ok $messagesAfter msgs ($tokensBefore tokens)';
 }
 
