@@ -165,7 +165,8 @@ class ResourceItem {
       // `SttModelLocator` tries this name first; keep the two in step by
       // asking it rather than restating it here.
       p.basename(SttModelCatalog.localPath(paths, a)),
-    ModelFamily.llm || ModelFamily.tts => p.basename(a.path),
+    ModelFamily.llm => p.basename(a.path),
+    ModelFamily.tts => a.localName ?? p.basename(a.path),
   };
 
   static String _dirFor(AppPaths paths, ModelFamily f) => switch (f) {
@@ -223,8 +224,8 @@ class ResourceManifest {
         family: ModelFamily.tts,
         label: 'Voice',
         why: 'Speaks the replies aloud.',
-        artifacts: TtsModelCatalog.all,
-        bytes: TtsModelCatalog.totalBytes,
+        artifacts: TtsModelCatalog.modelsFor(android: AppPlatform.isAndroid),
+        bytes: TtsModelCatalog.totalBytesFor(android: AppPlatform.isAndroid),
       ),
     ResourceItem(
       id: 'stt',

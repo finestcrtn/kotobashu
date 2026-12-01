@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../platform/app_platform.dart';
 import '../storage/app_paths.dart';
 import 'model_downloader.dart';
 
@@ -105,6 +106,86 @@ class TtsModelCatalog {
     '67d5209b0ee8ce6c74105ffbe12fe6a7628aea3b4ba2fcb308a4a67938a93ce8',
   );
 
+  // ---------------------------------------------------------------------------
+  // Android: ARM-optimized build
+  // ---------------------------------------------------------------------------
+
+  /// A re-laid Supertonic 3 graph for phone CPUs. Not used on desktop, where
+  /// the int8 pack above is already fast enough.
+  ///
+  /// The four ONNX files are NOT the desktop int8 ones: the vector estimator's
+  /// 1x1 Convs are rewritten as MatMuls with dynamic int8 on those MatMuls,
+  /// and the vocoder is fp16 (no int8 metallic noise). See the repo README.
+  static const String androidRepo = 'AlexeyNe/supertonic-3-android-onnx';
+
+  /// Pinned, never a branch. The model changes the app's voice.
+  static const String androidCommit =
+      '49100f077ce142d69cbf72c8800881dbbc106001';
+
+  static ModelArtifact _androidA(
+    String path,
+    String localName,
+    int bytes,
+    String sha,
+  ) => ModelArtifact(
+    repo: androidRepo,
+    commit: androidCommit,
+    path: path,
+    // The worker is written against the desktop int8 filenames. Reusing them
+    // here means one synthesis path for both platforms; the downloader still
+    // fetches the OPTIMIZED bytes because the URL comes from [path].
+    localName: localName,
+    sizeBytes: bytes,
+    sha256: sha,
+    licence: 'openrail',
+  );
+
+  static final androidDurationPredictor = _androidA(
+    'duration_predictor.onnx',
+    'duration_predictor.int8.onnx',
+    3700147,
+    'c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db',
+  );
+
+  static final androidTextEncoder = _androidA(
+    'text_encoder.onnx',
+    'text_encoder.int8.onnx',
+    18474644,
+    '16ae0c53f37330120980fd8103e78f0a52cdc38909d75e15148f97093de462d0',
+  );
+
+  static final androidVectorEstimator = _androidA(
+    'vector_estimator.onnx',
+    'vector_estimator.int8.onnx',
+    80449124,
+    'cf3d5993e3d736a6c53103a3c0b5112581c4a6f370696188854f26080232cca0',
+  );
+
+  static final androidVocoder = _androidA(
+    'vocoder.onnx',
+    'vocoder.int8.onnx',
+    50819161,
+    '1f42e348929559624fd8c65a7553cc28d87525f79b935d78c86183c701aa293c',
+  );
+
+  /// These three files are byte-identical in both repositories, so they are
+  /// NOT re-downloaded on Android: the existing copy satisfies the size check.
+  static final List<ModelArtifact> androidAll = <ModelArtifact>[
+    androidDurationPredictor,
+    androidTextEncoder,
+    androidVectorEstimator,
+    androidVocoder,
+    ttsJson,
+    unicodeIndexer,
+    voiceBank,
+  ];
+
+  static List<ModelArtifact> modelsFor({required bool android}) =>
+      android ? androidAll : all;
+
+  static int totalBytesFor({required bool android}) =>
+      modelsFor(android: android).fold(0, (sum, a) => sum + a.sizeBytes);
+
   static final List<ModelArtifact> all = <ModelArtifact>[
     durationPredictor,
     textEncoder,
@@ -115,7 +196,7 @@ class TtsModelCatalog {
     voiceBank,
   ];
 
-  static int get totalBytes => all.fold(0, (sum, a) => sum + a.sizeBytes);
+  static int get totalBytes => totalBytesFor(android: false);
 
   /// One downloader for the whole family, rooted at the app's TTS directory.
   ///
@@ -127,8 +208,11 @@ class TtsModelCatalog {
       ModelDownloader(destinationDir: Directory(paths.ttsDir));
 
   /// Present-and-correct check for every artifact.
-  static bool isComplete(AppPaths paths) {
-    for (final a in all) {
+  static bool isComplete(AppPaths paths) =>
+      isCompleteFor(paths, android: false);
+
+  static bool isCompleteFor(AppPaths paths, {required bool android}) {
+    for (final a in modelsFor(android: android)) {
       if (!paths.artifactExistsWithSize(localPath(paths, a), a.sizeBytes)) {
         return false;
       }
@@ -141,16 +225,22 @@ class TtsModelCatalog {
   /// Flat, not one subdirectory per family per artifact. These seven files are a
   /// single version-matched set, and a nested layout would make "is the whole set
   /// here" a harder question than counting files.
+  ///
+  /// [localName] wins over the repository filename: the Android pack downloads
+  /// `vector_estimator.onnx` but stores it under the name the worker reads.
   static String localPath(AppPaths paths, ModelArtifact a) =>
-      p.join(paths.ttsDir, p.basename(a.path));
+      p.join(paths.ttsDir, a.localName ?? p.basename(a.path));
 
   /// What is missing, by name. Used for a message a user can act on rather than
   /// "voice unavailable".
-  static List<String> missing(AppPaths paths) {
+  static List<String> missing(AppPaths paths) =>
+      missingFor(paths, android: false);
+
+  static List<String> missingFor(AppPaths paths, {required bool android}) {
     final out = <String>[];
-    for (final a in all) {
+    for (final a in modelsFor(android: android)) {
       if (!paths.artifactExistsWithSize(localPath(paths, a), a.sizeBytes)) {
-        out.add(p.basename(a.path));
+        out.add(a.localName ?? p.basename(a.path));
       }
     }
     return out;

@@ -64,7 +64,10 @@ void main() {
     final voice =
         File('lib/src/features/chat/voice_settings_page.dart').readAsStringSync();
     expect(voice, contains('class LocalTtsDownloadCard'));
-    expect(voice, contains('TtsModelCatalog.isComplete(widget.paths)'));
+    expect(
+      voice,
+      contains('TtsModelCatalog.isCompleteFor(widget.paths, android: android)'),
+    );
     expect(voice, contains("const ValueKey('download-local-tts')"));
     expect(voice, contains('DownloadException catch (e)'));
     expect(chat, contains('TtsModelCatalog.downloaderFor(_paths)'));

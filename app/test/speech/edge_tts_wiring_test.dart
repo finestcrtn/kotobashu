@@ -50,7 +50,7 @@ void main() {
     // The offline speed/language wiring that existing tests pin is intact.
     expect(speech, contains('ttsSpeedForChunk(_activeSpeed, seg)'));
     expect(speech, contains('speed: chunkSpeed'));
-    expect(speech, contains("_worker!.synthesizeStream(seg,"));
+    expect(speech, contains('_worker!.synthesizeStream('));
     // The online path does not need Supertonic models.
     expect(speech, contains('bool get hasVoice => _worker != null || _onlineTts;'));
   });
