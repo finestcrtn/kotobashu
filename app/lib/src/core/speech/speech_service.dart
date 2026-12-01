@@ -2251,6 +2251,13 @@ class SpeechService {
     int tag = 0,
   }) async {
     final tempDir = await getTemporaryDirectory();
+    // Windows plays WAV natively, but its audio backend is unreliable with
+    // Vorbis/OGG and stock Windows has no ffmpeg. Encode to WAV directly —
+    // no subprocess, no pipe, no codec to fail. Online speech uses MP3 and is
+    // unaffected; this is the local Supertonic path only.
+    if (Platform.isWindows) {
+      return _writeWavSegment(tempDir, pcm, sampleRate, tag);
+    }
     // A name no other encode has ever used, and never will again.
     //
     // This used to be 'kotoba_stream_seg$idx.ogg' with idx restarting at 0 for
@@ -2310,8 +2317,18 @@ class SpeechService {
             '(${pcm.length ~/ 4} samples) — falling back to WAV',
       );
     }
-    // Fallback: write a WAV directly so playback works without ffmpeg
-    // (e.g. on a stock Windows install). audioplayers plays WAV natively.
+    // ffmpeg is unavailable or failed: WAV still plays everywhere.
+    return _writeWavSegment(tempDir, pcm, sampleRate, tag);
+  }
+
+  /// Writes the model's own float samples as a 16-bit PCM WAV. Used as the
+  /// primary encoder on Windows and as the fallback when ffmpeg is missing.
+  Future<String?> _writeWavSegment(
+    Directory tempDir,
+    Uint8List pcm,
+    int sampleRate,
+    int tag,
+  ) async {
     try {
       final wavPath = p.join(
         tempDir.path,
@@ -2322,7 +2339,7 @@ class SpeechService {
       await File(wavPath).writeAsBytes(encodeWav(samples, sampleRate));
       if (File(wavPath).existsSync()) return wavPath;
     } catch (e) {
-      DebugLog.log('TTS-OGG', 'WAV fallback failed for segment $tag: $e');
+      DebugLog.log('TTS-OGG', 'WAV encode failed for segment $tag: $e');
     }
     return null;
   }

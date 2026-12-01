@@ -7,6 +7,18 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Windows encodes local TTS straight to WAV, never through ffmpeg', () {
+    final src = File('lib/src/core/speech/speech_service.dart')
+        .readAsStringSync()
+        .replaceAll('\r\n', '\n');
+    expect(
+      src,
+      contains('if (Platform.isWindows) {\n      return _writeWavSegment('),
+      reason: 'Windows must not use OGG/ffmpeg for local speech',
+    );
+    expect(src, contains('Future<String?> _writeWavSegment('));
+  });
+
   test('the ffmpeg encode drains both output pipes', () {
     final src = File('lib/src/core/speech/speech_service.dart')
         .readAsStringSync()
