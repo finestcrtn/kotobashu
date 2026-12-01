@@ -21,10 +21,7 @@ void main() {
       );
       for (final a in android.take(4)) {
         expect(a.repo, 'AlexeyNe/supertonic-3-android-onnx');
-        expect(
-          a.commit,
-          '49100f077ce142d69cbf72c8800881dbbc106001',
-        );
+        expect(a.commit, '49100f077ce142d69cbf72c8800881dbbc106001');
         expect(a.localName, endsWith('.int8.onnx'));
       }
       expect(
@@ -42,37 +39,42 @@ void main() {
       );
     });
 
-    test('localPath resolves the worker filename, not the URL filename', () async {
-      final dir = await Directory.systemTemp.createTemp('kotoba-tts-');
-      addTearDown(() => dir.delete(recursive: true));
-      final paths = AppPaths(
-        dataRoot: p.join(dir.path, 'data'),
-        modelsRoot: p.join(dir.path, 'models'),
-        cacheRoot: p.join(dir.path, 'cache'),
-      );
-      final a = TtsModelCatalog.androidVectorEstimator;
-      expect(p.basename(TtsModelCatalog.localPath(paths, a)),
-          'vector_estimator.int8.onnx');
-      final renamed = ResourceItem(
-        id: 'tts',
-        family: ModelFamily.tts,
-        label: 'Voice',
-        why: 'test',
-        artifacts: [a],
-        bytes: a.sizeBytes,
-      ).localArtifacts(paths).single;
-      expect(renamed.localName, 'vector_estimator.int8.onnx');
-    });
+    test(
+      'localPath resolves the worker filename, not the URL filename',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('kotoba-tts-');
+        addTearDown(() => dir.delete(recursive: true));
+        final paths = AppPaths(
+          dataRoot: p.join(dir.path, 'data'),
+          modelsRoot: p.join(dir.path, 'models'),
+          cacheRoot: p.join(dir.path, 'cache'),
+        );
+        final a = TtsModelCatalog.androidVectorEstimator;
+        expect(
+          p.basename(TtsModelCatalog.localPath(paths, a)),
+          'vector_estimator.int8.onnx',
+        );
+        final renamed = ResourceItem(
+          id: 'tts',
+          family: ModelFamily.tts,
+          label: 'Voice',
+          why: 'test',
+          artifacts: [a],
+          bytes: a.sizeBytes,
+        ).localArtifacts(paths).single;
+        expect(renamed.localName, 'vector_estimator.int8.onnx');
+      },
+    );
   });
 
   group('platform-specific synthesis knobs', () {
-    test('Android uses 4 threads and 5 steps; desktop keeps 8/8', () {
+    test('both platforms use 4 threads and 5 steps', () {
       AppPlatform.setAndroidForTests(true);
       expect(defaultTtsNumThreads, 4);
       expect(defaultTtsNumSteps, 5);
       AppPlatform.setAndroidForTests(false);
-      expect(defaultTtsNumThreads, 8);
-      expect(defaultTtsNumSteps, 8);
+      expect(defaultTtsNumThreads, 4);
+      expect(defaultTtsNumSteps, 5);
     });
   });
 }

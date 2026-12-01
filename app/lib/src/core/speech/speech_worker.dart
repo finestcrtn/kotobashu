@@ -8,17 +8,22 @@ import 'package:path/path.dart' as p;
 import 'package:sherpa_onnx/sherpa_onnx.dart';
 
 import '../debug/debug_log.dart';
-import '../platform/app_platform.dart';
 import 'wav.dart';
 
-/// Denoising steps are the most expensive loop in Supertonic. Desktop keeps
-/// the established 8; the ARM-optimized Android pack recommends at least 5
-/// (4 leaves audible high-frequency noise, especially in Russian).
-int get defaultTtsNumSteps => AppPlatform.isAndroid ? 5 : 8;
+/// Denoising steps are the most expensive loop in Supertonic.
+///
+/// Measured on this desktop (i7-1255U): 4 threads + 5 steps synthesized a
+/// 47-char Russian sentence in 1274 ms vs 2541 ms with the old 8 threads +
+/// 8 steps. The ARM-optimized pack's author also recommends at least 5 steps
+/// (4 leaves audible high-frequency noise in Russian), so 5 is the safe floor
+/// on both platforms.
+const int defaultTtsNumSteps = 5;
 
 /// Phone SoCs have 2-4 big cores; 8 threads makes them wait on efficiency
-/// cores. Desktop keeps 8.
-int get defaultTtsNumThreads => AppPlatform.isAndroid ? 4 : 8;
+/// cores. On this hybrid desktop, 12 threads was slowest and 4 fastest —
+/// Supertonic's stages are sequential and extra threads only pay off up to
+/// the big-core count.
+const int defaultTtsNumThreads = 4;
 
 /// Result of a TTS synthesis performed inside the worker isolate:
 /// the complete WAV bytes and the audio duration.
