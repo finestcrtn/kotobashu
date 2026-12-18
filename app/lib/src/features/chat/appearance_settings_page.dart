@@ -33,6 +33,30 @@ class AutoGrammarCheckSwitch extends StatelessWidget {
 /// Compact switch for the optional online TTS provider. Mirrors the other two
 /// toggles in the settings hub: it listens to the static notifier so it flips
 /// inside the already-open popup, while the host persists the choice.
+/// Compact switch for the "How to say that" tool's automatic explanation.
+/// On by default; when off, the popup offers a manual "Explain translation"
+/// button instead. Listens to the notifier so it flips inside the open menu.
+class HowToSayAutoExplainSwitch extends StatelessWidget {
+  const HowToSayAutoExplainSwitch({super.key, required this.onChanged});
+
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: HowToSayAutoExplainController.enabled,
+      builder: (context, enabled, _) => SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        title: const Text('Auto-explain phrases'),
+        secondary: const Icon(Icons.auto_stories_outlined),
+        value: enabled,
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
 class OnlineTtsSwitch extends StatelessWidget {
   const OnlineTtsSwitch({super.key, required this.onChanged});
 

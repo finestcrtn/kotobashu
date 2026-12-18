@@ -139,6 +139,9 @@ class _StartupState extends State<Startup> {
       // Grammar proofreading is opt-in. Off means a manual button on the last
       // user bubble, no extra LLM call after each reply.
       kConfigAutoGrammarCheck: false,
+      // "How to say that" explains its translation automatically; turning the
+      // setting off reveals a manual "Explain translation" button instead.
+      kConfigHowToSayAutoExplain: true,
       'voiceId': kDefaultVoiceId,
       'ttsSpeed': kDefaultSpeechSpeed,
       // Recorded rather than inferred: a later "why is it downloading 5 GB" can

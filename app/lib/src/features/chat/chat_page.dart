@@ -23,6 +23,7 @@ import '../lookup/word_lookup_popup.dart';
 import '../lookup/word_resolver.dart';
 import 'explain_bubble.dart';
 import 'fixed_bottom_chat_layout.dart';
+import 'how_to_say_popup.dart';
 import '../srs/deck_page.dart';
 import '../srs/srs_store.dart';
 
@@ -31,6 +32,7 @@ import '../../core/brain/context/brain_context.dart';
 import '../../core/brain/context_budget.dart';
 import '../../core/brain/correction_gate.dart';
 import '../../core/brain/explain_reply.dart';
+import '../../core/brain/how_to_say_reply.dart';
 import '../../core/lang/language_pack.dart';
 import '../../core/lang/lookup_backend.dart';
 import '../../core/lang/pack_seed.dart';
@@ -46,6 +48,7 @@ import '../../core/platform/app_platform.dart';
 import '../../core/brain/llm_client.dart';
 import '../../core/brain/lookup_reply.dart';
 import '../../core/brain/prompts/word_lookup_prompt.dart';
+import '../../core/brain/prompts/how_to_say_prompt.dart';
 import '../../core/brain/memory/user_profile_file.dart';
 import '../../core/brain/mode.dart';
 import '../../core/brain/output/json_reply.dart';
@@ -341,6 +344,11 @@ class _ChatPageState extends State<ChatPage>
   /// the automatic call in `_sendText`.
   bool _autoGrammarCheck = false;
 
+  /// Whether the "How to say that" tool runs its explanation call on its own
+  /// after translating. Off reveals a manual "Explain translation" button in
+  /// the popup. Mirrors [HowToSayAutoExplainController] and config.json.
+  bool _howToSayAutoExplain = true;
+
   /// Online voice settings. Mirrors of the static notifiers, applied to the
   /// service at boot and on change so a reply never reads the config directly.
   String _onlineVoice = kEdgePersona;
@@ -360,6 +368,21 @@ class _ChatPageState extends State<ChatPage>
   /// told apart from taps on the card text below it.
   final GlobalKey _popupKey = GlobalKey();
   OverlayEntry? _lookupOverlay;
+
+  /// The "How to say that" window. Owns no page state: phase, results and the
+  /// text field controller live here so the overlay can be rebuilt on every
+  /// step of the two independent calls without losing what the user typed.
+  OverlayEntry? _howToSayOverlay;
+  final TextEditingController _howToSayController = TextEditingController();
+  final FocusNode _howToSayFocus = FocusNode();
+  HowToSayPhase _howToSayPhase = HowToSayPhase.idle;
+  String? _howToSayTranslation;
+  String? _howToSayExplanation;
+  bool _howToSayListening = false;
+
+  /// The phrase the last translation/explanation was produced from. The manual
+  /// explain button needs it as well as the translation.
+  String _howToSayPhrase = '';
 
   /// Phase 12 SRS deck (Anki-style). Single SQLite file `srs.db`.
   SrsStore? _srsStore;
@@ -1128,6 +1151,10 @@ class _ChatPageState extends State<ChatPage>
       _speech.setOnlineTts(_onlineTts);
       AutoGrammarCheckController.setFromConfig(cfg?[kConfigAutoGrammarCheck]);
       _autoGrammarCheck = AutoGrammarCheckController.enabled.value;
+      HowToSayAutoExplainController.setFromConfig(
+        cfg?[kConfigHowToSayAutoExplain],
+      );
+      _howToSayAutoExplain = HowToSayAutoExplainController.enabled.value;
       OnlineTtsVoiceController.setFromConfig(cfg?[kConfigOnlineTtsVoice]);
       OnlineTtsSpeedController.setFromConfig(cfg?[kConfigOnlineTtsSpeed]);
       _onlineVoice = OnlineTtsVoiceController.persona.value;
@@ -1251,6 +1278,7 @@ class _ChatPageState extends State<ChatPage>
     bool? ttsMuted,
     bool? hideNavigationRail,
     bool? autoGrammarCheck,
+    bool? howToSayAutoExplain,
     String? themeMode,
     String? themePreset,
     bool? onlineTranslations,
@@ -1275,6 +1303,9 @@ class _ChatPageState extends State<ChatPage>
     }
     if (autoGrammarCheck != null) {
       cfg[kConfigAutoGrammarCheck] = autoGrammarCheck;
+    }
+    if (howToSayAutoExplain != null) {
+      cfg[kConfigHowToSayAutoExplain] = howToSayAutoExplain;
     }
     if (themeMode != null) cfg['themeMode'] = themeMode;
     if (themePreset != null) cfg['themePreset'] = themePreset;
@@ -2249,8 +2280,11 @@ class _ChatPageState extends State<ChatPage>
     // Abort any in-flight hidden tool before the client/socket goes away.
     _tools.cancelAll();
     _lookupOverlay?.remove();
+    _howToSayOverlay?.remove();
     _inputController.dispose();
     _inputFocus.dispose();
+    _howToSayController.dispose();
+    _howToSayFocus.dispose();
     _disposeRenameEditor();
     _brain.client.dispose();
     _speech.dispose();
@@ -2762,6 +2796,7 @@ class _ChatPageState extends State<ChatPage>
     _explainLoadingId = null;
     _explainedById.clear();
     _hiddenExplanations.clear();
+    _resetHowToSayState();
   }
 
   /// Kills any in-flight hint (LLM-B) call and clears the suggestion chip.
@@ -2774,6 +2809,7 @@ class _ChatPageState extends State<ChatPage>
     _suggestLoadingId = null;
     _grammarLoadingId = null;
     _cannedReplies = const [];
+    _resetHowToSayState();
   }
 
   /// Hide the word-lookup popup (no-op when already hidden).
@@ -2977,6 +3013,245 @@ class _ChatPageState extends State<ChatPage>
   /// A bubble tap resolved nothing → hide any open popup. Also called at kill
   /// seams via [_killTranslate] so swaps don't leave stale popups hanging.
   void _handleLookupMiss() => _dismissLookup();
+
+  // ------------------------------------------------------- How to say that
+
+  /// Opens the small "How to say that" window over the chat. The page stays
+  /// visible behind it; only the overlay is inserted, no route is pushed.
+  void _openHowToSay() {
+    _dismissLookup();
+    _killSuggest();
+    setState(() {
+      _howToSayController.clear();
+      _howToSayPhrase = '';
+      _howToSayTranslation = null;
+      _howToSayExplanation = null;
+      _howToSayPhase = HowToSayPhase.idle;
+      _howToSayListening = false;
+    });
+    _refreshHowToSayOverlay();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _howToSayFocus.requestFocus();
+    });
+  }
+
+  /// Rebuilds the window with the current phase/results. Called on every state
+  /// change so "Translating…" → translation → "Explaining…" is visible.
+  void _refreshHowToSayOverlay() {
+    _howToSayOverlay?.remove();
+    _howToSayOverlay = null;
+    if (!mounted || _howToSayOverlay != null) return;
+    final media = MediaQuery.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final nativeName = LanguagePair.nameOf(_configuredPair.native_);
+    final targetName = LanguagePair.nameOf(_configuredPair.target);
+    _howToSayOverlay = OverlayEntry(
+      builder: (_) => Stack(
+        children: [
+          // Outside taps close and force-stop, exactly like the ✕.
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _closeHowToSay,
+              child: Container(color: cs.scrim.withValues(alpha: 0.32)),
+            ),
+          ),
+          Positioned.fill(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  16 + media.padding.top,
+                  16,
+                  16 + media.padding.bottom,
+                ),
+                child: GestureDetector(
+                  onTap: () {},
+                  child: HowToSayPopup(
+                    nativeLanguageName: nativeName,
+                    targetLanguageName: targetName,
+                    controller: _howToSayController,
+                    focusNode: _howToSayFocus,
+                    phase: _howToSayPhase,
+                    autoExplain: _howToSayAutoExplain,
+                    listening: _howToSayListening,
+                    translation: _howToSayTranslation,
+                    explanation: _howToSayExplanation,
+                    onClose: _closeHowToSay,
+                    onTranslate: _runHowToSayTranslate,
+                    onExplain: _runHowToSayExplain,
+                    onUse: _useHowToSayTranslation,
+                    onMic: _toggleHowToSayListening,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    Overlay.of(context).insert(_howToSayOverlay!);
+  }
+
+  /// Closes the window and force-stops ANY work it started, including both LLM
+  /// calls and the native-language microphone. Same cancel seam as Undo.
+  Future<void> _closeHowToSay() async {
+    _howToSayOverlay?.remove();
+    _howToSayOverlay = null;
+    _tools.cancelAll();
+    if (_speech.isRecording) {
+      try {
+        await _speech.stopRecordingAndTranscribe(
+          forcedLanguage: _configuredPair.native_,
+        );
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() {
+      _howToSayPhase = HowToSayPhase.idle;
+      _howToSayListening = false;
+    });
+    _howToSayFocus.unfocus();
+  }
+
+  /// Drop the visual state at a turn boundary. Cancellation itself is already
+  /// done by [_killSuggest]/[_killTranslate], which call cancelAll().
+  void _resetHowToSayState() {
+    _howToSayOverlay?.remove();
+    _howToSayOverlay = null;
+    _howToSayPhase = HowToSayPhase.idle;
+    _howToSayTranslation = null;
+    _howToSayExplanation = null;
+    _howToSayListening = false;
+  }
+
+  /// Push-to-talk for the tool: exactly ONE language is considered. The forced
+  /// language is the active pair's native one, so neither LID nor the
+  /// target-first cascade can pull in the language being learned.
+  Future<void> _toggleHowToSayListening() async {
+    if (_howToSayListening || _speech.isRecording) {
+      if (!_speech.isRecording) {
+        if (mounted) setState(() => _howToSayListening = false);
+        return;
+      }
+      final text = await _speech.stopRecordingAndTranscribe(
+        forcedLanguage: _configuredPair.native_,
+      );
+      if (!mounted) return;
+      setState(() {
+        _howToSayListening = false;
+        if (text.trim().isNotEmpty) {
+          _howToSayController.text = text.trim();
+        }
+      });
+      return;
+    }
+    final started = await _speech.startRecording();
+    if (!started) {
+      if (mounted) {
+        showAppToast(context, 'Mic permission denied', icon: Icons.mic_off);
+      }
+      return;
+    }
+    unawaited(_speech.prewarmStt());
+    if (mounted) setState(() => _howToSayListening = true);
+  }
+
+  /// Call 1, then — when auto-explain is on — call 2, with ONE harness token
+  /// and generation across both. The UI is updated between the calls so the
+  /// translation appears while "Explaining…" runs.
+  Future<void> _runHowToSayTranslate() async {
+    final phrase = _howToSayController.text.trim();
+    if (phrase.isEmpty || _howToSayPhase == HowToSayPhase.translating) return;
+    final gen = _tools.generation;
+    setState(() {
+      _howToSayPhrase = phrase;
+      _howToSayTranslation = null;
+      _howToSayExplanation = null;
+      _howToSayPhase = HowToSayPhase.translating;
+      _refreshHowToSayOverlay();
+    });
+    final token = _tools.start();
+    String? translation;
+    try {
+      translation = await translateHowToSayPhrase(
+        client: _brain.client,
+        phrase: phrase,
+        systemPrompt: howToSayTranslatePrompt,
+        nativeLang: _configuredPair.native_,
+        targetLang: _configuredPair.target,
+        cancelToken: token,
+      );
+    } finally {
+      _tools.done(token);
+    }
+    if (!mounted || _tools.isStale(gen)) return;
+    if (translation == null) {
+      setState(() {
+        _howToSayPhase = HowToSayPhase.error;
+        _refreshHowToSayOverlay();
+      });
+      return;
+    }
+    setState(() {
+      _howToSayTranslation = translation;
+      _howToSayPhase = _howToSayAutoExplain
+          ? HowToSayPhase.explaining
+          : HowToSayPhase.translated;
+      _refreshHowToSayOverlay();
+    });
+    if (_howToSayAutoExplain) {
+      await _runHowToSayExplain();
+    }
+  }
+
+  /// Call 2 on its own. Reached automatically after translating, or manually
+  /// from the "Explain translation" button when auto-explain is off.
+  Future<void> _runHowToSayExplain() async {
+    final translation = _howToSayTranslation?.trim();
+    // No phase guard here: the automatic path sets `explaining` immediately
+    // before calling this method, so a guard on that phase would silently skip
+    // the second call. The manual button is only offered in the states where a
+    // new explanation actually makes sense.
+    if (translation == null || translation.isEmpty) return;
+    final gen = _tools.generation;
+    setState(() {
+      _howToSayExplanation = null;
+      _howToSayPhase = HowToSayPhase.explaining;
+      _refreshHowToSayOverlay();
+    });
+    final token = _tools.start();
+    String? explanation;
+    try {
+      explanation = await explainHowToSayTranslation(
+        client: _brain.client,
+        phrase: _howToSayPhrase,
+        translation: translation,
+        systemPrompt: howToSayExplainPrompt,
+        nativeLang: _configuredPair.native_,
+        targetLang: _configuredPair.target,
+        cancelToken: token,
+      );
+    } finally {
+      _tools.done(token);
+    }
+    if (!mounted || _tools.isStale(gen)) return;
+    setState(() {
+      _howToSayExplanation = explanation;
+      _howToSayPhase = HowToSayPhase.explained;
+      _refreshHowToSayOverlay();
+    });
+  }
+
+  /// The translation becomes an ordinary user turn — the exact same pipeline
+  /// a typed or spoken reply uses. The window closes first.
+  Future<void> _useHowToSayTranslation() async {
+    final translation = _howToSayTranslation?.trim();
+    if (translation == null || translation.isEmpty) return;
+    await _closeHowToSay();
+    if (!mounted) return;
+    await _sendText(translation);
+  }
 
   /// Toggle button on an LLM-A bubble (VISUAL ONLY — never touches TTS,
   /// session context, or the spoken reply).
@@ -4320,6 +4595,25 @@ class _ChatPageState extends State<ChatPage>
     );
   }
 
+  /// Turns automatic explanation of "How to say that" on or off. The notifier
+  /// flips the switch inside the open settings menu; with it off the popup
+  /// shows a manual "Explain translation" button instead of making the second
+  /// LLM call by itself.
+  Future<void> _setHowToSayAutoExplain(bool value) async {
+    HowToSayAutoExplainController.enabled.value = value;
+    _howToSayAutoExplain = value;
+    setState(() => _refreshHowToSayOverlay());
+    await _writeConfig(howToSayAutoExplain: value);
+    if (!mounted) return;
+    showAppToast(
+      context,
+      value
+          ? 'Auto-explain on — translations are explained right away.'
+          : 'Auto-explain off — use Explain translation in the popup.',
+      icon: Icons.auto_stories_outlined,
+    );
+  }
+
   /// Switches between the bundled voice and Microsoft Edge's online neural
   /// voices. The notifier is set first so the switch flips inside the open
   /// settings menu; the mirror is applied to the service immediately, so the
@@ -4556,6 +4850,14 @@ class _ChatPageState extends State<ChatPage>
                 height: 56,
                 child: AutoGrammarCheckSwitch(
                   onChanged: (value) => unawaited(_setAutoGrammarCheck(value)),
+                ),
+              ),
+              PopupMenuItem<String>(
+                enabled: false,
+                height: 56,
+                child: HowToSayAutoExplainSwitch(
+                  onChanged: (value) =>
+                      unawaited(_setHowToSayAutoExplain(value)),
                 ),
               ),
               // Online voice is deliberately independent of the pair: the
@@ -5767,6 +6069,17 @@ class _ChatPageState extends State<ChatPage>
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // "I know what I want to say, help me say it" — always available,
+              // independent of the current reply. Opens a small window over the
+              // chat instead of adding another card to the conversation.
+              IconButton(
+                key: const ValueKey('how-to-say-button'),
+                onPressed: _openHowToSay,
+                tooltip: 'How to say that',
+                iconSize: 22,
+                icon: Icon(Icons.auto_stories_outlined, color: cs.primary),
+              ),
+              const SizedBox(width: 10),
               IconButton(
                 onPressed: textEnabled
                     ? () {

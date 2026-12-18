@@ -912,6 +912,19 @@ abstract final class AutoGrammarCheckController {
       enabled.value = value is bool ? value : false;
 }
 
+/// Whether the "How to say that" tool explains its translation immediately.
+///
+/// Same static-notifier pattern as [AutoGrammarCheckController]: the switch
+/// lives in the open settings popup, which ChatPage cannot rebuild. On by
+/// default — a missing key on an older install keeps the automatic explanation,
+/// and only an explicit `false` reveals the manual "Explain translation" button.
+abstract final class HowToSayAutoExplainController {
+  static final ValueNotifier<bool> enabled = ValueNotifier(true);
+
+  static void setFromConfig(Object? value) =>
+      enabled.value = value is bool ? value : true;
+}
+
 abstract final class AppTheme {
   static ThemePreset get defaultPreset => _preset(kDefaultThemePresetId);
 
