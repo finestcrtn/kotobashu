@@ -6,6 +6,10 @@
 // this widget only presents them and reports taps.
 import 'package:flutter/material.dart';
 
+import '../lookup/lookup_engine.dart';
+import '../lookup/word_resolver.dart';
+import 'lookable_text.dart';
+
 /// Where the tool is between the two calls.
 enum HowToSayPhase {
   idle,
@@ -36,6 +40,10 @@ class HowToSayPopup extends StatelessWidget {
     required this.onMic,
     this.translation,
     this.explanation,
+    this.lookupEngine,
+    this.onLookup,
+    this.onMissedTap,
+    this.onLookupPending,
   });
 
   final String nativeLanguageName;
@@ -47,6 +55,25 @@ class HowToSayPopup extends StatelessWidget {
   final bool listening;
   final String? translation;
   final String? explanation;
+
+  /// The translation is real target-language text, so its words are tappable
+  /// exactly like words in a reply bubble.
+  final WordResolver? lookupEngine;
+  final void Function(
+    LookupResult result,
+    Rect anchorGlobal,
+    Offset tapGlobal,
+    String bubbleText,
+  )?
+  onLookup;
+  final VoidCallback? onMissedTap;
+  final void Function(
+    String word,
+    Rect anchorGlobal,
+    Offset tapGlobal,
+    String bubbleText,
+  )?
+  onLookupPending;
 
   final VoidCallback onClose;
   final VoidCallback onTranslate;
@@ -182,13 +209,17 @@ class HowToSayPopup extends StatelessWidget {
                     color: cs.primaryContainer,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Text(
-                    translation ?? '',
+                  child: LookableText(
+                    text: translation ?? '',
                     style: TextStyle(
                       color: cs.onPrimaryContainer,
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
                     ),
+                    lookupEngine: lookupEngine,
+                    onLookup: onLookup,
+                    onMissedTap: onMissedTap,
+                    onLookupPending: onLookupPending,
                   ),
                 ),
                 const SizedBox(height: 10),

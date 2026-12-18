@@ -3077,6 +3077,10 @@ class _ChatPageState extends State<ChatPage>
                     listening: _howToSayListening,
                     translation: _howToSayTranslation,
                     explanation: _howToSayExplanation,
+                    lookupEngine: _lookupResolver,
+                    onLookup: _handleLookup,
+                    onMissedTap: _handleLookupMiss,
+                    onLookupPending: _handleLookupPending,
                     onClose: _closeHowToSay,
                     onTranslate: _runHowToSayTranslate,
                     onExplain: _runHowToSayExplain,
@@ -3131,11 +3135,20 @@ class _ChatPageState extends State<ChatPage>
   Future<void> _toggleHowToSayListening() async {
     if (_howToSayListening || _speech.isRecording) {
       if (!_speech.isRecording) {
-        if (mounted) setState(() => _howToSayListening = false);
+        if (mounted) {
+          setState(() {
+            _howToSayListening = false;
+            _refreshHowToSayOverlay();
+          });
+        }
         return;
       }
       final text = await _speech.stopRecordingAndTranscribe(
         forcedLanguage: _configuredPair.native_,
+      );
+      DebugLog.log(
+        'HOWTO-MIC',
+        'stopped: «$text» forced=${_configuredPair.native_}',
       );
       if (!mounted) return;
       setState(() {
@@ -3143,10 +3156,22 @@ class _ChatPageState extends State<ChatPage>
         if (text.trim().isNotEmpty) {
           _howToSayController.text = text.trim();
         }
+        // Rebuild the overlay so the mic icon and the transcribed text update;
+        // without this the window looked frozen even though recording worked.
+        _refreshHowToSayOverlay();
       });
       return;
     }
+    // Same interruption as the main Speak button: a running reply must not
+    // hold the microphone or leak into this tool's recording.
+    try {
+      await _speech.stopStreaming();
+    } catch (_) {}
+    try {
+      await _speech.stopPlayback();
+    } catch (_) {}
     final started = await _speech.startRecording();
+    DebugLog.log('HOWTO-MIC', 'start=$started');
     if (!started) {
       if (mounted) {
         showAppToast(context, 'Mic permission denied', icon: Icons.mic_off);
@@ -3154,7 +3179,11 @@ class _ChatPageState extends State<ChatPage>
       return;
     }
     unawaited(_speech.prewarmStt());
-    if (mounted) setState(() => _howToSayListening = true);
+    if (!mounted) return;
+    setState(() {
+      _howToSayListening = true;
+      _refreshHowToSayOverlay();
+    });
   }
 
   /// Call 1, then — when auto-explain is on — call 2, with ONE harness token
@@ -6072,12 +6101,26 @@ class _ChatPageState extends State<ChatPage>
               // "I know what I want to say, help me say it" — always available,
               // independent of the current reply. Opens a small window over the
               // chat instead of adding another card to the conversation.
-              IconButton(
-                key: const ValueKey('how-to-say-button'),
-                onPressed: _openHowToSay,
-                tooltip: 'How to say that',
-                iconSize: 22,
-                icon: Icon(Icons.auto_stories_outlined, color: cs.primary),
+              Tooltip(
+                message: 'How to say that',
+                child: FilledButton.icon(
+                  key: const ValueKey('how-to-say-button'),
+                  onPressed: _openHowToSay,
+                  icon: const Icon(Icons.help_outline, size: 18),
+                  label: const Text('how to say'),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    minimumSize: const Size(0, 40),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    textStyle: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
               ),
               const SizedBox(width: 10),
               IconButton(

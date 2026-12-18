@@ -6,7 +6,19 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kotoba/src/features/lookup/lookup_engine.dart';
+import 'package:kotoba/src/features/lookup/word_resolver.dart';
 import 'package:kotoba/src/features/chat/how_to_say_popup.dart';
+
+class _TestResolver extends WordResolver {
+  @override
+  LookupResult? resolveSync(String text, int tapIndex) =>
+      LookupResult(source: '鍋', start: 2, end: 4, entries: const []);
+
+  @override
+  Future<LookupResult?> resolveAsync(String text, int tapIndex) async =>
+      resolveSync(text, tapIndex);
+}
 
 typedef _Builder = Widget Function({
   required HowToSayPhase phase,
@@ -18,6 +30,10 @@ typedef _Builder = Widget Function({
   required VoidCallback onExplain,
   required VoidCallback onUse,
   required VoidCallback onMic,
+  WordResolver? lookupEngine,
+  void Function(LookupResult, Rect, Offset, String)? onLookup,
+  VoidCallback? onMissedTap,
+  void Function(String, Rect, Offset, String)? onLookupPending,
 });
 
 void main() {
@@ -35,6 +51,10 @@ void main() {
         required onExplain,
         required onUse,
         required onMic,
+        lookupEngine,
+        onLookup,
+        onMissedTap,
+        onLookupPending,
       }) => MaterialApp(
         home: Scaffold(
           body: HowToSayPopup(
@@ -52,6 +72,10 @@ void main() {
             onExplain: onExplain,
             onUse: onUse,
             onMic: onMic,
+            lookupEngine: lookupEngine,
+            onLookup: onLookup,
+            onMissedTap: onMissedTap,
+            onLookupPending: onLookupPending,
           ),
         ),
       );
@@ -61,6 +85,7 @@ void main() {
   ) async {
     var closed = 0;
     var translated = 0;
+    var mic = 0;
     await tester.pumpWidget(
       buildPopup(tester)(
         phase: HowToSayPhase.idle,
@@ -71,7 +96,7 @@ void main() {
         onTranslate: () => translated++,
         onExplain: () {},
         onUse: () {},
-        onMic: () {},
+        onMic: () => mic++,
       ),
     );
 
@@ -90,6 +115,8 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('how-to-say-close')));
     expect(closed, 1);
+    await tester.tap(find.byKey(const ValueKey('how-to-say-mic')));
+    expect(mic, 1, reason: 'the mic must be tappable inside the popup');
     await tester.tap(find.byKey(const ValueKey('how-to-say-translate-button')));
     expect(translated, 1);
   });
@@ -202,10 +229,82 @@ void main() {
     expect(used, 1);
   });
 
+  testWidgets('the mic is tappable through the overlay hit-test stack', (
+    tester,
+  ) async {
+    var mic = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {},
+                  child: const SizedBox(),
+                ),
+              ),
+              Positioned.fill(
+                child: Center(
+                  child: SingleChildScrollView(
+                    child: GestureDetector(
+                      onTap: () {},
+                      child: HowToSayPopup(
+                        nativeLanguageName: 'Russian',
+                        targetLanguageName: 'Japanese',
+                        controller: controller,
+                        focusNode: focus,
+                        phase: HowToSayPhase.idle,
+                        autoExplain: true,
+                        listening: false,
+                        onClose: () {},
+                        onTranslate: () {},
+                        onExplain: () {},
+                        onUse: () {},
+                        onMic: () => mic++,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('how-to-say-mic')));
+    expect(mic, 1, reason: 'the outside tap guard must not swallow the mic');
+  });
+
+  testWidgets('words in the translation can be looked up', (tester) async {
+    var lookups = 0;
+    await tester.pumpWidget(
+      buildPopup(tester)(
+        phase: HowToSayPhase.translated,
+        autoExplain: false,
+        translation: '今日は鍋を作りたいです。',
+        explanation: null,
+        onClose: () {},
+        onTranslate: () {},
+        onExplain: () {},
+        onUse: () {},
+        onMic: () {},
+        lookupEngine: _TestResolver(),
+        onLookup: (_, __, ___, ____) => lookups++,
+      ),
+    );
+    await tester.tap(find.text('今日は鍋を作りたいです。'));
+    await tester.pump();
+    expect(lookups, 1, reason: 'translated text is a lookup target');
+  });
+
   test('the chat page opens the window, force-stops on close, and sends via _sendText', () {
     final page = File('lib/src/features/chat/chat_page.dart')
         .readAsStringSync();
     expect(page, contains("ValueKey('how-to-say-button')"));
+    expect(page, contains('Icons.help_outline'));
+    expect(page, contains("const Text('how to say')"));
     expect(page, contains('void _openHowToSay()'));
     expect(page, contains('Overlay.of(context).insert(_howToSayOverlay!)'));
     expect(page, contains('Future<void> _closeHowToSay() async'));
@@ -224,5 +323,7 @@ void main() {
     expect(page.substring(useStart), contains('await _sendText(translation)'));
     // Native-only microphone for the tool.
     expect(page, contains('forcedLanguage: _configuredPair.native_'));
+    // The window's text is a lookup target, wired to the page's own resolver.
+    expect(page, contains('lookupEngine: _lookupResolver'));
   });
 }
