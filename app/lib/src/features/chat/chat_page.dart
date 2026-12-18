@@ -373,6 +373,7 @@ class _ChatPageState extends State<ChatPage>
   /// text field controller live here so the overlay can be rebuilt on every
   /// step of the two independent calls without losing what the user typed.
   OverlayEntry? _howToSayOverlay;
+  bool _howToSayOpen = false;
   final TextEditingController _howToSayController = TextEditingController();
   final FocusNode _howToSayFocus = FocusNode();
   HowToSayPhase _howToSayPhase = HowToSayPhase.idle;
@@ -3028,6 +3029,7 @@ class _ChatPageState extends State<ChatPage>
       _howToSayExplanation = null;
       _howToSayPhase = HowToSayPhase.idle;
       _howToSayListening = false;
+      _howToSayOpen = true;
     });
     _refreshHowToSayOverlay();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -3040,7 +3042,10 @@ class _ChatPageState extends State<ChatPage>
   void _refreshHowToSayOverlay() {
     _howToSayOverlay?.remove();
     _howToSayOverlay = null;
-    if (!mounted || _howToSayOverlay != null) return;
+    // Only ever rebuild a window the user actually opened. Without this flag a
+    // settings switch (or any other state change that calls through here) would
+    // insert the overlay and make it look like the tool had been launched.
+    if (!_howToSayOpen || !mounted) return;
     final media = MediaQuery.of(context);
     final cs = Theme.of(context).colorScheme;
     final nativeName = LanguagePair.nameOf(_configuredPair.native_);
@@ -6098,31 +6103,6 @@ class _ChatPageState extends State<ChatPage>
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // "I know what I want to say, help me say it" — always available,
-              // independent of the current reply. Opens a small window over the
-              // chat instead of adding another card to the conversation.
-              Tooltip(
-                message: 'How to say that',
-                child: FilledButton.icon(
-                  key: const ValueKey('how-to-say-button'),
-                  onPressed: _openHowToSay,
-                  icon: const Icon(Icons.help_outline, size: 18),
-                  label: const Text('how to say'),
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    minimumSize: const Size(0, 40),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
               IconButton(
                 onPressed: textEnabled
                     ? () {
@@ -6170,6 +6150,49 @@ class _ChatPageState extends State<ChatPage>
             ],
           ),
         ),
+        // "I know what I want to say, help me say it" — always available,
+        // independent of the current reply. It sits CENTRED under the speak
+        // button, and its label is below the button rather than inside it, so
+        // the label can never widen the button and push the row off centre.
+        const SizedBox(height: 6),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Tooltip(
+              message: 'How to say that',
+              child: Material(
+                color: cs.primary,
+                borderRadius: BorderRadius.circular(16),
+                child: InkWell(
+                  key: const ValueKey('how-to-say-button'),
+                  onTap: _openHowToSay,
+                  borderRadius: BorderRadius.circular(16),
+                  child: SizedBox(
+                    width: 54,
+                    height: 38,
+                    child: Center(
+                      child: Icon(
+                        Icons.help_outline,
+                        size: 22,
+                        color: cs.onPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              'how to say',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 2),
       ],
     );
   }

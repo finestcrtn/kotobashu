@@ -223,9 +223,12 @@ class HowToSayPopup extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 10),
-                if (autoExplain &&
-                    (phase == HowToSayPhase.explaining ||
-                        phase == HowToSayPhase.translated))
+                // The spinner must show for BOTH paths: the automatic one and
+                // the manual "Explain translation" tap. Keying it on
+                // autoExplain hid it whenever the setting was off, so the
+                // window looked stuck after the button was pressed.
+                if (phase == HowToSayPhase.explaining ||
+                    (autoExplain && phase == HowToSayPhase.translated))
                   _spinner(cs, 'Explaining…', 'how-to-say-explaining'),
                 if ((!autoExplain && phase == HowToSayPhase.translated) ||
                     (phase == HowToSayPhase.explained && !showExplanation))

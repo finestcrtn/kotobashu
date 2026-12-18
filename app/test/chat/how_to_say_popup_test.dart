@@ -229,6 +229,30 @@ void main() {
     expect(used, 1);
   });
 
+  testWidgets('manual explain shows the explaining spinner too', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      buildPopup(tester)(
+        phase: HowToSayPhase.explaining,
+        autoExplain: false,
+        translation: '今日は鍋を作りたいです。',
+        explanation: null,
+        onClose: () {},
+        onTranslate: () {},
+        onExplain: () {},
+        onUse: () {},
+        onMic: () {},
+      ),
+    );
+    expect(find.byKey(const ValueKey('how-to-say-explaining')), findsOneWidget);
+    expect(find.text('Explaining…'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('how-to-say-explain-button')),
+      findsNothing,
+    );
+  });
+
   testWidgets('the mic is tappable through the overlay hit-test stack', (
     tester,
   ) async {
@@ -304,7 +328,15 @@ void main() {
         .readAsStringSync();
     expect(page, contains("ValueKey('how-to-say-button')"));
     expect(page, contains('Icons.help_outline'));
-    expect(page, contains("const Text('how to say')"));
+    expect(page, contains("'how to say',"));
+    // The label is a sibling under a fixed-size button, so it cannot widen it
+    // and push the speak button off centre.
+    final buttonStart = page.indexOf("ValueKey('how-to-say-button')");
+    final buttonEnd = page.indexOf("'how to say',");
+    expect(buttonEnd, greaterThan(buttonStart));
+    final buttonBlock = page.substring(buttonStart, buttonEnd);
+    expect(buttonBlock, contains('width: 54'));
+    expect(buttonBlock, contains('height: 38'));
     expect(page, contains('void _openHowToSay()'));
     expect(page, contains('Overlay.of(context).insert(_howToSayOverlay!)'));
     expect(page, contains('Future<void> _closeHowToSay() async'));
@@ -325,5 +357,10 @@ void main() {
     expect(page, contains('forcedLanguage: _configuredPair.native_'));
     // The window's text is a lookup target, wired to the page's own resolver.
     expect(page, contains('lookupEngine: _lookupResolver'));
+    // The overlay must only ever be built for a window the user opened; without
+    // this guard any unrelated setState (e.g. a settings switch) popped the
+    // tool open.
+    expect(page, contains('if (!_howToSayOpen || !mounted) return;'));
+    expect(page, contains('_howToSayOpen = true;'));
   });
 }
