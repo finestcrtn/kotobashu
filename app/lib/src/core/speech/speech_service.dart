@@ -675,7 +675,11 @@ class SpeechService {
   }
 
   /// Stops recording and transcribes via the configured SttService engine.
-  Future<String> stopRecordingAndTranscribe() async {
+  ///
+  /// [forcedLanguage] is used by the "How to say that" tool to force the
+  /// active pair's NATIVE language: only that one language is scored, never a
+  /// choice between native and target.
+  Future<String> stopRecordingAndTranscribe({String? forcedLanguage}) async {
     if (!_recording || _recorder == null) {
       return '';
     }
@@ -712,7 +716,7 @@ class SpeechService {
 
     final stt = _stt;
     if (stt == null) return '';
-    final result = await stt.transcribe(pcm);
+    final result = await stt.transcribe(pcm, forcedLanguage: forcedLanguage);
     await stt.release();
     return result.text;
   }

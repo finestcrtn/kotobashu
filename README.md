@@ -21,7 +21,7 @@
   <img src="docs/assets/media/hero.webp" alt="Kotobashu in action: talk, get corrected, translate, and review" width="800">
 </p>
 
-Kotobashu is a speaking-first language app. You talk, it answers in the language you are learning, and it keeps the conversation going with corrections, explanations and suggested lines.
+Kotobashu is a speaking-first language app. You talk, it answers in the language you are learning, and it keeps the conversation going with corrections, explanations and suggested lines. Know what you want to say but not how to say it? **How to say** turns your own-language phrase into the target language and explains how the sentence works.
 
 Everything about that partner can be changed: prompts, personas, languages and voice. It runs on your machine with no key or subscription, fast on a 2019 laptop with no GPU.
 
@@ -29,6 +29,7 @@ Everything about that partner can be changed: prompts, personas, languages and v
 
 - **Real speaking practice** — local speech recognition, spoken replies, roleplay and suggestions when you are stuck.
 - **Corrections that explain** — see what you got wrong, why, and how to say it better.
+- **How to say** — type or speak what you mean in your language, get the natural target-language sentence, then a part-by-part explanation of why it works.
 - **Meaning at a tap** — tap a word in any reply for its meaning in context.
 - **Review what you learn** — Anki-style cards and a bank of your own repeated mistakes.
 - **Your AI, your way** — built-in offline model, your own online provider, or a model on `localhost`.
@@ -76,6 +77,10 @@ Speak and get answered in the language you are learning. Roleplay puts you in a 
 ### Corrections, explanations and suggestions
 
 Mistakes are marked on what *you* said, with the fix and a short reason. Explanations break a reply into chunks with each chunk's meaning and role, so you build the sentence yourself. When you do not know what to say next, suggested replies put a line in your mouth — tap one and the conversation keeps going. Corrections run automatically or on a tap — your choice.
+
+### How to say that
+
+Know what you want to say but not how to say it? Tap **how to say** under the Speak button, type or dictate the phrase in your own language, and the app gives you the natural target-language sentence. Then it breaks that sentence down part by part so you understand why it is built that way. The microphone listens only to your native language, every word in the translation stays tappable for lookup, and one tap sends the translation into the conversation as your reply. Prefer to work it out yourself first? Turn off auto-explaining in settings and press **Explain translation** when you want it. Works for every built-in and custom language pair.
 
 ### Look up any word
 
@@ -137,7 +142,7 @@ For contributors and anyone who wants to know what is under the hood. You do not
 
 | Part | What it uses |
 |---|---|
-| App | Flutter (Windows, macOS, Linux) |
+| App | Flutter (Android, Windows, macOS, Linux) |
 | Local AI | `llama-server` (llama.cpp), Vulkan on Linux/Windows, Metal on macOS, CPU fallback |
 | Built-in models | Gemma 4 E4B (5.23 GB, default), Gemma 4 E2B (3.46 GB), LFM 2.5 1.2B (0.73 GB), from Hugging Face |
 | Online AI | Your provider: Chat Completions, Anthropic Messages or Responses API |

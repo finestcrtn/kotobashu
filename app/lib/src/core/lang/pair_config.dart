@@ -77,10 +77,17 @@ const String kConfigOnlineTtsSpeed = 'onlineTtsSpeed';
 /// LLM call per turn.
 const String kConfigAutoGrammarCheck = 'autoGrammarCheck';
 
+/// When true (the default), the "How to say that" tool explains its
+/// translation automatically right after translating it. When false, the
+/// popup shows an "Explain translation" button instead. An absent key keeps
+/// the automatic behaviour for existing installs.
+const String kConfigHowToSayAutoExplain = 'howToSayAutoExplain';
+
 /// Reads the setting defensively: an unknown or hand-edited value means the
 /// original Google backend, never a half-configured LLM resolver.
-String wordLookupSourceFromConfig(Object? raw) =>
-    raw == kWordLookupSourceLlm ? kWordLookupSourceLlm : kWordLookupSourceGoogle;
+String wordLookupSourceFromConfig(Object? raw) => raw == kWordLookupSourceLlm
+    ? kWordLookupSourceLlm
+    : kWordLookupSourceGoogle;
 
 /// Reconciles the stored pack id against the stored pair, returning the id the
 /// app should actually load.

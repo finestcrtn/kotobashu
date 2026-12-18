@@ -64,14 +64,24 @@ class SttService {
   }
 
   /// Transcribe 16 kHz mono PCM with script-check cascade.
-  Future<SttResult> transcribe(Float32List pcm16k) async {
+  ///
+  /// [forcedLanguage] is for tools that must consider exactly ONE language —
+  /// the "How to say that" tool forces the active pair's native language,
+  /// because the user describes what they want to say in the language they
+  /// already speak. Both engines skip pair-aware LID when a language is passed,
+  /// and the target-first cascade below is skipped too, so the target language
+  /// never competes with the native one on this path.
+  Future<SttResult> transcribe(
+    Float32List pcm16k, {
+    String? forcedLanguage,
+  }) async {
     final sw = Stopwatch()..start();
 
-    // Decode.
-    final raw = await engine.decode(pcm16k);
+    // Decode. A forced language bypasses the engine's two-language scoring.
+    final raw = await engine.decode(pcm16k, language: forcedLanguage);
     sw.stop();
     final text = raw.text.trim();
-    final lang = _normalizeLang(raw.lang);
+    final lang = forcedLanguage ?? _normalizeLang(raw.lang);
 
     // Hallucination check.
     final audioLen = Duration(milliseconds: pcm16k.length ~/ 16);
@@ -87,6 +97,16 @@ class SttService {
     // Script check: does the transcript only contain allowed scripts?
     if (!ScriptCheck.isValid(text, languagePair)) {
       DebugLog.log('STT-SCRIPT', 'bad scripts: «${_truncate(text)}»');
+
+      // A forced single-language call never tries the OTHER language. Retrying
+      // with the target here would reintroduce the two-way competition the
+      // caller deliberately opted out of, so an invalid result is simply
+      // discarded and the user can try again.
+      if (forcedLanguage != null) {
+        DebugLog.log(
+            'STT-FORCED', 'invalid script for forced $forcedLanguage — empty');
+        return SttResult.empty;
+      }
 
       // Cascade: try forced target, then forced native. Both engines support
       // a forced language, so this is engine-agnostic.
