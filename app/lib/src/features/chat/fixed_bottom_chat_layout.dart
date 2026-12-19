@@ -19,25 +19,29 @@ class FixedBottomChatLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) => Column(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
+    return Column(
+      children: [
+        Expanded(
+          child: LayoutBuilder(
+            // Use the ACTUAL scroll viewport height (after the pinned bottom
+            // controls are taken out), not the outer height. Using the outer
+            // height made the child taller than the viewport even when content
+            // was short, allowing blank-space scrolling above the user bubble.
+            builder: (context, viewport) => SingleChildScrollView(
               key: scrollKey,
               // Clamping (no bouncing/overscroll) so the page can never be
               // dragged past the top into a blank strip above the user bubble.
               physics: const ClampingScrollPhysics(),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                constraints: BoxConstraints(minHeight: viewport.maxHeight),
                 child: content,
               ),
             ),
           ),
-          bottom,
-        ],
-      ),
+        ),
+        bottom,
+      ],
     );
   }
 }

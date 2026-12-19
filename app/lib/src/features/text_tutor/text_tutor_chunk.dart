@@ -1,20 +1,20 @@
 // Turning pasted text into the small study pieces TextTutor pages through.
 //
 // Design goals:
-//  * A NEWLINE is a hard boundary. Pasting lyrics gives one chunk per line.
-//  * Within a line, whole sentences are the units (。！？!?… and . with a decimal
-//    guard).
-//  * Chunk size is one of four presets: Small = one sentence per chunk (never
-//    split, whatever its length); Normal/Big/Huge = maximum characters per
-//    chunk. Sentences are never cut mid-sentence: if a single sentence exceeds
-//    the limit, that whole sentence becomes its own chunk.
+//  * Lines/sentences are the units (。！？!?… and . with a decimal guard).
+//  * Chunk size is one of four presets: Small = one line/sentence per chunk
+//    (never split, whatever its length); Normal/Big/Huge = maximum characters
+//    per chunk. Larger presets group multiple lyric lines into one chunk, with
+//    newlines preserved inside the chunk. Sentences are never cut mid-sentence:
+//    if a single sentence exceeds the limit, that whole sentence becomes its
+//    own chunk.
 library;
 
 enum TextTutorChunkSize {
-  small('small', 'Small', 'One sentence per chunk'),
-  normal('normal', 'Normal', 'Up to 90 characters per chunk'),
-  big('big', 'Big', 'Up to 180 characters per chunk'),
-  huge('huge', 'Huge', 'Up to 360 characters per chunk');
+  small('small', 'Small', 'One sentence / lyric line per chunk'),
+  normal('normal', 'Normal', 'Up to 30 characters per chunk (~2 lyric lines)'),
+  big('big', 'Big', 'Up to 65 characters per chunk (~5 lyric lines)'),
+  huge('huge', 'Huge', 'Up to 100 characters per chunk (~7 lyric lines)');
 
   const TextTutorChunkSize(this.id, this.label, this.description);
 
@@ -25,9 +25,9 @@ enum TextTutorChunkSize {
   /// Character cap for normal/big/huge; null means "one sentence, any length".
   int? get maxChars => switch (this) {
     TextTutorChunkSize.small => null,
-    TextTutorChunkSize.normal => 90,
-    TextTutorChunkSize.big => 180,
-    TextTutorChunkSize.huge => 360,
+    TextTutorChunkSize.normal => 30,
+    TextTutorChunkSize.big => 65,
+    TextTutorChunkSize.huge => 100,
   };
 
   /// Small chunks are strictly one sentence each.
@@ -63,7 +63,6 @@ List<TextTutorChunk> splitIntoTextTutorChunks(
   if (source.trim().isEmpty) return const [];
 
   final chunks = <TextTutorChunk>[];
-
   void addChunk(String raw) {
     final t = raw.trim();
     if (t.isNotEmpty) {
@@ -71,46 +70,62 @@ List<TextTutorChunk> splitIntoTextTutorChunks(
     }
   }
 
-  final maxChars = size.maxChars;
-  for (final rawLine in source.split('\n')) {
-    final line = rawLine.trim();
+  // Build ordered sentence units, each remembering which source line it came
+  // from so a multi-line chunk can rebuild the newlines between lyric lines.
+  final lines = source.split('\n');
+  final units = <(int lineIndex, String text)>[];
+  for (var i = 0; i < lines.length; i++) {
+    final line = lines[i].trim();
     if (line.isEmpty) continue;
-    final sentences = _splitSentences(line);
-    if (sentences.isEmpty) continue;
-
-    if (size.oneSentenceOnly || maxChars == null) {
-      for (final s in sentences) {
-        addChunk(s);
-      }
-      continue;
+    for (final sentence in _splitSentences(line)) {
+      if (sentence.trim().isNotEmpty) units.add((i, sentence));
     }
-
-    // Group whole sentences up to the character cap. Adding the next sentence
-    // never cuts it: when it would overflow, the current chunk is emitted and
-    // the whole sentence starts the next chunk (even if it alone is longer
-    // than the cap).
-    final current = StringBuffer();
-    void emit() {
-      addChunk(current.toString());
-      current.clear();
-    }
-
-    for (final sentence in sentences) {
-      if (current.isEmpty) {
-        current.write(sentence);
-        continue;
-      }
-      final currentLen = current.toString().trim().length;
-      final nextLen = sentence.trim().length;
-      if (currentLen + nextLen > maxChars) {
-        emit();
-        current.write(sentence);
-      } else {
-        current.write(sentence);
-      }
-    }
-    emit();
   }
+  if (units.isEmpty) return const [];
+
+  if (size.oneSentenceOnly) {
+    for (final unit in units) {
+      addChunk(unit.$2);
+    }
+    return chunks;
+  }
+
+  final maxChars = size.maxChars!;
+  final current = StringBuffer();
+  int? currentLine;
+  int currentLen = 0;
+
+  void emit() {
+    addChunk(current.toString());
+    current.clear();
+    currentLine = null;
+    currentLen = 0;
+  }
+
+  for (final unit in units) {
+    final lineIndex = unit.$1;
+    final piece = unit.$2;
+    final pieceLen = piece.trim().length;
+    final lineBreakCost = current.isEmpty
+        ? 0
+        : (lineIndex != currentLine ? 1 : 0);
+    if (current.isNotEmpty &&
+        currentLen + lineBreakCost + pieceLen > maxChars) {
+      emit();
+    }
+    if (current.isNotEmpty) {
+      if (lineIndex != currentLine) {
+        current.write('\n');
+        currentLen += 1;
+      }
+      current.write(piece);
+    } else {
+      current.write(piece);
+    }
+    currentLine = lineIndex;
+    currentLen += pieceLen;
+  }
+  emit();
   return chunks;
 }
 

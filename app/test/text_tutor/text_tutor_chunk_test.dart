@@ -1,65 +1,133 @@
-// TextTutor chunk sizing: Small = one sentence whatever its length;
-// Normal/Big/Huge = max characters per chunk, grouping whole sentences and
-// never cutting a sentence (an over-long sentence stays whole).
+// TextTutor chunk sizing: Small = one sentence/lyric line whatever its length;
+// Normal/Big/Huge = max characters per chunk, grouping whole sentences/lines
+// and never cutting a sentence (an over-long sentence stays whole).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_chunk.dart';
 
+const _song = '''嫌われないように
+ビクビク下ばかり見ていたって
+何も変わんないさ
+迷わずに突き進め step & step
+奪われないように
+コソコソして隠したがったって
+「私らしさ」って
+武器へと変えて切り開いていけ
+文句があるなら
+正面堂々とぶつかって
+言い訳無用で
+さぁ one, two, one, two, three, four
+上等さ 取るに足んない
+同情じゃ救えないから
+You and I ガチの勝敗
+革命を起こせ
+同調は二束三文
+堂々と立ち向かって
+明日を笑え
+膨れ上がっていく
+しがらみや秘密が奪っていく
+ならいっそどうだって
+逃げも隠れもせず勝負して
+「知らなくていい」なんて
+物知り顔で嘲笑うような
+偉そうな連中に
+この中指立てて歩いていけ
+上等さ チルじゃ足んない
+衝動は燃やせないから
+You and I タダじゃ絶対
+終われない だから
+頂上へ駆け抜けて
+挑戦に立ち向かって
+明日へ翔べ
+Hey, hey, hey
+声上げて
+Whoa (whoa)
+Hey, hey, hey
+手を掲げ
+Whoa (whoa)
+Whoa-oh-oh-oh
+Whoa-oh-oh-oh
+Whoa, whoa
+さぁ one, two, one, two, three, four
+上等さ
+取るに足んない
+同情じゃ救えないから
+You and I ガチの勝敗
+革命を起こせ
+同調は二束三文
+堂々と立ち向かって
+明日を笑え''';
+
 void main() {
-  test('Small gives exactly one sentence per chunk, however long', () {
+  test('Small gives exactly one sentence/line per chunk, however long', () {
     final long = '${'あ' * 150}。';
     final chunks = splitIntoTextTutorChunks(
-      '$long これは二番目です。',
+      '$long\nこれは二番目です。',
       size: TextTutorChunkSize.small,
     );
-    expect(chunks.map((c) => c.text).toList(), [
-      long,
-      'これは二番目です。',
-    ]);
+    expect(chunks.map((c) => c.text).toList(), [long, 'これは二番目です。']);
   });
 
-  test('Normal groups whole sentences up to 90 chars, never cutting one', () {
-    final a = '${'A' * 40}.';
-    final b = '${'B' * 40}.';
-    final c = '${'C' * 40}.';
+  test('Normal groups whole sentences up to 30 chars, never cutting one', () {
+    final a = '${'A' * 13}.';
+    final b = '${'B' * 13}.';
+    final c = '${'C' * 13}.';
     final chunks = splitIntoTextTutorChunks(
       '$a $b $c',
       size: TextTutorChunkSize.normal,
     );
     expect(chunks.map((c) => c.text).toList(), ['$a $b', c]);
-    expect(chunks.every((c) => c.text.length <= 90), isTrue);
+    expect(chunks.every((c) => c.text.length <= 30), isTrue);
   });
 
   test('Big/Huge fit more sentences per chunk than Normal', () {
-    final a = '${'A' * 70}.';
-    final b = '${'B' * 70}.';
-    final c = '${'C' * 70}.';
-    final text = '$a $b $c';
+    final sentences = [
+      for (final letter in ['A', 'B', 'C', 'D', 'E']) '${letter * 13}.',
+    ];
+    final text = sentences.join(' ');
 
-    List<String> texts(TextTutorChunkSize size) =>
-        splitIntoTextTutorChunks(text, size: size)
-            .map((ch) => ch.text)
-            .toList();
+    List<String> texts(TextTutorChunkSize size) => splitIntoTextTutorChunks(
+      text,
+      size: size,
+    ).map((ch) => ch.text).toList();
 
-    expect(texts(TextTutorChunkSize.small), hasLength(3));
+    expect(texts(TextTutorChunkSize.small), hasLength(5));
     expect(texts(TextTutorChunkSize.normal), hasLength(3));
     expect(texts(TextTutorChunkSize.big), hasLength(2));
     expect(texts(TextTutorChunkSize.huge), hasLength(1));
   });
 
-  test('every lyric line becomes its own chunk (newline is a hard boundary)', () {
-    const lyrics =
-        '嫌われないように\n'
-        'ビクビク下ばかり見ていたって\n'
-        '何も変わんないさ\n'
-        '迷わずに突き進め step & step';
-    for (final size in TextTutorChunkSize.values) {
-      final chunks = splitIntoTextTutorChunks(lyrics, size: size);
-      expect(chunks.map((c) => c.text).toList(), [
-        '嫌われないように',
-        'ビクビク下ばかり見ていたって',
-        '何も変わんないさ',
-        '迷わずに突き進め step & step',
-      ], reason: 'failed for size ${size.id}');
+  test('song lyrics: Small=1 line, Normal≈2, Big≈5, Huge≈7 per chunk', () {
+    final lines = _song.split('\n');
+
+    List<String> chunksOf(TextTutorChunkSize size) =>
+        splitIntoTextTutorChunks(_song, size: size).map((c) => c.text).toList();
+
+    double averageLines(List<String> chunks) =>
+        chunks.map((c) => c.split('\n').length).reduce((a, b) => a + b) /
+        chunks.length;
+
+    final small = chunksOf(TextTutorChunkSize.small);
+    expect(small, lines, reason: 'Small must be one lyric line per chunk');
+
+    final normal = chunksOf(TextTutorChunkSize.normal);
+    expect(normal.length, lessThan(lines.length));
+    expect(averageLines(normal), inInclusiveRange(1.5, 3.0));
+    expect(
+      normal.any((c) => c.contains('\n')),
+      isTrue,
+      reason: 'Normal groups about 2 lyric lines together',
+    );
+
+    final big = chunksOf(TextTutorChunkSize.big);
+    expect(averageLines(big), inInclusiveRange(4.0, 6.5));
+
+    final huge = chunksOf(TextTutorChunkSize.huge);
+    expect(averageLines(huge), inInclusiveRange(6.0, 9.0));
+
+    // No lyric line was lost or cut in half.
+    for (final chunks in [small, normal, big, huge]) {
+      final roundTrip = chunks.expand((c) => c.split('\n')).toList();
+      expect(roundTrip, lines);
     }
   });
 
@@ -74,12 +142,8 @@ void main() {
       paragraph,
       size: TextTutorChunkSize.normal,
     );
-    expect(chunks.length, greaterThanOrEqualTo(3));
-    for (final c in chunks) {
-      expect(c.text.length, lessThanOrEqualTo(90));
-    }
+    expect(chunks.length, greaterThanOrEqualTo(4));
     expect(chunks.first.text, contains('ありません。'));
-    expect(chunks.first.text, contains('ごめんなさいね。'));
     expect(chunks.first.text, isNot(contains('自分でも感じます')));
   });
 

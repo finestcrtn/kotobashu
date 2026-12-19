@@ -5164,7 +5164,7 @@ class _ChatPageState extends State<ChatPage>
           scrollKey: const ValueKey('main-chat-scroll'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SizedBox(height: 16),
@@ -5173,6 +5173,7 @@ class _ChatPageState extends State<ChatPage>
                 const SizedBox(height: 8),
               ],
               if (showIdleStatus) _buildStatusPill(cs),
+              const SizedBox(height: 16),
             ],
           ),
           bottom: Padding(
@@ -5250,12 +5251,13 @@ class _ChatPageState extends State<ChatPage>
         scrollKey: const ValueKey('main-chat-scroll'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.start,
+          // Centered while the reply group fits; once content grows past the
+          // viewport the Column starts at the top and the page scrolls, with
+          // no blank strip above the user bubble (viewport min-height is exact
+          // and scrolling is clamped).
+          mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Fixed breathing room under the header; content is TOP-aligned so
-            // the page can never scroll to reveal blank space above the user
-            // bubble or park the user message in the middle of the screen.
             const SizedBox(height: 16),
             if (_speakMode == SpeakMode.thinking) ...[
               _buildFirstReplyHint(cs),
@@ -5519,6 +5521,7 @@ class _ChatPageState extends State<ChatPage>
               ),
               const SizedBox(height: 10),
             ],
+            const SizedBox(height: 16),
           ],
         ),
         bottom: Padding(
@@ -6199,19 +6202,20 @@ class _ChatPageState extends State<ChatPage>
                 ),
                 _buildSecondaryPill(
                   cs,
-                  buttonKey: const ValueKey('new-chat-button'),
-                  tooltip: 'New chat',
-                  icon: Icons.add_comment_outlined,
-                  label: 'New chat',
-                  onPressed: _promptNewChat,
-                ),
-                _buildSecondaryPill(
-                  cs,
                   buttonKey: const ValueKey('how-to-say-button'),
                   tooltip: 'How to say that',
                   icon: Icons.help_outline,
                   label: 'How to say',
                   onPressed: _openHowToSay,
+                  primary: true,
+                ),
+                _buildSecondaryPill(
+                  cs,
+                  buttonKey: const ValueKey('new-chat-button'),
+                  tooltip: 'New chat',
+                  icon: Icons.add_comment_outlined,
+                  label: 'New chat',
+                  onPressed: _promptNewChat,
                 ),
               ],
             ),
@@ -6230,9 +6234,15 @@ class _ChatPageState extends State<ChatPage>
     required IconData icon,
     required String label,
     required VoidCallback? onPressed,
+    bool primary = false,
   }) {
     final enabled = onPressed != null;
-    final accent = enabled ? cs.primary : cs.outline.withValues(alpha: 0.45);
+    final accent = primary
+        ? cs.onPrimary
+        : (enabled ? cs.primary : cs.outline.withValues(alpha: 0.45));
+    final foreground = primary
+        ? cs.onPrimary
+        : (enabled ? cs.onSurfaceVariant : cs.outline.withValues(alpha: 0.55));
     return Tooltip(
       message: tooltip,
       child: ConstrainedBox(
@@ -6247,9 +6257,11 @@ class _ChatPageState extends State<ChatPage>
             child: Ink(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(AppRadii.pill),
-                color: cs.surfaceContainerLow,
+                color: primary ? cs.primary : cs.surfaceContainerLow,
                 border: Border.all(
-                  color: cs.outlineVariant.withValues(alpha: 0.75),
+                  color: primary
+                      ? cs.primary
+                      : cs.outlineVariant.withValues(alpha: 0.75),
                 ),
               ),
               child: Padding(
@@ -6265,9 +6277,7 @@ class _ChatPageState extends State<ChatPage>
                     Text(
                       label,
                       style: TextStyle(
-                        color: enabled
-                            ? cs.onSurfaceVariant
-                            : cs.outline.withValues(alpha: 0.55),
+                        color: foreground,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
