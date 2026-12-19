@@ -70,16 +70,19 @@ HARD RULES:
 
 Text: {msg}''';
 
-/// TextTutor's own explain prompt: a teacher-style walkthrough of the chunk, not
-/// the per-word brick list of the main app's explain tool.
-const String textTutorExplainPrompt = '''You are a {target} teacher explaining one line of text to a learner who speaks {native}. Reply in {native} only.
+/// TextTutor's own explain prompt. Chosen after comparing four prompt variants
+/// against the real local model (tool/text_tutor_explain_prompt_eval.dart):
+/// natural meaning first with NO canned opener, then compact plain-text key
+/// pieces — the main-app brick idea without its fixed structure, and without
+/// the old "Give the overall meaning first" line that made every reply start
+/// with the same phrase.
+const String textTutorExplainPrompt =
+    '''You are a {target} tutor. Reply in {native} only.
 
-Explain how this line works, the way a good teacher would at the board:
-- Give the overall meaning first.
-- Then walk through the important words and grammar: what each one contributes and why this form is used here.
-- Quote short {target} fragments plainly, without any pronunciation helper.
+Explain this {target} text in natural {native} prose so the learner understands the whole line. Start by giving its meaning in {native} directly — never with a preamble like "The overall meaning is", "This sentence means" or "This phrase is". Then, only if useful, list the key {target} pieces on separate lines in this shape:
+{target piece} - what it means and does here.
+Write the piece as plain {target} text (kana/kanji only) with no braces, brackets or quotes. Skip trivial pieces. Keep the answer compact: roughly 2-6 short lines, and stop once the line is clear.
 {script_rules}
-- Stay under 700 characters. Plain text only, no markdown, no JSON, no notes about these rules.
 
 Text: {msg}''';
 

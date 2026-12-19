@@ -34,7 +34,6 @@ import 'text_tutor_lookup.dart';
 import 'text_tutor_prompts.dart';
 import 'text_tutor_session.dart';
 import 'text_tutor_chat.dart';
-import 'text_tutor_settings_page.dart';
 
 class TextTutorPage extends StatefulWidget {
   const TextTutorPage({
@@ -82,9 +81,12 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
   bool _sending = false;
   bool _recording = false;
-  bool _ttsOn = true;
-  bool _autoTranslate = false;
-  bool _autoExplain = false;
+  final ValueNotifier<bool> _speakAnswersNotifier = ValueNotifier(true);
+  final ValueNotifier<bool> _autoTranslateNotifier = ValueNotifier(false);
+  final ValueNotifier<bool> _autoExplainNotifier = ValueNotifier(false);
+  bool get _ttsOn => _speakAnswersNotifier.value;
+  bool get _autoTranslate => _autoTranslateNotifier.value;
+  bool get _autoExplain => _autoExplainNotifier.value;
   bool _showTranslation = true;
   bool _showExplanation = true;
   bool _translateLoading = false;
@@ -147,9 +149,10 @@ class _TextTutorPageState extends State<TextTutorPage> {
       } catch (_) {}
       final pair = widget.pair ?? configuredPair(cfg);
       _onlineTranslations = cfg?[kConfigOnlineTranslations] != false;
-      _ttsOn = cfg?[kConfigTextTutorSpeakAnswers] != false;
-      _autoTranslate = cfg?[kConfigTextTutorAutoTranslate] == true;
-      _autoExplain = cfg?[kConfigTextTutorAutoExplain] == true;
+      _speakAnswersNotifier.value = cfg?[kConfigTextTutorSpeakAnswers] != false;
+      _autoTranslateNotifier.value =
+          cfg?[kConfigTextTutorAutoTranslate] == true;
+      _autoExplainNotifier.value = cfg?[kConfigTextTutorAutoExplain] == true;
       if (!mounted) return;
       setState(() => _pair = pair);
 
@@ -211,26 +214,12 @@ class _TextTutorPageState extends State<TextTutorPage> {
     final turnedOn =
         (autoTranslate && !_autoTranslate) || (autoExplain && !_autoExplain);
     _autoRunGen++;
-    setState(() {
-      _ttsOn = speak;
-      _autoTranslate = autoTranslate;
-      _autoExplain = autoExplain;
-    });
+    _speakAnswersNotifier.value = speak;
+    _autoTranslateNotifier.value = autoTranslate;
+    _autoExplainNotifier.value = autoExplain;
+    setState(() {});
     _persistConfig();
     if (turnedOn) _autoRunForCurrentChunk();
-  }
-
-  Future<void> _openSettings() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => TextTutorSettingsPage(
-          speakAnswers: _ttsOn,
-          autoTranslate: _autoTranslate,
-          autoExplain: _autoExplain,
-          onChanged: _applySettings,
-        ),
-      ),
-    );
   }
 
   /// Runs auto translate and/or auto explain for the chunk currently open, as
@@ -485,6 +474,8 @@ class _TextTutorPageState extends State<TextTutorPage> {
         ),
         targetLang: _pair.target,
         nativeLang: _pair.native_,
+        maxChars: null,
+        maxTokens: 1024,
       );
       if (out != null && out.isNotEmpty) {
         session.explanations[_chunkKey] = _pair.target == 'ja'
@@ -836,11 +827,46 @@ class _TextTutorPageState extends State<TextTutorPage> {
     );
   }
 
-  Widget _settingsButton() => IconButton(
+  Widget _settingsButton() => PopupMenuButton<String>(
     key: const ValueKey('text-tutor-settings'),
-    onPressed: _openSettings,
     tooltip: 'TextTutor settings',
     icon: const Icon(Icons.settings_outlined, size: 20),
+    onSelected: (_) {},
+    itemBuilder: (context) => [
+      PopupMenuItem<String>(
+        enabled: false,
+        height: 56,
+        child: _TutorSettingSwitch(
+          switchKey: const ValueKey('text-tutor-setting-speak'),
+          value: _speakAnswersNotifier,
+          title: 'Speak answers',
+          icon: Icons.volume_up_rounded,
+          onChanged: (v) => _applySettings(v, _autoTranslate, _autoExplain),
+        ),
+      ),
+      PopupMenuItem<String>(
+        enabled: false,
+        height: 56,
+        child: _TutorSettingSwitch(
+          switchKey: const ValueKey('text-tutor-setting-auto-translate'),
+          value: _autoTranslateNotifier,
+          title: 'Auto translate',
+          icon: Icons.translate_rounded,
+          onChanged: (v) => _applySettings(_ttsOn, v, _autoExplain),
+        ),
+      ),
+      PopupMenuItem<String>(
+        enabled: false,
+        height: 56,
+        child: _TutorSettingSwitch(
+          switchKey: const ValueKey('text-tutor-setting-auto-explain'),
+          value: _autoExplainNotifier,
+          title: 'Auto explain',
+          icon: Icons.lightbulb_outline_rounded,
+          onChanged: (v) => _applySettings(_ttsOn, _autoTranslate, v),
+        ),
+      ),
+    ],
   );
 
   Widget _sessionsButton() => IconButton(
@@ -1136,14 +1162,10 @@ class _TextTutorPageState extends State<TextTutorPage> {
               ),
             ),
             const SizedBox(height: 6),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 220),
-              child: SingleChildScrollView(
-                child: Text(
-                  text,
-                  style: TextStyle(fontSize: 14, color: cs.onSurface),
-                ),
-              ),
+            _SelectableScrollText(
+              text: text,
+              maxHeight: 220,
+              style: TextStyle(fontSize: 14, color: cs.onSurface),
             ),
           ],
         ),
@@ -1253,11 +1275,90 @@ class _TextTutorPageState extends State<TextTutorPage> {
     _input.dispose();
     _newText.dispose();
     _inputFocus.dispose();
+    _speakAnswersNotifier.dispose();
+    _autoTranslateNotifier.dispose();
+    _autoExplainNotifier.dispose();
     _lookup?.dispose();
     try {
       _srs?.close();
     } catch (_) {}
     _onlineTranslator = null;
     super.dispose();
+  }
+}
+
+/// Selectable, scrollable text block with a visible scrollbar: used for the
+/// Translate bubble so long translations can be copied and scrolled.
+class _SelectableScrollText extends StatefulWidget {
+  const _SelectableScrollText({
+    required this.text,
+    required this.style,
+    required this.maxHeight,
+  });
+
+  final String text;
+  final TextStyle style;
+  final double maxHeight;
+
+  @override
+  State<_SelectableScrollText> createState() => _SelectableScrollTextState();
+}
+
+class _SelectableScrollTextState extends State<_SelectableScrollText> {
+  final ScrollController _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: widget.maxHeight),
+      child: Scrollbar(
+        controller: _controller,
+        thumbVisibility: true,
+        child: SingleChildScrollView(
+          controller: _controller,
+          child: SelectionArea(child: Text(widget.text, style: widget.style)),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact switch tile used inside the gear popup menu, matching the main
+/// app's settings popup: listens to a notifier so it flips while open.
+class _TutorSettingSwitch extends StatelessWidget {
+  const _TutorSettingSwitch({
+    required this.switchKey,
+    required this.value,
+    required this.title,
+    required this.icon,
+    required this.onChanged,
+  });
+
+  final Key switchKey;
+  final ValueNotifier<bool> value;
+  final String title;
+  final IconData icon;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: value,
+      builder: (context, enabled, _) => SwitchListTile(
+        key: switchKey,
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        title: Text(title),
+        secondary: Icon(icon, size: 20),
+        value: enabled,
+        onChanged: onChanged,
+      ),
+    );
   }
 }

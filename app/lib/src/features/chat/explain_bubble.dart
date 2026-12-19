@@ -9,16 +9,14 @@ const double kExplainMinBodyHeight = 56;
 
 /// The result bubble for the Explain tool.
 ///
-/// There are only two states: visible with the breakdown, or completely gone.
-/// "Minimized" means the bubble takes no space at all — the UI is exactly as if
-/// Explain had never been tapped. The result stays cached in the page, so
-/// showing it again is instant and never regenerates the LLM call. The header's
-/// collapse icon and the Explain chip both hide it; only the chip brings it back.
+/// By default there are only two states: visible with the breakdown, or
+/// completely gone ("minimized" takes no space; the Explain chip is the only
+/// way back). With [collapseToHeader] the card collapses to its header instead
+/// and the header chevron expands it again.
 ///
-/// No "add to deck" action: this is a grammar breakdown, not a dictionary
-/// definition. Shared by the main reply card and the full-session history so
-/// the two places a user can open an explanation behave identically.
-class ExplainBubble extends StatelessWidget {
+/// The body is selectable (copy/paste) and scrollable: it scrolls inside the
+/// card instead of overflowing the window, with a visible scrollbar.
+class ExplainBubble extends StatefulWidget {
   const ExplainBubble({
     super.key,
     required this.text,
@@ -28,7 +26,7 @@ class ExplainBubble extends StatelessWidget {
     this.maxBodyHeight = kExplainMaxBodyHeight,
   });
 
-  /// The breakdown text, already cleaned and size-capped by `explain_reply`.
+  /// The breakdown text.
   final String text;
 
   /// When true the bubble is collapsed. By default it is fully hidden; with
@@ -47,12 +45,26 @@ class ExplainBubble extends StatelessWidget {
   final double maxBodyHeight;
 
   @override
+  State<ExplainBubble> createState() => _ExplainBubbleState();
+}
+
+class _ExplainBubbleState extends State<ExplainBubble> {
+  final ScrollController _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final semanticColors =
         Theme.of(context).extension<AppSemanticColors>() ??
         AppSemanticColors.light;
     final accent = semanticColors.hint;
+    final minimized = widget.minimized;
     return AnimatedSize(
       duration: AppMotion.durationFor(context, AppMotion.standard),
       curve: AppMotion.standardCurve,
@@ -61,7 +73,7 @@ class ExplainBubble extends StatelessWidget {
       // it smoothly, then the parent has nothing left in layout. With
       // [collapseToHeader] the card stays as a compact header instead, and the
       // chevron toggles back to expanded.
-      child: minimized && !collapseToHeader
+      child: minimized && !widget.collapseToHeader
           ? const SizedBox(width: double.infinity, height: 0)
           : Container(
               width: double.infinity,
@@ -95,7 +107,7 @@ class ExplainBubble extends StatelessWidget {
                         ),
                       ),
                       IconButton(
-                        onPressed: onToggleMinimize,
+                        onPressed: widget.onToggleMinimize,
                         tooltip: minimized
                             ? 'Show explanation'
                             : 'Hide explanation',
@@ -111,19 +123,27 @@ class ExplainBubble extends StatelessWidget {
                   ),
                   if (!minimized) ...[
                     Divider(height: 1, color: accent.withValues(alpha: 0.2)),
-                    // SCROLLABLE + BOUNDED. A long or model-runaway breakdown
-                    // scrolls inside the card instead of overflowing the window.
+                    // SCROLLABLE + BOUNDED + SELECTABLE. A long breakdown
+                    // scrolls inside the card instead of overflowing, and its
+                    // text can be selected and copied like the chunk bubble.
                     ConstrainedBox(
                       constraints: BoxConstraints(
                         minHeight: kExplainMinBodyHeight,
-                        maxHeight: maxBodyHeight,
+                        maxHeight: widget.maxBodyHeight,
                       ),
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-                        child: Text(
-                          text,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(color: cs.onSurface, height: 1.45),
+                      child: Scrollbar(
+                        controller: _controller,
+                        thumbVisibility: true,
+                        child: SingleChildScrollView(
+                          controller: _controller,
+                          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                          child: SelectionArea(
+                            child: Text(
+                              widget.text,
+                              style: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(color: cs.onSurface, height: 1.45),
+                            ),
+                          ),
                         ),
                       ),
                     ),

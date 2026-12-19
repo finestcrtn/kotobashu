@@ -12,8 +12,13 @@ import 'package:kotoba/src/core/stt/language_pair.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_page.dart';
 
 class FakeClient extends LlmClient {
-  FakeClient() : super(online: true, streaming: false);
+  FakeClient({
+    this.translateReply = 'This is the translation.',
+    this.explainReply = 'The teacher explains it.',
+  }) : super(online: true, streaming: false);
   final List<List<Map<String, dynamic>>> calls = [];
+  final String translateReply;
+  final String explainReply;
 
   @override
   Future<String> chatCompletion({
@@ -26,9 +31,8 @@ class FakeClient extends LlmClient {
   }) async {
     calls.add(messages);
     final system = messages.first['content'] as String;
-    if (system.contains('Translate the')) return 'This is the translation.';
-    if (system.contains('teacher explaining'))
-      return 'The teacher explains it.';
+    if (system.contains('Translate the')) return translateReply;
+    if (system.contains('Explain this')) return explainReply;
     return 'Tutor reply.';
   }
 }
@@ -153,10 +157,26 @@ void main() {
     await settle(tester);
     expect(find.text('Translation'), findsOneWidget);
     expect(find.text('This is the translation.'), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.text('This is the translation.'),
+        matching: find.byType(SelectionArea),
+      ),
+      findsOneWidget,
+      reason: 'translation text must be selectable/copyable',
+    );
 
     await tester.tap(find.byKey(const ValueKey('text-tutor-explain')));
     await settle(tester);
     expect(find.text('The teacher explains it.'), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.text('The teacher explains it.'),
+        matching: find.byType(SelectionArea),
+      ),
+      findsOneWidget,
+      reason: 'explanation text must be selectable/copyable',
+    );
 
     // Collapsing keeps the header; its chevron expands the bubble again.
     await tester.tap(find.byTooltip('Hide explanation'));
@@ -176,7 +196,7 @@ void main() {
     expect(find.text('Tutor reply.'), findsOneWidget);
 
     final tutorCalls = client.calls.where(
-      (m) => (m.first['content'] as String).contains('tutor'),
+      (m) => (m.first['content'] as String).contains('ANSWER THE LEARNER'),
     );
     final initial = tutorCalls.first;
     expect((initial.first['content'] as String), contains('English'));
@@ -279,7 +299,6 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('text-tutor-settings')));
       await settle(tester);
 
-      expect(find.text('TextTutor settings'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('text-tutor-setting-speak')),
         findsOneWidget,
@@ -348,7 +367,7 @@ void main() {
     );
     expect(
       client.calls.any(
-        (m) => (m.first['content'] as String).contains('teacher explaining'),
+        (m) => (m.first['content'] as String).contains('Explain this'),
       ),
       isTrue,
     );
@@ -414,6 +433,45 @@ void main() {
     final cardCenter = tester.getCenter(find.byType(Card).first);
     expect(cardCenter.dx, closeTo(640, 1.0));
   });
+
+  testWidgets(
+    'long explanation is shown in full (not truncated at 700) and scrolls',
+    (tester) async {
+      final longExplain = List.generate(
+        40,
+        (i) => 'Line ${i + 1}: これは説明の行です。 This line explains part $i.',
+      ).join('\n');
+      expect(longExplain.length, greaterThan(700));
+      final client = FakeClient(explainReply: longExplain);
+      final speech = FakeSpeech();
+      await pumpTextTutor(tester, client: client, speech: speech);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('text-tutor-new-text')),
+        'これは説明が必要な文です。',
+      );
+      await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('text-tutor-explain')));
+      await settle(tester);
+
+      expect(
+        find.text(longExplain),
+        findsOneWidget,
+        reason: 'the full explanation must reach the bubble, no ellipsis cut',
+      );
+      expect(
+        find.ancestor(
+          of: find.text(longExplain),
+          matching: find.byWidgetPredicate(
+            (w) => w is Scrollbar && w.thumbVisibility == true,
+          ),
+        ),
+        findsOneWidget,
+        reason: 'long explanation must live in a visible scrollbar',
+      );
+    },
+  );
 
   testWidgets('works for any language pair through {native}/{target} prompts', (
     tester,
