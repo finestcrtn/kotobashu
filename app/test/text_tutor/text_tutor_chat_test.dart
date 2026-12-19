@@ -31,6 +31,7 @@ void main() {
       client,
       nativeLanguage: 'English',
       targetLanguage: 'Japanese',
+      targetCode: 'ja',
     );
 
     await tutor.ask('What does は do?', chunk: '私は学生です。', initial: true);
@@ -65,6 +66,7 @@ void main() {
         client,
         nativeLanguage: 'English',
         targetLanguage: 'Japanese',
+        targetCode: 'ja',
       );
       tutor.restoreContext(const [
         TextTutorTurn(role: 'user', text: 'What is this?'),
@@ -84,12 +86,29 @@ void main() {
     },
   );
 
+  test('Japanese tutor replies strip bracketed romaji readings', () async {
+    final client = FakeClient('変えて (kaete) means to change.');
+    final tutor = TextTutorChat(
+      client,
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+    );
+    final reply = await tutor.ask(
+      'What does 変えて mean?',
+      chunk: '変えて',
+      initial: true,
+    );
+    expect(reply, '変えて means to change.');
+  });
+
   test('failures do not pollute the chunk context', () async {
     final failing = _FailingClient();
     final tutor = TextTutorChat(
       failing,
       nativeLanguage: 'English',
       targetLanguage: 'Japanese',
+      targetCode: 'ja',
     );
     await expectLater(
       tutor.ask('question', chunk: 'sentence', initial: true),

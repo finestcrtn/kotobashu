@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/brain/llm_client.dart';
 import 'package:kotoba/src/core/speech/speech_service.dart';
+import 'package:kotoba/src/core/lang/pair_config.dart';
 import 'package:kotoba/src/core/stt/language_pair.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_page.dart';
 
@@ -94,12 +95,14 @@ void main() {
     required FakeClient client,
     required FakeSpeech speech,
     LanguagePair pair = const LanguagePair(target: 'ja', native_: 'en'),
+    Map<String, dynamic> extraConfig = const {},
   }) async {
     File('${tmp.path}/config.json').writeAsStringSync(
       jsonEncode({
         'targetLang': pair.target,
         'nativeLang': pair.native_,
         'onlineTranslations': false,
+        ...extraConfig,
       }),
     );
     await tester.pumpWidget(
@@ -136,6 +139,11 @@ void main() {
     await settle(tester);
 
     expect(find.text('1 / 2'), findsOneWidget);
+    // Translate and Explain are labelled buttons; Speak answers lives in
+    // settings now, not on the session page.
+    expect(find.text('Translate'), findsOneWidget);
+    expect(find.text('Explain'), findsOneWidget);
+    expect(find.text('Speak answers'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('text-tutor-next-chunk')));
     await settle(tester);
@@ -168,7 +176,7 @@ void main() {
     expect(find.text('Tutor reply.'), findsOneWidget);
 
     final tutorCalls = client.calls.where(
-      (m) => (m.first['content'] as String).contains('patient'),
+      (m) => (m.first['content'] as String).contains('tutor'),
     );
     final initial = tutorCalls.first;
     expect((initial.first['content'] as String), contains('English'));
@@ -224,18 +232,23 @@ void main() {
     await settle(tester);
     expect(find.text('1 / 1'), findsOneWidget);
 
-    // New session actually leaves the current session and shows the paste form.
+    // On a narrow window the sessions panel is an overlay opened by the menu
+    // button; New session actually leaves the current session.
+    await tester.tap(find.byKey(const ValueKey('text-tutor-sessions-button')));
+    await settle(tester);
     await tester.tap(find.byKey(const ValueKey('text-tutor-new-session')));
     await settle(tester);
     expect(find.text('What do you want to read?'), findsOneWidget);
+
+    // Reopen the old session from the panel, then use the mic: the transcript
+    // must land in the input field, not be sent automatically.
+    await tester.tap(find.byKey(const ValueKey('text-tutor-sessions-button')));
+    await settle(tester);
     expect(
       find.text('Hello world. This is a'),
       findsOneWidget,
-      reason: 'the old session stays in the left panel',
+      reason: 'the old session stays in the sessions panel',
     );
-
-    // Reopen the old session, then use the mic: the transcript must land in the
-    // input field, not be sent automatically.
     await tester.tap(find.text('Hello world. This is a'));
     await settle(tester);
     expect(find.text('1 / 1'), findsOneWidget);
@@ -254,6 +267,152 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('text-tutor-send')));
     await settle(tester);
     expect(client.calls, isNotEmpty);
+  });
+
+  testWidgets(
+    'gear opens settings with Speak answers, Auto translate and Auto explain',
+    (tester) async {
+      final client = FakeClient();
+      final speech = FakeSpeech();
+      await pumpTextTutor(tester, client: client, speech: speech);
+
+      await tester.tap(find.byKey(const ValueKey('text-tutor-settings')));
+      await settle(tester);
+
+      expect(find.text('TextTutor settings'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('text-tutor-setting-speak')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('text-tutor-setting-auto-translate')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('text-tutor-setting-auto-explain')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('text-tutor-setting-speak')));
+      await settle(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('text-tutor-setting-auto-translate')),
+      );
+      await settle(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('text-tutor-setting-auto-explain')),
+      );
+      await settle(tester);
+
+      final cfg = jsonDecode(
+        File('${tmp.path}/config.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(cfg[kConfigTextTutorSpeakAnswers], isFalse);
+      expect(cfg[kConfigTextTutorAutoTranslate], isTrue);
+      expect(cfg[kConfigTextTutorAutoExplain], isTrue);
+    },
+  );
+
+  testWidgets('auto translate + auto explain run when a chunk opens', (
+    tester,
+  ) async {
+    final client = FakeClient();
+    final speech = FakeSpeech();
+    await pumpTextTutor(
+      tester,
+      client: client,
+      speech: speech,
+      extraConfig: {
+        kConfigTextTutorAutoTranslate: true,
+        kConfigTextTutorAutoExplain: true,
+        kConfigTextTutorSpeakAnswers: false,
+      },
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-new-text')),
+      'これは最初の文です。\nこれは二番目の文です。',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
+    await settle(tester);
+
+    expect(find.text('1 / 2'), findsOneWidget);
+    expect(find.text('This is the translation.'), findsOneWidget);
+    expect(find.text('The teacher explains it.'), findsOneWidget);
+    final afterFirst = client.calls.length;
+    expect(
+      client.calls.any(
+        (m) => (m.first['content'] as String).contains('Translate the'),
+      ),
+      isTrue,
+    );
+    expect(
+      client.calls.any(
+        (m) => (m.first['content'] as String).contains('teacher explaining'),
+      ),
+      isTrue,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-next-chunk')));
+    await settle(tester);
+    expect(find.text('2 / 2'), findsOneWidget);
+    expect(client.calls.length, greaterThanOrEqualTo(afterFirst + 2));
+    expect(find.text('This is the translation.'), findsOneWidget);
+    expect(find.text('The teacher explains it.'), findsOneWidget);
+
+    // Speak answers is off in config: asking does not synthesise speech.
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-input')),
+      'A question',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-send')));
+    await settle(tester);
+    expect(speech.streamed, isEmpty);
+  });
+
+  testWidgets('auto explain alone runs without auto translate', (tester) async {
+    final client = FakeClient();
+    final speech = FakeSpeech();
+    await pumpTextTutor(
+      tester,
+      client: client,
+      speech: speech,
+      extraConfig: {
+        kConfigTextTutorAutoTranslate: false,
+        kConfigTextTutorAutoExplain: true,
+      },
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-new-text')),
+      'これは一つの文です。',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
+    await settle(tester);
+
+    expect(find.text('The teacher explains it.'), findsOneWidget);
+    expect(find.text('Translation'), findsNothing);
+    expect(
+      client.calls.any(
+        (m) => (m.first['content'] as String).contains('Translate the'),
+      ),
+      isFalse,
+    );
+  });
+
+  testWidgets('wide layout centres content in the window under the switcher', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = FakeClient();
+    final speech = FakeSpeech();
+    await pumpTextTutor(tester, client: client, speech: speech);
+
+    final cardCenter = tester.getCenter(find.byType(Card).first);
+    expect(cardCenter.dx, closeTo(640, 1.0));
   });
 
   testWidgets('works for any language pair through {native}/{target} prompts', (

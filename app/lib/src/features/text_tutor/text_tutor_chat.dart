@@ -14,18 +14,21 @@ class TextTutorChat {
     this._client, {
     required this.nativeLanguage,
     required this.targetLanguage,
+    required this.targetCode,
   }) : _session = ChatSession(
          client: _client,
          systemPrompt: fillTextTutorPrompt(
            textTutorPrompt,
            nativeLanguage: nativeLanguage,
            targetLanguage: targetLanguage,
+           targetCode: targetCode,
          ),
        );
 
   final LlmClient _client;
   final String nativeLanguage;
   final String targetLanguage;
+  final String targetCode;
   final ChatSession _session;
 
   bool get isEmpty => _session.messageCount == 0;
@@ -48,6 +51,7 @@ class TextTutorChat {
           textTutorInitialMessage,
           nativeLanguage: nativeLanguage,
           targetLanguage: targetLanguage,
+          targetCode: targetCode,
           chunk: chunk,
           msg: t.text,
         );
@@ -71,6 +75,7 @@ class TextTutorChat {
             textTutorInitialMessage,
             nativeLanguage: nativeLanguage,
             targetLanguage: targetLanguage,
+            targetCode: targetCode,
             chunk: chunk,
             msg: trimmed,
           )
@@ -78,6 +83,7 @@ class TextTutorChat {
             textTutorFollowUpMessage,
             nativeLanguage: nativeLanguage,
             targetLanguage: targetLanguage,
+            targetCode: targetCode,
             msg: trimmed,
           );
 
@@ -93,7 +99,10 @@ class TextTutorChat {
         stream: false,
         temperature: 0.4,
       );
-      final reply = raw.trim();
+      final trimmedRaw = raw.trim();
+      final reply = targetCode == 'ja'
+          ? stripJapaneseRomajiAnnotations(trimmedRaw)
+          : trimmedRaw;
       if (reply.isEmpty) throw StateError('TextTutor tutor returned no text');
       _session.recordReply(reply);
       return reply;

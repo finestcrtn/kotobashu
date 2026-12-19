@@ -83,6 +83,15 @@ const String kConfigAutoGrammarCheck = 'autoGrammarCheck';
 /// the automatic behaviour for existing installs.
 const String kConfigHowToSayAutoExplain = 'howToSayAutoExplain';
 
+/// TextTutor mini-app settings, persisted in the same config.json but with
+/// their own keys so they never change main-app behavior.
+/// `speakAnswers` defaults to ON (absent = true). Auto translate and auto
+/// explain default to OFF (absent = false) so opening a chunk does not make
+/// surprise LLM/network calls until the learner turns them on.
+const String kConfigTextTutorSpeakAnswers = 'textTutorSpeakAnswers';
+const String kConfigTextTutorAutoTranslate = 'textTutorAutoTranslate';
+const String kConfigTextTutorAutoExplain = 'textTutorAutoExplain';
+
 /// Reads the setting defensively: an unknown or hand-edited value means the
 /// original Google backend, never a half-configured LLM resolver.
 String wordLookupSourceFromConfig(Object? raw) => raw == kWordLookupSourceLlm

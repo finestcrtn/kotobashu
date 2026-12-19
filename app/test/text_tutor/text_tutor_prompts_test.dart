@@ -46,16 +46,81 @@ void main() {
     expect(follow, isNot(contains('私は学生です。')));
   });
 
+  test('Japanese script rules are injected ONLY for target ja', () {
+    for (final template in [
+      textTutorPrompt,
+      textTutorTranslatePrompt,
+      textTutorExplainPrompt,
+    ]) {
+      final ja = fillTextTutorPrompt(
+        template,
+        nativeLanguage: 'English',
+        targetLanguage: 'Japanese',
+        targetCode: 'ja',
+        chunk: '私は学生です。',
+        msg: 'question',
+      );
+      expect(ja, contains('JAPANESE SCRIPT RULES'));
+      expect(ja, contains('NEVER add romaji'));
+      expect(ja, contains('NEVER put anything in parentheses'));
+      expect(ja, isNot(contains('{script_rules}')));
+
+      final es = fillTextTutorPrompt(
+        template,
+        nativeLanguage: 'German',
+        targetLanguage: 'Spanish',
+        targetCode: 'es',
+        chunk: 'Hola.',
+        msg: 'question',
+      );
+      expect(es, isNot(contains('JAPANESE SCRIPT RULES')));
+      expect(es, isNot(contains('romaji')));
+      expect(es, isNot(contains('{script_rules}')));
+    }
+  });
+
+  test('romaji bracket annotations right after Japanese are stripped', () {
+    const leaked =
+        '変えて (kaete) means to change. '
+        '切り開いていけ (kirihiraite ike) is an imperative. '
+        'This English aside (I think) stays.';
+    final out = stripJapaneseRomajiAnnotations(leaked);
+    expect(out, isNot(contains('(kaete)')));
+    expect(out, isNot(contains('kirihiraite')));
+    expect(out, contains('変えて means to change.'));
+    expect(out, contains('切り開いていけ is an imperative.'));
+    expect(out, contains('This English aside (I think) stays.'));
+  });
+
+  test('tutor prompt answers the question first and forbids re-explaining', () {
+    final prompt = fillTextTutorPrompt(
+      textTutorPrompt,
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+    );
+    expect(prompt, contains('ACTUAL QUESTION FIRST'));
+    expect(prompt, contains('Do NOT re-explain'));
+    expect(
+      prompt,
+      contains('do NOT restate or translate the original line first'),
+    );
+    expect(prompt, contains('MUST START with a Japanese example sentence'));
+    expect(prompt, contains('very first line is a natural real-life example'));
+  });
+
   test('prompts work for any pair without per-pair files', () {
     final filled = fillTextTutorPrompt(
       textTutorTranslatePrompt,
       nativeLanguage: 'German',
       targetLanguage: 'Spanish',
+      targetCode: 'es',
       msg: 'Hola mundo',
     );
     expect(filled, contains('Spanish'));
     expect(filled, contains('German'));
     expect(filled, contains('Hola mundo'));
+    expect(filled, isNot(contains('romaji')));
   });
 
   test('user text containing braces is inserted verbatim', () {
