@@ -28,6 +28,8 @@ Future<String?> explainMessage({
   required String targetLang,
   required String nativeLang,
   double temperature = 0.2,
+  int? maxChars = kMaxExplanationChars,
+  int? maxTokens,
   CancelToken? cancelToken,
 }) async {
   // Same-script pairs need the function-word gate: "has a Latin letter" is not
@@ -55,9 +57,10 @@ Future<String?> explainMessage({
       messages: messages,
       stream: false,
       temperature: temperature,
+      maxTokens: maxTokens,
       cancelToken: cancelToken,
     );
-    final out = cleanExplanation(raw, original: message);
+    final out = cleanExplanation(raw, original: message, maxChars: maxChars);
     DebugLog.log('EXPLAIN-OUT', out == null ? 'null (no bubble)' : '«$out»');
     return out;
   } on LlmCancelledException {
@@ -71,7 +74,11 @@ Future<String?> explainMessage({
 
 /// Trims fences/quotes, rejects empty or echoed output, and caps the length at
 /// a line boundary so the bubble stays compact. Returns null for junk.
-String? cleanExplanation(String raw, {required String original}) {
+String? cleanExplanation(
+  String raw, {
+  required String original,
+  int? maxChars = kMaxExplanationChars,
+}) {
   var t = raw.trim();
   if (t.startsWith('```')) {
     final firstBreak = t.indexOf('\n');
@@ -95,8 +102,10 @@ String? cleanExplanation(String raw, {required String original}) {
       t.toLowerCase() == '(keine)') {
     return null;
   }
-  if (t.length <= kMaxExplanationChars) return t;
-  final cut = t.lastIndexOf('\n', kMaxExplanationChars);
-  final end = cut > kMaxExplanationChars ~/ 2 ? cut : kMaxExplanationChars;
+  // `maxChars == null` means "never truncate" (TextTutor shows the full
+  // explanation in a scrollable bubble). The main app keeps its 700 cap.
+  if (maxChars == null || t.length <= maxChars) return t;
+  final cut = t.lastIndexOf('\n', maxChars);
+  final end = cut > maxChars ~/ 2 ? cut : maxChars;
   return '${t.substring(0, end).trimRight()}…';
 }

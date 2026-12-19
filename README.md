@@ -12,6 +12,7 @@
 <p align="center">
   <a href="#download-and-quick-start">Download</a> ·
   <a href="#features">Features</a> ·
+  <a href="#texttutor-learn-from-any-text">TextTutor</a> ·
   <a href="#languages">Languages</a> ·
   <a href="#make-it-yours">Make it yours</a> ·
   <a href="#technical-details">Technical details</a>
@@ -21,7 +22,7 @@
   <img src="docs/assets/media/hero.webp" alt="Kotobashu in action: talk, get corrected, translate, and review" width="800">
 </p>
 
-Kotobashu is a speaking-first language app. You talk, it answers in the language you are learning, and it keeps the conversation going with corrections, explanations and suggested lines. Know what you want to say but not how to say it? **How to say** turns your own-language phrase into the target language and explains how the sentence works.
+Kotobashu is a speaking-first language app. You talk, it answers in the language you are learning, and it keeps the conversation going with corrections, explanations and suggested lines. Know what you want to say but not how to say it? **How to say** turns your own-language phrase into the target language and explains how the sentence works. Want to learn from your own content instead? **TextTutor** turns any text you paste into a guided reading lesson.
 
 Everything about that partner can be changed: prompts, personas, languages and voice. It runs on your machine with no key or subscription, fast on a 2019 laptop with no GPU.
 
@@ -30,6 +31,7 @@ Everything about that partner can be changed: prompts, personas, languages and v
 - **Real speaking practice** — local speech recognition, spoken replies, roleplay and suggestions when you are stuck.
 - **Corrections that explain** — see what you got wrong, why, and how to say it better.
 - **How to say** — type or speak what you mean in your language, get the natural target-language sentence, then a part-by-part explanation of why it works.
+- **TextTutor** — paste lyrics, articles, stories or dialogue, study them chunk by chunk, tap words to look them up, and ask a tutor about each chunk in its own saved conversation.
 - **Meaning at a tap** — tap a word in any reply for its meaning in context.
 - **Review what you learn** — Anki-style cards and a bank of your own repeated mistakes.
 - **Your AI, your way** — built-in offline model, your own online provider, or a model on `localhost`.
@@ -81,6 +83,22 @@ Mistakes are marked on what *you* said, with the fix and a short reason. Explana
 ### How to say that
 
 Know what you want to say but not how to say it? Tap **how to say** under the Speak button, type or dictate the phrase in your own language, and the app gives you the natural target-language sentence. Then it breaks that sentence down part by part so you understand why it is built that way. The microphone listens only to your native language, every word in the translation stays tappable for lookup, and one tap sends the translation into the conversation as your reply. Prefer to work it out yourself first? Turn off auto-explaining in settings and press **Explain translation** when you want it. Works for every built-in and custom language pair.
+
+
+### TextTutor — learn from any text
+
+**TextTutor** is a second mode inside Kotobashu for learning from content *you* choose. Switch to it from the floating **Chat | TextTutor** control at the top of the app.
+
+- **Paste anything** — song lyrics, a news article, a book excerpt, a dialogue, a few sentences. TextTutor turns it into a study session instantly.
+- **Chunk sizes that fit you** — choose **Small** (one sentence / lyric line per chunk), **Normal** (up to 100 characters), **Big** (up to 200) or **Huge** (up to 400). Sentences are never cut in half; lyric lines stay intact and are grouped cleanly with line breaks preserved. The size is remembered for your next session and can be changed for an existing session at any time.
+- **Read one piece at a time** — step through chunks with back/forward arrows, hear a chunk spoken, and tap any word for the same instant lookup and **Add to deck** you get in chat.
+- **Ask a tutor about the chunk** — questions are answered in your native language, with grammar forms unpacked and real-life examples when you ask how to use a phrase. Every chunk has its own conversation context: switch chunks and come back later and it is still there.
+- **Translate and explain on demand** — get a natural translation and a clear grammar breakdown below the chunk; turn on **Auto translate** / **Auto explain** in TextTutor settings if you want each new chunk handled automatically.
+- **Your sessions, your pace** — many media sessions are saved and switchable from a collapsible sessions panel, so one focus view is all you need. Translations, explanations and chat history stay attached to the chunk they belong to.
+- **Speak and listen** — voice input works like the main chat, and tutor replies can be read aloud with the same multilingual voice pipeline, so mixed native + target-language answers sound right.
+- **Works with every language pair** — TextTutor's prompts are universal and language-slot driven, so built-in and custom pairs work out of the box. It shares your existing models, voices, providers and lookup settings — no extra downloads or setup.
+
+> If you want to focus, minimize the sessions panel and just read. If you want a new text or a different chunk size, it is one tap away.
 
 ### Look up any word
 

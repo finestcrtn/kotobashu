@@ -1,0 +1,175 @@
+// TextTutor's own "media sessions": a session is one pasted text, split into
+// chunks. Every chunk keeps its own chat context plus its own cached translate
+// and explain bubbles. Switching sessions or chunks restores that state, just
+// like switching chats in the main app.
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'text_tutor_chunk.dart';
+
+class TextTutorTurn {
+  const TextTutorTurn({required this.role, required this.text});
+
+  /// `user` or `assistant`, matching the role names the LLM API expects.
+  final String role;
+  final String text;
+
+  Map<String, dynamic> toJson() => {'role': role, 'text': text};
+
+  factory TextTutorTurn.fromJson(Map<String, dynamic> json) => TextTutorTurn(
+    role: json['role'] as String? ?? 'user',
+    text: json['text'] as String? ?? '',
+  );
+}
+
+class TextTutorSession {
+  TextTutorSession({
+    required this.id,
+    required this.title,
+    required this.text,
+    required this.createdAt,
+    this.updatedAt = 0,
+    this.chunkSize = TextTutorChunkSize.normal,
+    Map<String, List<TextTutorTurn>>? conversations,
+    Map<String, String>? translations,
+    Map<String, String>? explanations,
+  }) : conversations = conversations ?? {},
+       translations = translations ?? {},
+       explanations = explanations ?? {};
+
+  final String id;
+  final String title;
+  final String text;
+  final int createdAt;
+  final int updatedAt;
+  final TextTutorChunkSize chunkSize;
+  final Map<String, List<TextTutorTurn>> conversations;
+  final Map<String, String> translations;
+  final Map<String, String> explanations;
+
+  /// Chunks are derived from the session's own chunk-size preset, never
+  /// stored: changing or fixing the chunker updates how a session splits.
+  List<TextTutorChunk> get chunks =>
+      splitIntoTextTutorChunks(text, size: chunkSize);
+
+  static String titleFor(String text) {
+    final first = text.trim().split(RegExp(r'\s+')).take(5).join(' ');
+    if (first.isEmpty) return 'Untitled';
+    return first.length <= 44 ? first : '${first.substring(0, 41)}…';
+  }
+
+  TextTutorSession copyWithUpdated() => TextTutorSession(
+    id: id,
+    title: title,
+    text: text,
+    createdAt: createdAt,
+    updatedAt: DateTime.now().millisecondsSinceEpoch,
+    chunkSize: chunkSize,
+    conversations: conversations,
+    translations: translations,
+    explanations: explanations,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'text': text,
+    'createdAt': createdAt,
+    'updatedAt': updatedAt,
+    'chunkSize': chunkSize.id,
+    'conversations': conversations.map(
+      (k, v) => MapEntry(k, v.map((t) => t.toJson()).toList()),
+    ),
+    'translations': translations,
+    'explanations': explanations,
+  };
+
+  factory TextTutorSession.fromJson(Map<String, dynamic> json) {
+    final conversations = <String, List<TextTutorTurn>>{};
+    final rawConversations = json['conversations'];
+    if (rawConversations is Map) {
+      rawConversations.forEach((key, value) {
+        if (value is! List) return;
+        conversations[key.toString()] = value
+            .whereType<Map>()
+            .map((m) => TextTutorTurn.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+      });
+    }
+    final translations = <String, String>{};
+    final rawTranslations = json['translations'];
+    if (rawTranslations is Map) {
+      rawTranslations.forEach((k, v) {
+        if (v is String && v.isNotEmpty) translations[k.toString()] = v;
+      });
+    }
+    final explanations = <String, String>{};
+    final rawExplanations = json['explanations'];
+    if (rawExplanations is Map) {
+      rawExplanations.forEach((k, v) {
+        if (v is String && v.isNotEmpty) explanations[k.toString()] = v;
+      });
+    }
+    return TextTutorSession(
+      id: json['id'] as String? ?? 's0',
+      title: json['title'] as String? ?? 'Untitled',
+      text: json['text'] as String? ?? '',
+      createdAt: (json['createdAt'] as num?)?.toInt() ?? 0,
+      updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
+      chunkSize: TextTutorChunkSize.fromId(json['chunkSize'] as String?),
+      conversations: conversations,
+      translations: translations,
+      explanations: explanations,
+    );
+  }
+}
+
+/// Small JSON store, deliberately separate from the main app's chat sessions:
+/// a TextTutor session is not a chat and must never appear in the Chats drawer.
+class TextTutorStore {
+  TextTutorStore(this.root);
+
+  final String root;
+
+  File get file => File('$root/text_tutor_sessions.json');
+
+  /// Synchronous on purpose: these files are tiny and reading them before the
+  /// first frame keeps the UI from flashing a spinner on every open (and keeps
+  /// widget tests free of real async I/O under the fake clock).
+  Future<List<TextTutorSession>> load() async {
+    try {
+      if (!file.existsSync()) return <TextTutorSession>[];
+      final decoded = jsonDecode(file.readAsStringSync());
+      if (decoded is! List) return <TextTutorSession>[];
+      return decoded
+          .whereType<Map>()
+          .map((m) => TextTutorSession.fromJson(Map<String, dynamic>.from(m)))
+          .toList();
+    } catch (e) {
+      return <TextTutorSession>[];
+    }
+  }
+
+  Future<void> save(List<TextTutorSession> sessions) async {
+    final scratch = File('${file.path}.tmp');
+    scratch.writeAsStringSync(
+      jsonEncode(sessions.map((s) => s.toJson()).toList()),
+      flush: true,
+    );
+    if (file.existsSync()) file.deleteSync();
+    scratch.renameSync(file.path);
+  }
+
+  TextTutorSession create(
+    String text, {
+    TextTutorChunkSize chunkSize = TextTutorChunkSize.normal,
+  }) => TextTutorSession(
+    id: 'd${DateTime.now().microsecondsSinceEpoch}',
+    title: TextTutorSession.titleFor(text),
+    text: text.trim(),
+    createdAt: DateTime.now().millisecondsSinceEpoch,
+    chunkSize: chunkSize,
+  );
+}

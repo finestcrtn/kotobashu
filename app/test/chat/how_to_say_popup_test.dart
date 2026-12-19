@@ -328,15 +328,14 @@ void main() {
         .readAsStringSync();
     expect(page, contains("ValueKey('how-to-say-button')"));
     expect(page, contains('Icons.help_outline'));
-    expect(page, contains("'how to say',"));
-    // The label is a sibling under a fixed-size button, so it cannot widen it
-    // and push the speak button off centre.
+    expect(page, contains("'How to say',"));
+    // Circular button like the keyboard/new-chat controls, label centred below.
     final buttonStart = page.indexOf("ValueKey('how-to-say-button')");
-    final buttonEnd = page.indexOf("'how to say',");
+    final buttonEnd = page.indexOf("'How to say',");
     expect(buttonEnd, greaterThan(buttonStart));
     final buttonBlock = page.substring(buttonStart, buttonEnd);
-    expect(buttonBlock, contains('width: 54'));
-    expect(buttonBlock, contains('height: 38'));
+    expect(buttonBlock, contains("tooltip: 'How to say that'"));
+    expect(buttonBlock, contains('Icons.help_outline'));
     expect(page, contains('void _openHowToSay()'));
     expect(page, contains('Overlay.of(context).insert(_howToSayOverlay!)'));
     expect(page, contains('Future<void> _closeHowToSay() async'));

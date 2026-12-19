@@ -1,0 +1,632 @@
+// TextTutor base flow: paste text -> chunk -> navigate -> translate / explain ->
+// per-chunk tutor chat with chunk only in the initial message -> voice reply.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kotoba/src/core/brain/llm_client.dart';
+import 'package:kotoba/src/core/speech/speech_service.dart';
+import 'package:kotoba/src/core/lang/pair_config.dart';
+import 'package:kotoba/src/core/stt/language_pair.dart';
+import 'package:kotoba/src/features/text_tutor/text_tutor_page.dart';
+
+class FakeClient extends LlmClient {
+  FakeClient({
+    this.translateReply = 'This is the translation.',
+    this.explainReply = 'The teacher explains it.',
+  }) : super(online: true, streaming: false);
+  final List<List<Map<String, dynamic>>> calls = [];
+  final String translateReply;
+  final String explainReply;
+
+  @override
+  Future<String> chatCompletion({
+    required List<Map<String, dynamic>> messages,
+    bool stream = true,
+    String? modelOverride,
+    double? temperature,
+    int? maxTokens,
+    CancelToken? cancelToken,
+  }) async {
+    calls.add(messages);
+    final system = messages.first['content'] as String;
+    if (system.contains('Translate the')) return translateReply;
+    if (system.contains('Explain this')) return explainReply;
+    return 'Tutor reply.';
+  }
+}
+
+class FakeSpeech extends SpeechService {
+  final List<(String, String?)> spoken = [];
+  final List<String> streamed = [];
+  @override
+  bool get initialized => true;
+  @override
+  Future<bool> init() async => true;
+  @override
+  Future<void> stopPlayback() async {}
+  @override
+  Future<SpeakResult?> speak(
+    String text, {
+    int? speakerId,
+    String? lang,
+  }) async {
+    spoken.add((text, lang));
+    return null;
+  }
+
+  @override
+  Future<SpeakResult?> speakStreamed(
+    String text, {
+    int? speakerId,
+    void Function()? onFirstAudio,
+  }) async {
+    streamed.add(text);
+    return null;
+  }
+
+  @override
+  Future<void> prewarmStt() async {}
+  @override
+  Future<bool> startRecording() async => true;
+  @override
+  Future<String> stopRecordingAndTranscribe({String? forcedLanguage}) async =>
+      'via voice';
+}
+
+void main() {
+  late Directory tmp;
+
+  setUp(
+    () => tmp = Directory.systemTemp.createTempSync('text_tutor_page_test'),
+  );
+  tearDown(() {
+    try {
+      tmp.deleteSync(recursive: true);
+    } catch (_) {}
+  });
+
+  Future<void> settle(WidgetTester tester) async {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> pumpTextTutor(
+    WidgetTester tester, {
+    required FakeClient client,
+    required FakeSpeech speech,
+    LanguagePair pair = const LanguagePair(target: 'ja', native_: 'en'),
+    Map<String, dynamic> extraConfig = const {},
+  }) async {
+    File('${tmp.path}/config.json').writeAsStringSync(
+      jsonEncode({
+        'targetLang': pair.target,
+        'nativeLang': pair.native_,
+        'onlineTranslations': false,
+        ...extraConfig,
+      }),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TextTutorPage(
+          storageRoot: tmp.path,
+          client: client,
+          speech: speech,
+          pair: pair,
+        ),
+      ),
+    );
+    // Boot reads config/session files: real I/O must be allowed to finish
+    // before the widget test pumps frames.
+    await settle(tester);
+  }
+
+  testWidgets('paste text, navigate chunks, translate, explain and ask tutor', (
+    tester,
+  ) async {
+    final client = FakeClient();
+    final speech = FakeSpeech();
+    await pumpTextTutor(tester, client: client, speech: speech);
+
+    expect(find.text('What do you want to read?'), findsOneWidget);
+
+    final firstChunk = '${'あ' * 250}。';
+    final secondChunk = '${'い' * 250}。';
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-new-text')),
+      '$firstChunk$secondChunk',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
+    await settle(tester);
+
+    expect(find.text('1 / 2'), findsOneWidget);
+    // Translate and Explain are labelled buttons; Speak answers lives in
+    // settings now, not on the session page.
+    expect(find.text('Translate'), findsOneWidget);
+    expect(find.text('Explain'), findsOneWidget);
+    expect(find.text('Speak answers'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-next-chunk')));
+    await settle(tester);
+    expect(find.text('2 / 2'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-translate')));
+    await settle(tester);
+    expect(find.text('Translation'), findsOneWidget);
+    expect(find.text('This is the translation.'), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.text('This is the translation.'),
+        matching: find.byType(SelectionArea),
+      ),
+      findsOneWidget,
+      reason: 'translation text must be selectable/copyable',
+    );
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-explain')));
+    await settle(tester);
+    expect(find.text('The teacher explains it.'), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.text('The teacher explains it.'),
+        matching: find.byType(SelectionArea),
+      ),
+      findsOneWidget,
+      reason: 'explanation text must be selectable/copyable',
+    );
+
+    // Collapsing keeps the header; its chevron expands the bubble again.
+    await tester.tap(find.byTooltip('Hide explanation'));
+    await settle(tester);
+    expect(find.text('The teacher explains it.'), findsNothing);
+    expect(find.byTooltip('Show explanation'), findsOneWidget);
+    await tester.tap(find.byTooltip('Show explanation'));
+    await settle(tester);
+    expect(find.text('The teacher explains it.'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-input')),
+      'What does this line mean?',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-send')));
+    await settle(tester);
+    expect(find.text('Tutor reply.'), findsOneWidget);
+
+    final tutorCalls = client.calls.where(
+      (m) => (m.first['content'] as String).contains('ANSWER THE LEARNER'),
+    );
+    final initial = tutorCalls.first;
+    expect((initial.first['content'] as String), contains('English'));
+    expect((initial.first['content'] as String), contains('Japanese'));
+    expect((initial.last['content'] as String), contains(secondChunk));
+    expect(
+      (initial.last['content'] as String),
+      contains('What does this line mean?'),
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-input')),
+      'Tell me more',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-send')));
+    await settle(tester);
+    final followUp = client.calls.last;
+    expect(followUp.last['content'], 'Tell me more');
+    // The tutor reply goes through the multi-language streamed TTS pipeline,
+    // never a forced single language.
+    expect(speech.streamed, contains('Tutor reply.'));
+    expect(speech.spoken.any((s) => s.$1 == 'Tutor reply.'), isFalse);
+
+    // Back to chunk 1: its own fresh context, with chunk 1 injected.
+    await tester.tap(find.byKey(const ValueKey('text-tutor-prev-chunk')));
+    await settle(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-input')),
+      'First chunk question',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-send')));
+    await settle(tester);
+    final chunkOneCall = client.calls.last;
+    expect((chunkOneCall.last['content'] as String), contains(firstChunk));
+    expect(
+      (chunkOneCall.last['content'] as String),
+      contains('First chunk question'),
+    );
+  });
+
+  testWidgets('New session opens a blank screen and mic only fills the input', (
+    tester,
+  ) async {
+    final client = FakeClient();
+    final speech = FakeSpeech();
+    await pumpTextTutor(tester, client: client, speech: speech);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-new-text')),
+      'Hello world. This is a test.',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
+    await settle(tester);
+    expect(find.text('1 / 1'), findsOneWidget);
+
+    // On a narrow window the sessions panel is an overlay opened by the menu
+    // button; New session actually leaves the current session.
+    await tester.tap(find.byKey(const ValueKey('text-tutor-sessions-button')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('text-tutor-new-session')));
+    await settle(tester);
+    expect(find.text('What do you want to read?'), findsOneWidget);
+
+    // Reopen the old session from the panel, then use the mic: the transcript
+    // must land in the input field, not be sent automatically.
+    await tester.tap(find.byKey(const ValueKey('text-tutor-sessions-button')));
+    await settle(tester);
+    expect(
+      find.text('Hello world. This is a'),
+      findsOneWidget,
+      reason: 'the old session stays in the sessions panel',
+    );
+    await tester.tap(find.text('Hello world. This is a'));
+    await settle(tester);
+    expect(find.text('1 / 1'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-mic')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('text-tutor-mic')));
+    await settle(tester);
+
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('text-tutor-input')),
+    );
+    expect(field.controller!.text, 'via voice');
+    expect(client.calls, isEmpty, reason: 'mic must not send by itself');
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-send')));
+    await settle(tester);
+    expect(client.calls, isNotEmpty);
+  });
+
+  testWidgets(
+    'gear opens settings with Speak answers, Auto translate and Auto explain',
+    (tester) async {
+      final client = FakeClient();
+      final speech = FakeSpeech();
+      await pumpTextTutor(tester, client: client, speech: speech);
+
+      await tester.tap(find.byKey(const ValueKey('text-tutor-settings')));
+      await settle(tester);
+
+      expect(
+        find.byKey(const ValueKey('text-tutor-setting-speak')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('text-tutor-setting-auto-translate')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('text-tutor-setting-auto-explain')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('text-tutor-setting-speak')));
+      await settle(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('text-tutor-setting-auto-translate')),
+      );
+      await settle(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('text-tutor-setting-auto-explain')),
+      );
+      await settle(tester);
+
+      final cfg = jsonDecode(
+        File('${tmp.path}/config.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(cfg[kConfigTextTutorSpeakAnswers], isFalse);
+      expect(cfg[kConfigTextTutorAutoTranslate], isTrue);
+      expect(cfg[kConfigTextTutorAutoExplain], isTrue);
+    },
+  );
+
+  testWidgets('auto translate + auto explain run when a chunk opens', (
+    tester,
+  ) async {
+    final client = FakeClient();
+    final speech = FakeSpeech();
+    await pumpTextTutor(
+      tester,
+      client: client,
+      speech: speech,
+      extraConfig: {
+        kConfigTextTutorAutoTranslate: true,
+        kConfigTextTutorAutoExplain: true,
+        kConfigTextTutorSpeakAnswers: false,
+      },
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-new-text')),
+      '${'あ' * 59}。\n${'い' * 59}。',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
+    await settle(tester);
+
+    expect(find.text('1 / 2'), findsOneWidget);
+    expect(find.text('This is the translation.'), findsOneWidget);
+    expect(find.text('The teacher explains it.'), findsOneWidget);
+    final afterFirst = client.calls.length;
+    expect(
+      client.calls.any(
+        (m) => (m.first['content'] as String).contains('Translate the'),
+      ),
+      isTrue,
+    );
+    expect(
+      client.calls.any(
+        (m) => (m.first['content'] as String).contains('Explain this'),
+      ),
+      isTrue,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-next-chunk')));
+    await settle(tester);
+    expect(find.text('2 / 2'), findsOneWidget);
+    expect(client.calls.length, greaterThanOrEqualTo(afterFirst + 2));
+    expect(find.text('This is the translation.'), findsOneWidget);
+    expect(find.text('The teacher explains it.'), findsOneWidget);
+
+    // Speak answers is off in config: asking does not synthesise speech.
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-input')),
+      'A question',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-send')));
+    await settle(tester);
+    expect(speech.streamed, isEmpty);
+  });
+
+  testWidgets('auto explain alone runs without auto translate', (tester) async {
+    final client = FakeClient();
+    final speech = FakeSpeech();
+    await pumpTextTutor(
+      tester,
+      client: client,
+      speech: speech,
+      extraConfig: {
+        kConfigTextTutorAutoTranslate: false,
+        kConfigTextTutorAutoExplain: true,
+      },
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-new-text')),
+      'これは一つの文です。',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
+    await settle(tester);
+
+    expect(find.text('The teacher explains it.'), findsOneWidget);
+    expect(find.text('Translation'), findsNothing);
+    expect(
+      client.calls.any(
+        (m) => (m.first['content'] as String).contains('Translate the'),
+      ),
+      isFalse,
+    );
+  });
+
+  testWidgets('wide layout centres content in the window under the switcher', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = FakeClient();
+    final speech = FakeSpeech();
+    await pumpTextTutor(tester, client: client, speech: speech);
+
+    final cardCenter = tester.getCenter(find.byType(Card).first);
+    expect(cardCenter.dx, closeTo(640, 1.0));
+  });
+
+  testWidgets(
+    'long explanation is shown in full (not truncated at 700) and scrolls',
+    (tester) async {
+      final longExplain = List.generate(
+        40,
+        (i) => 'Line ${i + 1}: これは説明の行です。 This line explains part $i.',
+      ).join('\n');
+      expect(longExplain.length, greaterThan(700));
+      final client = FakeClient(explainReply: longExplain);
+      final speech = FakeSpeech();
+      await pumpTextTutor(tester, client: client, speech: speech);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('text-tutor-new-text')),
+        'これは説明が必要な文です。',
+      );
+      await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('text-tutor-explain')));
+      await settle(tester);
+
+      expect(
+        find.text(longExplain),
+        findsOneWidget,
+        reason: 'the full explanation must reach the bubble, no ellipsis cut',
+      );
+      expect(
+        find.ancestor(
+          of: find.text(longExplain),
+          matching: find.byWidgetPredicate(
+            (w) => w is Scrollbar && w.thumbVisibility == true,
+          ),
+        ),
+        findsOneWidget,
+        reason: 'long explanation must live in a visible scrollbar',
+      );
+    },
+  );
+
+  testWidgets('new-session chunk size selector applies and is remembered', (
+    tester,
+  ) async {
+    final client = FakeClient();
+    final speech = FakeSpeech();
+    await pumpTextTutor(tester, client: client, speech: speech);
+
+    for (final id in ['small', 'normal', 'big', 'huge']) {
+      expect(find.byKey(ValueKey('text-tutor-size-$id')), findsOneWidget);
+    }
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(const ValueKey('text-tutor-size-normal')),
+          )
+          .selected,
+      isTrue,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-size-big')));
+    await settle(tester);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('text-tutor-size-big')))
+          .selected,
+      isTrue,
+    );
+    final cfg1 = jsonDecode(
+      File('${tmp.path}/config.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    expect(cfg1[kConfigTextTutorChunkSize], 'big');
+
+    final sentences = [
+      for (final c in ['あ', 'い', 'う', 'え']) '${c * 59}。',
+    ];
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-new-text')),
+      sentences.join(),
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
+    await settle(tester);
+    expect(
+      find.text('1 / 2'),
+      findsOneWidget,
+      reason: 'Big (200 chars) fits three 60-char sentences, Normal only one',
+    );
+
+    // Opening a brand-new session still has the remembered size selected.
+    await tester.tap(find.byKey(const ValueKey('text-tutor-sessions-button')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('text-tutor-new-session')));
+    await settle(tester);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('text-tutor-size-big')))
+          .selected,
+      isTrue,
+    );
+  });
+
+  testWidgets('changing chunk size warns and recreates the session wiped', (
+    tester,
+  ) async {
+    final client = FakeClient();
+    final speech = FakeSpeech();
+    await pumpTextTutor(tester, client: client, speech: speech);
+
+    final sentences = [
+      for (final c in ['あ', 'い', 'う', 'え']) '${c * 59}。',
+    ];
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-new-text')),
+      sentences.join(),
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
+    await settle(tester);
+    expect(find.text('1 / 4'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-translate')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('text-tutor-explain')));
+    await settle(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-input')),
+      'A question',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-send')));
+    await settle(tester);
+    expect(find.text('This is the translation.'), findsOneWidget);
+    expect(find.text('The teacher explains it.'), findsOneWidget);
+    expect(find.text('Tutor reply.'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('text-tutor-chunk-size-button')),
+    );
+    await settle(tester);
+    expect(
+      find.byKey(const ValueKey('text-tutor-chunk-size-warning')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('deletes all translations'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-size-big')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('text-tutor-chunk-size-apply')));
+    await settle(tester);
+
+    expect(find.text('1 / 2'), findsOneWidget);
+    expect(find.text('This is the translation.'), findsNothing);
+    expect(find.text('The teacher explains it.'), findsNothing);
+    expect(find.text('Tutor reply.'), findsNothing);
+
+    final saved = jsonDecode(
+      File('${tmp.path}/text_tutor_sessions.json').readAsStringSync(),
+    ) as List;
+    expect(saved, hasLength(1));
+    final session = saved.single as Map<String, dynamic>;
+    expect(session['chunkSize'], 'big');
+    expect((session['translations'] as Map).isEmpty, isTrue);
+    expect((session['explanations'] as Map).isEmpty, isTrue);
+    expect((session['conversations'] as Map).isEmpty, isTrue);
+  });
+
+  testWidgets('works for any language pair through {native}/{target} prompts', (
+    tester,
+  ) async {
+    final client = FakeClient();
+    final speech = FakeSpeech();
+    await pumpTextTutor(
+      tester,
+      client: client,
+      speech: speech,
+      pair: const LanguagePair(target: 'es', native_: 'de'),
+    );
+
+    expect(find.text('What do you want to read?'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-new-text')),
+      'Hola mundo. ¿Cómo estás?',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
+    await settle(tester);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-input')),
+      'Was heißt das?',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-send')));
+    await settle(tester);
+
+    final tutorCall = client.calls.last;
+    expect((tutorCall.first['content'] as String), contains('German'));
+    expect((tutorCall.first['content'] as String), contains('Spanish'));
+    expect((tutorCall.first['content'] as String), isNot(contains('{native}')));
+    expect((tutorCall.last['content'] as String), contains('Hola mundo.'));
+  });
+}

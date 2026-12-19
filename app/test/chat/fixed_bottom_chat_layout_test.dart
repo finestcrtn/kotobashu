@@ -69,6 +69,62 @@ void main() {
     );
   });
 
+  testWidgets(
+    'short content centres in the real viewport and cannot scroll blank space',
+    (tester) async {
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FixedBottomChatLayout(
+              scrollKey: const ValueKey('short-chat-scroll'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: const [
+                  SizedBox(
+                    key: ValueKey('short-item'),
+                    width: 100,
+                    height: 100,
+                  ),
+                ],
+              ),
+              bottom: const SizedBox(height: 120),
+            ),
+          ),
+        ),
+      );
+
+      // Viewport height = 800 - 120 = 680; the 100px item is centred at y=340.
+      expect(
+        tester.getCenter(find.byKey(const ValueKey('short-item'))).dy,
+        closeTo(340, 1),
+      );
+      final position = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      expect(
+        position.maxScrollExtent,
+        0,
+        reason: 'short content must not create a scrollable blank strip',
+      );
+
+      await tester.drag(
+        find.byKey(const ValueKey('short-chat-scroll')),
+        const Offset(0, 300),
+      );
+      await tester.pump();
+      expect(
+        tester.getCenter(find.byKey(const ValueKey('short-item'))).dy,
+        closeTo(340, 1),
+      );
+    },
+  );
+
   testWidgets('bottom controls resize above an onscreen keyboard inset', (
     tester,
   ) async {

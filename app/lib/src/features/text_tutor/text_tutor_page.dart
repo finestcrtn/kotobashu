@@ -1,0 +1,1482 @@
+// TextTutor — the first sub app.
+//
+// Paste a text, walk through it one WHOLE sentence (or a few) at a time, tap any
+// word for the main app's lookup popup, ask a tutor about the chunk, and get a
+// translate / explain bubble under it. Every chunk keeps its own conversation;
+// every media session keeps its own chunks. Nothing here changes Chat mode.
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+import '../../core/brain/explain_reply.dart';
+import '../../core/brain/llm_client.dart';
+import '../../core/brain/translate_reply.dart';
+import '../../core/lang/pair_config.dart';
+import '../../core/speech/speech_service.dart';
+import '../../core/storage/app_paths.dart';
+import '../../core/storage/app_storage.dart';
+import '../../core/stt/language_pair.dart';
+import '../chat/app_toast.dart';
+import '../chat/explain_bubble.dart';
+import '../chat/lookable_text.dart';
+import '../chat/sentence_split.dart';
+import '../lookup/dictionary_data.dart';
+import '../lookup/google_translation.dart';
+import '../lookup/lookup_engine.dart';
+import '../lookup/popup_placement.dart';
+import '../lookup/word_lookup_popup.dart';
+import '../srs/srs_store.dart';
+import 'text_tutor_chunk.dart';
+import 'text_tutor_lookup.dart';
+import 'text_tutor_prompts.dart';
+import 'text_tutor_session.dart';
+import 'text_tutor_chat.dart';
+
+class TextTutorPage extends StatefulWidget {
+  const TextTutorPage({
+    super.key,
+    this.storageRoot,
+    this.paths,
+    this.settingsEpoch,
+    required this.client,
+    required this.speech,
+    this.pair,
+  });
+
+  final String? storageRoot;
+  final AppPaths? paths;
+  final ValueNotifier<int>? settingsEpoch;
+
+  /// The already-booted services from Chat mode. TextTutor deliberately does not
+  /// start a second LLM engine or a second TTS worker.
+  final LlmClient client;
+  final SpeechService speech;
+
+  /// Test seam. In the app the pair is read from config.
+  final LanguagePair? pair;
+
+  @override
+  State<TextTutorPage> createState() => _TextTutorPageState();
+}
+
+class _TextTutorPageState extends State<TextTutorPage> {
+  late AppStorage _storage;
+  late TextTutorStore _textTutorStore;
+  LanguagePair _pair = const LanguagePair(target: 'ja', native_: 'en');
+  bool _ready = false;
+  String? _status;
+  bool _onlineTranslations = true;
+
+  List<TextTutorSession> _sessions = [];
+  String? _activeId;
+  int _chunkIndex = 0;
+  final Map<int, TextTutorChat> _tutors = {};
+
+  final TextEditingController _input = TextEditingController();
+  final TextEditingController _newText = TextEditingController();
+  final FocusNode _inputFocus = FocusNode();
+
+  bool _sending = false;
+  bool _recording = false;
+  final ValueNotifier<bool> _speakAnswersNotifier = ValueNotifier(true);
+  final ValueNotifier<bool> _autoTranslateNotifier = ValueNotifier(false);
+  final ValueNotifier<bool> _autoExplainNotifier = ValueNotifier(false);
+  bool get _ttsOn => _speakAnswersNotifier.value;
+  bool get _autoTranslate => _autoTranslateNotifier.value;
+  bool get _autoExplain => _autoExplainNotifier.value;
+  bool _showTranslation = true;
+  bool _showExplanation = true;
+  bool _translateLoading = false;
+  bool _explainLoading = false;
+  bool _sessionsOpen = false;
+  TextTutorChunkSize _chunkSize = TextTutorChunkSize.normal;
+  int _autoRunGen = 0;
+
+  TextTutorLookup? _lookup;
+  SrsStore? _srs;
+  HttpGoogleFetcher? _onlineTranslator;
+  LookupResult? _lookupActive;
+  Rect? _lookupAnchorGlobal;
+  final GlobalKey _popupKey = GlobalKey();
+  OverlayEntry? _lookupOverlay;
+
+  TextTutorSession? get _session {
+    for (final s in _sessions) {
+      if (s.id == _activeId) return s;
+    }
+    return null;
+  }
+
+  List<TextTutorChunk> get _chunks => _session?.chunks ?? const [];
+
+  TextTutorChunk? get _chunk {
+    final chunks = _chunks;
+    if (_chunkIndex < 0 || _chunkIndex >= chunks.length) return null;
+    return chunks[_chunkIndex];
+  }
+
+  String get _chunkKey => '$_chunkIndex';
+
+  List<TextTutorTurn> get _turns =>
+      _session?.conversations[_chunkKey] ?? const <TextTutorTurn>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _boot();
+  }
+
+  @override
+  void didUpdateWidget(TextTutorPage old) {
+    super.didUpdateWidget(old);
+    if (widget.settingsEpoch != old.settingsEpoch) _boot();
+  }
+
+  Future<void> _boot() async {
+    try {
+      final root = widget.storageRoot ?? await AppStorage.systemDefaultRoot();
+      _storage = AppStorage(root);
+      try {
+        Directory(root).createSync(recursive: true);
+      } catch (_) {}
+      Map<String, dynamic>? cfg;
+      try {
+        final raw = _storage.configFile().readAsStringSync();
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) cfg = decoded;
+      } catch (_) {}
+      final pair = widget.pair ?? configuredPair(cfg);
+      _onlineTranslations = cfg?[kConfigOnlineTranslations] != false;
+      _speakAnswersNotifier.value = cfg?[kConfigTextTutorSpeakAnswers] != false;
+      _autoTranslateNotifier.value =
+          cfg?[kConfigTextTutorAutoTranslate] == true;
+      _autoExplainNotifier.value = cfg?[kConfigTextTutorAutoExplain] == true;
+      _chunkSize = TextTutorChunkSize.fromId(
+        cfg?[kConfigTextTutorChunkSize] as String?,
+      );
+      if (!mounted) return;
+      setState(() => _pair = pair);
+
+      _textTutorStore = TextTutorStore(_storage.path);
+      _sessions = await _textTutorStore.load();
+      if (_sessions.isNotEmpty) _activeId = _sessions.first.id;
+      _lookup = TextTutorLookup(
+        storageRoot: _storage.path,
+        client: widget.client,
+        pair: pair,
+        wordLookupSource: wordLookupSourceFromConfig(
+          cfg?[kConfigWordLookupSource],
+        ),
+      );
+      await _lookup!.boot();
+      // The deck is shared with the main app so "Add to deck" in TextTutor's
+      // lookup popup lands in the same deck the Cards page shows.
+      try {
+        _srs = SrsStore.open('${_storage.path}/srs.db');
+      } catch (_) {
+        _srs = null;
+      }
+      // Speech is owned and initialised by ChatPage (always mounted inside the
+      // shell), which handed us the same instance. TextTutor never blocks on a
+      // second init: a tap that arrives before boot just surfaces the error.
+      if (!mounted) return;
+      setState(() => _ready = true);
+      if (_autoTranslate || _autoExplain) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _autoRunForCurrentChunk();
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _status = 'TextTutor could not start: $e');
+    }
+  }
+
+  /// Merges TextTutor's own settings into config.json without touching any
+  /// main-app key.
+  void _persistConfig() {
+    try {
+      final file = _storage.configFile();
+      Map<String, dynamic> cfg = {};
+      try {
+        final decoded = jsonDecode(file.readAsStringSync());
+        if (decoded is Map<String, dynamic>) cfg = decoded;
+      } catch (_) {}
+      cfg[kConfigTextTutorSpeakAnswers] = _ttsOn;
+      cfg[kConfigTextTutorAutoTranslate] = _autoTranslate;
+      cfg[kConfigTextTutorAutoExplain] = _autoExplain;
+      cfg[kConfigTextTutorChunkSize] = _chunkSize.id;
+      final scratch = File('${file.path}.tmp');
+      scratch.writeAsStringSync(jsonEncode(cfg), flush: true);
+      if (file.existsSync()) file.deleteSync();
+      scratch.renameSync(file.path);
+    } catch (_) {}
+  }
+
+  void _applySettings(bool speak, bool autoTranslate, bool autoExplain) {
+    final turnedOn =
+        (autoTranslate && !_autoTranslate) || (autoExplain && !_autoExplain);
+    _autoRunGen++;
+    _speakAnswersNotifier.value = speak;
+    _autoTranslateNotifier.value = autoTranslate;
+    _autoExplainNotifier.value = autoExplain;
+    setState(() {});
+    _persistConfig();
+    if (turnedOn) _autoRunForCurrentChunk();
+  }
+
+  void _setNewSessionChunkSize(TextTutorChunkSize size) {
+    setState(() => _chunkSize = size);
+    _persistConfig();
+  }
+
+  /// Asks for confirmation, then replaces this session with a fresh one built
+  /// from the same text at the new chunk size — old chunk-keyed translations,
+  /// explanations and messages are intentionally discarded.
+  Future<void> _openChunkSizeDialog() async {
+    final session = _session;
+    if (session == null) return;
+    var selected = session.chunkSize;
+    final chosen = await showDialog<TextTutorChunkSize>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Change chunk size'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Changing the chunk size regenerates the chunks and deletes '
+                  'all translations, explanations and chat messages in this '
+                  'session. A new session with the same text will be created.',
+                  key: const ValueKey('text-tutor-chunk-size-warning'),
+                ),
+                const SizedBox(height: 14),
+                _ChunkSizeSelector(
+                  selected: selected,
+                  onChanged: (s) => setDialogState(() => selected = s),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              key: const ValueKey('text-tutor-chunk-size-cancel'),
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('text-tutor-chunk-size-apply'),
+              onPressed: () => Navigator.of(dialogContext).pop(selected),
+              child: const Text('Regenerate chunks'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    _recreateSessionWithChunkSize(chosen);
+  }
+
+  void _recreateSessionWithChunkSize(TextTutorChunkSize size) {
+    final old = _session;
+    if (old == null) return;
+    _dismissLookup();
+    _autoRunGen++;
+    _chunkSize = size;
+    final replacement = _textTutorStore.create(old.text, chunkSize: size);
+    setState(() {
+      final idx = _sessions.indexWhere((s) => s.id == old.id);
+      if (idx >= 0) {
+        _sessions[idx] = replacement;
+      } else {
+        _sessions.insert(0, replacement);
+      }
+      _activeId = replacement.id;
+      _chunkIndex = 0;
+      _tutors.clear();
+      _showTranslation = true;
+      _showExplanation = true;
+      _status = null;
+      _sessionsOpen = false;
+    });
+    _persistConfig();
+    _persist();
+    _autoRunForCurrentChunk();
+  }
+
+  /// Runs auto translate and/or auto explain for the chunk currently open, as
+  /// if the learner tapped the buttons: auto translate first, then auto explain
+  /// (or auto explain alone when auto translate is off).
+  Future<void> _autoRunForCurrentChunk() async {
+    final gen = ++_autoRunGen;
+    final session = _session;
+    final chunk = _chunk;
+    if (session == null || chunk == null) return;
+    final sid = session.id;
+    final key = _chunkKey;
+    bool alive() =>
+        mounted &&
+        gen == _autoRunGen &&
+        _session?.id == sid &&
+        _chunkKey == key;
+
+    if (_autoTranslate) {
+      if (session.translations.containsKey(key)) {
+        if (alive() && !_showTranslation) {
+          setState(() => _showTranslation = true);
+        }
+      } else {
+        await _toggleTranslate();
+      }
+    }
+    if (!alive()) return;
+    if (_autoExplain) {
+      if (session.explanations.containsKey(key)) {
+        if (alive() && !_showExplanation) {
+          setState(() => _showExplanation = true);
+        }
+      } else {
+        await _toggleExplain();
+      }
+    }
+  }
+
+  Future<void> _persist() async {
+    try {
+      await _textTutorStore.save(_sessions);
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Could not save: $e');
+    }
+  }
+
+  TextTutorChat _tutorFor(int index) {
+    final existing = _tutors[index];
+    if (existing != null) return existing;
+    final tutor = TextTutorChat(
+      widget.client,
+      nativeLanguage: LanguagePair.nameOf(_pair.native_),
+      targetLanguage: LanguagePair.nameOf(_pair.target),
+      targetCode: _pair.target,
+    );
+    final saved = _session?.conversations['$index'];
+    final chunks = _chunks;
+    if (saved != null && saved.isNotEmpty && index < chunks.length) {
+      tutor.restoreContext(saved, chunk: chunks[index].text);
+    }
+    _tutors[index] = tutor;
+    return tutor;
+  }
+
+  // ---------------------------------------------------------- media sessions
+
+  /// Opens a blank paste screen. Existing sessions stay in the left panel and
+  /// can be reopened with one tap.
+  void _newSession() {
+    _dismissLookup();
+    _autoRunGen++;
+    setState(() {
+      _activeId = null;
+      _chunkIndex = 0;
+      _tutors.clear();
+      _newText.clear();
+      _showTranslation = true;
+      _showExplanation = true;
+      _status = null;
+      _sessionsOpen = false;
+    });
+  }
+
+  Future<void> _createSession() async {
+    final text = _newText.text.trim();
+    if (text.isEmpty) return;
+    final session = _textTutorStore.create(text, chunkSize: _chunkSize);
+    _autoRunGen++;
+    setState(() {
+      _sessions.insert(0, session);
+      _activeId = session.id;
+      _chunkIndex = 0;
+      _tutors.clear();
+      _newText.clear();
+      _showTranslation = true;
+      _showExplanation = true;
+      _status = null;
+      _sessionsOpen = false;
+    });
+    await _persist();
+    _autoRunForCurrentChunk();
+  }
+
+  void _selectSession(String id) {
+    if (_activeId == id) return;
+    _dismissLookup();
+    _autoRunGen++;
+    setState(() {
+      _activeId = id;
+      _chunkIndex = 0;
+      _tutors.clear();
+      _showTranslation = true;
+      _showExplanation = true;
+      _sessionsOpen = false;
+    });
+    _autoRunForCurrentChunk();
+  }
+
+  Future<void> _deleteSession(String id) async {
+    _autoRunGen++;
+    setState(() {
+      _sessions.removeWhere((s) => s.id == id);
+      if (_activeId == id) {
+        _activeId = _sessions.isNotEmpty ? _sessions.first.id : null;
+        _chunkIndex = 0;
+        _tutors.clear();
+      }
+    });
+    await _persist();
+    _autoRunForCurrentChunk();
+  }
+
+  void _goChunk(int delta) {
+    final chunks = _chunks;
+    if (chunks.isEmpty) return;
+    final next = (_chunkIndex + delta).clamp(0, chunks.length - 1);
+    if (next == _chunkIndex) return;
+    _dismissLookup();
+    _autoRunGen++;
+    setState(() {
+      _chunkIndex = next;
+      _showTranslation = true;
+      _showExplanation = true;
+    });
+    _autoRunForCurrentChunk();
+  }
+
+  // ------------------------------------------------------------------- tools
+
+  Future<void> _speak(String text, {String? lang}) async {
+    if (text.trim().isEmpty) return;
+    try {
+      await widget.speech.stopPlayback();
+      await widget.speech.speak(text, lang: lang);
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Could not speak: $e');
+    }
+  }
+
+  /// Tutor replies mix native explanation with target-language examples. They
+  /// go through the SAME streamed, per-segment language-detecting TTS pipeline
+  /// as the main app's LLM-A replies — never a single forced language.
+  Future<void> _speakReply(String text) async {
+    if (text.trim().isEmpty) return;
+    try {
+      await widget.speech.stopPlayback();
+      await widget.speech.speakStreamed(text);
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Could not speak: $e');
+    }
+  }
+
+  /// Reads the SAME config key the main app uses for its Translate button:
+  /// `onlineTranslations` true = Google API, false = LLM. Read live on every
+  /// translation so toggling it in the main app's settings affects TextTutor
+  /// immediately (TextTutor boots at app start, before that toggle may change).
+  bool _onlineTranslationsNow() {
+    try {
+      final decoded = jsonDecode(_storage.configFile().readAsStringSync());
+      if (decoded is Map<String, dynamic>) {
+        return decoded[kConfigOnlineTranslations] != false;
+      }
+    } catch (_) {}
+    return _onlineTranslations;
+  }
+
+  Future<void> _toggleTranslate() async {
+    final session = _session;
+    final chunk = _chunk;
+    if (session == null || chunk == null || _translateLoading) return;
+    if (session.translations.containsKey(_chunkKey)) {
+      setState(() => _showTranslation = !_showTranslation);
+      return;
+    }
+    setState(() => _translateLoading = true);
+    String? out;
+    try {
+      if (_onlineTranslationsNow()) {
+        final translator = _onlineTranslator ??= HttpGoogleFetcher();
+        final result = await translator.fetch(
+          chunk.text,
+          '${_pair.target}|${_pair.native_}',
+        );
+        out = result.primary.trim();
+      } else {
+        out = await translateToEnglish(
+          client: widget.client,
+          message: chunk.text,
+          systemPrompt: fillTextTutorPrompt(
+            textTutorTranslatePrompt,
+            nativeLanguage: LanguagePair.nameOf(_pair.native_),
+            targetLanguage: LanguagePair.nameOf(_pair.target),
+            targetCode: _pair.target,
+          ),
+          targetLang: _pair.target,
+          nativeLang: _pair.native_,
+        );
+      }
+      if (out != null) {
+        out = cleanTextTutorOutput(out, japanese: false).trim();
+      }
+      if (out != null &&
+          out.trim().isNotEmpty &&
+          out.trim() != chunk.text.trim()) {
+        session.translations[_chunkKey] = out.trim();
+        _showTranslation = true;
+      }
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Translate failed: $e');
+    } finally {
+      if (mounted) setState(() => _translateLoading = false);
+    }
+    await _persist();
+  }
+
+  Future<void> _toggleExplain() async {
+    final session = _session;
+    final chunk = _chunk;
+    if (session == null || chunk == null || _explainLoading) return;
+    if (session.explanations.containsKey(_chunkKey)) {
+      setState(() => _showExplanation = !_showExplanation);
+      return;
+    }
+    setState(() => _explainLoading = true);
+    try {
+      final out = await explainMessage(
+        client: widget.client,
+        message: chunk.text,
+        systemPrompt: fillTextTutorPrompt(
+          textTutorExplainPrompt,
+          nativeLanguage: LanguagePair.nameOf(_pair.native_),
+          targetLanguage: LanguagePair.nameOf(_pair.target),
+          targetCode: _pair.target,
+        ),
+        targetLang: _pair.target,
+        nativeLang: _pair.native_,
+        maxChars: null,
+        maxTokens: 1024,
+      );
+      if (out != null && out.isNotEmpty) {
+        session.explanations[_chunkKey] = cleanTextTutorOutput(
+          out,
+          japanese: _pair.target == 'ja',
+        );
+        _showExplanation = true;
+      }
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Explain failed: $e');
+    } finally {
+      if (mounted) setState(() => _explainLoading = false);
+    }
+    await _persist();
+  }
+
+  // -------------------------------------------------------------------- chat
+
+  Future<void> _send(String raw) async {
+    final text = raw.trim();
+    final session = _session;
+    final chunk = _chunk;
+    if (text.isEmpty || session == null || chunk == null || _sending) return;
+    final key = _chunkKey;
+    final initial = (session.conversations[key]?.isEmpty ?? true);
+    final tutor = _tutorFor(_chunkIndex);
+    final userTurn = TextTutorTurn(role: 'user', text: text);
+    setState(() {
+      _sending = true;
+      _status = null;
+      session.conversations[key] = [...?session.conversations[key], userTurn];
+      _input.clear();
+    });
+
+    try {
+      final reply = await tutor.ask(text, chunk: chunk.text, initial: initial);
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        session.conversations[key] = [
+          ...?session.conversations[key],
+          TextTutorTurn(role: 'assistant', text: reply),
+        ];
+      });
+      await _persist();
+      if (_ttsOn) await _speakReply(reply);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        session.conversations[key] = (session.conversations[key] ?? [])
+            .where((t) => t != userTurn)
+            .toList();
+        _status = 'Tutor failed: $e';
+      });
+    }
+  }
+
+  Future<void> _startRecording() async {
+    try {
+      await widget.speech.stopPlayback();
+      final started = await widget.speech.startRecording();
+      if (!started) {
+        if (mounted) setState(() => _status = 'Mic permission denied');
+        return;
+      }
+      widget.speech.prewarmStt();
+      if (mounted) setState(() => _recording = true);
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Mic error: $e');
+    }
+  }
+
+  Future<void> _stopRecording() async {
+    if (mounted) setState(() => _recording = false);
+    try {
+      final text = await widget.speech.stopRecordingAndTranscribe(
+        forcedLanguage: _pair.native_,
+      );
+      // Like "How to say that": put the transcript in the input so the learner
+      // can edit it or decide when to send — never send it behind their back.
+      final trimmed = text.trim();
+      if (trimmed.isNotEmpty && mounted) {
+        setState(() {
+          _input.text = trimmed;
+          _input.selection = TextSelection.collapsed(offset: trimmed.length);
+        });
+        _inputFocus.requestFocus();
+      }
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Speech error: $e');
+    }
+  }
+
+  // ----------------------------------------------------------- word lookup
+
+  void _dismissLookup() {
+    _lookupOverlay?.remove();
+    _lookupOverlay = null;
+    if (_lookupActive == null && _lookupAnchorGlobal == null) return;
+    if (!mounted) return;
+    setState(() {
+      _lookupActive = null;
+      _lookupAnchorGlobal = null;
+    });
+  }
+
+  void _handleLookupPending(
+    String word,
+    Rect anchorGlobal,
+    Offset tapGlobal,
+    String bubbleText,
+  ) {
+    _handleLookup(
+      LookupResult.loading(word, 0, word.length),
+      anchorGlobal,
+      tapGlobal,
+      bubbleText,
+    );
+  }
+
+  void _handleLookup(
+    LookupResult result,
+    Rect anchorGlobal,
+    Offset tapGlobal,
+    String _bubbleText,
+  ) {
+    final popupBox = _popupKey.currentContext?.findRenderObject() as RenderBox?;
+    final finished =
+        _lookupActive?.presentation == LookupCardPresentation.definition;
+    if (popupBox != null && popupBox.attached && finished) {
+      if (popupBox.paintBounds.contains(popupBox.globalToLocal(tapGlobal))) {
+        return;
+      }
+    }
+    setState(() {
+      _lookupActive = result;
+      _lookupAnchorGlobal = anchorGlobal;
+    });
+    _refreshLookupOverlay();
+  }
+
+  void _refreshLookupOverlay() {
+    _lookupOverlay?.remove();
+    _lookupOverlay = null;
+    final result = _lookupActive;
+    final anchor = _lookupAnchorGlobal;
+    if (result == null || anchor == null || _lookup?.resolver == null) return;
+    if (!mounted) return;
+    final media = MediaQuery.of(context);
+    const natural = Size(kWordLookupPopupWidth, kWordLookupPopupHeight);
+    final scale = PopupPlacement.fitScale(
+      screen: media.size,
+      padding: media.padding,
+      naturalSize: natural,
+      scale: kWordLookupPopupScale,
+    );
+    final pos = PopupPlacement.place(
+      anchor: anchor,
+      screen: media.size,
+      padding: media.padding,
+      naturalSize: natural,
+      scale: scale,
+    );
+    final isDefinition =
+        result.presentation == LookupCardPresentation.definition &&
+        result.entries.isNotEmpty;
+    final alreadyInDeck =
+        isDefinition &&
+        _srs?.findByExpression(result.primary.expression) != null;
+    _lookupOverlay = OverlayEntry(
+      builder: (_) => Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _dismissLookup,
+              child: Container(color: Colors.transparent),
+            ),
+          ),
+          Positioned(
+            left: pos.dx,
+            top: pos.dy,
+            child: GestureDetector(
+              onTap: () {},
+              child: Transform.scale(
+                scale: scale,
+                alignment: Alignment.topLeft,
+                child: WordLookupPopup(
+                  key: _popupKey,
+                  result: result,
+                  onClose: _dismissLookup,
+                  alreadyInDeck: alreadyInDeck,
+                  onAddToDeck: !isDefinition || alreadyInDeck || _srs == null
+                      ? null
+                      : () => _addWordToDeck(result),
+                  onSpeak: isDefinition
+                      ? () => _speak(
+                          result.primary.expression,
+                          lang: _pair.target,
+                        )
+                      : null,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    Overlay.of(context).insert(_lookupOverlay!);
+  }
+
+  /// Same insertion shape as the main app's lookup popup: compact glosses,
+  /// the sentence the word came from, and the language code of the active
+  /// target so the card speaks in its own language later.
+  void _addWordToDeck(LookupResult result) {
+    final srs = _srs;
+    if (srs == null) return;
+    final primary = result.primary;
+    final groups = parseJitendexGroups(primary.glossary);
+    String glosses;
+    if (groups.isNotEmpty) {
+      final first = groups.first;
+      final gl = first.senses.isNotEmpty
+          ? first.senses.first.glosses.join(', ')
+          : '';
+      glosses = gl.isNotEmpty ? gl : primary.glossTexts.join(' | ');
+      if (first.senses.length > 1) {
+        glosses +=
+            ' | ${first.senses.skip(1).map((s) => s.glosses.join(', ')).join(' | ')}';
+      }
+    } else {
+      glosses = primary.glossTexts.join(' | ');
+    }
+    if (srs.findByExpression(primary.expression) != null) {
+      showAppToast(
+        context,
+        'Already in deck',
+        icon: Icons.info_outline_rounded,
+      );
+      return;
+    }
+    final chunkText = _chunk?.text ?? '';
+    srs.insertCard(
+      expression: primary.expression,
+      reading: primary.reading,
+      glossesJson: glosses,
+      contextSentence: _contextSentenceFor(chunkText, result.start),
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+      languageCode: _pair.target,
+    );
+    showAppToast(context, 'Added ${primary.expression} to deck');
+    _refreshLookupOverlay();
+  }
+
+  String _contextSentenceFor(String bubbleText, int wordStart) {
+    final sentences = SentenceSplitter.split(bubbleText);
+    var offset = 0;
+    for (final s in sentences) {
+      final end = offset + s.length;
+      if (wordStart >= offset && wordStart < end) return s;
+      offset = end;
+    }
+    return bubbleText;
+  }
+
+  Widget _lookable(String text, TextStyle style) => LookableText(
+    text: text,
+    style: style,
+    lookupEngine: _lookup?.resolver,
+    onLookup: _handleLookup,
+    onMissedTap: _dismissLookup,
+    onLookupPending: _handleLookupPending,
+  );
+
+  // --------------------------------------------------------------------- UI
+
+  @override
+  Widget build(BuildContext context) {
+    final status = _status;
+    if (!_ready && status == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    final session = _session;
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      body: SafeArea(
+        child: Stack(
+          children: [
+            // Content always fills the whole window (no dead right margin).
+            Positioned.fill(
+              child: session == null || _chunks.isEmpty
+                  ? _buildNewSession()
+                  : _buildSessionView(),
+            ),
+            // Sessions panel is fully collapsible: hidden by default so the
+            // learner can focus on the session, opened as an overlay only when
+            // they want a new or another session.
+            if (_sessionsOpen) ...[
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => _sessionsOpen = false),
+                  child: Container(color: Colors.black26),
+                ),
+              ),
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: 220,
+                child: Material(
+                  elevation: 10,
+                  color: cs.surface,
+                  child: _buildLeftPanel(showClose: true),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _settingsButton() => PopupMenuButton<String>(
+    key: const ValueKey('text-tutor-settings'),
+    tooltip: 'TextTutor settings',
+    icon: const Icon(Icons.settings_outlined, size: 20),
+    onSelected: (_) {},
+    itemBuilder: (context) => [
+      PopupMenuItem<String>(
+        enabled: false,
+        height: 56,
+        child: _TutorSettingSwitch(
+          switchKey: const ValueKey('text-tutor-setting-speak'),
+          value: _speakAnswersNotifier,
+          title: 'Speak answers',
+          icon: Icons.volume_up_rounded,
+          onChanged: (v) => _applySettings(v, _autoTranslate, _autoExplain),
+        ),
+      ),
+      PopupMenuItem<String>(
+        enabled: false,
+        height: 56,
+        child: _TutorSettingSwitch(
+          switchKey: const ValueKey('text-tutor-setting-auto-translate'),
+          value: _autoTranslateNotifier,
+          title: 'Auto translate',
+          icon: Icons.translate_rounded,
+          onChanged: (v) => _applySettings(_ttsOn, v, _autoExplain),
+        ),
+      ),
+      PopupMenuItem<String>(
+        enabled: false,
+        height: 56,
+        child: _TutorSettingSwitch(
+          switchKey: const ValueKey('text-tutor-setting-auto-explain'),
+          value: _autoExplainNotifier,
+          title: 'Auto explain',
+          icon: Icons.lightbulb_outline_rounded,
+          onChanged: (v) => _applySettings(_ttsOn, _autoTranslate, v),
+        ),
+      ),
+    ],
+  );
+
+  Widget _sessionsButton() => IconButton(
+    key: const ValueKey('text-tutor-sessions-button'),
+    onPressed: () => setState(() => _sessionsOpen = !_sessionsOpen),
+    tooltip: 'Sessions',
+    icon: const Icon(Icons.menu_rounded, size: 22),
+  );
+
+  Widget _buildLeftPanel({bool showClose = false}) {
+    final cs = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: 200,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 4, 8),
+            child: Row(
+              children: [
+                Text(
+                  'SESSIONS',
+                  style: TextStyle(
+                    fontSize: 11,
+                    letterSpacing: 0.7,
+                    fontWeight: FontWeight.w700,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+                const Spacer(),
+                if (showClose)
+                  IconButton(
+                    onPressed: () => setState(() => _sessionsOpen = false),
+                    tooltip: 'Close sessions',
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    visualDensity: VisualDensity.compact,
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: OutlinedButton.icon(
+              key: const ValueKey('text-tutor-new-session'),
+              onPressed: _newSession,
+              icon: const Icon(Icons.add_rounded, size: 16),
+              label: const Text('New session'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              itemCount: _sessions.length,
+              itemBuilder: (context, i) {
+                final s = _sessions[i];
+                final selected = s.id == _activeId;
+                return ListTile(
+                  key: ValueKey('text-tutor-session-${s.id}'),
+                  selected: selected,
+                  dense: true,
+                  title: Text(
+                    s.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text('${s.chunks.length} chunks'),
+                  onTap: () => _selectSession(s.id),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                    tooltip: 'Delete session',
+                    onPressed: () => _deleteSession(s.id),
+                  ),
+                );
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              '${LanguagePair.nameOf(_pair.native_)} → '
+              '${LanguagePair.nameOf(_pair.target)}',
+              style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNewSession() {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+          child: Row(
+            children: [_sessionsButton(), const Spacer(), _settingsButton()],
+          ),
+        ),
+        Expanded(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'What do you want to read?',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Paste a text, a few lines, or song lyrics. TextTutor '
+                        'splits it into whole sentences you can study one by one.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        key: const ValueKey('text-tutor-new-text'),
+                        controller: _newText,
+                        maxLines: 7,
+                        decoration: const InputDecoration(
+                          hintText: 'Paste your text here…',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      _ChunkSizeSelector(
+                        selected: _chunkSize,
+                        onChanged: _setNewSessionChunkSize,
+                      ),
+                      const SizedBox(height: 14),
+                      FilledButton.icon(
+                        key: const ValueKey('text-tutor-start-session'),
+                        onPressed: _createSession,
+                        icon: const Icon(Icons.play_arrow_rounded),
+                        label: const Text('Start learning'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: cs.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSessionView() {
+    final chunk = _chunk!;
+    final total = _chunks.length;
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+          child: Row(
+            children: [
+              _sessionsButton(),
+              IconButton(
+                key: const ValueKey('text-tutor-prev-chunk'),
+                onPressed: _chunkIndex > 0 ? () => _goChunk(-1) : null,
+                icon: const Icon(Icons.arrow_back_rounded),
+                tooltip: 'Previous chunk',
+              ),
+              Text('${_chunkIndex + 1} / $total'),
+              IconButton(
+                key: const ValueKey('text-tutor-next-chunk'),
+                onPressed: _chunkIndex < total - 1 ? () => _goChunk(1) : null,
+                icon: const Icon(Icons.arrow_forward_rounded),
+                tooltip: 'Next chunk',
+              ),
+              const Spacer(),
+              if (_status != null)
+                Flexible(
+                  child: Text(
+                    _status!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: cs.error),
+                  ),
+                ),
+              IconButton(
+                key: const ValueKey('text-tutor-chunk-size-button'),
+                onPressed: _openChunkSizeDialog,
+                tooltip: 'Change chunk size',
+                icon: const Icon(Icons.segment_rounded, size: 20),
+              ),
+              _settingsButton(),
+            ],
+          ),
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildChunkBubble(chunk),
+                _buildToolRow(),
+                _buildTranslationBubble(),
+                _buildExplanationBubble(),
+                const SizedBox(height: 12),
+                for (final turn in _turns) _buildTurnBubble(turn),
+              ],
+            ),
+          ),
+        ),
+        _buildInputRow(),
+      ],
+    );
+  }
+
+  Widget _buildChunkBubble(TextTutorChunk chunk) {
+    final cs = Theme.of(context).colorScheme;
+    return Card(
+      elevation: 0,
+      color: cs.surfaceContainerLow,
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: _lookable(
+          chunk.text,
+          TextStyle(fontSize: 20, height: 1.5, color: cs.onSurface),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildToolRow() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          IconButton(
+            key: const ValueKey('text-tutor-speak-chunk'),
+            onPressed: () => _speak(_chunk!.text, lang: _pair.target),
+            icon: const Icon(Icons.volume_up_rounded),
+            tooltip: 'Speak this chunk',
+          ),
+          OutlinedButton.icon(
+            key: const ValueKey('text-tutor-translate'),
+            onPressed: _translateLoading ? null : _toggleTranslate,
+            icon: _translateLoading
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.translate_rounded, size: 16),
+            label: const Text('Translate'),
+          ),
+          OutlinedButton.icon(
+            key: const ValueKey('text-tutor-explain'),
+            onPressed: _explainLoading ? null : _toggleExplain,
+            icon: _explainLoading
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.lightbulb_outlined, size: 16),
+            label: const Text('Explain'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTranslationBubble() {
+    final session = _session;
+    final text = session?.translations[_chunkKey];
+    if (text == null || !_showTranslation) return const SizedBox.shrink();
+    final cs = Theme.of(context).colorScheme;
+    return Card(
+      elevation: 0,
+      color: cs.secondaryContainer.withValues(alpha: 0.45),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Translation',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: cs.onSecondaryContainer,
+              ),
+            ),
+            const SizedBox(height: 6),
+            _SelectableScrollText(
+              text: text,
+              maxHeight: 220,
+              style: TextStyle(fontSize: 14, color: cs.onSurface),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildExplanationBubble() {
+    final text = _session?.explanations[_chunkKey];
+    if (text == null) return const SizedBox.shrink();
+    return ExplainBubble(
+      text: text,
+      minimized: !_showExplanation,
+      collapseToHeader: true,
+      maxBodyHeight: 320,
+      onToggleMinimize: () =>
+          setState(() => _showExplanation = !_showExplanation),
+    );
+  }
+
+  Widget _buildTurnBubble(TextTutorTurn turn) {
+    final cs = Theme.of(context).colorScheme;
+    final isUser = turn.role == 'user';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        mainAxisAlignment: isUser
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
+        children: [
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: isUser ? cs.primary : cs.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: isUser
+                  ? Text(turn.text, style: TextStyle(color: cs.onPrimary))
+                  : _lookable(
+                      turn.text,
+                      TextStyle(color: cs.onSurface, fontSize: 14, height: 1.4),
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInputRow() {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surface,
+        border: Border(top: BorderSide(color: cs.outlineVariant)),
+      ),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+      child: Row(
+        children: [
+          IconButton(
+            key: const ValueKey('text-tutor-mic'),
+            onPressed: _recording ? _stopRecording : _startRecording,
+            icon: Icon(
+              _recording ? Icons.stop_rounded : Icons.mic_rounded,
+              color: _recording ? cs.error : cs.primary,
+            ),
+            tooltip: _recording
+                ? 'Stop and transcribe'
+                : ' Speak your question',
+          ),
+          Expanded(
+            child: TextField(
+              key: const ValueKey('text-tutor-input'),
+              controller: _input,
+              focusNode: _inputFocus,
+              enabled: !_sending,
+              decoration: const InputDecoration(
+                hintText: 'Ask about this chunk…',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              onSubmitted: _send,
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filled(
+            key: const ValueKey('text-tutor-send'),
+            onPressed: _sending ? null : () => _send(_input.text),
+            icon: _sending
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.send_rounded),
+            tooltip: 'Ask the tutor',
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _dismissLookup();
+    _input.dispose();
+    _newText.dispose();
+    _inputFocus.dispose();
+    _speakAnswersNotifier.dispose();
+    _autoTranslateNotifier.dispose();
+    _autoExplainNotifier.dispose();
+    _lookup?.dispose();
+    try {
+      _srs?.close();
+    } catch (_) {}
+    _onlineTranslator = null;
+    super.dispose();
+  }
+}
+
+/// Four-preset chunk-size picker shared by the new-session form and the
+/// change-chunk-size dialog.
+class _ChunkSizeSelector extends StatelessWidget {
+  const _ChunkSizeSelector({required this.selected, required this.onChanged});
+
+  final TextTutorChunkSize selected;
+  final ValueChanged<TextTutorChunkSize> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'Chunk size',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: cs.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final size in TextTutorChunkSize.values)
+              ChoiceChip(
+                key: ValueKey('text-tutor-size-${size.id}'),
+                label: Text(size.label),
+                selected: selected == size,
+                onSelected: (_) => onChanged(size),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          selected.description,
+          style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+        ),
+      ],
+    );
+  }
+}
+
+/// Selectable, scrollable text block with a visible scrollbar: used for the
+/// Translate bubble so long translations can be copied and scrolled.
+class _SelectableScrollText extends StatefulWidget {
+  const _SelectableScrollText({
+    required this.text,
+    required this.style,
+    required this.maxHeight,
+  });
+
+  final String text;
+  final TextStyle style;
+  final double maxHeight;
+
+  @override
+  State<_SelectableScrollText> createState() => _SelectableScrollTextState();
+}
+
+class _SelectableScrollTextState extends State<_SelectableScrollText> {
+  final ScrollController _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: widget.maxHeight),
+      child: Scrollbar(
+        controller: _controller,
+        thumbVisibility: true,
+        child: SingleChildScrollView(
+          controller: _controller,
+          child: SelectionArea(child: Text(widget.text, style: widget.style)),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact switch tile used inside the gear popup menu, matching the main
+/// app's settings popup: listens to a notifier so it flips while open.
+class _TutorSettingSwitch extends StatelessWidget {
+  const _TutorSettingSwitch({
+    required this.switchKey,
+    required this.value,
+    required this.title,
+    required this.icon,
+    required this.onChanged,
+  });
+
+  final Key switchKey;
+  final ValueNotifier<bool> value;
+  final String title;
+  final IconData icon;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: value,
+      builder: (context, enabled, _) => SwitchListTile(
+        key: switchKey,
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        title: Text(title),
+        secondary: Icon(icon, size: 20),
+        value: enabled,
+        onChanged: onChanged,
+      ),
+    );
+  }
+}

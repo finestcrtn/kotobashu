@@ -104,19 +104,13 @@ class _ReplySubtitlesState extends State<ReplySubtitles> {
                 borderRadius: BorderRadius.circular(AppRadii.feature),
                 border: Border.all(color: cs.outlineVariant),
                 boxShadow: [
-                  // Two layers: a tight contact shadow for the "lifted card"
-                  // edge plus a wide soft ambient one. A single 6% layer was
-                  // effectively invisible against the near-white page.
+                  // One consistent soft elevation shared with the input dock.
+                  // The old two-layer 12%+10% shadow was much heavier than the
+                  // rest of the surface system.
                   BoxShadow(
-                    color: cs.shadow.withValues(alpha: 0.12),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
-                  ),
-                  BoxShadow(
-                    color: cs.shadow.withValues(alpha: 0.1),
-                    blurRadius: 20,
-                    spreadRadius: -2,
-                    offset: const Offset(0, 10),
+                    color: cs.shadow.withValues(alpha: 0.07),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
                   ),
                 ],
               ),
