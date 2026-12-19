@@ -120,6 +120,7 @@ class ChatPage extends StatefulWidget {
     this.bootLlm = true,
     this.paths,
     this.settingsEpoch,
+    this.onServicesReady,
   });
 
   /// Data root. Null in the app (the real XDG dir); tests inject a temp dir so
@@ -140,6 +141,12 @@ class ChatPage extends StatefulWidget {
   /// context) happens before the LLM is even involved.
   @visibleForTesting
   final bool bootLlm;
+
+  /// Published once, at construction, so a top-level mini app can reuse the
+  /// ALREADY-BOOTED LLM client and speech service instead of starting a second
+  /// engine. Both objects are mutated in place by provider/settings switches,
+  /// so a single hand-off is enough. Optional: nothing changes when absent.
+  final void Function(LlmClient client, SpeechService speech)? onServicesReady;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -492,6 +499,12 @@ class _ChatPageState extends State<ChatPage>
     _speech = SpeechService();
     _localLlm = LocalLlmService(runtime: _llmRuntime);
     _brain = Brain(client: LlmClient(online: true, streaming: false));
+    // Published after the first frame: this callback lets the parent shell
+    // build the sibling mini app, and calling setState on a parent during its
+    // own build is illegal.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onServicesReady?.call(_brain.client, _speech);
+    });
     _sessionId = 'main';
     // Roleplay controller, built HERE rather than at the end of the boot chain.
     // It used to be constructed in _initReferences, which left it `late final`

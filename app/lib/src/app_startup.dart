@@ -11,8 +11,8 @@ import 'core/storage/app_paths.dart';
 import 'core/storage/app_paths_flutter.dart';
 import 'core/storage/app_storage.dart';
 import 'core/theme/app_theme.dart';
-import 'features/chat/chat_page.dart';
 import 'features/onboarding/onboarding_page.dart';
+import 'features/shell/app_shell.dart';
 
 /// Decides between onboarding and the app, and owns the switch between them.
 ///
@@ -171,7 +171,9 @@ class _StartupState extends State<Startup> {
             );
           }
           if (snap.data == true) {
-            return ChatPage(
+            // The top-level selector lives here, above the app: Chat stays the
+            // first and unchanged mode, Decode is a sibling mini app.
+            return AppShell(
               storageRoot: storage.path,
               paths: paths,
               // Without this the notifier exists but nothing listens to it, and

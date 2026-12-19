@@ -1,0 +1,993 @@
+// Decode — the first sub app.
+//
+// Paste a text, walk through it one WHOLE sentence (or a few) at a time, tap any
+// word for the main app's lookup popup, ask a tutor about the chunk, and get a
+// translate / explain bubble under it. Every chunk keeps its own conversation;
+// every media session keeps its own chunks. Nothing here changes Chat mode.
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+import '../../core/brain/explain_reply.dart';
+import '../../core/brain/llm_client.dart';
+import '../../core/brain/translate_reply.dart';
+import '../../core/lang/pair_config.dart';
+import '../../core/speech/speech_service.dart';
+import '../../core/storage/app_paths.dart';
+import '../../core/storage/app_storage.dart';
+import '../../core/stt/language_pair.dart';
+import '../chat/app_toast.dart';
+import '../chat/explain_bubble.dart';
+import '../chat/lookable_text.dart';
+import '../chat/sentence_split.dart';
+import '../lookup/dictionary_data.dart';
+import '../lookup/google_translation.dart';
+import '../lookup/lookup_engine.dart';
+import '../lookup/popup_placement.dart';
+import '../lookup/word_lookup_popup.dart';
+import '../srs/srs_store.dart';
+import 'decode_chunk.dart';
+import 'decode_lookup.dart';
+import 'decode_prompts.dart';
+import 'decode_session.dart';
+import 'decode_tutor.dart';
+
+class DecodePage extends StatefulWidget {
+  const DecodePage({
+    super.key,
+    this.storageRoot,
+    this.paths,
+    this.settingsEpoch,
+    required this.client,
+    required this.speech,
+    this.pair,
+  });
+
+  final String? storageRoot;
+  final AppPaths? paths;
+  final ValueNotifier<int>? settingsEpoch;
+
+  /// The already-booted services from Chat mode. Decode deliberately does not
+  /// start a second LLM engine or a second TTS worker.
+  final LlmClient client;
+  final SpeechService speech;
+
+  /// Test seam. In the app the pair is read from config.
+  final LanguagePair? pair;
+
+  @override
+  State<DecodePage> createState() => _DecodePageState();
+}
+
+class _DecodePageState extends State<DecodePage> {
+  late AppStorage _storage;
+  late DecodeStore _decodeStore;
+  LanguagePair _pair = const LanguagePair(target: 'ja', native_: 'en');
+  bool _ready = false;
+  String? _status;
+  bool _onlineTranslations = true;
+
+  List<DecodeSession> _sessions = [];
+  String? _activeId;
+  int _chunkIndex = 0;
+  final Map<int, DecodeTutor> _tutors = {};
+
+  final TextEditingController _input = TextEditingController();
+  final TextEditingController _newText = TextEditingController();
+
+  bool _sending = false;
+  bool _recording = false;
+  bool _ttsOn = true;
+  bool _showTranslation = true;
+  bool _showExplanation = true;
+  bool _translateLoading = false;
+  bool _explainLoading = false;
+
+  DecodeLookup? _lookup;
+  SrsStore? _srs;
+  HttpGoogleFetcher? _onlineTranslator;
+  LookupResult? _lookupActive;
+  Rect? _lookupAnchorGlobal;
+  final GlobalKey _popupKey = GlobalKey();
+  OverlayEntry? _lookupOverlay;
+
+  DecodeSession? get _session {
+    for (final s in _sessions) {
+      if (s.id == _activeId) return s;
+    }
+    return null;
+  }
+
+  List<DecodeChunk> get _chunks => _session?.chunks ?? const [];
+
+  DecodeChunk? get _chunk {
+    final chunks = _chunks;
+    if (_chunkIndex < 0 || _chunkIndex >= chunks.length) return null;
+    return chunks[_chunkIndex];
+  }
+
+  String get _chunkKey => '$_chunkIndex';
+
+  List<DecodeTurn> get _turns =>
+      _session?.conversations[_chunkKey] ?? const <DecodeTurn>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _boot();
+  }
+
+  @override
+  void didUpdateWidget(DecodePage old) {
+    super.didUpdateWidget(old);
+    if (widget.settingsEpoch != old.settingsEpoch) _boot();
+  }
+
+  Future<void> _boot() async {
+    try {
+      final root = widget.storageRoot ?? await AppStorage.systemDefaultRoot();
+      _storage = AppStorage(root);
+      try {
+        Directory(root).createSync(recursive: true);
+      } catch (_) {}
+      Map<String, dynamic>? cfg;
+      try {
+        final raw = _storage.configFile().readAsStringSync();
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) cfg = decoded;
+      } catch (_) {}
+      final pair = widget.pair ?? configuredPair(cfg);
+      _onlineTranslations = cfg?[kConfigOnlineTranslations] != false;
+      if (!mounted) return;
+      setState(() => _pair = pair);
+
+      _decodeStore = DecodeStore(_storage.path);
+      _sessions = await _decodeStore.load();
+      if (_sessions.isNotEmpty) _activeId = _sessions.first.id;
+      _lookup = DecodeLookup(
+        storageRoot: _storage.path,
+        client: widget.client,
+        pair: pair,
+        wordLookupSource: wordLookupSourceFromConfig(
+          cfg?[kConfigWordLookupSource],
+        ),
+      );
+      await _lookup!.boot();
+      // The deck is shared with the main app so "Add to deck" in Decode's
+      // lookup popup lands in the same deck the Cards page shows.
+      try {
+        _srs = SrsStore.open('${_storage.path}/srs.db');
+      } catch (_) {
+        _srs = null;
+      }
+      // Speech is owned and initialised by ChatPage (always mounted inside the
+      // shell), which handed us the same instance. Decode never blocks on a
+      // second init: a tap that arrives before boot just surfaces the error.
+      if (!mounted) return;
+      setState(() => _ready = true);
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Decode could not start: $e');
+    }
+  }
+
+  Future<void> _persist() async {
+    try {
+      await _decodeStore.save(_sessions);
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Could not save: $e');
+    }
+  }
+
+  DecodeTutor _tutorFor(int index) {
+    final existing = _tutors[index];
+    if (existing != null) return existing;
+    final tutor = DecodeTutor(
+      widget.client,
+      nativeLanguage: LanguagePair.nameOf(_pair.native_),
+      targetLanguage: LanguagePair.nameOf(_pair.target),
+    );
+    final saved = _session?.conversations['$index'];
+    final chunks = _chunks;
+    if (saved != null && saved.isNotEmpty && index < chunks.length) {
+      tutor.restoreContext(saved, chunk: chunks[index].text);
+    }
+    _tutors[index] = tutor;
+    return tutor;
+  }
+
+  // ---------------------------------------------------------- media sessions
+
+  Future<void> _createSession() async {
+    final text = _newText.text.trim();
+    if (text.isEmpty) return;
+    final session = _decodeStore.create(text);
+    setState(() {
+      _sessions.insert(0, session);
+      _activeId = session.id;
+      _chunkIndex = 0;
+      _tutors.clear();
+      _newText.clear();
+      _showTranslation = true;
+      _showExplanation = true;
+      _status = null;
+    });
+    await _persist();
+  }
+
+  void _selectSession(String id) {
+    if (_activeId == id) return;
+    _dismissLookup();
+    setState(() {
+      _activeId = id;
+      _chunkIndex = 0;
+      _tutors.clear();
+      _showTranslation = true;
+      _showExplanation = true;
+    });
+  }
+
+  Future<void> _deleteSession(String id) async {
+    setState(() {
+      _sessions.removeWhere((s) => s.id == id);
+      if (_activeId == id) {
+        _activeId = _sessions.isNotEmpty ? _sessions.first.id : null;
+        _chunkIndex = 0;
+        _tutors.clear();
+      }
+    });
+    await _persist();
+  }
+
+  void _goChunk(int delta) {
+    final chunks = _chunks;
+    if (chunks.isEmpty) return;
+    final next = (_chunkIndex + delta).clamp(0, chunks.length - 1);
+    if (next == _chunkIndex) return;
+    _dismissLookup();
+    setState(() {
+      _chunkIndex = next;
+      _showTranslation = true;
+      _showExplanation = true;
+    });
+  }
+
+  // ------------------------------------------------------------------- tools
+
+  Future<void> _speak(String text, {String? lang}) async {
+    if (text.trim().isEmpty) return;
+    try {
+      await widget.speech.stopPlayback();
+      await widget.speech.speak(text, lang: lang);
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Could not speak: $e');
+    }
+  }
+
+  Future<void> _toggleTranslate() async {
+    final session = _session;
+    final chunk = _chunk;
+    if (session == null || chunk == null) return;
+    if (session.translations.containsKey(_chunkKey)) {
+      setState(() => _showTranslation = !_showTranslation);
+      return;
+    }
+    setState(() => _translateLoading = true);
+    String? out;
+    try {
+      if (_onlineTranslations) {
+        final translator = _onlineTranslator ??= HttpGoogleFetcher();
+        final result = await translator.fetch(
+          chunk.text,
+          '${_pair.target}|${_pair.native_}',
+        );
+        out = result.primary.trim();
+      } else {
+        out = await translateToEnglish(
+          client: widget.client,
+          message: chunk.text,
+          systemPrompt: fillDecodePrompt(
+            decodeTranslatePrompt,
+            nativeLanguage: LanguagePair.nameOf(_pair.native_),
+            targetLanguage: LanguagePair.nameOf(_pair.target),
+          ),
+          targetLang: _pair.target,
+          nativeLang: _pair.native_,
+        );
+      }
+      if (out != null &&
+          out.trim().isNotEmpty &&
+          out.trim() != chunk.text.trim()) {
+        session.translations[_chunkKey] = out.trim();
+        _showTranslation = true;
+      }
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Translate failed: $e');
+    } finally {
+      if (mounted) setState(() => _translateLoading = false);
+    }
+    await _persist();
+  }
+
+  Future<void> _toggleExplain() async {
+    final session = _session;
+    final chunk = _chunk;
+    if (session == null || chunk == null) return;
+    if (session.explanations.containsKey(_chunkKey)) {
+      setState(() => _showExplanation = !_showExplanation);
+      return;
+    }
+    setState(() => _explainLoading = true);
+    try {
+      final out = await explainMessage(
+        client: widget.client,
+        message: chunk.text,
+        systemPrompt: fillDecodePrompt(
+          decodeExplainPrompt,
+          nativeLanguage: LanguagePair.nameOf(_pair.native_),
+          targetLanguage: LanguagePair.nameOf(_pair.target),
+        ),
+        targetLang: _pair.target,
+        nativeLang: _pair.native_,
+      );
+      if (out != null && out.isNotEmpty) {
+        session.explanations[_chunkKey] = out;
+        _showExplanation = true;
+      }
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Explain failed: $e');
+    } finally {
+      if (mounted) setState(() => _explainLoading = false);
+    }
+    await _persist();
+  }
+
+  // -------------------------------------------------------------------- chat
+
+  Future<void> _send(String raw) async {
+    final text = raw.trim();
+    final session = _session;
+    final chunk = _chunk;
+    if (text.isEmpty || session == null || chunk == null || _sending) return;
+    final key = _chunkKey;
+    final initial = (session.conversations[key]?.isEmpty ?? true);
+    final tutor = _tutorFor(_chunkIndex);
+    final userTurn = DecodeTurn(role: 'user', text: text);
+    setState(() {
+      _sending = true;
+      _status = null;
+      session.conversations[key] = [...?session.conversations[key], userTurn];
+      _input.clear();
+    });
+
+    try {
+      final reply = await tutor.ask(text, chunk: chunk.text, initial: initial);
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        session.conversations[key] = [
+          ...?session.conversations[key],
+          DecodeTurn(role: 'assistant', text: reply),
+        ];
+      });
+      await _persist();
+      if (_ttsOn) await _speak(reply, lang: _pair.native_);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        session.conversations[key] = (session.conversations[key] ?? [])
+            .where((t) => t != userTurn)
+            .toList();
+        _status = 'Tutor failed: $e';
+      });
+    }
+  }
+
+  Future<void> _startRecording() async {
+    try {
+      await widget.speech.stopPlayback();
+      final started = await widget.speech.startRecording();
+      if (!started) {
+        if (mounted) setState(() => _status = 'Mic permission denied');
+        return;
+      }
+      widget.speech.prewarmStt();
+      if (mounted) setState(() => _recording = true);
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Mic error: $e');
+    }
+  }
+
+  Future<void> _stopRecording() async {
+    if (mounted) setState(() => _recording = false);
+    try {
+      final text = await widget.speech.stopRecordingAndTranscribe(
+        forcedLanguage: _pair.native_,
+      );
+      if (text.isNotEmpty) await _send(text);
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Speech error: $e');
+    }
+  }
+
+  // ----------------------------------------------------------- word lookup
+
+  void _dismissLookup() {
+    _lookupOverlay?.remove();
+    _lookupOverlay = null;
+    if (_lookupActive == null && _lookupAnchorGlobal == null) return;
+    if (!mounted) return;
+    setState(() {
+      _lookupActive = null;
+      _lookupAnchorGlobal = null;
+    });
+  }
+
+  void _handleLookupPending(
+    String word,
+    Rect anchorGlobal,
+    Offset tapGlobal,
+    String bubbleText,
+  ) {
+    _handleLookup(
+      LookupResult.loading(word, 0, word.length),
+      anchorGlobal,
+      tapGlobal,
+      bubbleText,
+    );
+  }
+
+  void _handleLookup(
+    LookupResult result,
+    Rect anchorGlobal,
+    Offset tapGlobal,
+    String _bubbleText,
+  ) {
+    final popupBox = _popupKey.currentContext?.findRenderObject() as RenderBox?;
+    final finished =
+        _lookupActive?.presentation == LookupCardPresentation.definition;
+    if (popupBox != null && popupBox.attached && finished) {
+      if (popupBox.paintBounds.contains(popupBox.globalToLocal(tapGlobal))) {
+        return;
+      }
+    }
+    setState(() {
+      _lookupActive = result;
+      _lookupAnchorGlobal = anchorGlobal;
+    });
+    _refreshLookupOverlay();
+  }
+
+  void _refreshLookupOverlay() {
+    _lookupOverlay?.remove();
+    _lookupOverlay = null;
+    final result = _lookupActive;
+    final anchor = _lookupAnchorGlobal;
+    if (result == null || anchor == null || _lookup?.resolver == null) return;
+    if (!mounted) return;
+    final media = MediaQuery.of(context);
+    const natural = Size(kWordLookupPopupWidth, kWordLookupPopupHeight);
+    final scale = PopupPlacement.fitScale(
+      screen: media.size,
+      padding: media.padding,
+      naturalSize: natural,
+      scale: kWordLookupPopupScale,
+    );
+    final pos = PopupPlacement.place(
+      anchor: anchor,
+      screen: media.size,
+      padding: media.padding,
+      naturalSize: natural,
+      scale: scale,
+    );
+    final isDefinition =
+        result.presentation == LookupCardPresentation.definition &&
+        result.entries.isNotEmpty;
+    final alreadyInDeck =
+        isDefinition &&
+        _srs?.findByExpression(result.primary.expression) != null;
+    _lookupOverlay = OverlayEntry(
+      builder: (_) => Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _dismissLookup,
+              child: Container(color: Colors.transparent),
+            ),
+          ),
+          Positioned(
+            left: pos.dx,
+            top: pos.dy,
+            child: GestureDetector(
+              onTap: () {},
+              child: Transform.scale(
+                scale: scale,
+                alignment: Alignment.topLeft,
+                child: WordLookupPopup(
+                  key: _popupKey,
+                  result: result,
+                  onClose: _dismissLookup,
+                  alreadyInDeck: alreadyInDeck,
+                  onAddToDeck: !isDefinition || alreadyInDeck || _srs == null
+                      ? null
+                      : () => _addWordToDeck(result),
+                  onSpeak: isDefinition
+                      ? () => _speak(
+                          result.primary.expression,
+                          lang: _pair.target,
+                        )
+                      : null,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    Overlay.of(context).insert(_lookupOverlay!);
+  }
+
+  /// Same insertion shape as the main app's lookup popup: compact glosses,
+  /// the sentence the word came from, and the language code of the active
+  /// target so the card speaks in its own language later.
+  void _addWordToDeck(LookupResult result) {
+    final srs = _srs;
+    if (srs == null) return;
+    final primary = result.primary;
+    final groups = parseJitendexGroups(primary.glossary);
+    String glosses;
+    if (groups.isNotEmpty) {
+      final first = groups.first;
+      final gl = first.senses.isNotEmpty
+          ? first.senses.first.glosses.join(', ')
+          : '';
+      glosses = gl.isNotEmpty ? gl : primary.glossTexts.join(' | ');
+      if (first.senses.length > 1) {
+        glosses +=
+            ' | ${first.senses.skip(1).map((s) => s.glosses.join(', ')).join(' | ')}';
+      }
+    } else {
+      glosses = primary.glossTexts.join(' | ');
+    }
+    if (srs.findByExpression(primary.expression) != null) {
+      showAppToast(
+        context,
+        'Already in deck',
+        icon: Icons.info_outline_rounded,
+      );
+      return;
+    }
+    final chunkText = _chunk?.text ?? '';
+    srs.insertCard(
+      expression: primary.expression,
+      reading: primary.reading,
+      glossesJson: glosses,
+      contextSentence: _contextSentenceFor(chunkText, result.start),
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+      languageCode: _pair.target,
+    );
+    showAppToast(context, 'Added ${primary.expression} to deck');
+    _refreshLookupOverlay();
+  }
+
+  String _contextSentenceFor(String bubbleText, int wordStart) {
+    final sentences = SentenceSplitter.split(bubbleText);
+    var offset = 0;
+    for (final s in sentences) {
+      final end = offset + s.length;
+      if (wordStart >= offset && wordStart < end) return s;
+      offset = end;
+    }
+    return bubbleText;
+  }
+
+  Widget _lookable(String text, TextStyle style) => LookableText(
+    text: text,
+    style: style,
+    lookupEngine: _lookup?.resolver,
+    onLookup: _handleLookup,
+    onMissedTap: _dismissLookup,
+    onLookupPending: _handleLookupPending,
+  );
+
+  // --------------------------------------------------------------------- UI
+
+  @override
+  Widget build(BuildContext context) {
+    final status = _status;
+    if (!_ready && status == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    final session = _session;
+    return Scaffold(
+      body: SafeArea(
+        child: Row(
+          children: [
+            _buildLeftPanel(),
+            const VerticalDivider(width: 1),
+            Expanded(
+              child: session == null || _chunks.isEmpty
+                  ? _buildNewSession()
+                  : _buildSessionView(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLeftPanel() {
+    final cs = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: 200,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 16, 10, 8),
+            child: Text(
+              'SESSIONS',
+              style: TextStyle(
+                fontSize: 11,
+                letterSpacing: 0.7,
+                fontWeight: FontWeight.w700,
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: OutlinedButton.icon(
+              key: const ValueKey('decode-new-session'),
+              onPressed: () => setState(() => _newText.clear()),
+              icon: const Icon(Icons.add_rounded, size: 16),
+              label: const Text('New session'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              itemCount: _sessions.length,
+              itemBuilder: (context, i) {
+                final s = _sessions[i];
+                final selected = s.id == _activeId;
+                return ListTile(
+                  key: ValueKey('decode-session-${s.id}'),
+                  selected: selected,
+                  dense: true,
+                  title: Text(
+                    s.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text('${s.chunks.length} chunks'),
+                  onTap: () => _selectSession(s.id),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                    tooltip: 'Delete session',
+                    onPressed: () => _deleteSession(s.id),
+                  ),
+                );
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              '${LanguagePair.nameOf(_pair.native_)} → '
+              '${LanguagePair.nameOf(_pair.target)}',
+              style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNewSession() {
+    final cs = Theme.of(context).colorScheme;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'What do you want to read?',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Paste a text, a few lines, or song lyrics. Decode splits it '
+                  'into whole sentences you can study one by one.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  key: const ValueKey('decode-new-text'),
+                  controller: _newText,
+                  maxLines: 7,
+                  decoration: const InputDecoration(
+                    hintText: 'Paste your text here…',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  key: const ValueKey('decode-start-session'),
+                  onPressed: _createSession,
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text('Start learning'),
+                  style: FilledButton.styleFrom(backgroundColor: cs.primary),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSessionView() {
+    final chunk = _chunk!;
+    final total = _chunks.length;
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+          child: Row(
+            children: [
+              IconButton(
+                key: const ValueKey('decode-prev-chunk'),
+                onPressed: _chunkIndex > 0 ? () => _goChunk(-1) : null,
+                icon: const Icon(Icons.arrow_back_rounded),
+                tooltip: 'Previous chunk',
+              ),
+              Text('${_chunkIndex + 1} / $total'),
+              IconButton(
+                key: const ValueKey('decode-next-chunk'),
+                onPressed: _chunkIndex < total - 1 ? () => _goChunk(1) : null,
+                icon: const Icon(Icons.arrow_forward_rounded),
+                tooltip: 'Next chunk',
+              ),
+              const Spacer(),
+              if (_status != null)
+                Flexible(
+                  child: Text(
+                    _status!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: cs.error),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildChunkBubble(chunk),
+                _buildToolRow(),
+                _buildTranslationBubble(),
+                _buildExplanationBubble(),
+                const SizedBox(height: 12),
+                for (final turn in _turns) _buildTurnBubble(turn),
+              ],
+            ),
+          ),
+        ),
+        _buildInputRow(),
+      ],
+    );
+  }
+
+  Widget _buildChunkBubble(DecodeChunk chunk) {
+    final cs = Theme.of(context).colorScheme;
+    return Card(
+      elevation: 0,
+      color: cs.surfaceContainerLow,
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: _lookable(
+          chunk.text,
+          TextStyle(fontSize: 17, height: 1.5, color: cs.onSurface),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildToolRow() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Wrap(
+        spacing: 8,
+        children: [
+          IconButton(
+            key: const ValueKey('decode-speak-chunk'),
+            onPressed: () => _speak(_chunk!.text, lang: _pair.target),
+            icon: const Icon(Icons.volume_up_rounded),
+            tooltip: 'Speak this chunk',
+          ),
+          IconButton(
+            key: const ValueKey('decode-translate'),
+            onPressed: _translateLoading ? null : _toggleTranslate,
+            icon: _translateLoading
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.translate_rounded),
+            tooltip: 'Translate below the chunk',
+          ),
+          IconButton(
+            key: const ValueKey('decode-explain'),
+            onPressed: _explainLoading ? null : _toggleExplain,
+            icon: _explainLoading
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.lightbulb_outlined),
+            tooltip: 'Explain this chunk',
+          ),
+          const SizedBox(width: 6),
+          FilterChip(
+            label: const Text('Speak answers'),
+            selected: _ttsOn,
+            onSelected: (v) => setState(() => _ttsOn = v),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTranslationBubble() {
+    final session = _session;
+    final text = session?.translations[_chunkKey];
+    if (text == null || !_showTranslation) return const SizedBox.shrink();
+    final cs = Theme.of(context).colorScheme;
+    return Card(
+      elevation: 0,
+      color: cs.secondaryContainer.withValues(alpha: 0.45),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Translation',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: cs.onSecondaryContainer,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(text, style: TextStyle(fontSize: 14, color: cs.onSurface)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildExplanationBubble() {
+    final text = _session?.explanations[_chunkKey];
+    if (text == null) return const SizedBox.shrink();
+    return ExplainBubble(
+      text: text,
+      minimized: !_showExplanation,
+      onToggleMinimize: () =>
+          setState(() => _showExplanation = !_showExplanation),
+    );
+  }
+
+  Widget _buildTurnBubble(DecodeTurn turn) {
+    final cs = Theme.of(context).colorScheme;
+    final isUser = turn.role == 'user';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        mainAxisAlignment: isUser
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
+        children: [
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: isUser ? cs.primary : cs.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: isUser
+                  ? Text(turn.text, style: TextStyle(color: cs.onPrimary))
+                  : _lookable(
+                      turn.text,
+                      TextStyle(color: cs.onSurface, fontSize: 14, height: 1.4),
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInputRow() {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surface,
+        border: Border(top: BorderSide(color: cs.outlineVariant)),
+      ),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+      child: Row(
+        children: [
+          IconButton(
+            key: const ValueKey('decode-mic'),
+            onPressed: _recording ? _stopRecording : _startRecording,
+            icon: Icon(
+              _recording ? Icons.stop_rounded : Icons.mic_rounded,
+              color: _recording ? cs.error : cs.primary,
+            ),
+            tooltip: _recording
+                ? 'Stop and transcribe'
+                : ' Speak your question',
+          ),
+          Expanded(
+            child: TextField(
+              key: const ValueKey('decode-input'),
+              controller: _input,
+              enabled: !_sending,
+              decoration: const InputDecoration(
+                hintText: 'Ask about this chunk…',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              onSubmitted: _send,
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filled(
+            key: const ValueKey('decode-send'),
+            onPressed: _sending ? null : () => _send(_input.text),
+            icon: _sending
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.send_rounded),
+            tooltip: 'Ask the tutor',
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _dismissLookup();
+    _input.dispose();
+    _newText.dispose();
+    _lookup?.dispose();
+    try {
+      _srs?.close();
+    } catch (_) {}
+    _onlineTranslator = null;
+    super.dispose();
+  }
+}
