@@ -473,6 +473,129 @@ void main() {
     },
   );
 
+  testWidgets('new-session chunk size selector applies and is remembered', (
+    tester,
+  ) async {
+    final client = FakeClient();
+    final speech = FakeSpeech();
+    await pumpTextTutor(tester, client: client, speech: speech);
+
+    for (final id in ['small', 'normal', 'big', 'huge']) {
+      expect(find.byKey(ValueKey('text-tutor-size-$id')), findsOneWidget);
+    }
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(const ValueKey('text-tutor-size-normal')),
+          )
+          .selected,
+      isTrue,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-size-big')));
+    await settle(tester);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('text-tutor-size-big')))
+          .selected,
+      isTrue,
+    );
+    final cfg1 = jsonDecode(
+      File('${tmp.path}/config.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    expect(cfg1[kConfigTextTutorChunkSize], 'big');
+
+    final a = '${'A' * 70}.';
+    final b = '${'B' * 70}.';
+    final c = '${'C' * 70}.';
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-new-text')),
+      '$a $b $c',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
+    await settle(tester);
+    expect(
+      find.text('1 / 2'),
+      findsOneWidget,
+      reason: 'Big groups two 70-char sentences into up to 180 chars',
+    );
+
+    // Opening a brand-new session still has the remembered size selected.
+    await tester.tap(find.byKey(const ValueKey('text-tutor-sessions-button')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('text-tutor-new-session')));
+    await settle(tester);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('text-tutor-size-big')))
+          .selected,
+      isTrue,
+    );
+  });
+
+  testWidgets('changing chunk size warns and recreates the session wiped', (
+    tester,
+  ) async {
+    final client = FakeClient();
+    final speech = FakeSpeech();
+    await pumpTextTutor(tester, client: client, speech: speech);
+
+    final a = '${'あ' * 70}。';
+    final b = '${'い' * 70}。';
+    final c = '${'う' * 70}。';
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-new-text')),
+      '$a$b$c',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
+    await settle(tester);
+    expect(find.text('1 / 3'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-translate')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('text-tutor-explain')));
+    await settle(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-input')),
+      'A question',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-send')));
+    await settle(tester);
+    expect(find.text('This is the translation.'), findsOneWidget);
+    expect(find.text('The teacher explains it.'), findsOneWidget);
+    expect(find.text('Tutor reply.'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('text-tutor-chunk-size-button')),
+    );
+    await settle(tester);
+    expect(
+      find.byKey(const ValueKey('text-tutor-chunk-size-warning')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('deletes all translations'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-size-big')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('text-tutor-chunk-size-apply')));
+    await settle(tester);
+
+    expect(find.text('1 / 2'), findsOneWidget);
+    expect(find.text('This is the translation.'), findsNothing);
+    expect(find.text('The teacher explains it.'), findsNothing);
+    expect(find.text('Tutor reply.'), findsNothing);
+
+    final saved = jsonDecode(
+      File('${tmp.path}/text_tutor_sessions.json').readAsStringSync(),
+    ) as List;
+    expect(saved, hasLength(1));
+    final session = saved.single as Map<String, dynamic>;
+    expect(session['chunkSize'], 'big');
+    expect((session['translations'] as Map).isEmpty, isTrue);
+    expect((session['explanations'] as Map).isEmpty, isTrue);
+    expect((session['conversations'] as Map).isEmpty, isTrue);
+  });
+
   testWidgets('works for any language pair through {native}/{target} prompts', (
     tester,
   ) async {

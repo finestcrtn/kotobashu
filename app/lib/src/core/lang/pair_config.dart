@@ -92,6 +92,11 @@ const String kConfigTextTutorSpeakAnswers = 'textTutorSpeakAnswers';
 const String kConfigTextTutorAutoTranslate = 'textTutorAutoTranslate';
 const String kConfigTextTutorAutoExplain = 'textTutorAutoExplain';
 
+/// Remembered chunk-size preset for the NEXT new TextTutor session
+/// (`small` / `normal` / `big` / `huge`). Existing sessions keep their own
+/// stored preset.
+const String kConfigTextTutorChunkSize = 'textTutorChunkSize';
+
 /// Reads the setting defensively: an unknown or hand-edited value means the
 /// original Google backend, never a half-configured LLM resolver.
 String wordLookupSourceFromConfig(Object? raw) => raw == kWordLookupSourceLlm

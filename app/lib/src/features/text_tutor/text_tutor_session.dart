@@ -31,6 +31,7 @@ class TextTutorSession {
     required this.text,
     required this.createdAt,
     this.updatedAt = 0,
+    this.chunkSize = TextTutorChunkSize.normal,
     Map<String, List<TextTutorTurn>>? conversations,
     Map<String, String>? translations,
     Map<String, String>? explanations,
@@ -43,13 +44,15 @@ class TextTutorSession {
   final String text;
   final int createdAt;
   final int updatedAt;
+  final TextTutorChunkSize chunkSize;
   final Map<String, List<TextTutorTurn>> conversations;
   final Map<String, String> translations;
   final Map<String, String> explanations;
 
-  /// Chunks are derived, never stored: editing the chunker then fixes old
-  /// sessions too instead of freezing a stale split into the save file.
-  List<TextTutorChunk> get chunks => splitIntoTextTutorChunks(text);
+  /// Chunks are derived from the session's own chunk-size preset, never
+  /// stored: changing or fixing the chunker updates how a session splits.
+  List<TextTutorChunk> get chunks =>
+      splitIntoTextTutorChunks(text, size: chunkSize);
 
   static String titleFor(String text) {
     final first = text.trim().split(RegExp(r'\s+')).take(5).join(' ');
@@ -63,6 +66,7 @@ class TextTutorSession {
     text: text,
     createdAt: createdAt,
     updatedAt: DateTime.now().millisecondsSinceEpoch,
+    chunkSize: chunkSize,
     conversations: conversations,
     translations: translations,
     explanations: explanations,
@@ -74,6 +78,7 @@ class TextTutorSession {
     'text': text,
     'createdAt': createdAt,
     'updatedAt': updatedAt,
+    'chunkSize': chunkSize.id,
     'conversations': conversations.map(
       (k, v) => MapEntry(k, v.map((t) => t.toJson()).toList()),
     ),
@@ -113,6 +118,7 @@ class TextTutorSession {
       text: json['text'] as String? ?? '',
       createdAt: (json['createdAt'] as num?)?.toInt() ?? 0,
       updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
+      chunkSize: TextTutorChunkSize.fromId(json['chunkSize'] as String?),
       conversations: conversations,
       translations: translations,
       explanations: explanations,
@@ -156,10 +162,14 @@ class TextTutorStore {
     scratch.renameSync(file.path);
   }
 
-  TextTutorSession create(String text) => TextTutorSession(
+  TextTutorSession create(
+    String text, {
+    TextTutorChunkSize chunkSize = TextTutorChunkSize.normal,
+  }) => TextTutorSession(
     id: 'd${DateTime.now().microsecondsSinceEpoch}',
     title: TextTutorSession.titleFor(text),
     text: text.trim(),
     createdAt: DateTime.now().millisecondsSinceEpoch,
+    chunkSize: chunkSize,
   );
 }

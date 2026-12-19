@@ -92,6 +92,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   bool _translateLoading = false;
   bool _explainLoading = false;
   bool _sessionsOpen = false;
+  TextTutorChunkSize _chunkSize = TextTutorChunkSize.normal;
   int _autoRunGen = 0;
 
   TextTutorLookup? _lookup;
@@ -153,6 +154,9 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _autoTranslateNotifier.value =
           cfg?[kConfigTextTutorAutoTranslate] == true;
       _autoExplainNotifier.value = cfg?[kConfigTextTutorAutoExplain] == true;
+      _chunkSize = TextTutorChunkSize.fromId(
+        cfg?[kConfigTextTutorChunkSize] as String?,
+      );
       if (!mounted) return;
       setState(() => _pair = pair);
 
@@ -203,6 +207,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       cfg[kConfigTextTutorSpeakAnswers] = _ttsOn;
       cfg[kConfigTextTutorAutoTranslate] = _autoTranslate;
       cfg[kConfigTextTutorAutoExplain] = _autoExplain;
+      cfg[kConfigTextTutorChunkSize] = _chunkSize.id;
       final scratch = File('${file.path}.tmp');
       scratch.writeAsStringSync(jsonEncode(cfg), flush: true);
       if (file.existsSync()) file.deleteSync();
@@ -220,6 +225,89 @@ class _TextTutorPageState extends State<TextTutorPage> {
     setState(() {});
     _persistConfig();
     if (turnedOn) _autoRunForCurrentChunk();
+  }
+
+  void _setNewSessionChunkSize(TextTutorChunkSize size) {
+    setState(() => _chunkSize = size);
+    _persistConfig();
+  }
+
+  /// Asks for confirmation, then replaces this session with a fresh one built
+  /// from the same text at the new chunk size — old chunk-keyed translations,
+  /// explanations and messages are intentionally discarded.
+  Future<void> _openChunkSizeDialog() async {
+    final session = _session;
+    if (session == null) return;
+    var selected = session.chunkSize;
+    final chosen = await showDialog<TextTutorChunkSize>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Change chunk size'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Changing the chunk size regenerates the chunks and deletes '
+                  'all translations, explanations and chat messages in this '
+                  'session. A new session with the same text will be created.',
+                  key: const ValueKey('text-tutor-chunk-size-warning'),
+                ),
+                const SizedBox(height: 14),
+                _ChunkSizeSelector(
+                  selected: selected,
+                  onChanged: (s) => setDialogState(() => selected = s),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              key: const ValueKey('text-tutor-chunk-size-cancel'),
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('text-tutor-chunk-size-apply'),
+              onPressed: () => Navigator.of(dialogContext).pop(selected),
+              child: const Text('Regenerate chunks'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    _recreateSessionWithChunkSize(chosen);
+  }
+
+  void _recreateSessionWithChunkSize(TextTutorChunkSize size) {
+    final old = _session;
+    if (old == null) return;
+    _dismissLookup();
+    _autoRunGen++;
+    _chunkSize = size;
+    final replacement = _textTutorStore.create(old.text, chunkSize: size);
+    setState(() {
+      final idx = _sessions.indexWhere((s) => s.id == old.id);
+      if (idx >= 0) {
+        _sessions[idx] = replacement;
+      } else {
+        _sessions.insert(0, replacement);
+      }
+      _activeId = replacement.id;
+      _chunkIndex = 0;
+      _tutors.clear();
+      _showTranslation = true;
+      _showExplanation = true;
+      _status = null;
+      _sessionsOpen = false;
+    });
+    _persistConfig();
+    _persist();
+    _autoRunForCurrentChunk();
   }
 
   /// Runs auto translate and/or auto explain for the chunk currently open, as
@@ -307,7 +395,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   Future<void> _createSession() async {
     final text = _newText.text.trim();
     if (text.isEmpty) return;
-    final session = _textTutorStore.create(text);
+    final session = _textTutorStore.create(text, chunkSize: _chunkSize);
     _autoRunGen++;
     setState(() {
       _sessions.insert(0, session);
@@ -974,7 +1062,12 @@ class _TextTutorPageState extends State<TextTutorPage> {
                           border: OutlineInputBorder(),
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
+                      _ChunkSizeSelector(
+                        selected: _chunkSize,
+                        onChanged: _setNewSessionChunkSize,
+                      ),
+                      const SizedBox(height: 14),
                       FilledButton.icon(
                         key: const ValueKey('text-tutor-start-session'),
                         onPressed: _createSession,
@@ -1029,6 +1122,12 @@ class _TextTutorPageState extends State<TextTutorPage> {
                     style: TextStyle(fontSize: 11, color: cs.error),
                   ),
                 ),
+              IconButton(
+                key: const ValueKey('text-tutor-chunk-size-button'),
+                onPressed: _openChunkSizeDialog,
+                tooltip: 'Change chunk size',
+                icon: const Icon(Icons.segment_rounded, size: 20),
+              ),
               _settingsButton(),
             ],
           ),
@@ -1063,7 +1162,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         padding: const EdgeInsets.all(18),
         child: _lookable(
           chunk.text,
-          TextStyle(fontSize: 17, height: 1.5, color: cs.onSurface),
+          TextStyle(fontSize: 20, height: 1.5, color: cs.onSurface),
         ),
       ),
     );
@@ -1256,6 +1355,53 @@ class _TextTutorPageState extends State<TextTutorPage> {
     } catch (_) {}
     _onlineTranslator = null;
     super.dispose();
+  }
+}
+
+/// Four-preset chunk-size picker shared by the new-session form and the
+/// change-chunk-size dialog.
+class _ChunkSizeSelector extends StatelessWidget {
+  const _ChunkSizeSelector({required this.selected, required this.onChanged});
+
+  final TextTutorChunkSize selected;
+  final ValueChanged<TextTutorChunkSize> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'Chunk size',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: cs.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final size in TextTutorChunkSize.values)
+              ChoiceChip(
+                key: ValueKey('text-tutor-size-${size.id}'),
+                label: Text(size.label),
+                selected: selected == size,
+                onSelected: (_) => onChanged(size),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          selected.description,
+          style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+        ),
+      ],
+    );
   }
 }
 

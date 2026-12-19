@@ -6157,17 +6157,30 @@ class _ChatPageState extends State<ChatPage>
                       width: double.infinity,
                     ),
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.center,
+            Center(
+              child: SpeakButton(mode: _speakMode, onTap: _handleTap, size: 96),
+            ),
+            const SizedBox(height: 12),
+            // Three secondary actions in one horizontal line below the mic,
+            // all matching the Hint chip's neutral outlined pill style.
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
               children: [
-                _buildDockButton(
+                _buildSecondaryPill(
                   cs,
+                  buttonKey: const ValueKey('keyboard-toggle-button'),
                   tooltip: textEnabled
                       ? (_textInputOpen
                             ? 'Close text input'
                             : 'Type instead of speaking')
                       : 'Text input is disabled while the AI is busy',
+                  icon: _textInputOpen
+                      ? Icons.keyboard_alt_outlined
+                      : Icons.keyboard_outlined,
+                  label: _textInputOpen ? 'Close' : 'Type',
                   onPressed: textEnabled
                       ? () {
                           setState(() => _textInputOpen = !_textInputOpen);
@@ -6178,56 +6191,24 @@ class _ChatPageState extends State<ChatPage>
                           }
                         }
                       : null,
-                  icon: AnimatedSwitcher(
-                    duration: AppMotion.durationFor(context, AppMotion.quick),
-                    switchInCurve: AppMotion.enter,
-                    child: Icon(
-                      _textInputOpen
-                          ? Icons.keyboard_alt_outlined
-                          : Icons.keyboard_outlined,
-                      key: ValueKey(_textInputOpen),
-                      size: 20,
-                      color: textEnabled
-                          ? cs.primary
-                          : cs.outline.withValues(alpha: 0.45),
-                    ),
-                  ),
                 ),
-                const SizedBox(width: 22),
-                SpeakButton(mode: _speakMode, onTap: _handleTap, size: 96),
-                const SizedBox(width: 22),
-                // Starting a fresh chat is one tap from the main page. Always
-                // enabled: it opens the start menu.
-                _buildDockButton(
+                _buildSecondaryPill(
                   cs,
+                  buttonKey: const ValueKey('new-chat-button'),
                   tooltip: 'New chat',
+                  icon: Icons.add_comment_outlined,
+                  label: 'New chat',
                   onPressed: _promptNewChat,
-                  icon: Icon(
-                    Icons.add_comment_outlined,
-                    size: 20,
-                    color: cs.primary,
-                  ),
+                ),
+                _buildSecondaryPill(
+                  cs,
+                  buttonKey: const ValueKey('how-to-say-button'),
+                  tooltip: 'How to say that',
+                  icon: Icons.help_outline,
+                  label: 'How to say',
+                  onPressed: _openHowToSay,
                 ),
               ],
-            ),
-            const SizedBox(height: 14),
-            // "How to say that": circular like its sibling buttons, label
-            // centred underneath with clear spacing from the mic cluster.
-            _buildDockButton(
-              cs,
-              buttonKey: const ValueKey('how-to-say-button'),
-              tooltip: 'How to say that',
-              onPressed: _openHowToSay,
-              icon: Icon(Icons.help_outline, size: 20, color: cs.primary),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'how to say',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: cs.onSurfaceVariant,
-              ),
             ),
           ],
         ),
@@ -6235,29 +6216,62 @@ class _ChatPageState extends State<ChatPage>
     );
   }
 
-  /// Consistent circular secondary button used in the bottom input dock.
-  Widget _buildDockButton(
+  /// Neutral outlined pill identical in style/colors to the Hint chip:
+  /// icon on the left, short label beside it.
+  Widget _buildSecondaryPill(
     ColorScheme cs, {
     Key? buttonKey,
     required String tooltip,
+    required IconData icon,
+    required String label,
     required VoidCallback? onPressed,
-    required Widget icon,
   }) {
     final enabled = onPressed != null;
+    final accent = enabled ? cs.primary : cs.outline.withValues(alpha: 0.45);
     return Tooltip(
       message: tooltip,
-      child: Material(
-        color: enabled
-            ? cs.surfaceContainerHigh
-            : cs.surfaceContainerLow.withValues(alpha: 0.5),
-        shape: CircleBorder(
-          side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.7)),
-        ),
-        child: InkWell(
-          key: buttonKey,
-          onTap: onPressed,
-          customBorder: const CircleBorder(),
-          child: SizedBox(width: 44, height: 44, child: Center(child: icon)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+          child: InkWell(
+            key: buttonKey,
+            onTap: onPressed,
+            borderRadius: BorderRadius.circular(AppRadii.pill),
+            child: Ink(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+                color: cs.surfaceContainerLow,
+                border: Border.all(
+                  color: cs.outlineVariant.withValues(alpha: 0.75),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 15, color: accent),
+                    const SizedBox(width: 6),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        color: enabled
+                            ? cs.onSurfaceVariant
+                            : cs.outline.withValues(alpha: 0.55),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

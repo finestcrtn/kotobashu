@@ -328,10 +328,10 @@ void main() {
         .readAsStringSync();
     expect(page, contains("ValueKey('how-to-say-button')"));
     expect(page, contains('Icons.help_outline'));
-    expect(page, contains("'how to say',"));
+    expect(page, contains("'How to say',"));
     // Circular button like the keyboard/new-chat controls, label centred below.
     final buttonStart = page.indexOf("ValueKey('how-to-say-button')");
-    final buttonEnd = page.indexOf("'how to say',");
+    final buttonEnd = page.indexOf("'How to say',");
     expect(buttonEnd, greaterThan(buttonStart));
     final buttonBlock = page.substring(buttonStart, buttonEnd);
     expect(buttonBlock, contains("tooltip: 'How to say that'"));
