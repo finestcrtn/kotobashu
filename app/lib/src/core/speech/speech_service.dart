@@ -952,7 +952,16 @@ class SpeechService {
   /// Synthesizes speech in the worker isolate, converts to OGG, and plays it.
   ///
   /// [speakerId] overrides [voiceId] for this one call.
-  Future<SpeakResult?> speak(String text, {int? speakerId}) async {
+  ///
+  /// [lang] forces the language for this one word instead of running the
+  /// pair-restricted labeler. Used by the lookup popup and the SRS cards: a
+  /// word has its own language, which may be neither the active pair's target
+  /// nor a language the labeler would pick for a one-word utterance.
+  Future<SpeakResult?> speak(
+    String text, {
+    int? speakerId,
+    String? lang,
+  }) async {
     final sid = speakerId ?? _voiceId;
     if (!_initialized || _worker == null) {
       throw StateError('SpeechService not initialized');
@@ -961,18 +970,22 @@ class SpeechService {
 
     DebugLog.log('TTS-IN', '«$text»');
     debugPrint('[TTS] Generating for: ${text.length} chars');
-    final lang = kTtsExplicitLanguage
-        ? _languageLabeler.label(
-            text,
-            target: _pendingPair.target,
-            native: _pendingPair.native_,
-          )
-        : null;
+    final forced = lang?.trim();
+    final chosenLang = forced != null && forced.isNotEmpty
+        ? forced
+        : (kTtsExplicitLanguage
+              ? _languageLabeler.label(
+                  text,
+                  target: _pendingPair.target,
+                  native: _pendingPair.native_,
+                )
+              : null);
+    DebugLog.log('TTS-LANG', 'forced=$forced chosen=$chosenLang');
     final result = await _worker!.synthesize(
       text,
       sid: sid,
       speed: _speed,
-      lang: lang,
+      lang: chosenLang,
     );
     if (result.wavData.isEmpty || result.durationMs == 0) {
       debugPrint('[TTS] No audio samples returned');

@@ -245,6 +245,19 @@ void main() {
     expect(find.text('3.'), findsNothing);
   });
 
+  testWidgets('speaker button fires onSpeak', (tester) async {
+    var spoken = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WordLookupPopup(result: furuiResult(), onSpeak: () => spoken++),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('speak-lookup-word')));
+    expect(spoken, 1);
+  });
+
   testWidgets('close button fires onClose', (tester) async {
     var closed = false;
     await tester.pumpWidget(

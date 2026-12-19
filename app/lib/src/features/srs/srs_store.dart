@@ -15,7 +15,20 @@ class SrsStore {
     db.execute('PRAGMA journal_mode = WAL;');
     db.execute('PRAGMA synchronous = NORMAL;');
     _createSchema(db);
+    _ensureLanguageColumn(db);
     return SrsStore._(db);
+  }
+
+  /// Older installs already have a cards table WITHOUT language_code, and
+  /// CREATE TABLE IF NOT EXISTS never adds a column to an existing file. Add it
+  /// in place so those decks keep every card and simply have no speaker button
+  /// until the user makes a new card.
+  static void _ensureLanguageColumn(Database db) {
+    final columns = db.select('PRAGMA table_info(cards)');
+    if (columns.any((c) => c['name'] == 'language_code')) return;
+    db.execute(
+      "ALTER TABLE cards ADD COLUMN language_code TEXT NOT NULL DEFAULT ''",
+    );
   }
 
   static void _createSchema(Database db) {
@@ -56,6 +69,7 @@ class SrsStore {
         lapses INTEGER NOT NULL DEFAULT 0,
         remaining_steps INTEGER NOT NULL DEFAULT 0,
         deck_id INTEGER NOT NULL DEFAULT 1,
+        language_code TEXT NOT NULL DEFAULT '',
         custom_data TEXT NOT NULL DEFAULT ''
       );
       CREATE INDEX IF NOT EXISTS idx_cards_due ON cards(due);
@@ -80,9 +94,10 @@ class SrsStore {
     required String contextSentence,
     required int nowMs,
     String notes = '',
+    String? languageCode,
   }) {
     final stmt = _db.prepare(
-        'INSERT INTO cards(expression, reading, glosses_json, context_sentence, created_at, due, state, interval_days, ease, reps, lapses, remaining_steps, deck_id, custom_data) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+        'INSERT INTO cards(expression, reading, glosses_json, context_sentence, created_at, due, state, interval_days, ease, reps, lapses, remaining_steps, deck_id, language_code, custom_data) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
     try {
       // new card: due = now (available immediately), state=new, remaining = learnSteps.length
       // For now use 2 steps (1,10) -> remaining 2
@@ -100,12 +115,23 @@ class SrsStore {
         0,
         2,
         1,
+        languageCode ?? '',
         notes,
       ]);
       return _db.lastInsertRowId;
     } finally {
       stmt.dispose();
     }
+  }
+
+  /// Language codes actually present in the deck, for "Study single language".
+  /// Old cards (no code) are deliberately absent: they cannot be spoken, and
+  /// they still appear in Study All.
+  List<String> distinctLanguageCodes() {
+    final rs = _db.select(
+      "SELECT DISTINCT language_code AS code FROM cards WHERE language_code <> '' ORDER BY language_code",
+    );
+    return rs.map((r) => r['code'] as String).toList();
   }
 
   SrsCard? findByExpression(String expression) {
@@ -172,8 +198,23 @@ class SrsStore {
   /// `SrsScheduler.answer` preserves content through `copyWith`.
   void updateCard(SrsCard card) {
     _db.execute(
-        'UPDATE cards SET expression=?, reading=?, glosses_json=?, context_sentence=?, custom_data=?, due=?, state=?, interval_days=?, ease=?, reps=?, lapses=?, remaining_steps=? WHERE id=?',
-        [card.expression, card.reading, card.glossesJson, card.contextSentence, card.notes, card.due, card.state.index, card.interval, card.ease, card.reps, card.lapses, card.remainingSteps, card.id]);
+        'UPDATE cards SET expression=?, reading=?, glosses_json=?, context_sentence=?, custom_data=?, language_code=?, due=?, state=?, interval_days=?, ease=?, reps=?, lapses=?, remaining_steps=? WHERE id=?',
+        [
+          card.expression,
+          card.reading,
+          card.glossesJson,
+          card.contextSentence,
+          card.notes,
+          card.languageCode,
+          card.due,
+          card.state.index,
+          card.interval,
+          card.ease,
+          card.reps,
+          card.lapses,
+          card.remainingSteps,
+          card.id
+        ]);
   }
 
   void deleteCard(int id) {

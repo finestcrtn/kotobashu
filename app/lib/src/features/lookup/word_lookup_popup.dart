@@ -35,6 +35,7 @@ class WordLookupPopup extends StatelessWidget {
     this.height = kWordLookupPopupHeight,
     this.onClose,
     this.onAddToDeck,
+    this.onSpeak,
     this.alreadyInDeck = false,
   });
 
@@ -43,6 +44,7 @@ class WordLookupPopup extends StatelessWidget {
   final double height;
   final VoidCallback? onClose;
   final VoidCallback? onAddToDeck;
+  final VoidCallback? onSpeak;
   final bool alreadyInDeck;
 
   /// Instant, self-contained card for the translation backend: a spinner while
@@ -189,6 +191,16 @@ class WordLookupPopup extends StatelessWidget {
                 Flexible(
                   child: _RubyRow(segments: segments, scheme: cs),
                 ),
+                if (onSpeak != null)
+                  InkWell(
+                    key: const ValueKey('speak-lookup-word'),
+                    onTap: onSpeak,
+                    borderRadius: BorderRadius.circular(12),
+                    child: const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Icon(Icons.volume_up_rounded, size: 20),
+                    ),
+                  ),
                 if (onClose != null)
                   InkWell(
                     onTap: onClose,
@@ -231,7 +243,9 @@ class WordLookupPopup extends StatelessWidget {
                                 color: cs.secondaryContainer.withValues(
                                   alpha: 0.7,
                                 ),
-                                borderRadius: BorderRadius.circular(AppRadii.compact),
+                                borderRadius: BorderRadius.circular(
+                                  AppRadii.compact,
+                                ),
                               ),
                               child: Text(
                                 t,

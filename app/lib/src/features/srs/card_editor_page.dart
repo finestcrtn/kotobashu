@@ -21,10 +21,15 @@ class CardEditorPage extends StatefulWidget {
     super.key,
     required this.store,
     this.card,
+    this.languageCode = '',
   });
 
   final SrsStore store;
   final SrsCard? card;
+
+  /// Active target language, stamped on a NEW card so its speaker button can
+  /// later say the word in the language it was actually learned in.
+  final String languageCode;
 
   @override
   State<CardEditorPage> createState() => _CardEditorPageState();
@@ -94,8 +99,10 @@ class _CardEditorPageState extends State<CardEditorPage> {
         contextSentence: example,
         notes: notes,
         nowMs: DateTime.now().millisecondsSinceEpoch,
+        languageCode: widget.languageCode,
       );
-      saved = widget.store.cardById(id) ??
+      saved =
+          widget.store.cardById(id) ??
           SrsCard(
             id: id,
             expression: front,
@@ -111,6 +118,7 @@ class _CardEditorPageState extends State<CardEditorPage> {
             lapses: 0,
             remainingSteps: 2,
             notes: notes,
+            languageCode: widget.languageCode,
           );
     }
     if (mounted) Navigator.pop(context, saved);
@@ -152,8 +160,12 @@ class _CardEditorPageState extends State<CardEditorPage> {
                   Icon(Icons.edit_note_rounded, size: 40, color: cs.primary),
                   const SizedBox(height: 8),
                   Text(
-                    _isNew ? 'Add a card to your deck' : 'Make this card your own',
-                    style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                    _isNew
+                        ? 'Add a card to your deck'
+                        : 'Make this card your own',
+                    style: tt.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Text(
@@ -212,7 +224,9 @@ class _CardEditorPageState extends State<CardEditorPage> {
                       ),
                       child: Text(
                         _error!,
-                        style: tt.bodySmall?.copyWith(color: cs.onErrorContainer),
+                        style: tt.bodySmall?.copyWith(
+                          color: cs.onErrorContainer,
+                        ),
                       ),
                     ),
                   ],
@@ -256,8 +270,9 @@ class _CardEditorPageState extends State<CardEditorPage> {
         key: ValueKey(fieldKey),
         controller: controller,
         maxLines: maxLines,
-        textInputAction:
-            maxLines > 1 ? TextInputAction.newline : TextInputAction.next,
+        textInputAction: maxLines > 1
+            ? TextInputAction.newline
+            : TextInputAction.next,
         decoration: InputDecoration(
           labelText: label,
           hintText: hint,
