@@ -2940,7 +2940,7 @@ class _ChatPageState extends State<ChatPage>
         result.entries.isNotEmpty;
     final alreadyInDeck =
         isDefinition &&
-        _srsStore?.findByExpression(result.primary.expression) == true;
+        _srsStore?.findByExpression(result.primary.expression) != null;
     final bubbleText = _lookupBubbleText;
     _lookupOverlay = OverlayEntry(
       builder: (_) => Stack(
