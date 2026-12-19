@@ -33,6 +33,20 @@ JAPANESE SCRIPT RULES (HARD RULES):
 - If you give an English meaning for a Japanese example, put it on its own plain line with NO parentheses and NO romaji reading of the Japanese.
 - Check your reply before sending: delete every Latin-letter pronunciation or reading of Japanese text; keep only kana/kanji for Japanese.''';
 
+/// Japanese-only grammar decomposition guide for the explain tool. Injected
+/// through {grammar_guide} only when targetCode == 'ja'. Kept as guidance, not
+/// an answer key: it teaches the model how to unpack common endings/conjugations.
+const String textTutorJapaneseGrammarGuide = """
+JAPANESE GRAMMAR DECOMPOSITION GUIDE (use carefully, do not guess):
+- For every verb or adjective, name the dictionary form you are sure of, then strip the endings from the end ONE AT A TIME and explain each one's function.
+- する has the te-form して (connects actions / "doing ... and"): an adverb or noun + して is often NOUN + する in te-form.
+- Common endings to recognize: 〜て/〜で (te-form: connects actions or gives a reason), 〜た/〜だ (past), 〜ない (negative), 〜ます (polite), 〜たい (want to), 〜たがる (want to — attaches to the masu-stem; past 〜たがった), 〜たって/だって (casual "even if / even though", after a past form), 〜ていく (go on doing / continue), imperative 〜え/〜ろ, 〜ば/〜たら/〜なら (conditional), 〜れる/〜られる (passive/potential), 〜せる/〜させる (causative).
+- Suffixes stack: e.g. 行きたがった = 行く + たがる (wants to go) + た (past): "wanted to go". 行ったって = 行く + た (past) + って (even if): "even if [someone] goes".
+- Attached suffixes and contractions must be unpacked, not treated as one mysterious word.
+- 〜こと/〜の nominalize a clause; 〜さ turns an adjective into a noun ("-ness"); 〜らしさ means "typical of / -like quality".
+- Do not invent a dictionary form or say "unknown". Use the forms you can justify.
+""";
+
 /// System prompt: the chunk-independent tutor instructions.
 const String textTutorPrompt = '''You are a {target} tutor helping a learner understand a short piece of {target} text. Reply in {native} only. Quote short {target} fragments when needed; write all explanation in {native}.
 
@@ -70,19 +84,25 @@ HARD RULES:
 
 Text: {msg}''';
 
-/// TextTutor's own explain prompt. Chosen after comparing four prompt variants
-/// against the real local model (tool/text_tutor_explain_prompt_eval.dart):
-/// natural meaning first with NO canned opener, then compact plain-text key
-/// pieces — the main-app brick idea without its fixed structure, and without
-/// the old "Give the overall meaning first" line that made every reply start
-/// with the same phrase.
+/// TextTutor's own explain prompt. Chosen after evaluating multiple prompt
+/// designs on the real local model against three chunks. Gives a direct natural
+/// meaning first (no canned opener, no swapped subjects) and then breaks down
+/// the key parts with their grammar forms/functions; the Japanese-only grammar
+/// guide is injected via {grammar_guide}.
 const String textTutorExplainPrompt =
-    '''You are a {target} tutor. Reply in {native} only.
+    '''You are a {target} grammar tutor. Reply in {native} only.
 
-Explain this {target} text in natural {native} prose so the learner understands the whole line. Start by giving its meaning in {native} directly — never with a preamble like "The overall meaning is", "This sentence means" or "This phrase is". Then, only if useful, list the key {target} pieces on separate lines in this shape:
-{target piece} - what it means and does here.
-Write the piece as plain {target} text (kana/kanji only) with no braces, brackets or quotes. Skip trivial pieces. Keep the answer compact: roughly 2-6 short lines, and stop once the line is clear.
+Explain this {target} text for a learner. Give its meaning in {native} in one short direct line (no canned opener like "The overall meaning is"). State who does what to whom exactly as in the text; do not swap subject and object.
+
+Then explain the grammar that builds it.
+
+For every meaningful part write:
+{target piece} - meaning; grammar form and function here.
+- For every conjugated word, identify the dictionary form and how each suffix builds the form used here; explain the main endings step by step.
+- Explain each particle's job and how the parts connect.
+- Cover all meaningful parts; skip trivial pieces; no closing commentary.
 {script_rules}
+{grammar_guide}
 
 Text: {msg}''';
 
@@ -109,10 +129,11 @@ String stripJapaneseRomajiAnnotations(String text) {
 }
 
 /// Fills every slot in one place so no caller sends a literal `{native}`,
-/// `{target}`, `{script_rules}`, `{chunk}` or `{msg}` to the model.
-/// [targetCode] is the language code (e.g. `ja`): only Japanese gets the
-/// no-romaji script rules, injected as `{script_rules}`; other targets get an
-/// empty string. User text is inserted LAST so braces inside it stay verbatim.
+/// `{target}`, `{script_rules}`, `{grammar_guide}`, `{chunk}` or `{msg}` to the
+/// model. [targetCode] is the language code (e.g. `ja`): only Japanese gets the
+/// no-romaji script rules and grammar guide, injected as `{script_rules}` and
+/// `{grammar_guide}`; other targets get empty strings. User text is inserted
+/// LAST so braces inside it stay verbatim.
 String fillTextTutorPrompt(
   String template, {
   required String nativeLanguage,
@@ -121,13 +142,14 @@ String fillTextTutorPrompt(
   String chunk = '',
   String msg = '',
 }) {
-  final rules = targetCode.trim().toLowerCase() == 'ja'
-      ? textTutorJapaneseScriptRules
-      : '';
+  final isJapanese = targetCode.trim().toLowerCase() == 'ja';
+  final rules = isJapanese ? textTutorJapaneseScriptRules : '';
+  final grammar = isJapanese ? textTutorJapaneseGrammarGuide : '';
   final filled = template
       .replaceAll('{native}', nativeLanguage)
       .replaceAll('{target}', targetLanguage)
       .replaceAll('{script_rules}', rules)
+      .replaceAll('{grammar_guide}', grammar)
       .replaceAll(RegExp(r'\n{3,}'), '\n\n');
   return filled.replaceAll('{chunk}', chunk).replaceAll('{msg}', msg);
 }

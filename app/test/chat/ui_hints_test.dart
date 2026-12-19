@@ -18,9 +18,11 @@ void main() {
     expect(chat, contains("tooltip: 'Settings'"));
   });
 
-  test('the main screen explains that words are tappable', () {
-    expect(chat, contains('Tap a word to see its translation.'));
-    expect(chat, contains('Icons.translate_outlined'));
+  test('duplicate tutorial hints stay out of the main column', () {
+    expect(chat, isNot(contains('Tap a word to see its translation.')));
+    expect(chat, isNot(contains('Tap to see messages')));
+    // History keeps its real entry point in the unified header instead.
+    expect(chat, contains("ValueKey('messages-history-button')"));
   });
 
   test('the slow-first-reply explanation is persistent, not a toast', () {
@@ -38,8 +40,8 @@ void main() {
   test('the big button is driven by the thinking mode', () {
     expect(chat, contains('SpeakButton(mode: _speakMode'));
     expect(chat, contains('_speakMode = SpeakMode.thinking'));
-    final button =
-        File('lib/src/features/chat/speak_button.dart').readAsStringSync();
+    final button = File('lib/src/features/chat/speak_button.dart')
+        .readAsStringSync();
     expect(button, contains('SpeakMode.thinking => \'Thinking\''));
     expect(button, contains('_paintDots(canvas, cx, cy, size)'));
   });

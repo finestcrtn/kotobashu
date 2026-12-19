@@ -64,6 +64,7 @@ void main() {
       expect(ja, contains('NEVER add romaji'));
       expect(ja, contains('NEVER put anything in parentheses'));
       expect(ja, isNot(contains('{script_rules}')));
+      expect(ja, isNot(contains('{grammar_guide}')));
 
       final es = fillTextTutorPrompt(
         template,
@@ -74,8 +75,10 @@ void main() {
         msg: 'question',
       );
       expect(es, isNot(contains('JAPANESE SCRIPT RULES')));
+      expect(es, isNot(contains('JAPANESE GRAMMAR')));
       expect(es, isNot(contains('romaji')));
       expect(es, isNot(contains('{script_rules}')));
+      expect(es, isNot(contains('{grammar_guide}')));
     }
   });
 
@@ -90,6 +93,30 @@ void main() {
     expect(out, contains('変えて means to change.'));
     expect(out, contains('切り開いていけ is an imperative.'));
     expect(out, contains('This English aside (I think) stays.'));
+  });
+
+  test('the Japanese grammar guide is injected only into the Japanese explain prompt', () {
+    final ja = fillTextTutorPrompt(
+      textTutorExplainPrompt,
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+      msg: 'コソコソして隠したがったって',
+    );
+    expect(ja, contains('JAPANESE GRAMMAR DECOMPOSITION GUIDE'));
+    expect(ja, contains('たがる'));
+    expect(ja, contains('dictionary form'));
+    expect(ja, isNot(contains('{grammar_guide}')));
+
+    final es = fillTextTutorPrompt(
+      textTutorExplainPrompt,
+      nativeLanguage: 'German',
+      targetLanguage: 'Spanish',
+      targetCode: 'es',
+      msg: 'Hola',
+    );
+    expect(es, isNot(contains('JAPANESE GRAMMAR DECOMPOSITION GUIDE')));
+    expect(es, isNot(contains('{grammar_guide}')));
   });
 
   test('tutor prompt answers the question first and forbids re-explaining', () {

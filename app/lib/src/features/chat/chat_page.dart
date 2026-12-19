@@ -154,6 +154,7 @@ class ChatPage extends StatefulWidget {
 
 class _ChatPageState extends State<ChatPage>
     with TickerProviderStateMixin, WidgetsBindingObserver {
+  static const double _railWidth = 52;
   final _messages = <ChatMessage>[];
   final _inputController = TextEditingController();
   final _inputFocus = FocusNode();
@@ -4085,8 +4086,23 @@ class _ChatPageState extends State<ChatPage>
                   children: [
                     Column(
                       children: [
-                        _buildAppBar(cs),
-                        Expanded(child: _buildMainContent(cs)),
+                        _buildHeaderBar(cs),
+                        Expanded(
+                          // ONE central column for the whole main pane. The
+                          // matching right spacer below balances the left rail,
+                          // so this column's axis is the window centre — the
+                          // same axis as the floating Chat | TextTutor switch.
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 880),
+                              child: SizedBox(
+                                width: double.infinity,
+                                height: double.infinity,
+                                child: _buildMainContent(cs),
+                              ),
+                            ),
+                          ),
+                        ),
                         const SizedBox(height: 10),
                       ],
                     ),
@@ -4126,6 +4142,9 @@ class _ChatPageState extends State<ChatPage>
                   ],
                 ),
               ),
+              // Balance the left rail so the central column stays on the window
+              // centre axis (matching the top Chat | TextTutor switch).
+              if (!_hideNavigationRail) const SizedBox(width: _railWidth),
             ],
           ),
         ),
@@ -4780,7 +4799,7 @@ class _ChatPageState extends State<ChatPage>
   Widget _buildLeftRail(ColorScheme cs) {
     return Container(
       key: const ValueKey('left-rail'),
-      width: 52,
+      width: _railWidth,
       decoration: BoxDecoration(
         color: cs.surface.withValues(alpha: 0.96),
         border: Border(right: BorderSide(color: cs.outlineVariant)),
@@ -4857,6 +4876,27 @@ class _ChatPageState extends State<ChatPage>
     );
   }
 
+  /// Unified top bar of the main pane: sits on the central column axis, has a
+  /// consistent surface/border and holds the app title plus Messages and
+  /// Settings actions (the floating Chat | TextTutor switch lives above it).
+  Widget _buildHeaderBar(ColorScheme cs) {
+    return Container(
+      height: 56,
+      decoration: BoxDecoration(
+        color: cs.surface.withValues(alpha: 0.88),
+        border: Border(
+          bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45)),
+        ),
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 880),
+          child: _buildAppBar(cs),
+        ),
+      ),
+    );
+  }
+
   Widget _buildAppBar(ColorScheme cs) {
     // Which pair the app is ACTUALLY running, for the menu line.
     //
@@ -4875,7 +4915,7 @@ class _ChatPageState extends State<ChatPage>
         LanguagePair(target: activePack.target, native_: activePack.native) !=
             _configuredPair;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 8, 16, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
         children: [
           if (_hideNavigationRail) ...[
@@ -4889,10 +4929,10 @@ class _ChatPageState extends State<ChatPage>
           ],
           // With the rail enabled, its hamburger opens the labelled side menu.
           // When hidden, the compact menu button above has no persistent rail.
-          Flexible(
-            flex: 0,
+          Expanded(
             child: Text(
               'Kotobashu',
+              maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 20,
@@ -4902,7 +4942,12 @@ class _ChatPageState extends State<ChatPage>
               ),
             ),
           ),
-          const Spacer(),
+          IconButton(
+            key: const ValueKey('messages-history-button'),
+            onPressed: _toggleHistory,
+            tooltip: 'Messages',
+            icon: const Icon(Icons.history_rounded, size: 20),
+          ),
           PopupMenuButton<String>(
             // This opens the settings hub, so show a gear rather than a generic
             // overflow icon. A tooltip gives widget tests a stable handle.
@@ -5117,6 +5162,8 @@ class _ChatPageState extends State<ChatPage>
       return _buildStartChooser(cs);
     }
 
+    final showIdleStatus =
+        _speakMode != SpeakMode.idle || _statusText != 'Tap to speak';
     if (_messages.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -5124,17 +5171,14 @@ class _ChatPageState extends State<ChatPage>
           scrollKey: const ValueKey('main-chat-scroll'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: 6),
               if (_speakMode == SpeakMode.thinking) ...[
                 _buildFirstReplyHint(cs),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
               ],
-              _buildStatusPill(cs),
-              const SizedBox(height: 6),
-              _buildWordLookupHint(cs),
+              if (showIdleStatus) _buildStatusPill(cs),
             ],
           ),
           bottom: Padding(
@@ -5212,21 +5256,19 @@ class _ChatPageState extends State<ChatPage>
         scrollKey: const ValueKey('main-chat-scroll'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const SizedBox(height: 6),
             if (_speakMode == SpeakMode.thinking) ...[
               _buildFirstReplyHint(cs),
               const SizedBox(height: 6),
             ],
-            _buildStatusPill(cs),
-            const SizedBox(height: 6),
-            _buildWordLookupHint(cs),
-            const SizedBox(height: 10),
-            _buildActionRow(cs),
-            if (lastUser != null && !_awaitingUserTurn) ...[
+            if (showIdleStatus) ...[
+              _buildStatusPill(cs),
               const SizedBox(height: 12),
+            ],
+            if (lastUser != null && !_awaitingUserTurn) ...[
+              const SizedBox(height: 8),
               Center(
                 child: UserTurnCard(
                   key: ValueKey('user-${lastUser.id}'),
@@ -5380,10 +5422,15 @@ class _ChatPageState extends State<ChatPage>
                 const gap = 0.0;
                 final reserved = hasReplay ? buttonW + gap : 0.0;
                 // Ceiling only: short replies must not get a wide empty bubble,
-                // long ones still wrap at a comfortable measure.
-                final maxBoxW = math.min(
-                  MediaQuery.of(context).size.width * 0.72,
-                  constraints.maxWidth - reserved,
+                // long ones still wrap at a comfortable measure. Reserve the
+                // replay-button width on BOTH sides so the bubble itself stays
+                // on the central axis instead of drifting right.
+                final maxBoxW = math.max(
+                  0.0,
+                  math.min(
+                    MediaQuery.of(context).size.width * 0.72,
+                    constraints.maxWidth - reserved * 2,
+                  ),
                 );
                 return Row(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -5412,6 +5459,9 @@ class _ChatPageState extends State<ChatPage>
                         ),
                       ),
                     ),
+                    // Mirror the replay button on the right so the bubble's
+                    // own centre sits on the column axis.
+                    if (hasReplay) const SizedBox(width: buttonW + gap),
                   ],
                 );
               },
@@ -6046,46 +6096,6 @@ class _ChatPageState extends State<ChatPage>
     );
   }
 
-  /// Row that sits above the speak button with the replay/stop circle and
-  /// the "Tap to see conversation" hint.
-  /// The single way into the message history. It is the ONLY entry point now —
-  /// the app bar's old history button is gone, and this hint is 30% larger so
-  /// it reads as tappable rather than decorative.
-  Widget _buildActionRow(ColorScheme cs) {
-    return Center(
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(AppRadii.pill),
-        child: InkWell(
-          onTap: _toggleHistory,
-          borderRadius: BorderRadius.circular(AppRadii.pill),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.chat_bubble_outline_rounded,
-                  size: 19,
-                  color: cs.primary,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'Tap to see messages',
-                  style: TextStyle(
-                    color: cs.primary,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   /// Replay the saved TTS of the last reply. A speaker icon (not a circular
   /// arrow) because it re-plays AUDIO, and it sits immediately to the LEFT of
   /// the LLM-A bubble, vertically centred on it, so the pairing is obvious.
@@ -6125,124 +6135,180 @@ class _ChatPageState extends State<ChatPage>
     if (mounted && _replayingReply) setState(() => _replayingReply = false);
   }
 
-  /// Bottom controls: the small type-to-talk toggle next to the big speak
-  /// button. The keyboard toggle is enabled only while the button is idle
-  /// (the user's turn); it opens the text field + airplane send button.
+  /// Bottom input dock: a single clearly bounded container holding the text
+  /// input, the mic with balanced secondary controls, and the "how to say"
+  /// helper as its own separated action row.
   Widget _buildBottomControls(ColorScheme cs) {
     final textEnabled = _speakMode == SpeakMode.idle;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        AnimatedSize(
-          duration: AppMotion.durationFor(context, AppMotion.standard),
-          curve: AppMotion.standardCurve,
-          alignment: Alignment.topCenter,
-          child: _textInputOpen
-              ? Column(
-                  key: const ValueKey('chat-text-input-open'),
-                  mainAxisSize: MainAxisSize.min,
-                  children: [_buildTextInput(cs), const SizedBox(height: 6)],
-                )
-              : const SizedBox(
-                  key: ValueKey('chat-text-input-closed'),
-                  width: double.infinity,
-                ),
-        ),
-        Center(
-          child: Row(
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          decoration: BoxDecoration(
+            color: cs.surface.withValues(alpha: 0.94),
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(
+              color: cs.outlineVariant.withValues(alpha: 0.65),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: cs.shadow.withValues(alpha: 0.07),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              IconButton(
-                onPressed: textEnabled
-                    ? () {
-                        setState(() => _textInputOpen = !_textInputOpen);
-                        if (_textInputOpen) {
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted) _inputFocus.requestFocus();
-                          });
-                        }
-                      }
-                    : null,
-                tooltip: textEnabled
-                    ? (_textInputOpen
-                          ? 'Close text input'
-                          : 'Type instead of speaking')
-                    : 'Text input is disabled while the AI is busy',
-                iconSize: 22,
-                icon: AnimatedSwitcher(
-                  duration: AppMotion.durationFor(context, AppMotion.quick),
-                  switchInCurve: AppMotion.enter,
-                  child: Icon(
-                    _textInputOpen
-                        ? Icons.keyboard_alt_outlined
-                        : Icons.keyboard_outlined,
-                    key: ValueKey(_textInputOpen),
-                    color: textEnabled
-                        ? cs.primary
-                        : cs.outline.withValues(alpha: 0.45),
-                  ),
-                ),
+              AnimatedSize(
+                duration: AppMotion.durationFor(context, AppMotion.standard),
+                curve: AppMotion.standardCurve,
+                alignment: Alignment.topCenter,
+                child: _textInputOpen
+                    ? Column(
+                        key: const ValueKey('chat-text-input-open'),
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _buildTextInput(cs),
+                          const SizedBox(height: 10),
+                        ],
+                      )
+                    : const SizedBox(
+                        key: ValueKey('chat-text-input-closed'),
+                        width: double.infinity,
+                      ),
               ),
-              const SizedBox(width: 10),
-              SpeakButton(mode: _speakMode, onTap: _handleTap, size: 104),
-              const SizedBox(width: 10),
-              // Starting a fresh chat is one tap from the main page. Always
-              // enabled: it now opens the start menu, so there is no "nothing
-              // to leave" dead end — an empty chat is exactly the state a user
-              // may want to restart as a roleplay instead.
-              IconButton(
-                onPressed: _promptNewChat,
-                tooltip: 'New chat',
-                iconSize: 22,
-                icon: Icon(Icons.add_comment_outlined, color: cs.primary),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  _buildDockButton(
+                    cs,
+                    tooltip: textEnabled
+                        ? (_textInputOpen
+                              ? 'Close text input'
+                              : 'Type instead of speaking')
+                        : 'Text input is disabled while the AI is busy',
+                    onPressed: textEnabled
+                        ? () {
+                            setState(() => _textInputOpen = !_textInputOpen);
+                            if (_textInputOpen) {
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (mounted) _inputFocus.requestFocus();
+                              });
+                            }
+                          }
+                        : null,
+                    icon: AnimatedSwitcher(
+                      duration: AppMotion.durationFor(context, AppMotion.quick),
+                      switchInCurve: AppMotion.enter,
+                      child: Icon(
+                        _textInputOpen
+                            ? Icons.keyboard_alt_outlined
+                            : Icons.keyboard_outlined,
+                        key: ValueKey(_textInputOpen),
+                        size: 20,
+                        color: textEnabled
+                            ? cs.primary
+                            : cs.outline.withValues(alpha: 0.45),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 22),
+                  SpeakButton(mode: _speakMode, onTap: _handleTap, size: 96),
+                  const SizedBox(width: 22),
+                  // Starting a fresh chat is one tap from the main page. Always
+                  // enabled: it opens the start menu.
+                  _buildDockButton(
+                    cs,
+                    tooltip: 'New chat',
+                    onPressed: _promptNewChat,
+                    icon: Icon(
+                      Icons.add_comment_outlined,
+                      size: 20,
+                      color: cs.primary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Container(
+                width: 180,
+                height: 1,
+                color: cs.outlineVariant.withValues(alpha: 0.55),
+              ),
+              const SizedBox(height: 10),
+              // "How to say that" is its own secondary action with a clear
+              // label, separated from the mic cluster instead of glued under it.
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Tooltip(
+                    message: 'How to say that',
+                    child: Material(
+                      color: cs.primary,
+                      borderRadius: BorderRadius.circular(16),
+                      child: InkWell(
+                        key: const ValueKey('how-to-say-button'),
+                        onTap: _openHowToSay,
+                        borderRadius: BorderRadius.circular(16),
+                        child: SizedBox(
+                          width: 54,
+                          height: 38,
+                          child: Center(
+                            child: Icon(
+                              Icons.help_outline,
+                              size: 22,
+                              color: cs.onPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'how to say',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
         ),
-        // "I know what I want to say, help me say it" — always available,
-        // independent of the current reply. It sits CENTRED under the speak
-        // button, and its label is below the button rather than inside it, so
-        // the label can never widen the button and push the row off centre.
-        const SizedBox(height: 6),
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Tooltip(
-              message: 'How to say that',
-              child: Material(
-                color: cs.primary,
-                borderRadius: BorderRadius.circular(16),
-                child: InkWell(
-                  key: const ValueKey('how-to-say-button'),
-                  onTap: _openHowToSay,
-                  borderRadius: BorderRadius.circular(16),
-                  child: SizedBox(
-                    width: 54,
-                    height: 38,
-                    child: Center(
-                      child: Icon(
-                        Icons.help_outline,
-                        size: 22,
-                        color: cs.onPrimary,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              'how to say',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: cs.onSurfaceVariant,
-              ),
-            ),
-          ],
+      ),
+    );
+  }
+
+  /// Consistent circular secondary button used in the bottom input dock.
+  Widget _buildDockButton(
+    ColorScheme cs, {
+    required String tooltip,
+    required VoidCallback? onPressed,
+    required Widget icon,
+  }) {
+    final enabled = onPressed != null;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: enabled
+            ? cs.surfaceContainerHigh
+            : cs.surfaceContainerLow.withValues(alpha: 0.5),
+        shape: CircleBorder(
+          side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.7)),
         ),
-        const SizedBox(height: 2),
-      ],
+        child: InkWell(
+          onTap: onPressed,
+          customBorder: const CircleBorder(),
+          child: SizedBox(width: 44, height: 44, child: Center(child: icon)),
+        ),
+      ),
     );
   }
 
@@ -6470,31 +6536,12 @@ class _ChatPageState extends State<ChatPage>
     ),
   );
 
-  /// A quiet companion to the "Tap to speak" pill: target-language words in
-  /// the reply are tappable. Kept short so it reads as an affordance, not an
-  /// instruction manual.
-  Widget _buildWordLookupHint(ColorScheme cs) => Center(
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(
-          Icons.translate_outlined,
-          size: 13,
-          color: cs.onSurfaceVariant.withValues(alpha: 0.75),
-        ),
-        const SizedBox(width: 5),
-        Text(
-          'Tap a word to see its translation.',
-          style: TextStyle(
-            color: cs.onSurfaceVariant.withValues(alpha: 0.8),
-            fontSize: 12,
-          ),
-        ),
-      ],
-    ),
-  );
-
   Widget _buildStatusPill(ColorScheme cs) {
+    // Idle "Tap to speak" duplicates the big mic button; keep the pill only
+    // for real states (listening / thinking / playing / errors).
+    if (_speakMode == SpeakMode.idle && _statusText == 'Tap to speak') {
+      return const SizedBox.shrink();
+    }
     final semanticColors =
         Theme.of(context).extension<AppSemanticColors>() ??
         AppSemanticColors.light;
@@ -6579,10 +6626,8 @@ class _HintChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final semanticColors =
-        Theme.of(context).extension<AppSemanticColors>() ??
-        AppSemanticColors.light;
-    final color = semanticColors.hint;
+    final cs = Theme.of(context).colorScheme;
+    final accent = cs.primary;
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 44),
       child: Material(
@@ -6594,7 +6639,10 @@ class _HintChip extends StatelessWidget {
           child: Ink(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(AppRadii.pill),
-              color: semanticColors.hintContainer,
+              color: cs.surfaceContainerLow,
+              border: Border.all(
+                color: cs.outlineVariant.withValues(alpha: 0.75),
+              ),
             ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -6610,14 +6658,14 @@ class _HintChip extends StatelessWidget {
                             height: 14,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: color,
+                              color: accent,
                             ),
                           )
                         : Icon(
-                            Icons.lightbulb_outline_rounded,
+                            Icons.auto_awesome_outlined,
                             key: const ValueKey('hint-idle'),
                             size: 15,
-                            color: color,
+                            color: accent,
                           ),
                   ),
                   const SizedBox(width: 6),
@@ -6627,7 +6675,7 @@ class _HintChip extends StatelessWidget {
                       isLoading ? 'Thinking…' : 'Hint',
                       key: ValueKey(isLoading),
                       style: TextStyle(
-                        color: color,
+                        color: cs.onSurfaceVariant,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
