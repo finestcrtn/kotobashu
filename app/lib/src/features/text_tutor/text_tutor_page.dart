@@ -439,6 +439,9 @@ class _TextTutorPageState extends State<TextTutorPage> {
           nativeLang: _pair.native_,
         );
       }
+      if (out != null) {
+        out = cleanTextTutorOutput(out, japanese: false).trim();
+      }
       if (out != null &&
           out.trim().isNotEmpty &&
           out.trim() != chunk.text.trim()) {
@@ -478,9 +481,10 @@ class _TextTutorPageState extends State<TextTutorPage> {
         maxTokens: 1024,
       );
       if (out != null && out.isNotEmpty) {
-        session.explanations[_chunkKey] = _pair.target == 'ja'
-            ? stripJapaneseRomajiAnnotations(out)
-            : out;
+        session.explanations[_chunkKey] = cleanTextTutorOutput(
+          out,
+          japanese: _pair.target == 'ja',
+        );
         _showExplanation = true;
       }
     } catch (e) {
@@ -762,66 +766,38 @@ class _TextTutorPageState extends State<TextTutorPage> {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            // The sessions panel is 200px wide. On wide screens the content gets
-            // the SAME amount of free space on the right, so its centre is the
-            // window centre — exactly where the floating Chat/TextTutor switch
-            // sits. On narrow screens the panel becomes an overlay instead so
-            // the centred content is never pushed offside.
-            final wide = constraints.maxWidth >= 860;
-            final panelOpen = wide || _sessionsOpen;
-            return Stack(
-              children: [
-                Positioned.fill(
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      left: wide ? 200 : 0,
-                      right: wide ? 200 : 0,
-                    ),
-                    child: session == null || _chunks.isEmpty
-                        ? _buildNewSession(wide)
-                        : _buildSessionView(wide),
-                  ),
+        child: Stack(
+          children: [
+            // Content always fills the whole window (no dead right margin).
+            Positioned.fill(
+              child: session == null || _chunks.isEmpty
+                  ? _buildNewSession()
+                  : _buildSessionView(),
+            ),
+            // Sessions panel is fully collapsible: hidden by default so the
+            // learner can focus on the session, opened as an overlay only when
+            // they want a new or another session.
+            if (_sessionsOpen) ...[
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => _sessionsOpen = false),
+                  child: Container(color: Colors.black26),
                 ),
-                if (wide)
-                  Positioned(
-                    left: 0,
-                    top: 0,
-                    bottom: 0,
-                    width: 200,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        border: Border(
-                          right: BorderSide(color: cs.outlineVariant),
-                        ),
-                      ),
-                      child: _buildLeftPanel(),
-                    ),
-                  )
-                else if (_sessionsOpen) ...[
-                  Positioned.fill(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => setState(() => _sessionsOpen = false),
-                      child: Container(color: Colors.black26),
-                    ),
-                  ),
-                  Positioned(
-                    left: 0,
-                    top: 0,
-                    bottom: 0,
-                    width: 220,
-                    child: Material(
-                      elevation: 10,
-                      color: cs.surface,
-                      child: _buildLeftPanel(showClose: true),
-                    ),
-                  ),
-                ],
-              ],
-            );
-          },
+              ),
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: 220,
+                child: Material(
+                  elevation: 10,
+                  color: cs.surface,
+                  child: _buildLeftPanel(showClose: true),
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -957,18 +933,14 @@ class _TextTutorPageState extends State<TextTutorPage> {
     );
   }
 
-  Widget _buildNewSession(bool wide) {
+  Widget _buildNewSession() {
     final cs = Theme.of(context).colorScheme;
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
           child: Row(
-            children: [
-              if (!wide) _sessionsButton(),
-              const Spacer(),
-              _settingsButton(),
-            ],
+            children: [_sessionsButton(), const Spacer(), _settingsButton()],
           ),
         ),
         Expanded(
@@ -1023,7 +995,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
     );
   }
 
-  Widget _buildSessionView(bool wide) {
+  Widget _buildSessionView() {
     final chunk = _chunk!;
     final total = _chunks.length;
     final cs = Theme.of(context).colorScheme;
@@ -1033,7 +1005,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
           padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
           child: Row(
             children: [
-              if (!wide) _sessionsButton(),
+              _sessionsButton(),
               IconButton(
                 key: const ValueKey('text-tutor-prev-chunk'),
                 onPressed: _chunkIndex > 0 ? () => _goChunk(-1) : null,

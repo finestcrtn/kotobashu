@@ -96,8 +96,9 @@ Explain this {target} text for a learner. Give its meaning in {native} in one sh
 
 Then explain the grammar that builds it.
 
-For every meaningful part write:
-{target piece} - meaning; grammar form and function here.
+For every meaningful part write one line in this form:
+PIECE - meaning; grammar form and function here.
+(Replace PIECE with the actual {target} text, written plainly. Never wrap words in braces { }, brackets [ ], or quotes.)
 - For every conjugated word, identify the dictionary form and how each suffix builds the form used here; explain the main endings step by step.
 - Explain each particle's job and how the parts connect.
 - Cover all meaningful parts; skip trivial pieces; no closing commentary.
@@ -126,6 +127,15 @@ String stripJapaneseRomajiAnnotations(String text) {
     }
     return m.group(0) ?? '';
   });
+}
+
+/// Final user-facing cleanup for TextTutor model text: strips bracketed romaji
+/// for Japanese and removes curly braces ({ } / fullwidth) everywhere — the
+/// model sometimes wraps breakdown pieces in `{...}` and a learner-facing app
+/// must never show those symbols.
+String cleanTextTutorOutput(String text, {required bool japanese}) {
+  final cleaned = japanese ? stripJapaneseRomajiAnnotations(text) : text;
+  return cleaned.replaceAll(RegExp(r'[{}｛｝]'), '');
 }
 
 /// Fills every slot in one place so no caller sends a literal `{native}`,

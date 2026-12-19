@@ -102,6 +102,18 @@ void main() {
     expect(reply, '変えて means to change.');
   });
 
+  test('Japanese tutor replies strip curly braces around pieces', () async {
+    final client = FakeClient('{私} - I; pronoun.');
+    final tutor = TextTutorChat(
+      client,
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+    );
+    final reply = await tutor.ask('Explain', chunk: '私', initial: true);
+    expect(reply, '私 - I; pronoun.');
+  });
+
   test('failures do not pollute the chunk context', () async {
     final failing = _FailingClient();
     final tutor = TextTutorChat(

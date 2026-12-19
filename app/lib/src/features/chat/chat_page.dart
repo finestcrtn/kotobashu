@@ -121,6 +121,7 @@ class ChatPage extends StatefulWidget {
     this.paths,
     this.settingsEpoch,
     this.onServicesReady,
+    this.onContentInsetChanged,
   });
 
   /// Data root. Null in the app (the real XDG dir); tests inject a temp dir so
@@ -147,6 +148,11 @@ class ChatPage extends StatefulWidget {
   /// engine. Both objects are mutated in place by provider/settings switches,
   /// so a single hand-off is enough. Optional: nothing changes when absent.
   final void Function(LlmClient client, SpeechService speech)? onServicesReady;
+
+  /// Publishes the horizontal width consumed by the left rail (0 when hidden)
+  /// so the floating Chat | TextTutor switch can centre over the main pane
+  /// without reserving any dead space on the right.
+  final ValueChanged<double>? onContentInsetChanged;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -506,6 +512,7 @@ class _ChatPageState extends State<ChatPage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) widget.onServicesReady?.call(_brain.client, _speech);
     });
+    _publishContentInset();
     _sessionId = 'main';
     // Roleplay controller, built HERE rather than at the end of the boot chain.
     // It used to be constructed in _initReferences, which left it `late final`
@@ -540,6 +547,13 @@ class _ChatPageState extends State<ChatPage>
     // Reading config first and letting speech init APPLY the pair removes the
     // window instead of relying on the self-heal.
     _boot();
+  }
+
+  void _publishContentInset() {
+    final inset = _hideNavigationRail ? 0.0 : _railWidth;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onContentInsetChanged?.call(inset);
+    });
   }
 
   /// Boot order that matters: config, then speech, then the rest.
@@ -1250,6 +1264,7 @@ class _ChatPageState extends State<ChatPage>
           ? clampSpeechSpeed((cfg!['ttsSpeed'] as num).toDouble())
           : kDefaultSpeechSpeed;
       _hideNavigationRail = cfg?['hideNavigationRail'] == true;
+      _publishContentInset();
       // Absent (or non-bool) means the default audible behaviour. Only an
       // explicit true persists a mute across launches.
       _ttsMuted = cfg?['ttsMuted'] is bool ? cfg!['ttsMuted'] as bool : false;
@@ -4087,22 +4102,7 @@ class _ChatPageState extends State<ChatPage>
                     Column(
                       children: [
                         _buildHeaderBar(cs),
-                        Expanded(
-                          // ONE central column for the whole main pane. The
-                          // matching right spacer below balances the left rail,
-                          // so this column's axis is the window centre — the
-                          // same axis as the floating Chat | TextTutor switch.
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 880),
-                              child: SizedBox(
-                                width: double.infinity,
-                                height: double.infinity,
-                                child: _buildMainContent(cs),
-                              ),
-                            ),
-                          ),
-                        ),
+                        Expanded(child: _buildMainContent(cs)),
                         const SizedBox(height: 10),
                       ],
                     ),
@@ -4142,9 +4142,6 @@ class _ChatPageState extends State<ChatPage>
                   ],
                 ),
               ),
-              // Balance the left rail so the central column stays on the window
-              // centre axis (matching the top Chat | TextTutor switch).
-              if (!_hideNavigationRail) const SizedBox(width: _railWidth),
             ],
           ),
         ),
@@ -4647,6 +4644,7 @@ class _ChatPageState extends State<ChatPage>
 
   Future<void> _setHideNavigationRail(bool value) async {
     setState(() => _hideNavigationRail = value);
+    _publishContentInset();
     await _writeConfig(hideNavigationRail: value);
   }
 
@@ -4888,12 +4886,7 @@ class _ChatPageState extends State<ChatPage>
           bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45)),
         ),
       ),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 880),
-          child: _buildAppBar(cs),
-        ),
-      ),
+      child: _buildAppBar(cs),
     );
   }
 
@@ -6142,145 +6135,101 @@ class _ChatPageState extends State<ChatPage>
     final textEnabled = _speakMode == SpeakMode.idle;
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-          decoration: BoxDecoration(
-            color: cs.surface.withValues(alpha: 0.94),
-            borderRadius: BorderRadius.circular(28),
-            border: Border.all(
-              color: cs.outlineVariant.withValues(alpha: 0.65),
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedSize(
+              duration: AppMotion.durationFor(context, AppMotion.standard),
+              curve: AppMotion.standardCurve,
+              alignment: Alignment.topCenter,
+              child: _textInputOpen
+                  ? Column(
+                      key: const ValueKey('chat-text-input-open'),
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildTextInput(cs),
+                        const SizedBox(height: 10),
+                      ],
+                    )
+                  : const SizedBox(
+                      key: ValueKey('chat-text-input-closed'),
+                      width: double.infinity,
+                    ),
             ),
-            boxShadow: [
-              BoxShadow(
-                color: cs.shadow.withValues(alpha: 0.07),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AnimatedSize(
-                duration: AppMotion.durationFor(context, AppMotion.standard),
-                curve: AppMotion.standardCurve,
-                alignment: Alignment.topCenter,
-                child: _textInputOpen
-                    ? Column(
-                        key: const ValueKey('chat-text-input-open'),
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _buildTextInput(cs),
-                          const SizedBox(height: 10),
-                        ],
-                      )
-                    : const SizedBox(
-                        key: ValueKey('chat-text-input-closed'),
-                        width: double.infinity,
-                      ),
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  _buildDockButton(
-                    cs,
-                    tooltip: textEnabled
-                        ? (_textInputOpen
-                              ? 'Close text input'
-                              : 'Type instead of speaking')
-                        : 'Text input is disabled while the AI is busy',
-                    onPressed: textEnabled
-                        ? () {
-                            setState(() => _textInputOpen = !_textInputOpen);
-                            if (_textInputOpen) {
-                              WidgetsBinding.instance.addPostFrameCallback((_) {
-                                if (mounted) _inputFocus.requestFocus();
-                              });
-                            }
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                _buildDockButton(
+                  cs,
+                  tooltip: textEnabled
+                      ? (_textInputOpen
+                            ? 'Close text input'
+                            : 'Type instead of speaking')
+                      : 'Text input is disabled while the AI is busy',
+                  onPressed: textEnabled
+                      ? () {
+                          setState(() => _textInputOpen = !_textInputOpen);
+                          if (_textInputOpen) {
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted) _inputFocus.requestFocus();
+                            });
                           }
-                        : null,
-                    icon: AnimatedSwitcher(
-                      duration: AppMotion.durationFor(context, AppMotion.quick),
-                      switchInCurve: AppMotion.enter,
-                      child: Icon(
-                        _textInputOpen
-                            ? Icons.keyboard_alt_outlined
-                            : Icons.keyboard_outlined,
-                        key: ValueKey(_textInputOpen),
-                        size: 20,
-                        color: textEnabled
-                            ? cs.primary
-                            : cs.outline.withValues(alpha: 0.45),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 22),
-                  SpeakButton(mode: _speakMode, onTap: _handleTap, size: 96),
-                  const SizedBox(width: 22),
-                  // Starting a fresh chat is one tap from the main page. Always
-                  // enabled: it opens the start menu.
-                  _buildDockButton(
-                    cs,
-                    tooltip: 'New chat',
-                    onPressed: _promptNewChat,
-                    icon: Icon(
-                      Icons.add_comment_outlined,
+                        }
+                      : null,
+                  icon: AnimatedSwitcher(
+                    duration: AppMotion.durationFor(context, AppMotion.quick),
+                    switchInCurve: AppMotion.enter,
+                    child: Icon(
+                      _textInputOpen
+                          ? Icons.keyboard_alt_outlined
+                          : Icons.keyboard_outlined,
+                      key: ValueKey(_textInputOpen),
                       size: 20,
-                      color: cs.primary,
+                      color: textEnabled
+                          ? cs.primary
+                          : cs.outline.withValues(alpha: 0.45),
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Container(
-                width: 180,
-                height: 1,
-                color: cs.outlineVariant.withValues(alpha: 0.55),
-              ),
-              const SizedBox(height: 10),
-              // "How to say that" is its own secondary action with a clear
-              // label, separated from the mic cluster instead of glued under it.
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Tooltip(
-                    message: 'How to say that',
-                    child: Material(
-                      color: cs.primary,
-                      borderRadius: BorderRadius.circular(16),
-                      child: InkWell(
-                        key: const ValueKey('how-to-say-button'),
-                        onTap: _openHowToSay,
-                        borderRadius: BorderRadius.circular(16),
-                        child: SizedBox(
-                          width: 54,
-                          height: 38,
-                          child: Center(
-                            child: Icon(
-                              Icons.help_outline,
-                              size: 22,
-                              color: cs.onPrimary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+                ),
+                const SizedBox(width: 22),
+                SpeakButton(mode: _speakMode, onTap: _handleTap, size: 96),
+                const SizedBox(width: 22),
+                // Starting a fresh chat is one tap from the main page. Always
+                // enabled: it opens the start menu.
+                _buildDockButton(
+                  cs,
+                  tooltip: 'New chat',
+                  onPressed: _promptNewChat,
+                  icon: Icon(
+                    Icons.add_comment_outlined,
+                    size: 20,
+                    color: cs.primary,
                   ),
-                  const SizedBox(width: 10),
-                  Text(
-                    'how to say',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            // "How to say that": circular like its sibling buttons, label
+            // centred underneath with clear spacing from the mic cluster.
+            _buildDockButton(
+              cs,
+              buttonKey: const ValueKey('how-to-say-button'),
+              tooltip: 'How to say that',
+              onPressed: _openHowToSay,
+              icon: Icon(Icons.help_outline, size: 20, color: cs.primary),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'how to say',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: cs.onSurfaceVariant,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -6289,6 +6238,7 @@ class _ChatPageState extends State<ChatPage>
   /// Consistent circular secondary button used in the bottom input dock.
   Widget _buildDockButton(
     ColorScheme cs, {
+    Key? buttonKey,
     required String tooltip,
     required VoidCallback? onPressed,
     required Widget icon,
@@ -6304,6 +6254,7 @@ class _ChatPageState extends State<ChatPage>
           side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.7)),
         ),
         child: InkWell(
+          key: buttonKey,
           onTap: onPressed,
           customBorder: const CircleBorder(),
           child: SizedBox(width: 44, height: 44, child: Center(child: icon)),

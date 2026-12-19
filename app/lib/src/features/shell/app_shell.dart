@@ -41,6 +41,7 @@ class _AppShellState extends State<AppShell> {
   late int _tab;
   LlmClient? _client;
   SpeechService? _speech;
+  double _chatInset = 0;
 
   @override
   void initState() {
@@ -74,6 +75,10 @@ class _AppShellState extends State<AppShell> {
                 settingsEpoch: widget.settingsEpoch,
                 bootLlm: widget.chatBootLlm,
                 onServicesReady: _servicesReady,
+                onContentInsetChanged: (inset) {
+                  if (!mounted || inset == _chatInset) return;
+                  setState(() => _chatInset = inset);
+                },
               ),
               if (client != null && speech != null)
                 TextTutorPage(
@@ -91,7 +96,9 @@ class _AppShellState extends State<AppShell> {
         // Floating over every page: no bar, no duplicated title.
         Positioned(
           top: top + 6,
-          left: 0,
+          // Centre over the active main pane, not over dead space: in Chat the
+          // left rail is alive width, so the pill shifts by half its width.
+          left: _tab == 0 ? _chatInset : 0,
           right: 0,
           child: Center(
             child: _FloatingSwitcher(

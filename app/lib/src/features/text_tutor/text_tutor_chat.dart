@@ -100,9 +100,10 @@ class TextTutorChat {
         temperature: 0.4,
       );
       final trimmedRaw = raw.trim();
-      final reply = targetCode == 'ja'
-          ? stripJapaneseRomajiAnnotations(trimmedRaw)
-          : trimmedRaw;
+      final reply = cleanTextTutorOutput(
+        trimmedRaw,
+        japanese: targetCode == 'ja',
+      );
       if (reply.isEmpty) throw StateError('TextTutor tutor returned no text');
       _session.recordReply(reply);
       return reply;

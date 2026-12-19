@@ -119,6 +119,16 @@ void main() {
     expect(es, isNot(contains('{grammar_guide}')));
   });
 
+  test('curly braces are stripped from user-facing model text', () {
+    const leaked =
+        '{私} - I; pronoun\n{らしさ} - quality\nMy own unique style is what it is.';
+    final cleaned = cleanTextTutorOutput(leaked, japanese: true);
+    expect(cleaned, isNot(contains('{')));
+    expect(cleaned, isNot(contains('}')));
+    expect(cleaned, contains('私 - I; pronoun'));
+    expect(cleaned, contains('らしさ - quality'));
+  });
+
   test('tutor prompt answers the question first and forbids re-explaining', () {
     final prompt = fillTextTutorPrompt(
       textTutorPrompt,
