@@ -5164,9 +5164,10 @@ class _ChatPageState extends State<ChatPage>
           scrollKey: const ValueKey('main-chat-scroll'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisAlignment: MainAxisAlignment.start,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              const SizedBox(height: 16),
               if (_speakMode == SpeakMode.thinking) ...[
                 _buildFirstReplyHint(cs),
                 const SizedBox(height: 8),
@@ -5249,9 +5250,13 @@ class _ChatPageState extends State<ChatPage>
         scrollKey: const ValueKey('main-chat-scroll'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisAlignment: MainAxisAlignment.start,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // Fixed breathing room under the header; content is TOP-aligned so
+            // the page can never scroll to reveal blank space above the user
+            // bubble or park the user message in the middle of the screen.
+            const SizedBox(height: 16),
             if (_speakMode == SpeakMode.thinking) ...[
               _buildFirstReplyHint(cs),
               const SizedBox(height: 6),
@@ -5261,7 +5266,7 @@ class _ChatPageState extends State<ChatPage>
               const SizedBox(height: 12),
             ],
             if (lastUser != null && !_awaitingUserTurn) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 4),
               Center(
                 child: UserTurnCard(
                   key: ValueKey('user-${lastUser.id}'),

@@ -25,6 +25,9 @@ class FixedBottomChatLayout extends StatelessWidget {
           Expanded(
             child: SingleChildScrollView(
               key: scrollKey,
+              // Clamping (no bouncing/overscroll) so the page can never be
+              // dragged past the top into a blank strip above the user bubble.
+              physics: const ClampingScrollPhysics(),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               child: ConstrainedBox(
                 constraints: BoxConstraints(minHeight: constraints.maxHeight),
