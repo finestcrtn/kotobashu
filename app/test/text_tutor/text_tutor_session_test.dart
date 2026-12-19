@@ -33,7 +33,7 @@ void main() {
       expect(loaded, hasLength(1));
       expect(loaded.first.id, created.id);
       expect(loaded.first.title, 'Hello world. This is a');
-      expect(loaded.first.chunks, hasLength(3));
+      expect(loaded.first.chunks, hasLength(2));
       expect(
         loaded.first.conversations['0']!.single.text,
         'What does hello mean?',

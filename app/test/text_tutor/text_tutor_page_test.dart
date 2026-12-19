@@ -350,7 +350,7 @@ void main() {
 
     await tester.enterText(
       find.byKey(const ValueKey('text-tutor-new-text')),
-      'これは最初のとても長い文章です。\nこれは二番目のとても長い文章です。',
+      '${'あ' * 59}。\n${'い' * 59}。',
     );
     await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
     await settle(tester);
@@ -506,7 +506,7 @@ void main() {
     expect(cfg1[kConfigTextTutorChunkSize], 'big');
 
     final sentences = [
-      for (final c in ['あ', 'い', 'う', 'え', 'お']) '${c * 13}。',
+      for (final c in ['あ', 'い', 'う', 'え']) '${c * 59}。',
     ];
     await tester.enterText(
       find.byKey(const ValueKey('text-tutor-new-text')),
@@ -517,7 +517,7 @@ void main() {
     expect(
       find.text('1 / 2'),
       findsOneWidget,
-      reason: 'Big groups four 14-char sentences into up to 65 chars',
+      reason: 'Big (200 chars) fits three 60-char sentences, Normal only one',
     );
 
     // Opening a brand-new session still has the remembered size selected.
@@ -541,7 +541,7 @@ void main() {
     await pumpTextTutor(tester, client: client, speech: speech);
 
     final sentences = [
-      for (final c in ['あ', 'い', 'う', 'え', 'お']) '${c * 13}。',
+      for (final c in ['あ', 'い', 'う', 'え']) '${c * 59}。',
     ];
     await tester.enterText(
       find.byKey(const ValueKey('text-tutor-new-text')),
@@ -549,7 +549,7 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
     await settle(tester);
-    expect(find.text('1 / 3'), findsOneWidget);
+    expect(find.text('1 / 4'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('text-tutor-translate')));
     await settle(tester);

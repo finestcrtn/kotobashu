@@ -12,9 +12,9 @@ library;
 
 enum TextTutorChunkSize {
   small('small', 'Small', 'One sentence / lyric line per chunk'),
-  normal('normal', 'Normal', 'Up to 30 characters per chunk (~2 lyric lines)'),
-  big('big', 'Big', 'Up to 65 characters per chunk (~5 lyric lines)'),
-  huge('huge', 'Huge', 'Up to 100 characters per chunk (~7 lyric lines)');
+  normal('normal', 'Normal', 'Up to 100 characters per chunk'),
+  big('big', 'Big', 'Up to 200 characters per chunk'),
+  huge('huge', 'Huge', 'Up to 400 characters per chunk');
 
   const TextTutorChunkSize(this.id, this.label, this.description);
 
@@ -25,9 +25,9 @@ enum TextTutorChunkSize {
   /// Character cap for normal/big/huge; null means "one sentence, any length".
   int? get maxChars => switch (this) {
     TextTutorChunkSize.small => null,
-    TextTutorChunkSize.normal => 30,
-    TextTutorChunkSize.big => 65,
-    TextTutorChunkSize.huge => 100,
+    TextTutorChunkSize.normal => 100,
+    TextTutorChunkSize.big => 200,
+    TextTutorChunkSize.huge => 400,
   };
 
   /// Small chunks are strictly one sentence each.

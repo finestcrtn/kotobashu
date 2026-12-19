@@ -67,21 +67,21 @@ void main() {
     expect(chunks.map((c) => c.text).toList(), [long, 'これは二番目です。']);
   });
 
-  test('Normal groups whole sentences up to 30 chars, never cutting one', () {
-    final a = '${'A' * 13}.';
-    final b = '${'B' * 13}.';
-    final c = '${'C' * 13}.';
+  test('Normal groups whole sentences up to 100 chars, never cutting one', () {
+    final a = '${'A' * 39}.';
+    final b = '${'B' * 39}.';
+    final c = '${'C' * 39}.';
     final chunks = splitIntoTextTutorChunks(
       '$a $b $c',
       size: TextTutorChunkSize.normal,
     );
     expect(chunks.map((c) => c.text).toList(), ['$a $b', c]);
-    expect(chunks.every((c) => c.text.length <= 30), isTrue);
+    expect(chunks.every((c) => c.text.length <= 100), isTrue);
   });
 
   test('Big/Huge fit more sentences per chunk than Normal', () {
     final sentences = [
-      for (final letter in ['A', 'B', 'C', 'D', 'E']) '${letter * 13}.',
+      for (final letter in ['A', 'B', 'C', 'D', 'E']) '${letter * 70}.',
     ];
     final text = sentences.join(' ');
 
@@ -91,12 +91,12 @@ void main() {
     ).map((ch) => ch.text).toList();
 
     expect(texts(TextTutorChunkSize.small), hasLength(5));
-    expect(texts(TextTutorChunkSize.normal), hasLength(3));
-    expect(texts(TextTutorChunkSize.big), hasLength(2));
+    expect(texts(TextTutorChunkSize.normal), hasLength(5));
+    expect(texts(TextTutorChunkSize.big), hasLength(3));
     expect(texts(TextTutorChunkSize.huge), hasLength(1));
   });
 
-  test('song lyrics: Small=1 line, Normal≈2, Big≈5, Huge≈7 per chunk', () {
+  test('song lyrics: sizes grow proportionally (100 / 200 / 400 chars)', () {
     final lines = _song.split('\n');
 
     List<String> chunksOf(TextTutorChunkSize size) =>
@@ -111,18 +111,23 @@ void main() {
 
     final normal = chunksOf(TextTutorChunkSize.normal);
     expect(normal.length, lessThan(lines.length));
-    expect(averageLines(normal), inInclusiveRange(1.5, 3.0));
+    expect(averageLines(normal), greaterThan(4.0));
     expect(
       normal.any((c) => c.contains('\n')),
       isTrue,
-      reason: 'Normal groups about 2 lyric lines together',
+      reason: 'Normal groups multiple lyric lines together',
     );
+    expect(normal.every((c) => c.length <= 100), isTrue);
 
     final big = chunksOf(TextTutorChunkSize.big);
-    expect(averageLines(big), inInclusiveRange(4.0, 6.5));
+    expect(averageLines(big), greaterThan(averageLines(normal)));
+    expect(big.every((c) => c.length <= 200), isTrue);
 
     final huge = chunksOf(TextTutorChunkSize.huge);
-    expect(averageLines(huge), inInclusiveRange(6.0, 9.0));
+    expect(averageLines(huge), greaterThan(averageLines(big)));
+    expect(huge.every((c) => c.length <= 400), isTrue);
+    expect(normal.length, greaterThan(big.length));
+    expect(big.length, greaterThan(huge.length));
 
     // No lyric line was lost or cut in half.
     for (final chunks in [small, normal, big, huge]) {
@@ -142,8 +147,9 @@ void main() {
       paragraph,
       size: TextTutorChunkSize.normal,
     );
-    expect(chunks.length, greaterThanOrEqualTo(4));
+    expect(chunks.length, greaterThanOrEqualTo(3));
     expect(chunks.first.text, contains('ありません。'));
+    expect(chunks.first.text, contains('ごめんなさいね。'));
     expect(chunks.first.text, isNot(contains('自分でも感じます')));
   });
 

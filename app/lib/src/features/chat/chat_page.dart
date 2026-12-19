@@ -6169,53 +6169,73 @@ class _ChatPageState extends State<ChatPage>
               child: SpeakButton(mode: _speakMode, onTap: _handleTap, size: 96),
             ),
             const SizedBox(height: 12),
-            // Three secondary actions in one horizontal line below the mic,
-            // all matching the Hint chip's neutral outlined pill style.
-            Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 6,
+            // The middle ("How to say") button is centred on the exact axis
+            // of the mic/speak button. The side buttons sit symmetrically
+            // around it, so their unequal label widths can never shift it.
+            Row(
               children: [
-                _buildSecondaryPill(
-                  cs,
-                  buttonKey: const ValueKey('keyboard-toggle-button'),
-                  tooltip: textEnabled
-                      ? (_textInputOpen
-                            ? 'Close text input'
-                            : 'Type instead of speaking')
-                      : 'Text input is disabled while the AI is busy',
-                  icon: _textInputOpen
-                      ? Icons.keyboard_alt_outlined
-                      : Icons.keyboard_outlined,
-                  label: _textInputOpen ? 'Close' : 'Type',
-                  onPressed: textEnabled
-                      ? () {
-                          setState(() => _textInputOpen = !_textInputOpen);
-                          if (_textInputOpen) {
-                            WidgetsBinding.instance.addPostFrameCallback((_) {
-                              if (mounted) _inputFocus.requestFocus();
-                            });
-                          }
-                        }
-                      : null,
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: _buildSecondaryPill(
+                        cs,
+                        buttonKey: const ValueKey('keyboard-toggle-button'),
+                        tooltip: textEnabled
+                            ? (_textInputOpen
+                                  ? 'Close text input'
+                                  : 'Type instead of speaking')
+                            : 'Text input is disabled while the AI is busy',
+                        icon: _textInputOpen
+                            ? Icons.keyboard_alt_outlined
+                            : Icons.keyboard_outlined,
+                        label: _textInputOpen ? 'Close' : 'Type',
+                        onPressed: textEnabled
+                            ? () {
+                                setState(
+                                  () => _textInputOpen = !_textInputOpen,
+                                );
+                                if (_textInputOpen) {
+                                  WidgetsBinding.instance.addPostFrameCallback((
+                                    _,
+                                  ) {
+                                    if (mounted) _inputFocus.requestFocus();
+                                  });
+                                }
+                              }
+                            : null,
+                      ),
+                    ),
+                  ),
                 ),
-                _buildSecondaryPill(
-                  cs,
-                  buttonKey: const ValueKey('how-to-say-button'),
-                  tooltip: 'How to say that',
-                  icon: Icons.help_outline,
-                  label: 'How to say',
-                  onPressed: _openHowToSay,
-                  primary: true,
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: _buildSecondaryPill(
+                    cs,
+                    buttonKey: const ValueKey('how-to-say-button'),
+                    tooltip: 'How to say that',
+                    icon: Icons.help_outline,
+                    label: 'How to say',
+                    onPressed: _openHowToSay,
+                    primary: true,
+                  ),
                 ),
-                _buildSecondaryPill(
-                  cs,
-                  buttonKey: const ValueKey('new-chat-button'),
-                  tooltip: 'New chat',
-                  icon: Icons.add_comment_outlined,
-                  label: 'New chat',
-                  onPressed: _promptNewChat,
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: _buildSecondaryPill(
+                        cs,
+                        buttonKey: const ValueKey('new-chat-button'),
+                        tooltip: 'New chat',
+                        icon: Icons.add_comment_outlined,
+                        label: 'New chat',
+                        onPressed: _promptNewChat,
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
