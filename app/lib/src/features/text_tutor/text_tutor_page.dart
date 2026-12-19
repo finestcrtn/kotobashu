@@ -1,4 +1,4 @@
-// Decode — the first sub app.
+// TextTutor — the first sub app.
 //
 // Paste a text, walk through it one WHOLE sentence (or a few) at a time, tap any
 // word for the main app's lookup popup, ask a tutor about the chunk, and get a
@@ -29,14 +29,14 @@ import '../lookup/lookup_engine.dart';
 import '../lookup/popup_placement.dart';
 import '../lookup/word_lookup_popup.dart';
 import '../srs/srs_store.dart';
-import 'decode_chunk.dart';
-import 'decode_lookup.dart';
-import 'decode_prompts.dart';
-import 'decode_session.dart';
-import 'decode_tutor.dart';
+import 'text_tutor_chunk.dart';
+import 'text_tutor_lookup.dart';
+import 'text_tutor_prompts.dart';
+import 'text_tutor_session.dart';
+import 'text_tutor_chat.dart';
 
-class DecodePage extends StatefulWidget {
-  const DecodePage({
+class TextTutorPage extends StatefulWidget {
+  const TextTutorPage({
     super.key,
     this.storageRoot,
     this.paths,
@@ -50,7 +50,7 @@ class DecodePage extends StatefulWidget {
   final AppPaths? paths;
   final ValueNotifier<int>? settingsEpoch;
 
-  /// The already-booted services from Chat mode. Decode deliberately does not
+  /// The already-booted services from Chat mode. TextTutor deliberately does not
   /// start a second LLM engine or a second TTS worker.
   final LlmClient client;
   final SpeechService speech;
@@ -59,24 +59,25 @@ class DecodePage extends StatefulWidget {
   final LanguagePair? pair;
 
   @override
-  State<DecodePage> createState() => _DecodePageState();
+  State<TextTutorPage> createState() => _TextTutorPageState();
 }
 
-class _DecodePageState extends State<DecodePage> {
+class _TextTutorPageState extends State<TextTutorPage> {
   late AppStorage _storage;
-  late DecodeStore _decodeStore;
+  late TextTutorStore _textTutorStore;
   LanguagePair _pair = const LanguagePair(target: 'ja', native_: 'en');
   bool _ready = false;
   String? _status;
   bool _onlineTranslations = true;
 
-  List<DecodeSession> _sessions = [];
+  List<TextTutorSession> _sessions = [];
   String? _activeId;
   int _chunkIndex = 0;
-  final Map<int, DecodeTutor> _tutors = {};
+  final Map<int, TextTutorChat> _tutors = {};
 
   final TextEditingController _input = TextEditingController();
   final TextEditingController _newText = TextEditingController();
+  final FocusNode _inputFocus = FocusNode();
 
   bool _sending = false;
   bool _recording = false;
@@ -86,7 +87,7 @@ class _DecodePageState extends State<DecodePage> {
   bool _translateLoading = false;
   bool _explainLoading = false;
 
-  DecodeLookup? _lookup;
+  TextTutorLookup? _lookup;
   SrsStore? _srs;
   HttpGoogleFetcher? _onlineTranslator;
   LookupResult? _lookupActive;
@@ -94,16 +95,16 @@ class _DecodePageState extends State<DecodePage> {
   final GlobalKey _popupKey = GlobalKey();
   OverlayEntry? _lookupOverlay;
 
-  DecodeSession? get _session {
+  TextTutorSession? get _session {
     for (final s in _sessions) {
       if (s.id == _activeId) return s;
     }
     return null;
   }
 
-  List<DecodeChunk> get _chunks => _session?.chunks ?? const [];
+  List<TextTutorChunk> get _chunks => _session?.chunks ?? const [];
 
-  DecodeChunk? get _chunk {
+  TextTutorChunk? get _chunk {
     final chunks = _chunks;
     if (_chunkIndex < 0 || _chunkIndex >= chunks.length) return null;
     return chunks[_chunkIndex];
@@ -111,8 +112,8 @@ class _DecodePageState extends State<DecodePage> {
 
   String get _chunkKey => '$_chunkIndex';
 
-  List<DecodeTurn> get _turns =>
-      _session?.conversations[_chunkKey] ?? const <DecodeTurn>[];
+  List<TextTutorTurn> get _turns =>
+      _session?.conversations[_chunkKey] ?? const <TextTutorTurn>[];
 
   @override
   void initState() {
@@ -121,7 +122,7 @@ class _DecodePageState extends State<DecodePage> {
   }
 
   @override
-  void didUpdateWidget(DecodePage old) {
+  void didUpdateWidget(TextTutorPage old) {
     super.didUpdateWidget(old);
     if (widget.settingsEpoch != old.settingsEpoch) _boot();
   }
@@ -144,10 +145,10 @@ class _DecodePageState extends State<DecodePage> {
       if (!mounted) return;
       setState(() => _pair = pair);
 
-      _decodeStore = DecodeStore(_storage.path);
-      _sessions = await _decodeStore.load();
+      _textTutorStore = TextTutorStore(_storage.path);
+      _sessions = await _textTutorStore.load();
       if (_sessions.isNotEmpty) _activeId = _sessions.first.id;
-      _lookup = DecodeLookup(
+      _lookup = TextTutorLookup(
         storageRoot: _storage.path,
         client: widget.client,
         pair: pair,
@@ -156,7 +157,7 @@ class _DecodePageState extends State<DecodePage> {
         ),
       );
       await _lookup!.boot();
-      // The deck is shared with the main app so "Add to deck" in Decode's
+      // The deck is shared with the main app so "Add to deck" in TextTutor's
       // lookup popup lands in the same deck the Cards page shows.
       try {
         _srs = SrsStore.open('${_storage.path}/srs.db');
@@ -164,27 +165,27 @@ class _DecodePageState extends State<DecodePage> {
         _srs = null;
       }
       // Speech is owned and initialised by ChatPage (always mounted inside the
-      // shell), which handed us the same instance. Decode never blocks on a
+      // shell), which handed us the same instance. TextTutor never blocks on a
       // second init: a tap that arrives before boot just surfaces the error.
       if (!mounted) return;
       setState(() => _ready = true);
     } catch (e) {
-      if (mounted) setState(() => _status = 'Decode could not start: $e');
+      if (mounted) setState(() => _status = 'TextTutor could not start: $e');
     }
   }
 
   Future<void> _persist() async {
     try {
-      await _decodeStore.save(_sessions);
+      await _textTutorStore.save(_sessions);
     } catch (e) {
       if (mounted) setState(() => _status = 'Could not save: $e');
     }
   }
 
-  DecodeTutor _tutorFor(int index) {
+  TextTutorChat _tutorFor(int index) {
     final existing = _tutors[index];
     if (existing != null) return existing;
-    final tutor = DecodeTutor(
+    final tutor = TextTutorChat(
       widget.client,
       nativeLanguage: LanguagePair.nameOf(_pair.native_),
       targetLanguage: LanguagePair.nameOf(_pair.target),
@@ -200,10 +201,25 @@ class _DecodePageState extends State<DecodePage> {
 
   // ---------------------------------------------------------- media sessions
 
+  /// Opens a blank paste screen. Existing sessions stay in the left panel and
+  /// can be reopened with one tap.
+  void _newSession() {
+    _dismissLookup();
+    setState(() {
+      _activeId = null;
+      _chunkIndex = 0;
+      _tutors.clear();
+      _newText.clear();
+      _showTranslation = true;
+      _showExplanation = true;
+      _status = null;
+    });
+  }
+
   Future<void> _createSession() async {
     final text = _newText.text.trim();
     if (text.isEmpty) return;
-    final session = _decodeStore.create(text);
+    final session = _textTutorStore.create(text);
     setState(() {
       _sessions.insert(0, session);
       _activeId = session.id;
@@ -266,6 +282,19 @@ class _DecodePageState extends State<DecodePage> {
     }
   }
 
+  /// Tutor replies mix native explanation with target-language examples. They
+  /// go through the SAME streamed, per-segment language-detecting TTS pipeline
+  /// as the main app's LLM-A replies — never a single forced language.
+  Future<void> _speakReply(String text) async {
+    if (text.trim().isEmpty) return;
+    try {
+      await widget.speech.stopPlayback();
+      await widget.speech.speakStreamed(text);
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Could not speak: $e');
+    }
+  }
+
   Future<void> _toggleTranslate() async {
     final session = _session;
     final chunk = _chunk;
@@ -288,8 +317,8 @@ class _DecodePageState extends State<DecodePage> {
         out = await translateToEnglish(
           client: widget.client,
           message: chunk.text,
-          systemPrompt: fillDecodePrompt(
-            decodeTranslatePrompt,
+          systemPrompt: fillTextTutorPrompt(
+            textTutorTranslatePrompt,
             nativeLanguage: LanguagePair.nameOf(_pair.native_),
             targetLanguage: LanguagePair.nameOf(_pair.target),
           ),
@@ -324,8 +353,8 @@ class _DecodePageState extends State<DecodePage> {
       final out = await explainMessage(
         client: widget.client,
         message: chunk.text,
-        systemPrompt: fillDecodePrompt(
-          decodeExplainPrompt,
+        systemPrompt: fillTextTutorPrompt(
+          textTutorExplainPrompt,
           nativeLanguage: LanguagePair.nameOf(_pair.native_),
           targetLanguage: LanguagePair.nameOf(_pair.target),
         ),
@@ -354,7 +383,7 @@ class _DecodePageState extends State<DecodePage> {
     final key = _chunkKey;
     final initial = (session.conversations[key]?.isEmpty ?? true);
     final tutor = _tutorFor(_chunkIndex);
-    final userTurn = DecodeTurn(role: 'user', text: text);
+    final userTurn = TextTutorTurn(role: 'user', text: text);
     setState(() {
       _sending = true;
       _status = null;
@@ -369,11 +398,11 @@ class _DecodePageState extends State<DecodePage> {
         _sending = false;
         session.conversations[key] = [
           ...?session.conversations[key],
-          DecodeTurn(role: 'assistant', text: reply),
+          TextTutorTurn(role: 'assistant', text: reply),
         ];
       });
       await _persist();
-      if (_ttsOn) await _speak(reply, lang: _pair.native_);
+      if (_ttsOn) await _speakReply(reply);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -407,7 +436,16 @@ class _DecodePageState extends State<DecodePage> {
       final text = await widget.speech.stopRecordingAndTranscribe(
         forcedLanguage: _pair.native_,
       );
-      if (text.isNotEmpty) await _send(text);
+      // Like "How to say that": put the transcript in the input so the learner
+      // can edit it or decide when to send — never send it behind their back.
+      final trimmed = text.trim();
+      if (trimmed.isNotEmpty && mounted) {
+        setState(() {
+          _input.text = trimmed;
+          _input.selection = TextSelection.collapsed(offset: trimmed.length);
+        });
+        _inputFocus.requestFocus();
+      }
     } catch (e) {
       if (mounted) setState(() => _status = 'Speech error: $e');
     }
@@ -642,8 +680,8 @@ class _DecodePageState extends State<DecodePage> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: OutlinedButton.icon(
-              key: const ValueKey('decode-new-session'),
-              onPressed: () => setState(() => _newText.clear()),
+              key: const ValueKey('text-tutor-new-session'),
+              onPressed: _newSession,
               icon: const Icon(Icons.add_rounded, size: 16),
               label: const Text('New session'),
             ),
@@ -657,7 +695,7 @@ class _DecodePageState extends State<DecodePage> {
                 final s = _sessions[i];
                 final selected = s.id == _activeId;
                 return ListTile(
-                  key: ValueKey('decode-session-${s.id}'),
+                  key: ValueKey('text-tutor-session-${s.id}'),
                   selected: selected,
                   dense: true,
                   title: Text(
@@ -707,13 +745,13 @@ class _DecodePageState extends State<DecodePage> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Paste a text, a few lines, or song lyrics. Decode splits it '
+                  'Paste a text, a few lines, or song lyrics. TextTutor splits it '
                   'into whole sentences you can study one by one.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 14),
                 TextField(
-                  key: const ValueKey('decode-new-text'),
+                  key: const ValueKey('text-tutor-new-text'),
                   controller: _newText,
                   maxLines: 7,
                   decoration: const InputDecoration(
@@ -723,7 +761,7 @@ class _DecodePageState extends State<DecodePage> {
                 ),
                 const SizedBox(height: 12),
                 FilledButton.icon(
-                  key: const ValueKey('decode-start-session'),
+                  key: const ValueKey('text-tutor-start-session'),
                   onPressed: _createSession,
                   icon: const Icon(Icons.play_arrow_rounded),
                   label: const Text('Start learning'),
@@ -748,14 +786,14 @@ class _DecodePageState extends State<DecodePage> {
           child: Row(
             children: [
               IconButton(
-                key: const ValueKey('decode-prev-chunk'),
+                key: const ValueKey('text-tutor-prev-chunk'),
                 onPressed: _chunkIndex > 0 ? () => _goChunk(-1) : null,
                 icon: const Icon(Icons.arrow_back_rounded),
                 tooltip: 'Previous chunk',
               ),
               Text('${_chunkIndex + 1} / $total'),
               IconButton(
-                key: const ValueKey('decode-next-chunk'),
+                key: const ValueKey('text-tutor-next-chunk'),
                 onPressed: _chunkIndex < total - 1 ? () => _goChunk(1) : null,
                 icon: const Icon(Icons.arrow_forward_rounded),
                 tooltip: 'Next chunk',
@@ -794,7 +832,7 @@ class _DecodePageState extends State<DecodePage> {
     );
   }
 
-  Widget _buildChunkBubble(DecodeChunk chunk) {
+  Widget _buildChunkBubble(TextTutorChunk chunk) {
     final cs = Theme.of(context).colorScheme;
     return Card(
       elevation: 0,
@@ -816,13 +854,13 @@ class _DecodePageState extends State<DecodePage> {
         spacing: 8,
         children: [
           IconButton(
-            key: const ValueKey('decode-speak-chunk'),
+            key: const ValueKey('text-tutor-speak-chunk'),
             onPressed: () => _speak(_chunk!.text, lang: _pair.target),
             icon: const Icon(Icons.volume_up_rounded),
             tooltip: 'Speak this chunk',
           ),
           IconButton(
-            key: const ValueKey('decode-translate'),
+            key: const ValueKey('text-tutor-translate'),
             onPressed: _translateLoading ? null : _toggleTranslate,
             icon: _translateLoading
                 ? const SizedBox(
@@ -834,7 +872,7 @@ class _DecodePageState extends State<DecodePage> {
             tooltip: 'Translate below the chunk',
           ),
           IconButton(
-            key: const ValueKey('decode-explain'),
+            key: const ValueKey('text-tutor-explain'),
             onPressed: _explainLoading ? null : _toggleExplain,
             icon: _explainLoading
                 ? const SizedBox(
@@ -878,7 +916,15 @@ class _DecodePageState extends State<DecodePage> {
               ),
             ),
             const SizedBox(height: 6),
-            Text(text, style: TextStyle(fontSize: 14, color: cs.onSurface)),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 220),
+              child: SingleChildScrollView(
+                child: Text(
+                  text,
+                  style: TextStyle(fontSize: 14, color: cs.onSurface),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -891,12 +937,14 @@ class _DecodePageState extends State<DecodePage> {
     return ExplainBubble(
       text: text,
       minimized: !_showExplanation,
+      collapseToHeader: true,
+      maxBodyHeight: 320,
       onToggleMinimize: () =>
           setState(() => _showExplanation = !_showExplanation),
     );
   }
 
-  Widget _buildTurnBubble(DecodeTurn turn) {
+  Widget _buildTurnBubble(TextTutorTurn turn) {
     final cs = Theme.of(context).colorScheme;
     final isUser = turn.role == 'user';
     return Padding(
@@ -937,7 +985,7 @@ class _DecodePageState extends State<DecodePage> {
       child: Row(
         children: [
           IconButton(
-            key: const ValueKey('decode-mic'),
+            key: const ValueKey('text-tutor-mic'),
             onPressed: _recording ? _stopRecording : _startRecording,
             icon: Icon(
               _recording ? Icons.stop_rounded : Icons.mic_rounded,
@@ -949,8 +997,9 @@ class _DecodePageState extends State<DecodePage> {
           ),
           Expanded(
             child: TextField(
-              key: const ValueKey('decode-input'),
+              key: const ValueKey('text-tutor-input'),
               controller: _input,
+              focusNode: _inputFocus,
               enabled: !_sending,
               decoration: const InputDecoration(
                 hintText: 'Ask about this chunk…',
@@ -962,7 +1011,7 @@ class _DecodePageState extends State<DecodePage> {
           ),
           const SizedBox(width: 8),
           IconButton.filled(
-            key: const ValueKey('decode-send'),
+            key: const ValueKey('text-tutor-send'),
             onPressed: _sending ? null : () => _send(_input.text),
             icon: _sending
                 ? const SizedBox(
@@ -983,6 +1032,7 @@ class _DecodePageState extends State<DecodePage> {
     _dismissLookup();
     _input.dispose();
     _newText.dispose();
+    _inputFocus.dispose();
     _lookup?.dispose();
     try {
       _srs?.close();

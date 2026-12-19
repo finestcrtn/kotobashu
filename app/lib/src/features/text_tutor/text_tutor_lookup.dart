@@ -1,8 +1,8 @@
-// Decode reuses the main app's lookup stack verbatim: the same WordResolver,
-// the same popup, and the user's Google-vs-LLM choice. Decode's own prompts are
+// TextTutor reuses the main app's lookup stack verbatim: the same WordResolver,
+// the same popup, and the user's Google-vs-LLM choice. TextTutor's own prompts are
 // universal, so it is pair-agnostic: whatever pair is configured, lookup reads
 // that pair's dictionary when one exists and otherwise uses the same cached
-// translation backends as the main app. Decode never writes a dictionary of its
+// translation backends as the main app. TextTutor never writes a dictionary of its
 // own and never changes the main app's.
 library;
 
@@ -23,8 +23,8 @@ import '../lookup/llm_lookup.dart';
 import '../lookup/lookup_engine.dart';
 import '../lookup/word_resolver.dart';
 
-class DecodeLookup {
-  DecodeLookup({
+class TextTutorLookup {
+  TextTutorLookup({
     required this.storageRoot,
     required this.client,
     required this.pair,
@@ -77,7 +77,7 @@ class DecodeLookup {
         final r = LlmLookupResolver(
           langPair: langPair,
           languageName: languageName,
-          cacheFile: File('$storageRoot/decode_llm_lookup_cache.json'),
+          cacheFile: File('$storageRoot/text_tutor_llm_lookup_cache.json'),
           lookup: (word, sentence) => lookupWordInContext(
             client: client,
             systemPrompt: wordLookupPrompt,
@@ -95,7 +95,7 @@ class DecodeLookup {
       final r = GoogleLookupResolver(
         langPair: langPair,
         languageName: languageName,
-        cacheFile: File('$storageRoot/decode_lookup_cache.json'),
+        cacheFile: File('$storageRoot/text_tutor_lookup_cache.json'),
       );
       await r.loadCache();
       resolver = r;

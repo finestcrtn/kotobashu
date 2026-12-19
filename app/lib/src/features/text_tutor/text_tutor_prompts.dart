@@ -1,8 +1,8 @@
-// Universal prompts for the Decode mini app.
+// Universal prompts for the TextTutor mini app.
 //
 // Like how_to_say_prompt.dart and unlike master/suggest/translate/explain in
 // prompts.dart, these do NOT live in a language pack and are never seeded into
-// references/<pack>/*.md. Decode is pair-gated to English -> Japanese for now,
+// references/<pack>/*.md. TextTutor is pair-gated to English -> Japanese for now,
 // but the prompts carry language slots so the day another pair is enabled no new
 // prompt has to be written.
 //
@@ -13,7 +13,7 @@
 library;
 
 /// System prompt: the chunk-independent tutor instructions.
-const String decodeTutorPrompt = '''You are a patient {target} tutor helping a learner understand a short piece of {target} text. Reply in {native} only. Quote short {target} fragments when they are needed, but explain everything in {native}.
+const String textTutorPrompt = '''You are a patient {target} tutor helping a learner understand a short piece of {target} text. Reply in {native} only. Quote short {target} fragments when they are needed, but explain everything in {native}.
 
 Keep answers compact and specific to the text in front of you:
 - Explain the meaning of the line, then the words and grammar that make it work.
@@ -25,18 +25,18 @@ Keep answers compact and specific to the text in front of you:
 - Be direct and teacher-like. No praise, no apologies, no "great question".''';
 
 /// The FIRST user message of a chunk conversation. {chunk} is injected here and
-/// never again; follow-up turns use [decodeFollowUpMessage] instead.
-const String decodeInitialMessage = '''Text to study ({target}):
+/// never again; follow-up turns use [textTutorFollowUpMessage] instead.
+const String textTutorInitialMessage = '''Text to study ({target}):
 {chunk}
 
 My question: {msg}''';
 
 /// Follow-up user message: the chunk is already in the conversation context.
-const String decodeFollowUpMessage = '{msg}';
+const String textTutorFollowUpMessage = '{msg}';
 
-/// Decode's own translate prompt. Same job as the main app's LLM-C tool, but it
-/// lives here so a future standalone Decode app is self-contained.
-const String decodeTranslatePrompt = '''Translate the {target} text below into {native}, in place. Keep names and numbers. Reply with the complete translation only.
+/// TextTutor's own translate prompt. Same job as the main app's LLM-C tool, but it
+/// lives here so a future standalone TextTutor app is self-contained.
+const String textTutorTranslatePrompt = '''Translate the {target} text below into {native}, in place. Keep names and numbers. Reply with the complete translation only.
 
 HARD RULES:
 - Your output must contain ZERO {target} characters: no kana, no kanji, no other {target} script.
@@ -46,9 +46,9 @@ HARD RULES:
 
 Text: {msg}''';
 
-/// Decode's own explain prompt: a teacher-style walkthrough of the chunk, not
+/// TextTutor's own explain prompt: a teacher-style walkthrough of the chunk, not
 /// the per-word brick list of the main app's explain tool.
-const String decodeExplainPrompt = '''You are a {target} teacher explaining one line of text to a learner who speaks {native}. Reply in {native} only.
+const String textTutorExplainPrompt = '''You are a {target} teacher explaining one line of text to a learner who speaks {native}. Reply in {native} only.
 
 Explain how this line works, the way a good teacher would at the board:
 - Give the overall meaning first.
@@ -61,7 +61,7 @@ Text: {msg}''';
 /// Fills every slot in one place so no caller sends a literal `{native}`,
 /// `{target}`, `{chunk}` or `{msg}` to the model. User text is inserted LAST so
 /// braces inside the text are never treated as another slot.
-String fillDecodePrompt(
+String fillTextTutorPrompt(
   String template, {
   required String nativeLanguage,
   required String targetLanguage,

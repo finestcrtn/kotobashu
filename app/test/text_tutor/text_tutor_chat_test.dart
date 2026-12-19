@@ -2,8 +2,8 @@
 // conversation; follow-ups are plain text and rely on retained context.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/brain/llm_client.dart';
-import 'package:kotoba/src/features/decode/decode_session.dart';
-import 'package:kotoba/src/features/decode/decode_tutor.dart';
+import 'package:kotoba/src/features/text_tutor/text_tutor_session.dart';
+import 'package:kotoba/src/features/text_tutor/text_tutor_chat.dart';
 
 class FakeClient extends LlmClient {
   FakeClient(this.reply) : super(online: true, streaming: false);
@@ -27,7 +27,7 @@ class FakeClient extends LlmClient {
 void main() {
   test('first message includes chunk; follow-up does not repeat it', () async {
     final client = FakeClient('The particle は marks the topic.');
-    final tutor = DecodeTutor(
+    final tutor = TextTutorChat(
       client,
       nativeLanguage: 'English',
       targetLanguage: 'Japanese',
@@ -61,16 +61,16 @@ void main() {
     'restored context puts the chunk back into the first user turn',
     () async {
       final client = FakeClient('ok');
-      final tutor = DecodeTutor(
+      final tutor = TextTutorChat(
         client,
         nativeLanguage: 'English',
         targetLanguage: 'Japanese',
       );
       tutor.restoreContext(const [
-        DecodeTurn(role: 'user', text: 'What is this?'),
-        DecodeTurn(role: 'assistant', text: 'It says hello.'),
-        DecodeTurn(role: 'user', text: 'Why は?'),
-        DecodeTurn(role: 'assistant', text: 'It marks the topic.'),
+        TextTutorTurn(role: 'user', text: 'What is this?'),
+        TextTutorTurn(role: 'assistant', text: 'It says hello.'),
+        TextTutorTurn(role: 'user', text: 'Why は?'),
+        TextTutorTurn(role: 'assistant', text: 'It marks the topic.'),
       ], chunk: 'こんにちは。');
       expect(tutor.isEmpty, isFalse);
 
@@ -86,7 +86,7 @@ void main() {
 
   test('failures do not pollute the chunk context', () async {
     final failing = _FailingClient();
-    final tutor = DecodeTutor(
+    final tutor = TextTutorChat(
       failing,
       nativeLanguage: 'English',
       targetLanguage: 'Japanese',

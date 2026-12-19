@@ -6,18 +6,18 @@ library;
 
 import '../../core/brain/chat_session.dart';
 import '../../core/brain/llm_client.dart';
-import 'decode_prompts.dart';
-import 'decode_session.dart';
+import 'text_tutor_prompts.dart';
+import 'text_tutor_session.dart';
 
-class DecodeTutor {
-  DecodeTutor(
+class TextTutorChat {
+  TextTutorChat(
     this._client, {
     required this.nativeLanguage,
     required this.targetLanguage,
   }) : _session = ChatSession(
          client: _client,
-         systemPrompt: fillDecodePrompt(
-           decodeTutorPrompt,
+         systemPrompt: fillTextTutorPrompt(
+           textTutorPrompt,
            nativeLanguage: nativeLanguage,
            targetLanguage: targetLanguage,
          ),
@@ -36,7 +36,7 @@ class DecodeTutor {
   /// keeps what the learner SAW (the plain question), so the first user turn is
   /// re-wrapped with {chunk} here — exactly the shape the live initial call
   /// sent. Follow-up turns stay plain text.
-  void restoreContext(List<DecodeTurn> turns, {required String chunk}) {
+  void restoreContext(List<TextTutorTurn> turns, {required String chunk}) {
     final restored = <Map<String, dynamic>>[];
     var firstUser = true;
     for (final t in turns) {
@@ -44,8 +44,8 @@ class DecodeTutor {
       var content = t.text;
       if (t.role == 'user' && firstUser) {
         firstUser = false;
-        content = fillDecodePrompt(
-          decodeInitialMessage,
+        content = fillTextTutorPrompt(
+          textTutorInitialMessage,
           nativeLanguage: nativeLanguage,
           targetLanguage: targetLanguage,
           chunk: chunk,
@@ -67,15 +67,15 @@ class DecodeTutor {
     final trimmed = msg.trim();
     if (trimmed.isEmpty) return '';
     final sendText = initial
-        ? fillDecodePrompt(
-            decodeInitialMessage,
+        ? fillTextTutorPrompt(
+            textTutorInitialMessage,
             nativeLanguage: nativeLanguage,
             targetLanguage: targetLanguage,
             chunk: chunk,
             msg: trimmed,
           )
-        : fillDecodePrompt(
-            decodeFollowUpMessage,
+        : fillTextTutorPrompt(
+            textTutorFollowUpMessage,
             nativeLanguage: nativeLanguage,
             targetLanguage: targetLanguage,
             msg: trimmed,
@@ -94,7 +94,7 @@ class DecodeTutor {
         temperature: 0.4,
       );
       final reply = raw.trim();
-      if (reply.isEmpty) throw StateError('Decode tutor returned no text');
+      if (reply.isEmpty) throw StateError('TextTutor tutor returned no text');
       _session.recordReply(reply);
       return reply;
     } catch (e) {

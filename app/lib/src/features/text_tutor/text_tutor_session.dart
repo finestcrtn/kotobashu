@@ -1,4 +1,4 @@
-// Decode's own "media sessions": a session is one pasted text, split into
+// TextTutor's own "media sessions": a session is one pasted text, split into
 // chunks. Every chunk keeps its own chat context plus its own cached translate
 // and explain bubbles. Switching sessions or chunks restores that state, just
 // like switching chats in the main app.
@@ -7,10 +7,10 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'decode_chunk.dart';
+import 'text_tutor_chunk.dart';
 
-class DecodeTurn {
-  const DecodeTurn({required this.role, required this.text});
+class TextTutorTurn {
+  const TextTutorTurn({required this.role, required this.text});
 
   /// `user` or `assistant`, matching the role names the LLM API expects.
   final String role;
@@ -18,20 +18,20 @@ class DecodeTurn {
 
   Map<String, dynamic> toJson() => {'role': role, 'text': text};
 
-  factory DecodeTurn.fromJson(Map<String, dynamic> json) => DecodeTurn(
+  factory TextTutorTurn.fromJson(Map<String, dynamic> json) => TextTutorTurn(
     role: json['role'] as String? ?? 'user',
     text: json['text'] as String? ?? '',
   );
 }
 
-class DecodeSession {
-  DecodeSession({
+class TextTutorSession {
+  TextTutorSession({
     required this.id,
     required this.title,
     required this.text,
     required this.createdAt,
     this.updatedAt = 0,
-    Map<String, List<DecodeTurn>>? conversations,
+    Map<String, List<TextTutorTurn>>? conversations,
     Map<String, String>? translations,
     Map<String, String>? explanations,
   }) : conversations = conversations ?? {},
@@ -43,13 +43,13 @@ class DecodeSession {
   final String text;
   final int createdAt;
   final int updatedAt;
-  final Map<String, List<DecodeTurn>> conversations;
+  final Map<String, List<TextTutorTurn>> conversations;
   final Map<String, String> translations;
   final Map<String, String> explanations;
 
   /// Chunks are derived, never stored: editing the chunker then fixes old
   /// sessions too instead of freezing a stale split into the save file.
-  List<DecodeChunk> get chunks => splitIntoDecodeChunks(text);
+  List<TextTutorChunk> get chunks => splitIntoTextTutorChunks(text);
 
   static String titleFor(String text) {
     final first = text.trim().split(RegExp(r'\s+')).take(5).join(' ');
@@ -57,7 +57,7 @@ class DecodeSession {
     return first.length <= 44 ? first : '${first.substring(0, 41)}…';
   }
 
-  DecodeSession copyWithUpdated() => DecodeSession(
+  TextTutorSession copyWithUpdated() => TextTutorSession(
     id: id,
     title: title,
     text: text,
@@ -81,15 +81,15 @@ class DecodeSession {
     'explanations': explanations,
   };
 
-  factory DecodeSession.fromJson(Map<String, dynamic> json) {
-    final conversations = <String, List<DecodeTurn>>{};
+  factory TextTutorSession.fromJson(Map<String, dynamic> json) {
+    final conversations = <String, List<TextTutorTurn>>{};
     final rawConversations = json['conversations'];
     if (rawConversations is Map) {
       rawConversations.forEach((key, value) {
         if (value is! List) return;
         conversations[key.toString()] = value
             .whereType<Map>()
-            .map((m) => DecodeTurn.fromJson(Map<String, dynamic>.from(m)))
+            .map((m) => TextTutorTurn.fromJson(Map<String, dynamic>.from(m)))
             .toList();
       });
     }
@@ -107,7 +107,7 @@ class DecodeSession {
         if (v is String && v.isNotEmpty) explanations[k.toString()] = v;
       });
     }
-    return DecodeSession(
+    return TextTutorSession(
       id: json['id'] as String? ?? 's0',
       title: json['title'] as String? ?? 'Untitled',
       text: json['text'] as String? ?? '',
@@ -121,32 +121,32 @@ class DecodeSession {
 }
 
 /// Small JSON store, deliberately separate from the main app's chat sessions:
-/// a Decode session is not a chat and must never appear in the Chats drawer.
-class DecodeStore {
-  DecodeStore(this.root);
+/// a TextTutor session is not a chat and must never appear in the Chats drawer.
+class TextTutorStore {
+  TextTutorStore(this.root);
 
   final String root;
 
-  File get file => File('$root/decode_sessions.json');
+  File get file => File('$root/text_tutor_sessions.json');
 
   /// Synchronous on purpose: these files are tiny and reading them before the
   /// first frame keeps the UI from flashing a spinner on every open (and keeps
   /// widget tests free of real async I/O under the fake clock).
-  Future<List<DecodeSession>> load() async {
+  Future<List<TextTutorSession>> load() async {
     try {
-      if (!file.existsSync()) return <DecodeSession>[];
+      if (!file.existsSync()) return <TextTutorSession>[];
       final decoded = jsonDecode(file.readAsStringSync());
-      if (decoded is! List) return <DecodeSession>[];
+      if (decoded is! List) return <TextTutorSession>[];
       return decoded
           .whereType<Map>()
-          .map((m) => DecodeSession.fromJson(Map<String, dynamic>.from(m)))
+          .map((m) => TextTutorSession.fromJson(Map<String, dynamic>.from(m)))
           .toList();
     } catch (e) {
-      return <DecodeSession>[];
+      return <TextTutorSession>[];
     }
   }
 
-  Future<void> save(List<DecodeSession> sessions) async {
+  Future<void> save(List<TextTutorSession> sessions) async {
     final scratch = File('${file.path}.tmp');
     scratch.writeAsStringSync(
       jsonEncode(sessions.map((s) => s.toJson()).toList()),
@@ -156,9 +156,9 @@ class DecodeStore {
     scratch.renameSync(file.path);
   }
 
-  DecodeSession create(String text) => DecodeSession(
+  TextTutorSession create(String text) => TextTutorSession(
     id: 'd${DateTime.now().microsecondsSinceEpoch}',
-    title: DecodeSession.titleFor(text),
+    title: TextTutorSession.titleFor(text),
     text: text.trim(),
     createdAt: DateTime.now().millisecondsSinceEpoch,
   );

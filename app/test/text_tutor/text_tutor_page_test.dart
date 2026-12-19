@@ -1,4 +1,4 @@
-// Decode base flow: paste text -> chunk -> navigate -> translate / explain ->
+// TextTutor base flow: paste text -> chunk -> navigate -> translate / explain ->
 // per-chunk tutor chat with chunk only in the initial message -> voice reply.
 import 'dart:convert';
 import 'dart:io';
@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/brain/llm_client.dart';
 import 'package:kotoba/src/core/speech/speech_service.dart';
 import 'package:kotoba/src/core/stt/language_pair.dart';
-import 'package:kotoba/src/features/decode/decode_page.dart';
+import 'package:kotoba/src/features/text_tutor/text_tutor_page.dart';
 
 class FakeClient extends LlmClient {
   FakeClient() : super(online: true, streaming: false);
@@ -34,6 +34,7 @@ class FakeClient extends LlmClient {
 
 class FakeSpeech extends SpeechService {
   final List<(String, String?)> spoken = [];
+  final List<String> streamed = [];
   @override
   bool get initialized => true;
   @override
@@ -51,6 +52,16 @@ class FakeSpeech extends SpeechService {
   }
 
   @override
+  Future<SpeakResult?> speakStreamed(
+    String text, {
+    int? speakerId,
+    void Function()? onFirstAudio,
+  }) async {
+    streamed.add(text);
+    return null;
+  }
+
+  @override
   Future<void> prewarmStt() async {}
   @override
   Future<bool> startRecording() async => true;
@@ -62,7 +73,9 @@ class FakeSpeech extends SpeechService {
 void main() {
   late Directory tmp;
 
-  setUp(() => tmp = Directory.systemTemp.createTempSync('decode_page_test'));
+  setUp(
+    () => tmp = Directory.systemTemp.createTempSync('text_tutor_page_test'),
+  );
   tearDown(() {
     try {
       tmp.deleteSync(recursive: true);
@@ -76,7 +89,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> pumpDecode(
+  Future<void> pumpTextTutor(
     WidgetTester tester, {
     required FakeClient client,
     required FakeSpeech speech,
@@ -91,7 +104,7 @@ void main() {
     );
     await tester.pumpWidget(
       MaterialApp(
-        home: DecodePage(
+        home: TextTutorPage(
           storageRoot: tmp.path,
           client: client,
           speech: speech,
@@ -109,39 +122,48 @@ void main() {
   ) async {
     final client = FakeClient();
     final speech = FakeSpeech();
-    await pumpDecode(tester, client: client, speech: speech);
+    await pumpTextTutor(tester, client: client, speech: speech);
 
     expect(find.text('What do you want to read?'), findsOneWidget);
 
     final firstChunk = '${'あ' * 250}。';
     final secondChunk = '${'い' * 250}。';
     await tester.enterText(
-      find.byKey(const ValueKey('decode-new-text')),
+      find.byKey(const ValueKey('text-tutor-new-text')),
       '$firstChunk$secondChunk',
     );
-    await tester.tap(find.byKey(const ValueKey('decode-start-session')));
+    await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
     await settle(tester);
 
     expect(find.text('1 / 2'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('decode-next-chunk')));
+    await tester.tap(find.byKey(const ValueKey('text-tutor-next-chunk')));
     await settle(tester);
     expect(find.text('2 / 2'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('decode-translate')));
+    await tester.tap(find.byKey(const ValueKey('text-tutor-translate')));
     await settle(tester);
     expect(find.text('Translation'), findsOneWidget);
     expect(find.text('This is the translation.'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('decode-explain')));
+    await tester.tap(find.byKey(const ValueKey('text-tutor-explain')));
+    await settle(tester);
+    expect(find.text('The teacher explains it.'), findsOneWidget);
+
+    // Collapsing keeps the header; its chevron expands the bubble again.
+    await tester.tap(find.byTooltip('Hide explanation'));
+    await settle(tester);
+    expect(find.text('The teacher explains it.'), findsNothing);
+    expect(find.byTooltip('Show explanation'), findsOneWidget);
+    await tester.tap(find.byTooltip('Show explanation'));
     await settle(tester);
     expect(find.text('The teacher explains it.'), findsOneWidget);
 
     await tester.enterText(
-      find.byKey(const ValueKey('decode-input')),
+      find.byKey(const ValueKey('text-tutor-input')),
       'What does this line mean?',
     );
-    await tester.tap(find.byKey(const ValueKey('decode-send')));
+    await tester.tap(find.byKey(const ValueKey('text-tutor-send')));
     await settle(tester);
     expect(find.text('Tutor reply.'), findsOneWidget);
 
@@ -158,27 +180,26 @@ void main() {
     );
 
     await tester.enterText(
-      find.byKey(const ValueKey('decode-input')),
+      find.byKey(const ValueKey('text-tutor-input')),
       'Tell me more',
     );
-    await tester.tap(find.byKey(const ValueKey('decode-send')));
+    await tester.tap(find.byKey(const ValueKey('text-tutor-send')));
     await settle(tester);
     final followUp = client.calls.last;
     expect(followUp.last['content'], 'Tell me more');
-    // The tutor reply was spoken in the native language.
-    expect(
-      speech.spoken.any((s) => s.$1 == 'Tutor reply.' && s.$2 == 'en'),
-      isTrue,
-    );
+    // The tutor reply goes through the multi-language streamed TTS pipeline,
+    // never a forced single language.
+    expect(speech.streamed, contains('Tutor reply.'));
+    expect(speech.spoken.any((s) => s.$1 == 'Tutor reply.'), isFalse);
 
     // Back to chunk 1: its own fresh context, with chunk 1 injected.
-    await tester.tap(find.byKey(const ValueKey('decode-prev-chunk')));
+    await tester.tap(find.byKey(const ValueKey('text-tutor-prev-chunk')));
     await settle(tester);
     await tester.enterText(
-      find.byKey(const ValueKey('decode-input')),
+      find.byKey(const ValueKey('text-tutor-input')),
       'First chunk question',
     );
-    await tester.tap(find.byKey(const ValueKey('decode-send')));
+    await tester.tap(find.byKey(const ValueKey('text-tutor-send')));
     await settle(tester);
     final chunkOneCall = client.calls.last;
     expect((chunkOneCall.last['content'] as String), contains(firstChunk));
@@ -188,12 +209,59 @@ void main() {
     );
   });
 
+  testWidgets('New session opens a blank screen and mic only fills the input', (
+    tester,
+  ) async {
+    final client = FakeClient();
+    final speech = FakeSpeech();
+    await pumpTextTutor(tester, client: client, speech: speech);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-new-text')),
+      'Hello world. This is a test.',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
+    await settle(tester);
+    expect(find.text('1 / 1'), findsOneWidget);
+
+    // New session actually leaves the current session and shows the paste form.
+    await tester.tap(find.byKey(const ValueKey('text-tutor-new-session')));
+    await settle(tester);
+    expect(find.text('What do you want to read?'), findsOneWidget);
+    expect(
+      find.text('Hello world. This is a'),
+      findsOneWidget,
+      reason: 'the old session stays in the left panel',
+    );
+
+    // Reopen the old session, then use the mic: the transcript must land in the
+    // input field, not be sent automatically.
+    await tester.tap(find.text('Hello world. This is a'));
+    await settle(tester);
+    expect(find.text('1 / 1'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-mic')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('text-tutor-mic')));
+    await settle(tester);
+
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('text-tutor-input')),
+    );
+    expect(field.controller!.text, 'via voice');
+    expect(client.calls, isEmpty, reason: 'mic must not send by itself');
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-send')));
+    await settle(tester);
+    expect(client.calls, isNotEmpty);
+  });
+
   testWidgets('works for any language pair through {native}/{target} prompts', (
     tester,
   ) async {
     final client = FakeClient();
     final speech = FakeSpeech();
-    await pumpDecode(
+    await pumpTextTutor(
       tester,
       client: client,
       speech: speech,
@@ -202,17 +270,17 @@ void main() {
 
     expect(find.text('What do you want to read?'), findsOneWidget);
     await tester.enterText(
-      find.byKey(const ValueKey('decode-new-text')),
+      find.byKey(const ValueKey('text-tutor-new-text')),
       'Hola mundo. ¿Cómo estás?',
     );
-    await tester.tap(find.byKey(const ValueKey('decode-start-session')));
+    await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
     await settle(tester);
 
     await tester.enterText(
-      find.byKey(const ValueKey('decode-input')),
+      find.byKey(const ValueKey('text-tutor-input')),
       'Was heißt das?',
     );
-    await tester.tap(find.byKey(const ValueKey('decode-send')));
+    await tester.tap(find.byKey(const ValueKey('text-tutor-send')));
     await settle(tester);
 
     final tutorCall = client.calls.last;

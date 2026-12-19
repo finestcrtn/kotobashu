@@ -1,7 +1,8 @@
-// The global sub-app selector. It sits above everything and switches the WHOLE
-// app between the main speaking partner (Chat) and the first mini app (Decode).
-// Both pages stay mounted in an IndexedStack: switching modes must not reboot
-// the chat, kill the local engine, or lose an in-flight session.
+// The global sub-app switcher. Two floating buttons sit above everything at the
+// top centre of the app; tapping one switches the WHOLE app mode between the
+// main speaking partner (Chat) and the content-learning mini app (TextTutor).
+// Both pages stay mounted in an IndexedStack so switching never reboots the
+// chat, kills the local engine, or loses an in-flight session.
 library;
 
 import 'package:flutter/material.dart';
@@ -10,7 +11,7 @@ import '../../core/speech/speech_service.dart';
 import '../../core/brain/llm_client.dart';
 import '../../core/storage/app_paths.dart';
 import '../chat/chat_page.dart';
-import '../decode/decode_page.dart';
+import '../text_tutor/text_tutor_page.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({
@@ -58,81 +59,92 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final top = MediaQuery.of(context).padding.top;
     final client = _client;
     final speech = _speech;
-    return Column(
+    return Stack(
       children: [
-        Container(
-          height: top + 46,
-          padding: EdgeInsets.only(top: top),
-          decoration: BoxDecoration(
-            color: cs.surface,
-            border: Border(bottom: BorderSide(color: cs.outlineVariant)),
-          ),
-          child: Row(
+        Positioned.fill(
+          child: IndexedStack(
+            index: _tab,
             children: [
-              const SizedBox(width: 12),
-              Icon(Icons.auto_awesome_rounded, size: 17, color: cs.primary),
-              const SizedBox(width: 7),
-              Text(
-                'Kotobashu',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: cs.onSurface,
-                ),
+              ChatPage(
+                storageRoot: widget.storageRoot,
+                paths: widget.paths,
+                settingsEpoch: widget.settingsEpoch,
+                bootLlm: widget.chatBootLlm,
+                onServicesReady: _servicesReady,
               ),
-              const Spacer(),
-              _TabButton(
-                label: 'Chat',
-                icon: Icons.chat_bubble_outline_rounded,
-                selected: _tab == 0,
-                onTap: () => setState(() => _tab = 0),
-              ),
-              const SizedBox(width: 4),
-              _TabButton(
-                label: 'Decode',
-                icon: Icons.subject_rounded,
-                selected: _tab == 1,
-                onTap: () => setState(() => _tab = 1),
-              ),
-              const SizedBox(width: 10),
-            ],
-          ),
-        ),
-        Expanded(
-          // Our bar already consumed the system top inset; ChatPage's own
-          // SafeArea would otherwise add it a second time.
-          child: MediaQuery.removePadding(
-            context: context,
-            removeTop: true,
-            child: IndexedStack(
-              index: _tab,
-              children: [
-                ChatPage(
+              if (client != null && speech != null)
+                TextTutorPage(
                   storageRoot: widget.storageRoot,
                   paths: widget.paths,
                   settingsEpoch: widget.settingsEpoch,
-                  bootLlm: widget.chatBootLlm,
-                  onServicesReady: _servicesReady,
-                ),
-                if (client != null && speech != null)
-                  DecodePage(
-                    storageRoot: widget.storageRoot,
-                    paths: widget.paths,
-                    settingsEpoch: widget.settingsEpoch,
-                    client: client,
-                    speech: speech,
-                  )
-                else
-                  const Center(child: CircularProgressIndicator()),
-              ],
+                  client: client,
+                  speech: speech,
+                )
+              else
+                const Center(child: CircularProgressIndicator()),
+            ],
+          ),
+        ),
+        // Floating over every page: no bar, no duplicated title.
+        Positioned(
+          top: top + 6,
+          left: 0,
+          right: 0,
+          child: Center(
+            child: _FloatingSwitcher(
+              selected: _tab,
+              onSelect: (i) {
+                if (_tab == i) return;
+                setState(() => _tab = i);
+              },
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _FloatingSwitcher extends StatelessWidget {
+  const _FloatingSwitcher({required this.selected, required this.onSelect});
+
+  final int selected;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      elevation: 6,
+      shadowColor: cs.shadow.withValues(alpha: 0.28),
+      color: cs.surface.withValues(alpha: 0.96),
+      shape: StadiumBorder(
+        side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.8)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _TabButton(
+              label: 'Chat',
+              icon: Icons.chat_bubble_outline_rounded,
+              selected: selected == 0,
+              onTap: () => onSelect(0),
+            ),
+            const SizedBox(width: 4),
+            _TabButton(
+              label: 'TextTutor',
+              icon: Icons.menu_book_rounded,
+              selected: selected == 1,
+              onTap: () => onSelect(1),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

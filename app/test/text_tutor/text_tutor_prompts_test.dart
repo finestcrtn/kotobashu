@@ -1,17 +1,17 @@
-// Decode prompts are universal: languages are pasted through {native}/{target}
+// TextTutor prompts are universal: languages are pasted through {native}/{target}
 // slots like the "how to say that" tool, so every pair (old or custom) works
 // without writing a new prompt. The chunk enters ONLY the first message.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kotoba/src/features/decode/decode_prompts.dart';
+import 'package:kotoba/src/features/text_tutor/text_tutor_prompts.dart';
 
 void main() {
   test('every prompt fills its language slots with human names', () {
     for (final template in [
-      decodeTutorPrompt,
-      decodeTranslatePrompt,
-      decodeExplainPrompt,
+      textTutorPrompt,
+      textTutorTranslatePrompt,
+      textTutorExplainPrompt,
     ]) {
-      final filled = fillDecodePrompt(
+      final filled = fillTextTutorPrompt(
         template,
         nativeLanguage: 'English',
         targetLanguage: 'Japanese',
@@ -24,8 +24,8 @@ void main() {
   });
 
   test('initial message carries the chunk; follow-up does not', () {
-    final initial = fillDecodePrompt(
-      decodeInitialMessage,
+    final initial = fillTextTutorPrompt(
+      textTutorInitialMessage,
       nativeLanguage: 'English',
       targetLanguage: 'Japanese',
       chunk: '私は学生です。',
@@ -36,8 +36,8 @@ void main() {
     expect(initial, isNot(contains('{chunk}')));
     expect(initial, isNot(contains('{msg}')));
 
-    final follow = fillDecodePrompt(
-      decodeFollowUpMessage,
+    final follow = fillTextTutorPrompt(
+      textTutorFollowUpMessage,
       nativeLanguage: 'English',
       targetLanguage: 'Japanese',
       msg: 'And です?',
@@ -47,8 +47,8 @@ void main() {
   });
 
   test('prompts work for any pair without per-pair files', () {
-    final filled = fillDecodePrompt(
-      decodeTranslatePrompt,
+    final filled = fillTextTutorPrompt(
+      textTutorTranslatePrompt,
       nativeLanguage: 'German',
       targetLanguage: 'Spanish',
       msg: 'Hola mundo',
@@ -59,8 +59,8 @@ void main() {
   });
 
   test('user text containing braces is inserted verbatim', () {
-    final filled = fillDecodePrompt(
-      decodeInitialMessage,
+    final filled = fillTextTutorPrompt(
+      textTutorInitialMessage,
       nativeLanguage: 'English',
       targetLanguage: 'Japanese',
       chunk: 'chunk',

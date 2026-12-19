@@ -24,16 +24,27 @@ class ExplainBubble extends StatelessWidget {
     required this.text,
     required this.minimized,
     required this.onToggleMinimize,
+    this.collapseToHeader = false,
+    this.maxBodyHeight = kExplainMaxBodyHeight,
   });
 
   /// The breakdown text, already cleaned and size-capped by `explain_reply`.
   final String text;
 
-  /// When true the bubble is fully hidden — zero height, no header.
+  /// When true the bubble is collapsed. By default it is fully hidden; with
+  /// [collapseToHeader] its header stays visible with an expand button.
   final bool minimized;
 
-  /// Hides the bubble. The Explain chip is the only way to show it again.
+  /// Hides/shows the bubble.
   final VoidCallback onToggleMinimize;
+
+  /// Keep the header visible while minimized so clicking its chevron again
+  /// expands the bubble. Off by default so the main chat keeps its original
+  /// "fully gone" behaviour.
+  final bool collapseToHeader;
+
+  /// Height cap for the scrollable breakdown body.
+  final double maxBodyHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -47,8 +58,10 @@ class ExplainBubble extends StatelessWidget {
       curve: AppMotion.standardCurve,
       alignment: Alignment.topCenter,
       // A zero-height child is a fully hidden bubble. AnimatedSize collapses to
-      // it smoothly, then the parent has nothing left in layout.
-      child: minimized
+      // it smoothly, then the parent has nothing left in layout. With
+      // [collapseToHeader] the card stays as a compact header instead, and the
+      // chevron toggles back to expanded.
+      child: minimized && !collapseToHeader
           ? const SizedBox(width: double.infinity, height: 0)
           : Container(
               width: double.infinity,
@@ -83,30 +96,38 @@ class ExplainBubble extends StatelessWidget {
                       ),
                       IconButton(
                         onPressed: onToggleMinimize,
-                        tooltip: 'Hide explanation',
-                        icon: Icon(Icons.expand_less, size: 18, color: accent),
+                        tooltip: minimized
+                            ? 'Show explanation'
+                            : 'Hide explanation',
+                        icon: Icon(
+                          minimized ? Icons.expand_more : Icons.expand_less,
+                          size: 18,
+                          color: accent,
+                        ),
                         visualDensity: VisualDensity.compact,
                       ),
                       const SizedBox(width: 4),
                     ],
                   ),
-                  Divider(height: 1, color: accent.withValues(alpha: 0.2)),
-                  // SCROLLABLE + BOUNDED. A long or model-runaway breakdown
-                  // scrolls inside the card instead of overflowing the window.
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minHeight: kExplainMinBodyHeight,
-                      maxHeight: kExplainMaxBodyHeight,
-                    ),
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-                      child: Text(
-                        text,
-                        style: Theme.of(context).textTheme.bodyMedium
-                            ?.copyWith(color: cs.onSurface, height: 1.45),
+                  if (!minimized) ...[
+                    Divider(height: 1, color: accent.withValues(alpha: 0.2)),
+                    // SCROLLABLE + BOUNDED. A long or model-runaway breakdown
+                    // scrolls inside the card instead of overflowing the window.
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: kExplainMinBodyHeight,
+                        maxHeight: maxBodyHeight,
+                      ),
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                        child: Text(
+                          text,
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: cs.onSurface, height: 1.45),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
