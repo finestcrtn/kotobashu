@@ -30,6 +30,7 @@ class SrsCard {
     required this.remainingSteps,
     this.deckId = 1,
     this.notes = '',
+    this.languageCode = '',
   });
 
   final int id;
@@ -54,6 +55,12 @@ class SrsCard {
   /// note is the user's own text, not a translation we can regenerate.
   final String notes;
 
+  /// ISO-639-1 code of the language this card's word is in, captured from the
+  /// active pair when the card is added. Empty for cards made by older app
+  /// versions — those cards deliberately get no speaker button, because there
+  /// is no reliable language to speak them in.
+  final String languageCode;
+
   SrsCard copyWith({
     int? id,
     String? expression,
@@ -70,6 +77,7 @@ class SrsCard {
     int? remainingSteps,
     int? deckId,
     String? notes,
+    String? languageCode,
   }) =>
       SrsCard(
         id: id ?? this.id,
@@ -87,6 +95,7 @@ class SrsCard {
         remainingSteps: remainingSteps ?? this.remainingSteps,
         deckId: deckId ?? this.deckId,
         notes: notes ?? this.notes,
+        languageCode: languageCode ?? this.languageCode,
       );
 
   Map<String, Object?> toMap() => {
@@ -104,6 +113,7 @@ class SrsCard {
         'lapses': lapses,
         'remaining_steps': remainingSteps,
         'deck_id': deckId,
+        'language_code': languageCode,
         'custom_data': notes,
       };
 
@@ -122,6 +132,7 @@ class SrsCard {
         lapses: row['lapses'] as int,
         remainingSteps: row['remaining_steps'] as int,
         deckId: row['deck_id'] as int,
+        languageCode: (row['language_code'] as String?) ?? '',
         notes: (row['custom_data'] as String?) ?? '',
       );
 }

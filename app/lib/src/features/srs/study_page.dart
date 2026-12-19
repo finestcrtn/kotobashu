@@ -1,6 +1,8 @@
 // Study page (Phase 12) — full-page Anki-like front → Reveal → Again/Hard/Good/Easy.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../chat/app_toast.dart';
@@ -16,9 +18,18 @@ class StudyPage extends StatefulWidget {
     super.key,
     required this.store,
     this.scheduler = const SrsScheduler(),
+    this.languageCode,
+    this.onSpeakWord,
   });
   final SrsStore store;
   final SrsScheduler scheduler;
+
+  /// When set, only cards with this stored language code are studied.
+  final String? languageCode;
+
+  /// Optional callback for the speaker button on a revealed card. The card's
+  /// own language code is passed, which may differ from the active pair.
+  final Future<void> Function(String word, String languageCode)? onSpeakWord;
 
   @override
   State<StudyPage> createState() => _StudyPageState();
@@ -39,16 +50,21 @@ class _StudyPageState extends State<StudyPage> {
 
   void _buildQueue() {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final learn = widget.store.learnCards(limit: 200);
-    final dueReview = widget.store.dueReviewCards(now, limit: 200);
-    final news = widget.store.newCards(limit: 20);
+    bool matches(SrsCard c) =>
+        widget.languageCode == null || c.languageCode == widget.languageCode;
+    final learn = widget.store.learnCards(limit: 200).where(matches).toList();
+    final dueReview = widget.store
+        .dueReviewCards(now, limit: 200)
+        .where(matches)
+        .toList();
+    final news = widget.store.newCards(limit: 20).where(matches).toList();
     final seen = <int>{};
     _queue = [];
     for (final c in [...learn, ...dueReview, ...news]) {
       if (seen.add(c.id)) _queue.add(c);
     }
     if (_queue.isEmpty) {
-      _queue = widget.store.allCards();
+      _queue = widget.store.allCards().where(matches).toList();
       _queue.shuffle();
       _isReviewMode = _queue.isNotEmpty;
     } else {
@@ -244,9 +260,7 @@ class _StudyPageState extends State<StudyPage> {
                                   Align(
                                     alignment: Alignment.topRight,
                                     child: IconButton(
-                                      key: const ValueKey(
-                                        'edit-card-in-study',
-                                      ),
+                                      key: const ValueKey('edit-card-in-study'),
                                       tooltip: 'Edit this card',
                                       icon: Icon(
                                         Icons.edit_outlined,
@@ -276,6 +290,25 @@ class _StudyPageState extends State<StudyPage> {
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
+                                  if (_revealed &&
+                                      card.languageCode.isNotEmpty &&
+                                      widget.onSpeakWord != null)
+                                    IconButton(
+                                      key: ValueKey('speak-card-${card.id}'),
+                                      tooltip:
+                                          'Hear this word in ${card.languageCode}',
+                                      color: cs.primary,
+                                      icon: const Icon(
+                                        Icons.volume_up_rounded,
+                                        size: 26,
+                                      ),
+                                      onPressed: () => unawaited(
+                                        widget.onSpeakWord!(
+                                          card.expression,
+                                          card.languageCode,
+                                        ),
+                                      ),
+                                    ),
                                   const SizedBox(height: 12),
                                   Container(
                                     height: 1,
@@ -296,7 +329,9 @@ class _StudyPageState extends State<StudyPage> {
                                     padding: const EdgeInsets.all(16),
                                     decoration: BoxDecoration(
                                       color: cs.surfaceContainerLow,
-                                      borderRadius: BorderRadius.circular(AppRadii.control),
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadii.control,
+                                      ),
                                     ),
                                     child: Text(
                                       '「${card.contextSentence}」',
@@ -357,8 +392,7 @@ class _StudyPageState extends State<StudyPage> {
                                             horizontal: 4,
                                           ),
                                           shape: RoundedRectangleBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(
+                                            borderRadius: BorderRadius.circular(
                                               AppRadii.control,
                                             ),
                                           ),
@@ -413,4 +447,3 @@ class _StudyPageState extends State<StudyPage> {
     );
   }
 }
-

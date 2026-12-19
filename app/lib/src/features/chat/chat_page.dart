@@ -2813,6 +2813,32 @@ class _ChatPageState extends State<ChatPage>
     _resetHowToSayState();
   }
 
+  /// Speaks one dictionary word in the language being learned. A lookup result
+  /// carries no language code, so the active pair's target is the only honest
+  /// choice; the forced code skips the pair-restricted labeler for this single
+  /// word.
+  Future<void> _speakLookupWord(String word) =>
+      _speakWordWithLanguage(word, _configuredPair.target);
+
+  /// Cards remember the language they were created in, which can differ from
+  /// the pair active now — so use the card's own code here.
+  Future<void> _speakWordWithLanguage(String word, String languageCode) async {
+    final text = word.trim();
+    if (text.isEmpty || languageCode.isEmpty) return;
+    try {
+      await _speech.speak(text, lang: languageCode);
+    } catch (e) {
+      DebugLog.log('TTS-WORD', 'card word failed: $e');
+      if (mounted) {
+        showAppToast(
+          context,
+          'Could not speak that word',
+          icon: Icons.error_outline_rounded,
+        );
+      }
+    }
+  }
+
   /// Hide the word-lookup popup (no-op when already hidden).
   void _dismissLookup() {
     _lookupOverlay?.remove();
@@ -2948,6 +2974,9 @@ class _ChatPageState extends State<ChatPage>
                   key: _popupKey,
                   result: result,
                   onClose: _dismissLookup,
+                  onSpeak: isDefinition
+                      ? () => _speakLookupWord(result.primary.expression)
+                      : null,
                   alreadyInDeck: alreadyInDeck,
                   onAddToDeck: !isDefinition || alreadyInDeck
                       ? null
@@ -2992,6 +3021,7 @@ class _ChatPageState extends State<ChatPage>
                             glossesJson: glosses,
                             contextSentence: sentence,
                             nowMs: now,
+                            languageCode: _configuredPair.target,
                           );
                           showAppToast(
                             context,
@@ -3894,7 +3924,13 @@ class _ChatPageState extends State<ChatPage>
     }
     await Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => DeckPage(store: srs)),
+      MaterialPageRoute(
+        builder: (_) => DeckPage(
+          store: srs,
+          languageCode: _configuredPair.target,
+          onSpeakWord: _speakWordWithLanguage,
+        ),
+      ),
     );
     // Words may have been learned/deleted in there — recount the badge.
     if (mounted) _refreshBadges();

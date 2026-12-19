@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/stt/language_pair.dart';
 import '../../core/theme/app_theme.dart';
 import 'card_editor_page.dart';
 import 'srs_card.dart';
@@ -15,18 +16,34 @@ Future<SrsCard?> openCardEditor(
   BuildContext context,
   SrsStore store, {
   SrsCard? card,
+  String languageCode = '',
 }) {
   return Navigator.push<SrsCard?>(
     context,
     MaterialPageRoute(
-      builder: (_) => CardEditorPage(store: store, card: card),
+      builder: (_) =>
+          CardEditorPage(store: store, card: card, languageCode: languageCode),
     ),
   );
 }
 
 class DeckPage extends StatefulWidget {
-  const DeckPage({super.key, required this.store});
+  const DeckPage({
+    super.key,
+    required this.store,
+    this.languageCode = '',
+    this.onSpeakWord,
+  });
+
   final SrsStore store;
+
+  /// Active target at the time the deck was opened: stamped onto new cards,
+  /// and not used for old cards that already have their own language.
+  final String languageCode;
+
+  /// Wired to SpeechService by the chat page. Null in tests that do not care
+  /// about speaking, in which case no speaker button is shown.
+  final Future<void> Function(String word, String languageCode)? onSpeakWord;
 
   @override
   State<DeckPage> createState() => _DeckPageState();
@@ -36,14 +53,82 @@ class _DeckPageState extends State<DeckPage> {
   void _openAllCards() async {
     await Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => AllCardsPage(store: widget.store)),
+      MaterialPageRoute(
+        builder: (_) => AllCardsPage(
+          store: widget.store,
+          languageCode: widget.languageCode,
+        ),
+      ),
     );
     if (mounted) setState(() {});
   }
 
   void _addCard() async {
-    await openCardEditor(context, widget.store);
+    await openCardEditor(
+      context,
+      widget.store,
+      languageCode: widget.languageCode,
+    );
     if (mounted) setState(() {});
+  }
+
+  Future<void> _startStudy({String? languageCode}) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => StudyPage(
+          store: widget.store,
+          languageCode: languageCode,
+          onSpeakWord: widget.onSpeakWord,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  /// Offers only the languages that actually have cards in this deck. Cards
+  /// from older versions have no code, so they are not offered here — they
+  /// still appear in Study All.
+  Future<void> _pickStudyLanguage() async {
+    final codes = widget.store.distinctLanguageCodes();
+    if (codes.isEmpty || !mounted) return;
+    final cards = widget.store.allCards();
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 4,
+                bottom: 12,
+              ),
+              child: Text(
+                'Study which language?',
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+            for (final code in codes)
+              ListTile(
+                key: ValueKey('study-language-$code'),
+                leading: const Icon(Icons.style_rounded),
+                title: Text('${LanguagePair.nameOf(code)} cards'),
+                subtitle: Text(
+                  '${cards.where((c) => c.languageCode == code).length} cards',
+                ),
+                onTap: () => Navigator.pop(context, code),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (picked != null) await _startStudy(languageCode: picked);
   }
 
   @override
@@ -54,9 +139,9 @@ class _DeckPageState extends State<DeckPage> {
     final total = counts.newCount + counts.learnCount + counts.dueCount;
     final totalCards = widget.store.totalCount;
     final canStudy = totalCards > 0;
-    final studyLabel = total > 0
-        ? 'Study ($total)'
-        : 'Review All ($totalCards)';
+    final canStudyCount = total > 0 ? total : totalCards;
+    final studyLabel = 'Study All ($canStudyCount)';
+    final languageCodes = widget.store.distinctLanguageCodes();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Cards'), centerTitle: true),
@@ -136,17 +221,8 @@ class _DeckPageState extends State<DeckPage> {
                 WideAction(
                   height: 44,
                   child: FilledButton.icon(
-                    onPressed: canStudy
-                        ? () async {
-                            await Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => StudyPage(store: widget.store),
-                              ),
-                            );
-                            if (mounted) setState(() {});
-                          }
-                        : null,
+                    key: const ValueKey('study-all-button'),
+                    onPressed: canStudy ? () => _startStudy() : null,
                     icon: const Icon(Icons.school_rounded, size: 22),
                     label: Text(
                       studyLabel,
@@ -156,6 +232,29 @@ class _DeckPageState extends State<DeckPage> {
                       ),
                     ),
                     style: FilledButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                WideAction(
+                  height: 44,
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('study-single-language-button'),
+                    onPressed: languageCodes.isEmpty
+                        ? null
+                        : _pickStudyLanguage,
+                    icon: const Icon(Icons.translate_rounded, size: 20),
+                    label: const Text(
+                      'Study single language',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
@@ -225,15 +324,21 @@ class _DeckPageState extends State<DeckPage> {
 }
 
 class AllCardsPage extends StatefulWidget {
-  const AllCardsPage({super.key, required this.store});
+  const AllCardsPage({super.key, required this.store, this.languageCode = ''});
+
   final SrsStore store;
+  final String languageCode;
   @override
   State<AllCardsPage> createState() => _AllCardsPageState();
 }
 
 class _AllCardsPageState extends State<AllCardsPage> {
   void _addCard() async {
-    await openCardEditor(context, widget.store);
+    await openCardEditor(
+      context,
+      widget.store,
+      languageCode: widget.languageCode,
+    );
     if (mounted) setState(() {});
   }
 
@@ -277,8 +382,7 @@ class _AllCardsPageState extends State<AllCardsPage> {
             : ListView.separated(
                 padding: const EdgeInsets.all(16),
                 itemCount: cards.length,
-                separatorBuilder: (context, index) =>
-                    const SizedBox(height: 8),
+                separatorBuilder: (context, index) => const SizedBox(height: 8),
                 itemBuilder: (context, i) {
                   final c = cards[i];
                   return Container(
@@ -324,10 +428,7 @@ class _AllCardsPageState extends State<AllCardsPage> {
                           IconButton(
                             key: ValueKey('edit-card-${c.id}'),
                             tooltip: 'Edit ${c.expression}',
-                            icon: Icon(
-                              Icons.edit_outlined,
-                              color: cs.primary,
-                            ),
+                            icon: Icon(Icons.edit_outlined, color: cs.primary),
                             onPressed: () => _editCard(c),
                           ),
                           IconButton(
@@ -347,7 +448,8 @@ class _AllCardsPageState extends State<AllCardsPage> {
                                   ),
                                   actions: [
                                     TextButton(
-                                      onPressed: () => Navigator.pop(ctx, false),
+                                      onPressed: () =>
+                                          Navigator.pop(ctx, false),
                                       child: const Text('Cancel'),
                                     ),
                                     FilledButton(
@@ -402,4 +504,3 @@ class _CountChip extends StatelessWidget {
     ],
   );
 }
-
