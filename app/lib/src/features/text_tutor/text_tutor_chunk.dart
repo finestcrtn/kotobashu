@@ -73,6 +73,42 @@ class TextTutorChunk {
   );
 }
 
+/// Extra video playback time before and after a timed chunk's subtitle range.
+/// Subtitle timings often run slightly tight, so a word shown in this chunk can
+/// otherwise be heard in the next/previous chunk while playing. Adjust these
+/// two values freely — one place controls both preview and end-pause timing.
+const int kTextTutorVideoPadStartMs = 1000;
+const int kTextTutorVideoPadEndMs = 1000;
+
+/// Index of the timed chunk that a video position belongs to: the last chunk
+/// whose (unpadded) start is at or before [timeMs], clamped to the list.
+int chunkIndexForVideoTime(List<TextTutorChunk> chunks, int timeMs) {
+  if (chunks.isEmpty) return 0;
+  var index = 0;
+  for (var i = 0; i < chunks.length; i++) {
+    final start = chunks[i].startMs;
+    if (start == null) continue;
+    if (timeMs >= start) {
+      index = i;
+    } else {
+      break;
+    }
+  }
+  return index;
+}
+
+/// Effective playback range for a timed chunk, including the padding above and
+/// clamped at the start of the video.
+({int startMs, int endMs}) videoPlaybackRange(TextTutorChunk chunk) {
+  final start = chunk.startMs ?? 0;
+  final end = chunk.endMs ?? start;
+  final paddedStart = start - kTextTutorVideoPadStartMs;
+  return (
+    startMs: paddedStart < 0 ? 0 : paddedStart,
+    endMs: end + kTextTutorVideoPadEndMs,
+  );
+}
+
 List<TextTutorChunk> splitIntoTextTutorChunks(
   String text, {
   TextTutorChunkSize size = TextTutorChunkSize.normal,

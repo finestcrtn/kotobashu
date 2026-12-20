@@ -29,8 +29,10 @@ class TextTutorVideoPlayer extends StatefulWidget {
     required this.playNonce,
     this.hidden = false,
     this.obscured = false,
+    this.viewMode = false,
     this.onEnded,
     this.onEvent,
+    this.onPositionMs,
   });
 
   final String videoId;
@@ -50,7 +52,15 @@ class TextTutorVideoPlayer extends StatefulWidget {
   /// the player state is preserved.
   final bool obscured;
 
+  /// View mode: video plays continuously without pausing at chunk ends, and
+  /// playback position drives the active chunk. Auto study tools are handled
+  /// by the page (which disables its auto actions while this is true).
+  final bool viewMode;
+
   final VoidCallback? onEnded;
+
+  /// View-mode callback: current video position in milliseconds.
+  final ValueChanged<int>? onPositionMs;
 
   /// Optional diagnostics/test hook: receives `videoReady`, `playing`,
   /// `playError` and `ended` events from the player page.
@@ -150,7 +160,13 @@ class _TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
         _videoReady = true;
         if (!widget.hidden) {
           _startPolling();
-          if (!widget.obscured) _playActiveChunk();
+          if (!widget.obscured) {
+            if (widget.viewMode) {
+              _resumeVideo();
+            } else {
+              _playActiveChunk();
+            }
+          }
         }
       case 'playing':
         if (mounted && _message != null) setState(() => _message = null);
@@ -186,25 +202,30 @@ class _TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
         _lastState = data['st'];
         DebugLog.log('TT-VIDEO', 'state=$state t=${t.toStringAsFixed(2)}');
       }
-      final endMs = widget.activeChunk.endMs;
-      if (endMs != null && !_endNotified) {
-        final endSec = endMs / 1000;
-        if (t >= endSec - 0.05) {
-          _endNotified = true;
-          await _controller.runJavaScript(
-            'window.__ttPause && window.__ttPause();',
-          );
-          DebugLog.log(
-            'TT-VIDEO',
-            'chunk ${widget.activeChunk.index + 1} ended at ${t.toStringAsFixed(2)}s',
-          );
-          widget.onEvent?.call('ended');
-          widget.onEnded?.call();
-        } else if (state == 0 && t > 0.2) {
-          // Natural end of the whole video while the chunk was playing.
-          _endNotified = true;
-          widget.onEvent?.call('ended');
-          widget.onEnded?.call();
+      if (widget.viewMode) {
+        widget.onPositionMs?.call((t * 1000).round());
+      } else {
+        final range = videoPlaybackRange(widget.activeChunk);
+        if (!_endNotified && widget.activeChunk.isTimed) {
+          final endSec = range.endMs / 1000;
+          if (t >= endSec - 0.05) {
+            _endNotified = true;
+            await _controller.runJavaScript(
+              'window.__ttPause && window.__ttPause();',
+            );
+            DebugLog.log(
+              'TT-VIDEO',
+              'chunk ${widget.activeChunk.index + 1} ended at '
+                  '${t.toStringAsFixed(2)}s (padded end ${range.endMs}ms)',
+            );
+            widget.onEvent?.call('ended');
+            widget.onEnded?.call();
+          } else if (state == 0 && t > 0.2) {
+            // Natural end of the whole video while the chunk was playing.
+            _endNotified = true;
+            widget.onEvent?.call('ended');
+            widget.onEnded?.call();
+          }
         }
       }
     } catch (_) {
@@ -226,17 +247,22 @@ class _TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
     return raw;
   }
 
+  void _resumeVideo() {
+    _controller.runJavaScript('window.__ttResume && window.__ttResume();');
+  }
+
   void _playActiveChunk() {
-    final startMs = widget.activeChunk.startMs;
-    final endMs = widget.activeChunk.endMs;
-    if (startMs == null || endMs == null) return;
+    if (!widget.activeChunk.isTimed) return;
     if (widget.hidden || widget.obscured) return;
-    final start = (startMs / 1000).toStringAsFixed(3);
+    final range = videoPlaybackRange(widget.activeChunk);
+    final start = (range.startMs / 1000).toStringAsFixed(3);
     _endNotified = false;
     DebugLog.log(
       'TT-VIDEO',
       'playRange chunk=${widget.activeChunk.index + 1} '
-          'start=${startMs}ms end=${endMs}ms nonce=${widget.playNonce}',
+          'start=${range.startMs}ms end=${range.endMs}ms '
+          '(cue ${widget.activeChunk.startMs}-${widget.activeChunk.endMs}) '
+          'nonce=${widget.playNonce}',
     );
     _controller.runJavaScript(
       'window.__ttPlayChunk && window.__ttPlayChunk($start);',
@@ -265,19 +291,52 @@ class _TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
         DebugLog.log('TT-VIDEO', 'hidden — paused');
       } else if (_videoReady && !widget.obscured) {
         _startPolling();
-        _playActiveChunk();
+        if (widget.viewMode) {
+          _resumeVideo();
+        } else {
+          _playActiveChunk();
+        }
       }
     }
     final chunkChanged =
         oldWidget.activeChunk.index != widget.activeChunk.index ||
         oldWidget.activeChunk.startMs != widget.activeChunk.startMs ||
         oldWidget.activeChunk.endMs != widget.activeChunk.endMs;
-    if ((chunkChanged || oldWidget.playNonce != widget.playNonce) &&
-        _videoReady &&
-        !widget.hidden &&
-        !widget.obscured) {
-      if (!(_pollTimer?.isActive ?? false)) _startPolling();
-      _playActiveChunk();
+    final nonceChanged = oldWidget.playNonce != widget.playNonce;
+    if (oldWidget.viewMode != widget.viewMode) {
+      DebugLog.log('TT-VIDEO', 'viewMode=${widget.viewMode}');
+      if (!widget.hidden &&
+          !widget.obscured &&
+          _videoReady &&
+          !(_pollTimer?.isActive ?? false)) {
+        _startPolling();
+      }
+      if (widget.viewMode) {
+        // Continue watching uninterrupted from the current position.
+        if (_videoReady && !widget.hidden && !widget.obscured) {
+          _resumeVideo();
+        }
+      } else {
+        // Back to chunk study mode: play/pause at the active chunk's range.
+        if (_videoReady && !widget.hidden && !widget.obscured) {
+          _playActiveChunk();
+        }
+      }
+      return;
+    }
+    if (_videoReady && !widget.hidden && !widget.obscured) {
+      if (widget.viewMode) {
+        // In view mode, activeChunk changes come FROM the video position, so
+        // they must not seek. Only explicit triggers (Replay / manual chunk
+        // arrows bump the nonce) start the chunk's range.
+        if (nonceChanged) {
+          if (!(_pollTimer?.isActive ?? false)) _startPolling();
+          _playActiveChunk();
+        }
+      } else if (chunkChanged || nonceChanged) {
+        if (!(_pollTimer?.isActive ?? false)) _startPolling();
+        _playActiveChunk();
+      }
     }
   }
 
@@ -395,6 +454,11 @@ String _playerPage(String videoId) {
     };
     window.__ttPause = function () {
       try { player.pauseVideo(); } catch (e) {}
+    };
+    window.__ttResume = function () {
+      try {
+        if (ready && player) player.playVideo();
+      } catch (e) {}
     };
     window.__ttTick = function () {
       try {

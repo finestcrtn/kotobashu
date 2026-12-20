@@ -196,6 +196,34 @@ void main() {
     },
   );
 
+  test('video playback pads chunk range and maps time to chunks', () {
+    const first = TextTutorChunk(
+      index: 0,
+      text: 'a',
+      startMs: 500,
+      endMs: 5000,
+    );
+    final r1 = videoPlaybackRange(first);
+    expect(r1.startMs, 0); // clamped at video start
+    expect(r1.endMs, 5000 + kTextTutorVideoPadEndMs);
+    const second = TextTutorChunk(
+      index: 1,
+      text: 'b',
+      startMs: 30000,
+      endMs: 35000,
+    );
+    final r2 = videoPlaybackRange(second);
+    expect(r2.startMs, 30000 - kTextTutorVideoPadStartMs);
+    expect(r2.endMs, 35000 + kTextTutorVideoPadEndMs);
+    expect(kTextTutorVideoPadStartMs, 1000);
+    expect(kTextTutorVideoPadEndMs, 1000);
+    final chunks = [first, second];
+    expect(chunkIndexForVideoTime(chunks, 0), 0);
+    expect(chunkIndexForVideoTime(chunks, 29999), 0);
+    expect(chunkIndexForVideoTime(chunks, 30000), 1);
+    expect(chunkIndexForVideoTime(chunks, 999999), 1);
+  });
+
   test('video session persists cues and derives timed chunks', () async {
     final video = videoWith([
       ('最初の文です。', 0, 2000),

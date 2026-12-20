@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/brain/explain_reply.dart';
 import '../../core/brain/llm_client.dart';
+import '../../core/brain/tool_harness.dart';
 import '../../core/brain/translate_reply.dart';
 import '../../core/lang/pair_config.dart';
 import '../../core/speech/speech_service.dart';
@@ -86,7 +87,13 @@ class TextTutorPage extends StatefulWidget {
 
   /// Test seam for the embedded video player; tests inject a placeholder so
   /// they can verify chunk timing/playback triggers without a native WebView.
-  final Widget Function(String videoId, TextTutorChunk chunk, int playNonce)?
+  final Widget Function(
+    String videoId,
+    TextTutorChunk chunk,
+    int playNonce,
+    bool viewMode,
+    ValueChanged<int>? onPositionMs,
+  )?
   videoPlayerBuilder;
 
   @override
@@ -109,6 +116,20 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
   /// User hid the video section to focus on the text (video sessions only).
   bool _videoHidden = false;
+
+  /// View mode: watch continuously (no auto pause at chunk ends); the video
+  /// position drives the active chunk and auto study tools are suppressed.
+  bool _videoViewMode = false;
+
+  /// Tracks in-flight translate/explain/tutor calls so chunk/session switches
+  /// cancel them like the main app's undo does — stale results never land in
+  /// the wrong chunk.
+  final ToolHarness _tools = ToolHarness();
+
+  /// Bumped whenever content changes or a pending lookup is dismissed, so a
+  /// late word-lookup result from a previous chunk can never open its popup on
+  /// the new chunk.
+  int _contentGen = 0;
 
   List<TextTutorSession> _sessions = [];
   String? _activeId;
@@ -338,7 +359,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
     final old = _session;
     if (old == null) return;
     _dismissLookup();
-    _autoRunGen++;
+    _abortPendingWork();
     _chunkSize = size;
     final replacement = old.video != null
         ? _textTutorStore.createVideo(old.video!, chunkSize: size)
@@ -358,6 +379,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _status = null;
       _sessionsOpen = false;
       _videoHidden = false;
+      _videoViewMode = false;
     });
     _notifyOverlayChanged();
     _persistConfig();
@@ -365,10 +387,28 @@ class _TextTutorPageState extends State<TextTutorPage> {
     _autoRunForCurrentChunk();
   }
 
+  /// Interrupts pending translate/explain/tutor work (chunk or session switch).
+  /// Cancels network requests where possible and invalidates any late result
+  /// so it can never be applied to the chunk now on screen.
+  void _abortPendingWork() {
+    _tools.cancelAll();
+    _contentGen++;
+    _autoRunGen++;
+    if (_translateLoading || _explainLoading || _sending) {
+      _translateLoading = false;
+      _explainLoading = false;
+      _sending = false;
+      if (mounted) setState(() {});
+    }
+  }
+
   /// Runs auto translate and/or auto explain for the chunk currently open, as
   /// if the learner tapped the buttons: auto translate first, then auto explain
   /// (or auto explain alone when auto translate is off).
   Future<void> _autoRunForCurrentChunk() async {
+    // View mode temporarily suppresses all automatic study actions; the
+    // settings themselves stay untouched.
+    if (_videoViewMode) return;
     final gen = ++_autoRunGen;
     final session = _session;
     final chunk = _chunk;
@@ -390,7 +430,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         await _toggleTranslate();
       }
     }
-    if (!alive()) return;
+    if (!alive() || _videoViewMode) return;
     if (_autoExplain) {
       if (session.explanations.containsKey(key)) {
         if (alive() && !_showExplanation) {
@@ -434,9 +474,11 @@ class _TextTutorPageState extends State<TextTutorPage> {
   /// can be reopened with one tap.
   void _newSession() {
     _dismissLookup();
-    _autoRunGen++;
+    _abortPendingWork();
     setState(() {
       _activeId = null;
+      _videoHidden = false;
+      _videoViewMode = false;
       _chunkIndex = 0;
       _tutors.clear();
       _newText.clear();
@@ -453,7 +495,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
     final text = _newText.text.trim();
     if (text.isEmpty) return;
     final session = _textTutorStore.create(text, chunkSize: _chunkSize);
-    _autoRunGen++;
+    _abortPendingWork();
     setState(() {
       _sessions.insert(0, session);
       _activeId = session.id;
@@ -466,6 +508,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _statusIsError = true;
       _sessionsOpen = false;
       _videoHidden = false;
+      _videoViewMode = false;
     });
     _notifyOverlayChanged();
     await _persist();
@@ -694,7 +737,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       final video = await fetcher(videoId, _pair.target);
       if (!mounted) return;
       final session = _textTutorStore.createVideo(video, chunkSize: _chunkSize);
-      _autoRunGen++;
+      _abortPendingWork();
       setState(() {
         _sessions.insert(0, session);
         _activeId = session.id;
@@ -708,6 +751,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         _importing = false;
         _sessionsOpen = false;
         _videoHidden = false;
+        _videoViewMode = false;
       });
       _notifyOverlayChanged();
       await _persist();
@@ -732,7 +776,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   void _selectSession(String id) {
     if (_activeId == id) return;
     _dismissLookup();
-    _autoRunGen++;
+    _abortPendingWork();
     setState(() {
       _activeId = id;
       _chunkIndex = 0;
@@ -741,13 +785,14 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _showExplanation = true;
       _sessionsOpen = false;
       _videoHidden = false;
+      _videoViewMode = false;
     });
     _notifyOverlayChanged();
     _autoRunForCurrentChunk();
   }
 
   Future<void> _deleteSession(String id) async {
-    _autoRunGen++;
+    _abortPendingWork();
     setState(() {
       _sessions.removeWhere((s) => s.id == id);
       if (_activeId == id) {
@@ -766,13 +811,42 @@ class _TextTutorPageState extends State<TextTutorPage> {
     final next = (_chunkIndex + delta).clamp(0, chunks.length - 1);
     if (next == _chunkIndex) return;
     _dismissLookup();
-    _autoRunGen++;
+    _abortPendingWork();
     setState(() {
       _chunkIndex = next;
       _showTranslation = true;
       _showExplanation = true;
+      // In view mode the video drives chunk changes, so a manual arrow click
+      // must explicitly request playback; normal mode auto-seeks on chunk
+      // change already.
+      if (_session?.video != null && _videoViewMode) _videoPlayNonce++;
     });
     _autoRunForCurrentChunk();
+  }
+
+  void _toggleVideoViewMode() {
+    setState(() {
+      _videoViewMode = !_videoViewMode;
+      if (_videoViewMode) _autoRunGen++;
+    });
+  }
+
+  /// View mode: follow the video head — if the learner seeks/plays into
+  /// another chunk's time range, switch the visible chunk there.
+  void _onVideoPositionMs(int timeMs) {
+    if (!_videoViewMode) return;
+    final session = _session;
+    if (session?.video == null) return;
+    final chunks = _chunks;
+    if (chunks.isEmpty) return;
+    final target = chunkIndexForVideoTime(chunks, timeMs);
+    if (target == _chunkIndex) return;
+    _abortPendingWork();
+    setState(() {
+      _chunkIndex = target;
+      _showTranslation = true;
+      _showExplanation = true;
+    });
   }
 
   void _replayVideoChunk() {
@@ -824,10 +898,20 @@ class _TextTutorPageState extends State<TextTutorPage> {
     final session = _session;
     final chunk = _chunk;
     if (session == null || chunk == null || _translateLoading) return;
-    if (session.translations.containsKey(_chunkKey)) {
+    final key = _chunkKey;
+    if (session.translations.containsKey(key)) {
       setState(() => _showTranslation = !_showTranslation);
       return;
     }
+    final sid = session.id;
+    final gen = _tools.generation;
+    final token = _tools.start();
+    bool current() =>
+        mounted &&
+        _tools.generation == gen &&
+        !token.isCancelled &&
+        _session?.id == sid &&
+        _chunkKey == key;
     setState(() => _translateLoading = true);
     String? out;
     try {
@@ -837,6 +921,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
           chunk.text,
           '${_pair.target}|${_pair.native_}',
         );
+        if (!current()) return;
         out = result.primary.trim();
       } else {
         out = await translateToEnglish(
@@ -850,22 +935,31 @@ class _TextTutorPageState extends State<TextTutorPage> {
           ),
           targetLang: _pair.target,
           nativeLang: _pair.native_,
+          cancelToken: token,
         );
       }
+      if (!current()) return;
       if (out != null) {
         out = cleanTextTutorOutput(out, japanese: false).trim();
       }
       if (out != null &&
           out.trim().isNotEmpty &&
           out.trim() != chunk.text.trim()) {
-        session.translations[_chunkKey] = out.trim();
-        _showTranslation = true;
+        session.translations[key] = out.trim();
+        if (mounted) setState(() => _showTranslation = true);
       }
+    } on LlmCancelledException {
+      return;
     } catch (e) {
+      if (!current()) return;
       if (mounted) setState(() => _status = 'Translate failed: $e');
     } finally {
-      if (mounted) setState(() => _translateLoading = false);
+      _tools.done(token);
+      if (current() && mounted) {
+        setState(() => _translateLoading = false);
+      }
     }
+    if (!current()) return;
     await _persist();
   }
 
@@ -873,10 +967,20 @@ class _TextTutorPageState extends State<TextTutorPage> {
     final session = _session;
     final chunk = _chunk;
     if (session == null || chunk == null || _explainLoading) return;
-    if (session.explanations.containsKey(_chunkKey)) {
+    final key = _chunkKey;
+    if (session.explanations.containsKey(key)) {
       setState(() => _showExplanation = !_showExplanation);
       return;
     }
+    final sid = session.id;
+    final gen = _tools.generation;
+    final token = _tools.start();
+    bool current() =>
+        mounted &&
+        _tools.generation == gen &&
+        !token.isCancelled &&
+        _session?.id == sid &&
+        _chunkKey == key;
     setState(() => _explainLoading = true);
     try {
       final out = await explainMessage(
@@ -892,19 +996,28 @@ class _TextTutorPageState extends State<TextTutorPage> {
         nativeLang: _pair.native_,
         maxChars: null,
         maxTokens: 1024,
+        cancelToken: token,
       );
+      if (!current()) return;
       if (out != null && out.isNotEmpty) {
-        session.explanations[_chunkKey] = cleanTextTutorOutput(
+        session.explanations[key] = cleanTextTutorOutput(
           out,
           japanese: _pair.target == 'ja',
         );
-        _showExplanation = true;
+        if (mounted) setState(() => _showExplanation = true);
       }
+    } on LlmCancelledException {
+      return;
     } catch (e) {
+      if (!current()) return;
       if (mounted) setState(() => _status = 'Explain failed: $e');
     } finally {
-      if (mounted) setState(() => _explainLoading = false);
+      _tools.done(token);
+      if (current() && mounted) {
+        setState(() => _explainLoading = false);
+      }
     }
+    if (!current()) return;
     await _persist();
   }
 
@@ -916,9 +1029,18 @@ class _TextTutorPageState extends State<TextTutorPage> {
     final chunk = _chunk;
     if (text.isEmpty || session == null || chunk == null || _sending) return;
     final key = _chunkKey;
+    final sid = session.id;
     final initial = (session.conversations[key]?.isEmpty ?? true);
     final tutor = _tutorFor(_chunkIndex);
     final userTurn = TextTutorTurn(role: 'user', text: text);
+    final gen = _tools.generation;
+    final token = _tools.start();
+    bool current() =>
+        mounted &&
+        _tools.generation == gen &&
+        !token.isCancelled &&
+        _session?.id == sid &&
+        _chunkKey == key;
     setState(() {
       _sending = true;
       _status = null;
@@ -927,8 +1049,16 @@ class _TextTutorPageState extends State<TextTutorPage> {
     });
 
     try {
-      final reply = await tutor.ask(text, chunk: chunk.text, initial: initial);
-      if (!mounted) return;
+      final reply = await tutor.ask(
+        text,
+        chunk: chunk.text,
+        initial: initial,
+        cancelToken: token,
+      );
+      if (!current()) {
+        _discardPendingTurn(session, key, userTurn);
+        return;
+      }
       setState(() {
         _sending = false;
         session.conversations[key] = [
@@ -939,6 +1069,10 @@ class _TextTutorPageState extends State<TextTutorPage> {
       await _persist();
       if (_ttsOn) await _speakReply(reply);
     } catch (e) {
+      if (!current()) {
+        _discardPendingTurn(session, key, userTurn);
+        return;
+      }
       if (!mounted) return;
       setState(() {
         _sending = false;
@@ -947,7 +1081,23 @@ class _TextTutorPageState extends State<TextTutorPage> {
             .toList();
         _status = 'Tutor failed: $e';
       });
+    } finally {
+      _tools.done(token);
     }
+  }
+
+  /// Removes a question whose reply was aborted by a chunk/session switch.
+  void _discardPendingTurn(
+    TextTutorSession session,
+    String key,
+    TextTutorTurn turn,
+  ) {
+    final list = session.conversations[key];
+    if (list != null) {
+      list.remove(turn);
+      if (list.isEmpty) session.conversations.remove(key);
+    }
+    if (mounted) _persist();
   }
 
   Future<void> _startRecording() async {
@@ -989,6 +1139,9 @@ class _TextTutorPageState extends State<TextTutorPage> {
   // ----------------------------------------------------------- word lookup
 
   void _dismissLookup() {
+    if (_lookupActive?.presentation == LookupCardPresentation.loading) {
+      _contentGen++;
+    }
     _lookupOverlay?.remove();
     _lookupOverlay = null;
     if (_lookupActive == null && _lookupAnchorGlobal == null) return;
@@ -1158,14 +1311,26 @@ class _TextTutorPageState extends State<TextTutorPage> {
     return bubbleText;
   }
 
-  Widget _lookable(String text, TextStyle style) => LookableText(
-    text: text,
-    style: style,
-    lookupEngine: _lookup?.resolver,
-    onLookup: _handleLookup,
-    onMissedTap: _dismissLookup,
-    onLookupPending: _handleLookupPending,
-  );
+  Widget _lookable(String text, TextStyle style) {
+    final gen = _contentGen;
+    return LookableText(
+      text: text,
+      style: style,
+      lookupEngine: _lookup?.resolver,
+      onLookup: (result, anchor, tap, bubble) {
+        if (gen != _contentGen) return;
+        _handleLookup(result, anchor, tap, bubble);
+      },
+      onMissedTap: () {
+        if (gen != _contentGen) return;
+        _dismissLookup();
+      },
+      onLookupPending: (word, anchor, tap, bubble) {
+        if (gen != _contentGen) return;
+        _handleLookupPending(word, anchor, tap, bubble);
+      },
+    );
+  }
 
   // --------------------------------------------------------------------- UI
 
@@ -1538,6 +1703,21 @@ class _TextTutorPageState extends State<TextTutorPage> {
                         size: 20,
                       ),
                     ),
+                  if (video != null)
+                    IconButton(
+                      key: const ValueKey('text-tutor-video-view-mode'),
+                      onPressed: _toggleVideoViewMode,
+                      tooltip: _videoViewMode
+                          ? 'View mode on: video plays without chunk pauses'
+                          : 'View mode off: tap to watch continuously',
+                      icon: Icon(
+                        _videoViewMode
+                            ? Icons.tv_outlined
+                            : Icons.tv_off_outlined,
+                        size: 20,
+                        color: _videoViewMode ? cs.primary : null,
+                      ),
+                    ),
                   IconButton(
                     key: const ValueKey('text-tutor-chunk-size-button'),
                     onPressed: _openChunkSizeDialog,
@@ -1598,6 +1778,8 @@ class _TextTutorPageState extends State<TextTutorPage> {
           video.videoId,
           chunk,
           _videoPlayNonce,
+          _videoViewMode,
+          _onVideoPositionMs,
         ) ??
         TextTutorVideoPlayer(
           key: ValueKey('text-tutor-video-$sessionId-${video.videoId}'),
@@ -1606,6 +1788,8 @@ class _TextTutorPageState extends State<TextTutorPage> {
           playNonce: _videoPlayNonce,
           hidden: _videoHidden,
           obscured: _lookupActive != null,
+          viewMode: _videoViewMode,
+          onPositionMs: _onVideoPositionMs,
         );
     final section = SizedBox(
       key: const ValueKey('text-tutor-video-section'),
@@ -1871,6 +2055,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
   @override
   void dispose() {
+    _tools.cancelAll();
     _dismissLookup();
     _input.dispose();
     _newText.dispose();
