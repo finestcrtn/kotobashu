@@ -42,6 +42,9 @@ class _AppShellState extends State<AppShell> {
   LlmClient? _client;
   SpeechService? _speech;
   double _chatInset = 0;
+  bool _selectorMinimized = false;
+  bool _chatOverlayOpen = false;
+  bool _tutorOverlayOpen = false;
 
   @override
   void initState() {
@@ -79,6 +82,10 @@ class _AppShellState extends State<AppShell> {
                   if (!mounted || inset == _chatInset) return;
                   setState(() => _chatInset = inset);
                 },
+                onOverlayOpenChanged: (open) {
+                  if (!mounted || open == _chatOverlayOpen) return;
+                  setState(() => _chatOverlayOpen = open);
+                },
               ),
               if (client != null && speech != null)
                 TextTutorPage(
@@ -87,39 +94,58 @@ class _AppShellState extends State<AppShell> {
                   settingsEpoch: widget.settingsEpoch,
                   client: client,
                   speech: speech,
+                  onOverlayOpenChanged: (open) {
+                    if (!mounted || open == _tutorOverlayOpen) return;
+                    setState(() => _tutorOverlayOpen = open);
+                  },
                 )
               else
                 const Center(child: CircularProgressIndicator()),
             ],
           ),
         ),
-        // Floating over every page: no bar, no duplicated title.
-        Positioned(
-          top: top + 6,
-          // Centre over the active main pane, not over dead space: in Chat the
-          // left rail is alive width, so the pill shifts by half its width.
-          left: _tab == 0 ? _chatInset : 0,
-          right: 0,
-          child: Center(
-            child: _FloatingSwitcher(
-              selected: _tab,
-              onSelect: (i) {
-                if (_tab == i) return;
-                setState(() => _tab = i);
-              },
+        // Floating over every page: no bar, no duplicated title. Hidden while a
+        // side menu / settings popup is open so it never covers them.
+        if (!(_tab == 0 ? _chatOverlayOpen : _tutorOverlayOpen))
+          Positioned(
+            top: top + 6,
+            // Centre over the active main pane, not over dead space: in Chat
+            // the left rail is alive width, so the pill shifts by half it.
+            left: _tab == 0 ? _chatInset : 0,
+            right: 0,
+            child: Center(
+              child: _selectorMinimized
+                  ? _MiniSwitcher(
+                      selected: _tab,
+                      onExpand: () =>
+                          setState(() => _selectorMinimized = false),
+                    )
+                  : _FloatingSwitcher(
+                      selected: _tab,
+                      onSelect: (i) {
+                        if (_tab == i) return;
+                        setState(() => _tab = i);
+                      },
+                      onMinimize: () =>
+                          setState(() => _selectorMinimized = true),
+                    ),
             ),
           ),
-        ),
       ],
     );
   }
 }
 
 class _FloatingSwitcher extends StatelessWidget {
-  const _FloatingSwitcher({required this.selected, required this.onSelect});
+  const _FloatingSwitcher({
+    required this.selected,
+    required this.onSelect,
+    required this.onMinimize,
+  });
 
   final int selected;
   final ValueChanged<int> onSelect;
+  final VoidCallback onMinimize;
 
   @override
   Widget build(BuildContext context) {
@@ -149,7 +175,62 @@ class _FloatingSwitcher extends StatelessWidget {
               selected: selected == 1,
               onTap: () => onSelect(1),
             ),
+            const SizedBox(width: 2),
+            // Small cross at the right edge, part of the panel, collapses the
+            // switcher to its single active-mode icon button.
+            InkWell(
+              key: const ValueKey('shell-switcher-minimize'),
+              onTap: onMinimize,
+              customBorder: const CircleBorder(),
+              child: Padding(
+                padding: const EdgeInsets.all(5),
+                child: Icon(
+                  Icons.close_rounded,
+                  size: 15,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+            ),
+            const SizedBox(width: 2),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Collapsed switcher: one small floating button with the active mode icon.
+/// Tapping it expands the full Chat | TextTutor selector again.
+class _MiniSwitcher extends StatelessWidget {
+  const _MiniSwitcher({required this.selected, required this.onExpand});
+
+  final int selected;
+  final VoidCallback onExpand;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isChat = selected == 0;
+    return Material(
+      elevation: 6,
+      shadowColor: cs.shadow.withValues(alpha: 0.28),
+      color: cs.surface.withValues(alpha: 0.96),
+      shape: StadiumBorder(
+        side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.8)),
+      ),
+      child: InkWell(
+        key: const ValueKey('shell-switcher-expand'),
+        onTap: onExpand,
+        customBorder: const StadiumBorder(),
+        child: Padding(
+          padding: const EdgeInsets.all(9),
+          child: Icon(
+            isChat
+                ? Icons.chat_bubble_outline_rounded
+                : Icons.menu_book_rounded,
+            size: 17,
+            color: cs.primary,
+          ),
         ),
       ),
     );

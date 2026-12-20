@@ -37,7 +37,7 @@ enum TextTutorChunkSize {
     for (final s in TextTutorChunkSize.values) {
       if (s.id == id) return s;
     }
-    return TextTutorChunkSize.normal;
+    return TextTutorChunkSize.small;
   }
 }
 

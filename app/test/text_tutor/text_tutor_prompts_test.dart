@@ -20,10 +20,13 @@ void main() {
       expect(filled, contains('Japanese'));
       expect(filled, isNot(contains('{native}')));
       expect(filled, isNot(contains('{target}')));
+      expect(filled, isNot(contains('{script_rules}')));
+      expect(filled, isNot(contains('{example}')));
+      expect(filled, isNot(contains('{grammar_guide}')));
     }
   });
 
-  test('initial message carries the chunk; follow-up does not', () {
+  test('initial message carries the chunk and native-language reminder', () {
     final initial = fillTextTutorPrompt(
       textTutorInitialMessage,
       nativeLanguage: 'English',
@@ -33,6 +36,7 @@ void main() {
     );
     expect(initial, contains('私は学生です。'));
     expect(initial, contains('What does は do?'));
+    expect(initial, contains('Answer in English.'));
     expect(initial, isNot(contains('{chunk}')));
     expect(initial, isNot(contains('{msg}')));
 
@@ -46,41 +50,67 @@ void main() {
     expect(follow, isNot(contains('私は学生です。')));
   });
 
-  test('Japanese script rules are injected ONLY for target ja', () {
-    for (final template in [
-      textTutorPrompt,
-      textTutorTranslatePrompt,
-      textTutorExplainPrompt,
-    ]) {
+  test(
+    'Japanese rules and explain example are injected ONLY for target ja',
+    () {
+      for (final template in [
+        textTutorPrompt,
+        textTutorTranslatePrompt,
+        textTutorExplainPrompt,
+      ]) {
+        final ja = fillTextTutorPrompt(
+          template,
+          nativeLanguage: 'English',
+          targetLanguage: 'Japanese',
+          targetCode: 'ja',
+          chunk: '私は学生です。',
+          msg: 'question',
+        );
+        expect(ja, contains('No romaji.'));
+        expect(ja, contains('No readings in ( ) or [ ].'));
+        expect(ja, isNot(contains('{script_rules}')));
+
+        final es = fillTextTutorPrompt(
+          template,
+          nativeLanguage: 'German',
+          targetLanguage: 'Spanish',
+          targetCode: 'es',
+          chunk: 'Hola.',
+          msg: 'question',
+        );
+        expect(es, isNot(contains('No romaji')));
+        expect(es, isNot(contains('romaji')));
+        expect(es, isNot(contains('今日はいい天気ですね')));
+        expect(es, isNot(contains('{script_rules}')));
+      }
+    },
+  );
+
+  test(
+    'the explain example is present only in the Japanese explain prompt',
+    () {
       final ja = fillTextTutorPrompt(
-        template,
+        textTutorExplainPrompt,
         nativeLanguage: 'English',
         targetLanguage: 'Japanese',
         targetCode: 'ja',
-        chunk: '私は学生です。',
-        msg: 'question',
+        msg: 'コソコソして隠したがったって',
       );
-      expect(ja, contains('JAPANESE SCRIPT RULES'));
-      expect(ja, contains('NEVER add romaji'));
-      expect(ja, contains('NEVER put anything in parentheses'));
-      expect(ja, isNot(contains('{script_rules}')));
-      expect(ja, isNot(contains('{grammar_guide}')));
+      expect(ja, contains('今日はいい天気ですね'));
+      expect(ja, contains('One line per block'));
+      expect(ja, contains('Never write labels like PIECE'));
 
       final es = fillTextTutorPrompt(
-        template,
+        textTutorExplainPrompt,
         nativeLanguage: 'German',
         targetLanguage: 'Spanish',
         targetCode: 'es',
-        chunk: 'Hola.',
-        msg: 'question',
+        msg: 'Hola',
       );
-      expect(es, isNot(contains('JAPANESE SCRIPT RULES')));
-      expect(es, isNot(contains('JAPANESE GRAMMAR')));
-      expect(es, isNot(contains('romaji')));
-      expect(es, isNot(contains('{script_rules}')));
-      expect(es, isNot(contains('{grammar_guide}')));
-    }
-  });
+      expect(es, isNot(contains('今日はいい天気ですね')));
+      expect(es, contains('One line per block'));
+    },
+  );
 
   test('romaji bracket annotations right after Japanese are stripped', () {
     const leaked =
@@ -95,30 +125,6 @@ void main() {
     expect(out, contains('This English aside (I think) stays.'));
   });
 
-  test('the Japanese grammar guide is injected only into the Japanese explain prompt', () {
-    final ja = fillTextTutorPrompt(
-      textTutorExplainPrompt,
-      nativeLanguage: 'English',
-      targetLanguage: 'Japanese',
-      targetCode: 'ja',
-      msg: 'コソコソして隠したがったって',
-    );
-    expect(ja, contains('JAPANESE GRAMMAR DECOMPOSITION GUIDE'));
-    expect(ja, contains('たがる'));
-    expect(ja, contains('dictionary form'));
-    expect(ja, isNot(contains('{grammar_guide}')));
-
-    final es = fillTextTutorPrompt(
-      textTutorExplainPrompt,
-      nativeLanguage: 'German',
-      targetLanguage: 'Spanish',
-      targetCode: 'es',
-      msg: 'Hola',
-    );
-    expect(es, isNot(contains('JAPANESE GRAMMAR DECOMPOSITION GUIDE')));
-    expect(es, isNot(contains('{grammar_guide}')));
-  });
-
   test('curly braces are stripped from user-facing model text', () {
     const leaked =
         '{私} - I; pronoun\n{らしさ} - quality\nMy own unique style is what it is.';
@@ -129,21 +135,34 @@ void main() {
     expect(cleaned, contains('らしさ - quality'));
   });
 
-  test('tutor prompt answers the question first and forbids re-explaining', () {
+  test('tutor prompt enforces the native language and example format', () {
     final prompt = fillTextTutorPrompt(
       textTutorPrompt,
       nativeLanguage: 'English',
       targetLanguage: 'Japanese',
       targetCode: 'ja',
     );
-    expect(prompt, contains('ACTUAL QUESTION FIRST'));
-    expect(prompt, contains('Do NOT re-explain'));
-    expect(
-      prompt,
-      contains('do NOT restate or translate the original line first'),
-    );
-    expect(prompt, contains('MUST START with a Japanese example sentence'));
-    expect(prompt, contains('very first line is a natural real-life example'));
+    expect(prompt, contains('You MUST write your answer in English'));
+    expect(prompt, contains('Never write explanation sentences in Japanese'));
+    expect(prompt, contains('give 2-3 short natural Japanese sentences'));
+    expect(prompt, contains('put each example on its own line'));
+  });
+
+  test('prompts stay compact for small models', () {
+    for (final template in [textTutorPrompt, textTutorExplainPrompt]) {
+      final ja = fillTextTutorPrompt(
+        template,
+        nativeLanguage: 'English',
+        targetLanguage: 'Japanese',
+        targetCode: 'ja',
+        msg: 'x',
+      );
+      expect(
+        ja.length,
+        lessThan(1200),
+        reason: 'long prompts hurt small-model adherence',
+      );
+    }
   });
 
   test('prompts work for any pair without per-pair files', () {

@@ -122,6 +122,7 @@ class ChatPage extends StatefulWidget {
     this.settingsEpoch,
     this.onServicesReady,
     this.onContentInsetChanged,
+    this.onOverlayOpenChanged,
   });
 
   /// Data root. Null in the app (the real XDG dir); tests inject a temp dir so
@@ -154,6 +155,10 @@ class ChatPage extends StatefulWidget {
   /// without reserving any dead space on the right.
   final ValueChanged<double>? onContentInsetChanged;
 
+  /// Tells the shell when the drawer or settings popup is open so the floating
+  /// mode switcher can hide instead of covering them.
+  final ValueChanged<bool>? onOverlayOpenChanged;
+
   @override
   State<ChatPage> createState() => _ChatPageState();
 }
@@ -161,6 +166,8 @@ class ChatPage extends StatefulWidget {
 class _ChatPageState extends State<ChatPage>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   static const double _railWidth = 52;
+  bool _drawerOpen = false;
+  bool _settingsMenuOpen = false;
   final _messages = <ChatMessage>[];
   final _inputController = TextEditingController();
   final _inputFocus = FocusNode();
@@ -547,6 +554,10 @@ class _ChatPageState extends State<ChatPage>
     // Reading config first and letting speech init APPLY the pair removes the
     // window instead of relying on the self-heal.
     _boot();
+  }
+
+  void _notifyOverlayChanged() {
+    widget.onOverlayOpenChanged?.call(_drawerOpen || _settingsMenuOpen);
   }
 
   void _publishContentInset() {
@@ -4080,6 +4091,10 @@ class _ChatPageState extends State<ChatPage>
     return Scaffold(
       key: _scaffoldKey,
       drawer: _buildDrawer(cs),
+      onDrawerChanged: (open) {
+        _drawerOpen = open;
+        _notifyOverlayChanged();
+      },
       resizeToAvoidBottomInset: true,
       body: Container(
         decoration: BoxDecoration(
@@ -4920,21 +4935,9 @@ class _ChatPageState extends State<ChatPage>
             ),
             const SizedBox(width: 4),
           ],
-          // With the rail enabled, its hamburger opens the labelled side menu.
-          // When hidden, the compact menu button above has no persistent rail.
-          Expanded(
-            child: Text(
-              'Kotobashu',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                color: cs.onSurface,
-                letterSpacing: -0.5,
-              ),
-            ),
-          ),
+          // No title label here: the floating mode switcher sits at the top
+          // centre and the phone-width header stays uncluttered.
+          const Spacer(),
           IconButton(
             key: const ValueKey('messages-history-button'),
             onPressed: _toggleHistory,
@@ -4946,7 +4949,19 @@ class _ChatPageState extends State<ChatPage>
             // overflow icon. A tooltip gives widget tests a stable handle.
             tooltip: 'Settings',
             icon: const Icon(Icons.settings_outlined, size: 20),
-            onSelected: _onMenuSelected,
+            onOpened: () {
+              _settingsMenuOpen = true;
+              _notifyOverlayChanged();
+            },
+            onCanceled: () {
+              _settingsMenuOpen = false;
+              _notifyOverlayChanged();
+            },
+            onSelected: (value) {
+              _settingsMenuOpen = false;
+              _notifyOverlayChanged();
+              _onMenuSelected(value);
+            },
             itemBuilder: (context) => [
               PopupMenuItem<String>(
                 enabled: false,

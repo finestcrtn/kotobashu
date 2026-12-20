@@ -44,6 +44,7 @@ class TextTutorPage extends StatefulWidget {
     required this.client,
     required this.speech,
     this.pair,
+    this.onOverlayOpenChanged,
   });
 
   final String? storageRoot;
@@ -57,6 +58,10 @@ class TextTutorPage extends StatefulWidget {
 
   /// Test seam. In the app the pair is read from config.
   final LanguagePair? pair;
+
+  /// Tells the shell when the sessions overlay or settings popup is open so
+  /// the floating Chat | TextTutor switch hides instead of covering it.
+  final ValueChanged<bool>? onOverlayOpenChanged;
 
   @override
   State<TextTutorPage> createState() => _TextTutorPageState();
@@ -92,7 +97,8 @@ class _TextTutorPageState extends State<TextTutorPage> {
   bool _translateLoading = false;
   bool _explainLoading = false;
   bool _sessionsOpen = false;
-  TextTutorChunkSize _chunkSize = TextTutorChunkSize.normal;
+  bool _settingsMenuOpen = false;
+  TextTutorChunkSize _chunkSize = TextTutorChunkSize.small;
   int _autoRunGen = 0;
 
   TextTutorLookup? _lookup;
@@ -192,6 +198,16 @@ class _TextTutorPageState extends State<TextTutorPage> {
     } catch (e) {
       if (mounted) setState(() => _status = 'TextTutor could not start: $e');
     }
+  }
+
+  void _notifyOverlayChanged() {
+    widget.onOverlayOpenChanged?.call(_sessionsOpen || _settingsMenuOpen);
+  }
+
+  void _setSessionsOpen(bool open) {
+    if (_sessionsOpen == open) return;
+    setState(() => _sessionsOpen = open);
+    _notifyOverlayChanged();
   }
 
   /// Merges TextTutor's own settings into config.json without touching any
@@ -305,6 +321,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _status = null;
       _sessionsOpen = false;
     });
+    _notifyOverlayChanged();
     _persistConfig();
     _persist();
     _autoRunForCurrentChunk();
@@ -390,6 +407,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _status = null;
       _sessionsOpen = false;
     });
+    _notifyOverlayChanged();
   }
 
   Future<void> _createSession() async {
@@ -408,6 +426,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _status = null;
       _sessionsOpen = false;
     });
+    _notifyOverlayChanged();
     await _persist();
     _autoRunForCurrentChunk();
   }
@@ -424,6 +443,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _showExplanation = true;
       _sessionsOpen = false;
     });
+    _notifyOverlayChanged();
     _autoRunForCurrentChunk();
   }
 
@@ -869,7 +889,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
               Positioned.fill(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => setState(() => _sessionsOpen = false),
+                  onTap: () => _setSessionsOpen(false),
                   child: Container(color: Colors.black26),
                 ),
               ),
@@ -895,7 +915,18 @@ class _TextTutorPageState extends State<TextTutorPage> {
     key: const ValueKey('text-tutor-settings'),
     tooltip: 'TextTutor settings',
     icon: const Icon(Icons.settings_outlined, size: 20),
-    onSelected: (_) {},
+    onOpened: () {
+      _settingsMenuOpen = true;
+      _notifyOverlayChanged();
+    },
+    onCanceled: () {
+      _settingsMenuOpen = false;
+      _notifyOverlayChanged();
+    },
+    onSelected: (_) {
+      _settingsMenuOpen = false;
+      _notifyOverlayChanged();
+    },
     itemBuilder: (context) => [
       PopupMenuItem<String>(
         enabled: false,
@@ -935,7 +966,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
   Widget _sessionsButton() => IconButton(
     key: const ValueKey('text-tutor-sessions-button'),
-    onPressed: () => setState(() => _sessionsOpen = !_sessionsOpen),
+    onPressed: () => _setSessionsOpen(!_sessionsOpen),
     tooltip: 'Sessions',
     icon: const Icon(Icons.menu_rounded, size: 22),
   );
@@ -963,7 +994,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
                 const Spacer(),
                 if (showClose)
                   IconButton(
-                    onPressed: () => setState(() => _sessionsOpen = false),
+                    onPressed: () => _setSessionsOpen(false),
                     tooltip: 'Close sessions',
                     icon: const Icon(Icons.close_rounded, size: 18),
                     visualDensity: VisualDensity.compact,
@@ -1090,7 +1121,6 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
   Widget _buildSessionView() {
     final chunk = _chunk!;
-    final total = _chunks.length;
     final cs = Theme.of(context).colorScheme;
     return Column(
       children: [
@@ -1099,19 +1129,6 @@ class _TextTutorPageState extends State<TextTutorPage> {
           child: Row(
             children: [
               _sessionsButton(),
-              IconButton(
-                key: const ValueKey('text-tutor-prev-chunk'),
-                onPressed: _chunkIndex > 0 ? () => _goChunk(-1) : null,
-                icon: const Icon(Icons.arrow_back_rounded),
-                tooltip: 'Previous chunk',
-              ),
-              Text('${_chunkIndex + 1} / $total'),
-              IconButton(
-                key: const ValueKey('text-tutor-next-chunk'),
-                onPressed: _chunkIndex < total - 1 ? () => _goChunk(1) : null,
-                icon: const Icon(Icons.arrow_forward_rounded),
-                tooltip: 'Next chunk',
-              ),
               const Spacer(),
               if (_status != null)
                 Flexible(
@@ -1143,6 +1160,8 @@ class _TextTutorPageState extends State<TextTutorPage> {
                 _buildTranslationBubble(),
                 _buildExplanationBubble(),
                 const SizedBox(height: 12),
+                _buildChunkNavRow(),
+                const SizedBox(height: 16),
                 for (final turn in _turns) _buildTurnBubble(turn),
               ],
             ),
@@ -1150,6 +1169,51 @@ class _TextTutorPageState extends State<TextTutorPage> {
         ),
         _buildInputRow(),
       ],
+    );
+  }
+
+  /// Dedicated chunk-navigation section: large arrows + counter, placed below
+  /// the chunk/translate/explain area so it never sits under the floating mode
+  /// switcher on narrow phone screens.
+  Widget _buildChunkNavRow() {
+    final cs = Theme.of(context).colorScheme;
+    final total = _chunks.length;
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              key: const ValueKey('text-tutor-prev-chunk'),
+              onPressed: _chunkIndex > 0 ? () => _goChunk(-1) : null,
+              icon: const Icon(Icons.arrow_back_rounded, size: 28),
+              tooltip: 'Previous chunk',
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                '${_chunkIndex + 1} / $total',
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            IconButton(
+              key: const ValueKey('text-tutor-next-chunk'),
+              onPressed: _chunkIndex < total - 1 ? () => _goChunk(1) : null,
+              icon: const Icon(Icons.arrow_forward_rounded, size: 28),
+              tooltip: 'Next chunk',
+            ),
+          ],
+        ),
+      ),
     );
   }
 

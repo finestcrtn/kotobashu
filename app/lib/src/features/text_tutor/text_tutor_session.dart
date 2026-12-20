@@ -31,7 +31,7 @@ class TextTutorSession {
     required this.text,
     required this.createdAt,
     this.updatedAt = 0,
-    this.chunkSize = TextTutorChunkSize.normal,
+    this.chunkSize = TextTutorChunkSize.small,
     Map<String, List<TextTutorTurn>>? conversations,
     Map<String, String>? translations,
     Map<String, String>? explanations,
@@ -164,7 +164,7 @@ class TextTutorStore {
 
   TextTutorSession create(
     String text, {
-    TextTutorChunkSize chunkSize = TextTutorChunkSize.normal,
+    TextTutorChunkSize chunkSize = TextTutorChunkSize.small,
   }) => TextTutorSession(
     id: 'd${DateTime.now().microsecondsSinceEpoch}',
     title: TextTutorSession.titleFor(text),
