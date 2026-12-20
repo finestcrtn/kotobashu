@@ -54,4 +54,63 @@ void main() {
     expect(find.byType(ChatPage), findsOneWidget);
     expect(find.byType(TextTutorPage, skipOffstage: false), findsOneWidget);
   });
+
+  testWidgets(
+    'selector minimizes to active icon, expands, and hides under overlays',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(home: AppShell(storageRoot: tmp.path, chatBootLlm: false)),
+      );
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(find.byKey(const ValueKey('shell-tab-chat')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('shell-switcher-minimize')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('shell-switcher-minimize')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('shell-tab-chat')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('shell-switcher-expand')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('shell-switcher-expand')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('shell-tab-chat')), findsOneWidget);
+      expect(find.byKey(const ValueKey('shell-tab-texttutor')), findsOneWidget);
+
+      // Chat settings popup hides the switcher so it cannot cover it.
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byKey(const ValueKey('shell-tab-chat')), findsNothing);
+
+      await tester.tapAt(const Offset(200, 300));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byKey(const ValueKey('shell-tab-chat')), findsOneWidget);
+
+      // TextTutor sessions overlay hides it too.
+      await tester.tap(find.byKey(const ValueKey('shell-tab-texttutor')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(
+        find.byKey(const ValueKey('text-tutor-sessions-button')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byKey(const ValueKey('shell-tab-texttutor')), findsNothing);
+
+      // Tapping the scrim closes the overlay and brings the switcher back.
+      await tester.tapAt(const Offset(500, 400));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byKey(const ValueKey('shell-tab-texttutor')), findsOneWidget);
+    },
+  );
 }

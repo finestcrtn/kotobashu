@@ -32,7 +32,7 @@ class FakeClient extends LlmClient {
     calls.add(messages);
     final system = messages.first['content'] as String;
     if (system.contains('Translate the')) return translateReply;
-    if (system.contains('Explain this')) return explainReply;
+    if (system.contains('meaningful building blocks')) return explainReply;
     return 'Tutor reply.';
   }
 }
@@ -149,6 +149,10 @@ void main() {
     expect(find.text('Explain'), findsOneWidget);
     expect(find.text('Speak answers'), findsNothing);
 
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('text-tutor-next-chunk')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('text-tutor-next-chunk')));
     await settle(tester);
     expect(find.text('2 / 2'), findsOneWidget);
@@ -196,7 +200,7 @@ void main() {
     expect(find.text('Tutor reply.'), findsOneWidget);
 
     final tutorCalls = client.calls.where(
-      (m) => (m.first['content'] as String).contains('ANSWER THE LEARNER'),
+      (m) => (m.first['content'] as String).contains('MUST write your answer in'),
     );
     final initial = tutorCalls.first;
     expect((initial.first['content'] as String), contains('English'));
@@ -221,6 +225,10 @@ void main() {
     expect(speech.spoken.any((s) => s.$1 == 'Tutor reply.'), isFalse);
 
     // Back to chunk 1: its own fresh context, with chunk 1 injected.
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('text-tutor-prev-chunk')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('text-tutor-prev-chunk')));
     await settle(tester);
     await tester.enterText(
@@ -246,7 +254,7 @@ void main() {
 
     await tester.enterText(
       find.byKey(const ValueKey('text-tutor-new-text')),
-      'Hello world. This is a test.',
+      'Hello world this is a test sentence',
     );
     await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
     await settle(tester);
@@ -265,11 +273,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('text-tutor-sessions-button')));
     await settle(tester);
     expect(
-      find.text('Hello world. This is a'),
+      find.text('Hello world this is a'),
       findsOneWidget,
       reason: 'the old session stays in the sessions panel',
     );
-    await tester.tap(find.text('Hello world. This is a'));
+    await tester.tap(find.text('Hello world this is a'));
     await settle(tester);
     expect(find.text('1 / 1'), findsOneWidget);
 
@@ -367,11 +375,17 @@ void main() {
     );
     expect(
       client.calls.any(
-        (m) => (m.first['content'] as String).contains('Explain this'),
+        (m) => (m.first['content'] as String).contains(
+          'meaningful building blocks',
+        ),
       ),
       isTrue,
     );
 
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('text-tutor-next-chunk')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('text-tutor-next-chunk')));
     await settle(tester);
     expect(find.text('2 / 2'), findsOneWidget);
@@ -486,7 +500,7 @@ void main() {
     expect(
       tester
           .widget<ChoiceChip>(
-            find.byKey(const ValueKey('text-tutor-size-normal')),
+            find.byKey(const ValueKey('text-tutor-size-small')),
           )
           .selected,
       isTrue,

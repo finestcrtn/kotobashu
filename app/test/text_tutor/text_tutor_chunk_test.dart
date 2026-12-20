@@ -203,6 +203,6 @@ void main() {
     expect(TextTutorChunkSize.fromId('small'), TextTutorChunkSize.small);
     expect(TextTutorChunkSize.fromId('big'), TextTutorChunkSize.big);
     expect(TextTutorChunkSize.fromId('huge'), TextTutorChunkSize.huge);
-    expect(TextTutorChunkSize.fromId('nonsense'), TextTutorChunkSize.normal);
+    expect(TextTutorChunkSize.fromId('nonsense'), TextTutorChunkSize.small);
   });
 }

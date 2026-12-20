@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kotoba/src/features/text_tutor/text_tutor_chunk.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_session.dart';
 
 void main() {
@@ -21,6 +22,7 @@ void main() {
       final store = TextTutorStore(tmp.path);
       final created = store.create(
         'Hello world. This is a test.\n${'x' * 60}. ${'y' * 60}.',
+        chunkSize: TextTutorChunkSize.normal,
       );
       created.conversations['0'] = const [
         TextTutorTurn(role: 'user', text: 'What does hello mean?'),
