@@ -64,24 +64,6 @@ class TextTutorWebImport {
     linkDensityModifier: -0.1,
   );
 
-  /// JS injected into the loaded page after Readability.js. Cloning the DOM
-  /// keeps Readability's mutations from disturbing the live page.
-  static const String extractScript = '''
-(function() {
-  try {
-    var clone = document.cloneNode(true);
-    var reader = new Readability(clone);
-    var article = reader.parse();
-    return JSON.stringify({
-      title: article ? article.title : '',
-      text: article ? article.textContent : '',
-      length: article ? article.length : 0
-    });
-  } catch (e) {
-    return JSON.stringify({title: '', text: '', length: 0, error: String(e)});
-  }
-})()''';
-
   static Uri parseUrl(String raw) {
     var value = raw.trim();
     if (value.isEmpty || !value.contains('://')) value = 'https://$value';
@@ -278,29 +260,6 @@ class TextTutorWebImport {
       }
     }
     return null;
-  }
-
-  /// Result returned by the in-page Readability.js extraction.
-  static TextTutorWebImportResult fromWebViewJson(Object? value, Uri url) {
-    Map<String, dynamic> map;
-    try {
-      map = jsonDecode(value as String) as Map<String, dynamic>;
-    } catch (_) {
-      throw const TextTutorWebImportException(
-        TextTutorWebImportFailure.noContent,
-      );
-    }
-    final text = cleanup(map['text'] as String? ?? '');
-    if (text.length < minChars) {
-      throw const TextTutorWebImportException(
-        TextTutorWebImportFailure.noContent,
-      );
-    }
-    return TextTutorWebImportResult(
-      text: text,
-      title: map['title'] as String? ?? '',
-      url: url.toString(),
-    );
   }
 
   /// Fetch raw HTML and extract the article. Used on Linux (no stable WebView)

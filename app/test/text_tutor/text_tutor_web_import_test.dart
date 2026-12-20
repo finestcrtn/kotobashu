@@ -1,6 +1,5 @@
 // Web-page import: reader-mode extraction must yield article prose, not page
 // chrome. Fixtures are saved HTML snapshots, so tests never need the network.
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -194,21 +193,39 @@ void main() {
     );
   });
 
-  test('WebView JSON is converted with the same cleanup rules', () {
-    const sentence = '本文です。二つ目の文です。三つ目の文もあります。';
-    final result = TextTutorWebImport.fromWebViewJson(
-      jsonEncode({
-        'title': '記事',
-        'text': '<p>${sentence * 5}</p>',
-        'length': 150,
-      }),
-      Uri.parse('https://example.org/a'),
+  test('post-JS rendered DOM uses the same clean article extraction', () {
+    // This is what the WebView hands back on Android/Windows/macOS: the same
+    // page after JS ran, including UI chrome. It must go through the same
+    // Dart extractor as the Linux fetch path.
+    const rendered = '''
+<html><body>
+  <div>Display Settings</div>
+  <nav>ログイン 検索 メニュー</nav>
+  <article>
+    <h1>ひな祭り、第一話</h1>
+    <p>今日は３月３日、ひな祭りだ。</p>
+    <p>「おひな様は、早めに飾るの。そして、ひな祭りが終わったらすぐに片づけるのよ。そうしないと、お嫁に行くのが遅くなるの」</p>
+    <p>子供の頃、母にそう聞かされていた。おひな様はすぐに片づけたのに、私はまだ結婚していない。</p>
+    <p>３５歳、一人暮らしの会社員。３年付き合った彼と、別れたばかりの独身だ。</p>
+  </article>
+  <div>Load Discussion</div>
+</body></html>
+''';
+    final result = TextTutorWebImport.fromHtml(
+      rendered,
+      Uri.parse(
+        'https://www.satorireader.com/articles/hina-matsuri-episode-1-edition-m',
+      ),
     );
-    expect(result.title, '記事');
-    expect(result.text, sentence * 5);
+    expect(result.text, contains('今日は３月３日、ひな祭りだ。'));
+    expect(result.text, contains('おひな様は、早めに飾るの。'));
+    expect(result.text, contains('私はまだ結婚していない。'));
+    expect(result.text, isNot(contains('Display Settings')));
+    expect(result.text, isNot(contains('Load Discussion')));
+    expect(result.text, isNot(contains('ログイン')));
     expect(
-      () => TextTutorWebImport.fromWebViewJson(
-        jsonEncode({'title': '', 'text': 'short'}),
+      () => TextTutorWebImport.fromHtml(
+        '<html><body><div id="app"></div></body></html>',
         Uri.parse('https://example.org/a'),
       ),
       failsWith(TextTutorWebImportFailure.noContent),

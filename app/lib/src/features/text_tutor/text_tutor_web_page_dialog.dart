@@ -1,10 +1,9 @@
-// Reads a URL in a real web view and extracts its article with Mozilla
-// Readability.js — no custom browser, no hand-written reader algorithm. The
-// returned plain text goes into TextTutor's ordinary paste/new-session flow.
+// Loads a URL in a real web view so JS-rendered pages work, then hands the
+// post-JS HTML to the SAME Dart extractor used on every other platform. Keeping
+// one extraction pipeline guarantees identical, equally clean text everywhere.
 library;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'text_tutor_web_import.dart';
@@ -25,20 +24,30 @@ class TextTutorWebPageDialog extends StatefulWidget {
 
 class _TextTutorWebPageDialogState extends State<TextTutorWebPageDialog> {
   bool _extracted = false;
+  bool _extracting = false;
   bool _fetching = false;
   String _status = 'Loading the page…';
 
   Future<void> _extract(InAppWebViewController controller) async {
-    if (_extracted || !mounted) return;
+    if (_extracted || _extracting || !mounted) return;
+    _extracting = true;
     try {
-      final readability = await rootBundle.loadString(
-        'assets/js/readability.js',
-      );
-      await controller.evaluateJavascript(source: readability);
+      // Give SPA/JS-rendered articles a brief moment to settle after load.
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (!mounted || _extracted) return;
       final raw = await controller.evaluateJavascript(
-        source: TextTutorWebImport.extractScript,
+        source:
+            'document.documentElement ? '
+            'document.documentElement.outerHTML : ""',
       );
-      final result = TextTutorWebImport.fromWebViewJson(raw, widget.url);
+      if (raw is! String || raw.isEmpty) {
+        throw const TextTutorWebImportException(
+          TextTutorWebImportFailure.noContent,
+        );
+      }
+      // Same extractor as the pure-Dart fallback: one pipeline for all
+      // platforms, including Satori Reader's embedded-model handling.
+      final result = TextTutorWebImport.fromHtml(raw, widget.url);
       _extracted = true;
       if (!mounted) return;
       widget.onResult(result);
@@ -50,6 +59,8 @@ class _TextTutorWebPageDialogState extends State<TextTutorWebPageDialog> {
             'Reader mode found no article here. You can try a direct '
             'fetch of the page text instead.';
       });
+    } finally {
+      _extracting = false;
     }
   }
 
