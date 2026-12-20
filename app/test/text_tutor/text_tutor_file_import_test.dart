@@ -215,6 +215,54 @@ void main() {
     );
   });
 
+  test(
+    'files without an extension (Android providers) are sniffed by bytes',
+    () async {
+      final epub = await TextTutorFileImport.read(
+        bytes: await fixture('test_book_epub.epub'),
+        name: 'book',
+      );
+      expect(epub.text, contains('A test paragraph.'));
+
+      final fb2 = await TextTutorFileImport.read(
+        bytes: await fixture('chekhov-cp1251.fb2'),
+        name: 'book',
+      );
+      expect(fb2.text, contains('ПАЛАТА'));
+
+      final sjis = await TextTutorFileImport.read(
+        bytes: await fixture('wagahaiwa_nekodearu_sjis.txt'),
+        name: 'book',
+      );
+      expect(sjis.text, contains('吾輩は猫である'));
+
+      final pdf = await TextTutorFileImport.read(
+        bytes: await fixture('sample.pdf'),
+        name: 'book',
+      );
+      expect(pdf.text, contains('Portable Document Format'));
+
+      await expectLater(
+        TextTutorFileImport.read(
+          bytes: Uint8List.fromList([0x00, 0x01, 0x02, 0x03, 0xFF]),
+          name: 'book',
+        ),
+        failsWith(TextTutorImportFailure.unsupportedFormat),
+      );
+    },
+  );
+
+  test('text inside SVG elements is kept (fixed-layout EPUB text)', () {
+    final text = TextTutorFileImport.normalise(
+      TextTutorFileImport.htmlToText(
+        '<html><body><svg><text>SVGの文字。</text></svg>'
+        '<p>普通の文。</p></body></html>',
+      ),
+    );
+    expect(text, contains('SVGの文字。'));
+    expect(text, contains('普通の文。'));
+  });
+
   test('htmlToText turns block tags into lines and drops scripts', () {
     final text = TextTutorFileImport.htmlToText(
       '<html><head><script>bad()</script></head><body>'

@@ -5,6 +5,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:charset/charset.dart';
@@ -104,10 +105,17 @@ class TextTutorFileImport {
   /// Opens the OS-native explorer, reads the picked file and returns its text.
   /// `null` means the user cancelled.
   static Future<TextTutorImportResult?> pick() async {
-    final files = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: allowedExtensions,
-    );
+    // Android's SAF picker filters by MIME type, not extension: unknown types
+    // like .fb2 have no MIME mapping and many providers report .epub as
+    // application/octet-stream, so both appear greyed-out/unselectable with a
+    // custom filter. Show every file there and validate after picking; desktop
+    // pickers filter by extension correctly and stay filtered.
+    final files = Platform.isAndroid
+        ? await FilePicker.pickFiles(type: FileType.any)
+        : await FilePicker.pickFiles(
+            type: FileType.custom,
+            allowedExtensions: allowedExtensions,
+          );
     if (files.isEmpty) return null;
     final file = files.first;
     // readAsBytes() works for both a file path and an Android content:// URI.
@@ -129,6 +137,7 @@ class TextTutorFileImport {
       throw const TextTutorImportException(TextTutorImportFailure.tooLarge);
     }
     final ext = p.extension(name).toLowerCase().replaceFirst('.', '');
+    if (ext.isEmpty) return _readWithoutExtension(bytes, name);
     if (!allowedExtensions.contains(ext)) {
       throw const TextTutorImportException(
         TextTutorImportFailure.unsupportedFormat,
@@ -151,39 +160,58 @@ class TextTutorFileImport {
         name: name,
       );
     }
+    final md = ext == 'md' || ext == 'markdown' || ext == 'mdown';
+    return _readBook(bytes, name, markdown: md);
+  }
 
+  /// Android document providers sometimes return a display name with no
+  /// extension (especially for cloud/Files-provider documents). Sniff the
+  /// content from its bytes instead of rejecting a perfectly good book.
+  static Future<TextTutorImportResult> _readWithoutExtension(
+    Uint8List bytes,
+    String name,
+  ) async {
+    try {
+      final book = await Unseal.read(bytes);
+      if (book.format == BookFormat.txt) {
+        return TextTutorImportResult(
+          text: normalise(_decodePlainText(bytes)),
+          name: name,
+        );
+      }
+      return _resultFromBook(book, name);
+    } on DrmProtectedException {
+      throw const TextTutorImportException(TextTutorImportFailure.drmProtected);
+    } on PdfEncryptedException {
+      throw const TextTutorImportException(TextTutorImportFailure.encrypted);
+    } on TextTutorImportException {
+      rethrow;
+    } catch (_) {
+      // Not a recognised book format: try plain text (UTF-8 / Shift_JIS).
+      try {
+        final text = normalise(_decodePlainText(bytes));
+        if (_looksLikeText(text)) {
+          return TextTutorImportResult(text: text, name: name);
+        }
+      } catch (_) {}
+      throw const TextTutorImportException(
+        TextTutorImportFailure.unsupportedFormat,
+      );
+    }
+  }
+
+  static Future<TextTutorImportResult> _readBook(
+    Uint8List bytes,
+    String name, {
+    required bool markdown,
+  }) async {
     try {
       // Markdown needs the file name to be recognised as standalone Markdown;
       // every other format is detected from its bytes (magic/signature).
-      final Book book = ext == 'md' || ext == 'markdown' || ext == 'mdown'
+      final Book book = markdown
           ? parseMarkdownBook(bytes, sourceName: name)
           : await Unseal.read(bytes);
-
-      // PDF is special: refuse scanned/image-only files, never attempt OCR.
-      if (book is PdfBook) {
-        if (!book.hasTextLayer) {
-          throw const TextTutorImportException(
-            TextTutorImportFailure.noTextLayer,
-          );
-        }
-        final text = book.pageTexts.map((page) => page.text).join('\n');
-        return TextTutorImportResult(text: normalise(text), name: name);
-      }
-
-      // EPUB packages can contain OPF/NCX/nav XML in the reading order. Those
-      // are package machinery, not study text — a few real books even carry
-      // escaped markup that would otherwise show up as literal "<link …>".
-      final htmlFiles = <TextFile>[
-        for (final item in book.readingOrder)
-          if (item.isHtml && _isContentDocument(item.name))
-            for (final file in book.files.html)
-              if (file.path == item.name) file,
-      ];
-      // Some formats have no explicit reading order; fall back to extraction
-      // order rather than importing nothing.
-      final files = htmlFiles.isEmpty ? book.files.html : htmlFiles;
-      final text = files.map((file) => htmlToText(file.content)).join('\n');
-      return TextTutorImportResult(text: normalise(text), name: name);
+      return _resultFromBook(book, name);
     } on TextTutorImportException {
       rethrow;
     } on DrmProtectedException {
@@ -200,13 +228,64 @@ class TextTutorFileImport {
     }
   }
 
+  static TextTutorImportResult _resultFromBook(Book book, String name) {
+    // PDF is special: refuse scanned/image-only files, never attempt OCR.
+    if (book is PdfBook) {
+      if (!book.hasTextLayer) {
+        throw const TextTutorImportException(
+          TextTutorImportFailure.noTextLayer,
+        );
+      }
+      final text = book.pageTexts.map((page) => page.text).join('\n');
+      return TextTutorImportResult(text: normalise(text), name: name);
+    }
+
+    // EPUB packages can contain OPF/NCX/nav XML in the reading order. Those
+    // are package machinery, not study text — a few real books even carry
+    // escaped markup that would otherwise show up as literal "<link …>".
+    final htmlFiles = <TextFile>[
+      for (final item in book.readingOrder)
+        if (item.isHtml && _isContentDocument(item.name))
+          for (final file in book.files.html)
+            if (file.path == item.name) file,
+    ];
+    // Some formats have no explicit reading order; fall back to extraction
+    // order rather than importing nothing.
+    final files = htmlFiles.isEmpty ? book.files.html : htmlFiles;
+    var text = normalise(
+      files.map((file) => htmlToText(file.content)).join('\n'),
+    );
+    if (text.isEmpty) {
+      // Defensive fallbacks for books whose content documents were parsed
+      // differently by a provider or whose text sits in SVG/unusual markup.
+      text = normalise(
+        book.files.html.map((file) => htmlToText(file.content)).join('\n'),
+      );
+    }
+    if (text.isEmpty) {
+      text = normalise(book.files.html.map(documentTextOf).join('\n'));
+    }
+    return TextTutorImportResult(text: text, name: name);
+  }
+
+  static bool _looksLikeText(String text) {
+    if (text.isEmpty) return false;
+    var control = 0;
+    for (final unit in text.codeUnits) {
+      if (unit == 0xFFFD) return false;
+      if (unit < 0x20 && unit != 0x0A && unit != 0x0D && unit != 0x09) {
+        control++;
+      }
+    }
+    return control * 20 < text.length; // under 5% control characters
+  }
+
   /// Turns XHTML/HTML into lines. Block tags become line breaks so the
   /// TextTutor chunker sees sentences and lyric lines exactly as it does for
   /// pasted text.
   static String htmlToText(String html) {
     final document = parse(html);
     final body = document.body;
-    if (body == null) return '';
     final buffer = StringBuffer();
 
     void walk(dom.Node node) {
@@ -227,7 +306,19 @@ class TextTutorFileImport {
       if (block) buffer.write('\n');
     }
 
-    for (final node in body.nodes) {
+    final roots = body?.nodes ?? const <dom.Node>[];
+    if (roots.isNotEmpty) {
+      for (final node in roots) {
+        walk(node);
+      }
+      return buffer.toString();
+    }
+    // Fragment or unusual XHTML without a <body>: walk the document element
+    // but still skip <head> machinery.
+    final root = document.documentElement;
+    if (root == null) return '';
+    for (final node in root.nodes) {
+      if (node is dom.Element && (node.localName ?? '') == 'head') continue;
       walk(node);
     }
     return buffer.toString();
@@ -244,7 +335,6 @@ class TextTutorFileImport {
     'noscript',
     'iframe',
     'object',
-    'svg',
   };
 
   static bool _isContentDocument(String path) {

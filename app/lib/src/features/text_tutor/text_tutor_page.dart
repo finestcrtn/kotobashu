@@ -32,6 +32,8 @@ import '../srs/srs_store.dart';
 import 'text_tutor_chunk.dart';
 import 'text_tutor_file_import.dart';
 import 'text_tutor_lookup.dart';
+import 'text_tutor_web_import.dart';
+import 'text_tutor_web_page_dialog.dart';
 import 'text_tutor_prompts.dart';
 import 'text_tutor_session.dart';
 import 'text_tutor_chat.dart';
@@ -47,6 +49,7 @@ class TextTutorPage extends StatefulWidget {
     this.pair,
     this.onOverlayOpenChanged,
     this.importPicker,
+    this.webFetcher,
   });
 
   final String? storageRoot;
@@ -68,6 +71,9 @@ class TextTutorPage extends StatefulWidget {
   /// Test seam for file import. Production uses the OS-native picker; widget
   /// tests inject a canned result instead.
   final TextTutorImportPicker? importPicker;
+
+  /// Test seam for the direct web fetch fallback; tests inject canned text.
+  final Future<TextTutorWebImportResult> Function(Uri)? webFetcher;
 
   @override
   State<TextTutorPage> createState() => _TextTutorPageState();
@@ -441,8 +447,23 @@ class _TextTutorPageState extends State<TextTutorPage> {
     _autoRunForCurrentChunk();
   }
 
-  /// Import a file and put its text into the paste box. The user still picks a
-  /// chunk size and presses Start learning — exactly the pasted-text flow.
+  /// Imported text always lands in the paste box: the user still picks a chunk
+  /// size and presses Start learning, exactly as for pasted text.
+  void _applyImportedText(String text, String label) {
+    final clean = TextTutorFileImport.normalise(text);
+    if (clean.isEmpty) {
+      throw const TextTutorImportException(
+        TextTutorImportFailure.emptyDocument,
+      );
+    }
+    setState(() {
+      _newText.text = clean;
+      _importing = false;
+      _statusIsError = false;
+      _status = 'Imported $label — review, then start learning.';
+    });
+  }
+
   Future<void> _importFile() async {
     if (_importing) return;
     setState(() {
@@ -456,19 +477,8 @@ class _TextTutorPageState extends State<TextTutorPage> {
         if (mounted) setState(() => _importing = false);
         return;
       }
-      final text = TextTutorFileImport.normalise(result.text);
-      if (text.isEmpty) {
-        throw const TextTutorImportException(
-          TextTutorImportFailure.emptyDocument,
-        );
-      }
       if (!mounted) return;
-      setState(() {
-        _newText.text = text;
-        _importing = false;
-        _statusIsError = false;
-        _status = 'Imported ${result.name} — review, then start learning.';
-      });
+      _applyImportedText(result.text, result.name);
     } on TextTutorImportException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -484,6 +494,104 @@ class _TextTutorPageState extends State<TextTutorPage> {
         _status = 'Import failed: $e';
       });
     }
+  }
+
+  /// Ask for a URL, then read the page in a real web view with reader mode.
+  /// Linux has no stable WebView package, so it uses the pure-Dart article
+  /// extractor directly; the web dialog also offers that as a fallback.
+  Future<void> _importLink() async {
+    final address = TextEditingController();
+    String? inputError;
+    final url = await showDialog<Uri>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Import from a web page'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: address,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'https://example.com/article',
+                  labelText: 'Page address',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (inputError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    inputError!,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Theme.of(ctx).colorScheme.error,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                try {
+                  Navigator.of(ctx)
+                      .pop(TextTutorWebImport.parseUrl(address.text));
+                } on TextTutorWebImportException catch (e) {
+                  setDialogState(() => inputError = e.message);
+                }
+              },
+              child: const Text('Load'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (url == null || !mounted) return;
+
+    if (Platform.isLinux) {
+      setState(() {
+        _importing = true;
+        _status = null;
+      });
+      try {
+        final fetcher = widget.webFetcher ?? TextTutorWebImport.fetch;
+        final result = await fetcher(url);
+        if (!mounted) return;
+        _applyImportedText(result.text, 'web page');
+      } on TextTutorWebImportException catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _importing = false;
+          _statusIsError = true;
+          _status = e.message;
+        });
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _importing = false;
+          _statusIsError = true;
+          _status = 'Import failed: $e';
+        });
+      }
+      return;
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (_) => TextTutorWebPageDialog(
+        url: url,
+        onResult: (result) {
+          if (!mounted) return;
+          _applyImportedText(result.text, 'web page');
+        },
+      ),
+    );
   }
 
   void _selectSession(String id) {
@@ -1136,22 +1244,51 @@ class _TextTutorPageState extends State<TextTutorPage> {
                               style: Theme.of(context).textTheme.titleMedium,
                             ),
                           ),
-                          OutlinedButton.icon(
-                            key: const ValueKey('text-tutor-import-file'),
-                            onPressed: _importing ? null : _importFile,
-                            icon: _importing
-                                ? const SizedBox.square(
-                                    dimension: 14,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
+                          PopupMenuButton<String>(
+                            key: const ValueKey('text-tutor-import'),
+                            enabled: !_importing,
+                            onSelected: (value) {
+                              if (value == 'file') _importFile();
+                              if (value == 'web') _importLink();
+                            },
+                            itemBuilder: (_) => const [
+                              PopupMenuItem<String>(
+                                value: 'file',
+                                child: Text('Text file…'),
+                              ),
+                              PopupMenuItem<String>(
+                                value: 'web',
+                                child: Text('Web page…'),
+                              ),
+                            ],
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                border: Border.all(color: cs.outline),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (_importing)
+                                    const SizedBox.square(
+                                      dimension: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  else
+                                    const Icon(
+                                      Icons.upload_file_outlined,
+                                      size: 18,
                                     ),
-                                  )
-                                : const Icon(
-                                    Icons.upload_file_outlined,
-                                    size: 18,
-                                  ),
-                            label: Text(
-                              _importing ? 'Importing…' : 'Import file',
+                                  const SizedBox(width: 5),
+                                  Text(_importing ? 'Importing…' : 'Import'),
+                                ],
+                              ),
                             ),
                           ),
                         ],

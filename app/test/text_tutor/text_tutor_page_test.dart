@@ -11,6 +11,7 @@ import 'package:kotoba/src/core/lang/pair_config.dart';
 import 'package:kotoba/src/core/stt/language_pair.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_file_import.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_page.dart';
+import 'package:kotoba/src/features/text_tutor/text_tutor_web_import.dart';
 
 class FakeClient extends LlmClient {
   FakeClient({
@@ -102,6 +103,7 @@ void main() {
     LanguagePair pair = const LanguagePair(target: 'ja', native_: 'en'),
     Map<String, dynamic> extraConfig = const {},
     TextTutorImportPicker? importPicker,
+    Future<TextTutorWebImportResult> Function(Uri)? webFetcher,
   }) async {
     File('${tmp.path}/config.json').writeAsStringSync(
       jsonEncode({
@@ -119,6 +121,7 @@ void main() {
           speech: speech,
           pair: pair,
           importPicker: importPicker,
+          webFetcher: webFetcher,
         ),
       ),
     );
@@ -667,11 +670,10 @@ void main() {
       },
     );
 
-    expect(
-      find.byKey(const ValueKey('text-tutor-import-file')),
-      findsOneWidget,
-    );
-    await tester.tap(find.byKey(const ValueKey('text-tutor-import-file')));
+    expect(find.byKey(const ValueKey('text-tutor-import')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('text-tutor-import')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Text file…'));
     await settle(tester);
 
     expect(picks, 1);
@@ -699,7 +701,9 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byKey(const ValueKey('text-tutor-import-file')));
+      await tester.tap(find.byKey(const ValueKey('text-tutor-import')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Text file…'));
       await settle(tester);
 
       expect(find.textContaining('no text layer'), findsOneWidget);
@@ -707,4 +711,60 @@ void main() {
       expect(find.byKey(const ValueKey('text-tutor-new-text')), findsOneWidget);
     },
   );
+
+  testWidgets('web page link is fetched and prefilled like pasted text', (
+    tester,
+  ) async {
+    Uri? fetched;
+    await pumpTextTutor(
+      tester,
+      client: FakeClient(),
+      speech: FakeSpeech(),
+      webFetcher: (url) async {
+        fetched = url;
+        return TextTutorWebImportResult(
+          text: '今日はいい天気です。\n散歩に行きましょう。',
+          title: '天気',
+          url: url.toString(),
+        );
+      },
+    );
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-import')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Web page…'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).last, 'example.com/weather');
+    await tester.tap(find.text('Load'));
+    await settle(tester);
+
+    expect(fetched.toString(), 'https://example.com/weather');
+    expect(find.textContaining('Imported web page'), findsOneWidget);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('text-tutor-new-text')),
+    );
+    expect(field.controller!.text, contains('今日はいい天気です。'));
+  });
+
+  testWidgets('bad web address stays in the dialog with a message', (
+    tester,
+  ) async {
+    await pumpTextTutor(
+      tester,
+      client: FakeClient(),
+      speech: FakeSpeech(),
+      webFetcher: (_) async => throw StateError('should not be called'),
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-import')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Web page…'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'ftp://example.com');
+    await tester.tap(find.text('Load'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('http:// or https://'), findsOneWidget);
+    expect(find.text('Import from a web page'), findsOneWidget);
+  });
 }
