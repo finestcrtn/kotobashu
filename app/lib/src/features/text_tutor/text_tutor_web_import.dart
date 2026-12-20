@@ -312,7 +312,7 @@ class TextTutorWebImport {
     )) {
       node.remove();
     }
-    return document.outerHtml ?? '';
+    return document.outerHtml;
   }
 
   /// Strip tag-like remnants, decode entities and drop obvious UI chrome lines.

@@ -333,69 +333,6 @@ packages:
       relative: true
     source: path
     version: "1.8.6"
-  flutter_inappwebview:
-    dependency: "direct main"
-    description:
-      name: flutter_inappwebview
-      sha256: "80092d13d3e29b6227e25b67973c67c7210bd5e35c4b747ca908e31eb71a46d5"
-      url: "https://pub.dev"
-    source: hosted
-    version: "6.1.5"
-  flutter_inappwebview_android:
-    dependency: "direct overridden"
-    description:
-      path: "plugins/flutter_inappwebview_android"
-      relative: true
-    source: path
-    version: "1.1.3"
-  flutter_inappwebview_internal_annotations:
-    dependency: transitive
-    description:
-      name: flutter_inappwebview_internal_annotations
-      sha256: e30fba942e3debea7b7e6cdd4f0f59ce89dd403a9865193e3221293b6d1544c6
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.3.0"
-  flutter_inappwebview_ios:
-    dependency: transitive
-    description:
-      name: flutter_inappwebview_ios
-      sha256: "5818cf9b26cf0cbb0f62ff50772217d41ea8d3d9cc00279c45f8aabaa1b4025d"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.1.2"
-  flutter_inappwebview_macos:
-    dependency: transitive
-    description:
-      name: flutter_inappwebview_macos
-      sha256: c1fbb86af1a3738e3541364d7d1866315ffb0468a1a77e34198c9be571287da1
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.1.2"
-  flutter_inappwebview_platform_interface:
-    dependency: transitive
-    description:
-      name: flutter_inappwebview_platform_interface
-      sha256: cf5323e194096b6ede7a1ca808c3e0a078e4b33cc3f6338977d75b4024ba2500
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.3.0+1"
-  flutter_inappwebview_web:
-    dependency: transitive
-    description:
-      name: flutter_inappwebview_web
-      sha256: "55f89c83b0a0d3b7893306b3bb545ba4770a4df018204917148ebb42dc14a598"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.1.2"
-  flutter_inappwebview_windows:
-    dependency: transitive
-    description:
-      name: flutter_inappwebview_windows
-      sha256: "8b4d3a46078a2cdc636c4a3d10d10f2a16882f6be607962dbfff8874d1642055"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.6.0"
   flutter_lints:
     dependency: "direct dev"
     description:
@@ -1168,6 +1105,70 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.1"
+  webview_all:
+    dependency: "direct main"
+    description:
+      name: webview_all
+      sha256: dba40a865505fdb628ba6355f4262538554b8135a56ccee4d7dcfaf5676d46b8
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.5.5"
+  webview_all_android:
+    dependency: transitive
+    description:
+      name: webview_all_android
+      sha256: cd27c4aecd08d1d7e1ed30ccd20b0b65ca251b8cb7066df9677d0d79d99c782c
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.5.5"
+  webview_all_linux:
+    dependency: transitive
+    description:
+      name: webview_all_linux
+      sha256: "7f607afd937c5d1e2797f15ef9ac310c75332da7298e3e0ca2b9b3e82414ae81"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.5.5"
+  webview_all_ohos:
+    dependency: transitive
+    description:
+      name: webview_all_ohos
+      sha256: "6c81de331ad7c70c2159f47679a40305d4243f13212a2dffdb8c17c762664161"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.5.5"
+  webview_all_web:
+    dependency: transitive
+    description:
+      name: webview_all_web
+      sha256: "90ab979583cdd58a60fe7fdcf65c6095f7bcd3dc0c89221f8f6f10e81cdbbc00"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.5.5"
+  webview_all_windows:
+    dependency: transitive
+    description:
+      name: webview_all_windows
+      sha256: "5444377ce150e1c22a78e6ce18f62a12692923ac9b90fd03f83c2dcdcd3ce8f1"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.5.5"
+  webview_all_wkwebview:
+    dependency: transitive
+    description:
+      name: webview_all_wkwebview
+      sha256: f3343679a57f2a23f2dc91092d43374c0c36d8b860d92fe42089ab1508faa102
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.5.5"
+  webview_platform_interface:
+    dependency: transitive
+    description:
+      name: webview_platform_interface
+      sha256: "69329b5d584215acf49d263efefbc02b6afcaccd2e50da8df930ae6ee21b256b"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.5.5"
   whisper_cpp_flutter_plus:
     dependency: "direct main"
     description:
@@ -1215,6 +1216,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.1.3"
+  youtube_transcript_api:
+    dependency: "direct main"
+    description:
+      name: youtube_transcript_api
+      sha256: "61404b66ba0743d0d5d2c114ccde990762c0720919021c32d6c48aba84e6c51b"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.0"
 sdks:
   dart: ">=3.13.0 <4.0.0"
   flutter: ">=3.47.0"

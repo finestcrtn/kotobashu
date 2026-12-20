@@ -42,16 +42,34 @@ enum TextTutorChunkSize {
 }
 
 class TextTutorChunk {
-  const TextTutorChunk({required this.index, required this.text});
+  const TextTutorChunk({
+    required this.index,
+    required this.text,
+    this.startMs,
+    this.endMs,
+  });
 
   final int index;
   final String text;
 
-  Map<String, dynamic> toJson() => {'index': index, 'text': text};
+  /// Optional video timing for subtitle-derived chunks (null for text chunks).
+  final int? startMs;
+  final int? endMs;
+
+  bool get isTimed => startMs != null && endMs != null;
+
+  Map<String, dynamic> toJson() => {
+    'index': index,
+    'text': text,
+    if (startMs != null) 'startMs': startMs,
+    if (endMs != null) 'endMs': endMs,
+  };
 
   factory TextTutorChunk.fromJson(Map<String, dynamic> json) => TextTutorChunk(
     index: (json['index'] as num?)?.toInt() ?? 0,
     text: json['text'] as String? ?? '',
+    startMs: (json['startMs'] as num?)?.toInt(),
+    endMs: (json['endMs'] as num?)?.toInt(),
   );
 }
 

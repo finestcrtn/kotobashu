@@ -32,8 +32,10 @@ import '../srs/srs_store.dart';
 import 'text_tutor_chunk.dart';
 import 'text_tutor_file_import.dart';
 import 'text_tutor_lookup.dart';
+import 'text_tutor_video_player.dart';
 import 'text_tutor_web_import.dart';
 import 'text_tutor_web_page_dialog.dart';
+import 'text_tutor_youtube.dart';
 import 'text_tutor_prompts.dart';
 import 'text_tutor_session.dart';
 import 'text_tutor_chat.dart';
@@ -50,6 +52,8 @@ class TextTutorPage extends StatefulWidget {
     this.onOverlayOpenChanged,
     this.importPicker,
     this.webFetcher,
+    this.youtubeFetcher,
+    this.videoPlayerBuilder,
   });
 
   final String? storageRoot;
@@ -75,6 +79,15 @@ class TextTutorPage extends StatefulWidget {
   /// Test seam for the direct web fetch fallback; tests inject canned text.
   final Future<TextTutorWebImportResult> Function(Uri)? webFetcher;
 
+  /// Test seam for YouTube subtitle import; tests inject canned video data.
+  final Future<TextTutorYoutubeVideo> Function(String videoId, String target)?
+  youtubeFetcher;
+
+  /// Test seam for the embedded video player; tests inject a placeholder so
+  /// they can verify chunk timing/playback triggers without a native WebView.
+  final Widget Function(String videoId, TextTutorChunk chunk, int playNonce)?
+  videoPlayerBuilder;
+
   @override
   State<TextTutorPage> createState() => _TextTutorPageState();
 }
@@ -88,6 +101,10 @@ class _TextTutorPageState extends State<TextTutorPage> {
   bool _statusIsError = true;
   bool _importing = false;
   bool _onlineTranslations = true;
+
+  /// Bumped by the Replay chunk button; the player starts the active chunk's
+  /// range whenever a new chunk opens or this counter changes.
+  int _videoPlayNonce = 0;
 
   List<TextTutorSession> _sessions = [];
   String? _activeId;
@@ -319,7 +336,9 @@ class _TextTutorPageState extends State<TextTutorPage> {
     _dismissLookup();
     _autoRunGen++;
     _chunkSize = size;
-    final replacement = _textTutorStore.create(old.text, chunkSize: size);
+    final replacement = old.video != null
+        ? _textTutorStore.createVideo(old.video!, chunkSize: size)
+        : _textTutorStore.create(old.text, chunkSize: size);
     setState(() {
       final idx = _sessions.indexWhere((s) => s.id == old.id);
       if (idx >= 0) {
@@ -554,14 +573,15 @@ class _TextTutorPageState extends State<TextTutorPage> {
     );
     if (url == null || !mounted) return;
 
-    if (Platform.isLinux) {
+    final directFetcher = widget.webFetcher;
+    if (directFetcher != null) {
+      // Test seam (pure-Dart fetch without opening a real web view).
       setState(() {
         _importing = true;
         _status = null;
       });
       try {
-        final fetcher = widget.webFetcher ?? TextTutorWebImport.fetch;
-        final result = await fetcher(url);
+        final result = await directFetcher(url);
         if (!mounted) return;
         _applyImportedText(result.text, 'web page');
       } on TextTutorWebImportException catch (e) {
@@ -592,6 +612,113 @@ class _TextTutorPageState extends State<TextTutorPage> {
         },
       ),
     );
+  }
+
+  /// Ask for a YouTube link, fetch its timed subtitles and open a video
+  /// session. The embedded player lives at the top of the session and plays
+  /// each chunk's time range automatically or via the Replay chunk button.
+  Future<void> _importYoutube() async {
+    final address = TextEditingController();
+    String? inputError;
+    final videoId = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Import YouTube video'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: address,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'https://www.youtube.com/watch?v=…',
+                  labelText: 'YouTube link',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (inputError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    inputError!,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Theme.of(ctx).colorScheme.error,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final id = TextTutorYoutube.parseVideoId(address.text);
+                if (id == null) {
+                  setDialogState(
+                    () => inputError = 'Enter a YouTube link like https://www.youtube.com/watch?v=…',
+                  );
+                  return;
+                }
+                Navigator.of(ctx).pop(id);
+              },
+              child: const Text('Load'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (videoId == null || !mounted) return;
+
+    setState(() {
+      _importing = true;
+      _status = 'Fetching YouTube subtitles…';
+      _statusIsError = false;
+    });
+    try {
+      final fetcher =
+          widget.youtubeFetcher ??
+          (String id, String target) =>
+              TextTutorYoutube.fetch(id, targetLanguage: target);
+      final video = await fetcher(videoId, _pair.target);
+      if (!mounted) return;
+      final session = _textTutorStore.createVideo(video, chunkSize: _chunkSize);
+      _autoRunGen++;
+      setState(() {
+        _sessions.insert(0, session);
+        _activeId = session.id;
+        _chunkIndex = 0;
+        _tutors.clear();
+        _newText.clear();
+        _showTranslation = true;
+        _showExplanation = true;
+        _status = null;
+        _statusIsError = true;
+        _importing = false;
+        _sessionsOpen = false;
+      });
+      _notifyOverlayChanged();
+      await _persist();
+      _autoRunForCurrentChunk();
+    } on TextTutorYoutubeException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _importing = false;
+        _statusIsError = true;
+        _status = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _importing = false;
+        _statusIsError = true;
+        _status = 'Could not import YouTube video: $e';
+      });
+    }
   }
 
   void _selectSession(String id) {
@@ -637,6 +764,12 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _showExplanation = true;
     });
     _autoRunForCurrentChunk();
+  }
+
+  void _replayVideoChunk() {
+    final chunk = _chunk;
+    if (chunk == null || !chunk.isTimed) return;
+    setState(() => _videoPlayNonce++);
   }
 
   // ------------------------------------------------------------------- tools
@@ -1250,6 +1383,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
                             onSelected: (value) {
                               if (value == 'file') _importFile();
                               if (value == 'web') _importLink();
+                              if (value == 'youtube') _importYoutube();
                             },
                             itemBuilder: (_) => const [
                               PopupMenuItem<String>(
@@ -1259,6 +1393,10 @@ class _TextTutorPageState extends State<TextTutorPage> {
                               PopupMenuItem<String>(
                                 value: 'web',
                                 child: Text('Web page…'),
+                              ),
+                              PopupMenuItem<String>(
+                                value: 'youtube',
+                                child: Text('YouTube video…'),
                               ),
                             ],
                             child: Container(
@@ -1350,8 +1488,12 @@ class _TextTutorPageState extends State<TextTutorPage> {
   Widget _buildSessionView() {
     final chunk = _chunk!;
     final cs = Theme.of(context).colorScheme;
+    final session = _session;
+    final video = session?.video;
     return Column(
       children: [
+        if (video != null && session != null)
+          _buildVideoSection(video, chunk, session.id),
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
           child: Row(
@@ -1397,6 +1539,41 @@ class _TextTutorPageState extends State<TextTutorPage> {
         ),
         _buildInputRow(),
       ],
+    );
+  }
+
+  /// Embedded YouTube player pinned at the very top of the session, full width
+  /// with a 16:9-ish height (capped on wide desktop windows).
+  Widget _buildVideoSection(
+    TextTutorYoutubeVideo video,
+    TextTutorChunk chunk,
+    String sessionId,
+  ) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final height = (constraints.maxWidth * 9 / 16).clamp(190.0, 340.0);
+        return ClipRRect(
+          borderRadius: const BorderRadius.vertical(
+            bottom: Radius.circular(16),
+          ),
+          child: SizedBox(
+            width: double.infinity,
+            height: height,
+            child:
+                widget.videoPlayerBuilder?.call(
+                  video.videoId,
+                  chunk,
+                  _videoPlayNonce,
+                ) ??
+                TextTutorVideoPlayer(
+                  key: ValueKey('text-tutor-video-$sessionId-${video.videoId}'),
+                  videoId: video.videoId,
+                  activeChunk: chunk,
+                  playNonce: _videoPlayNonce,
+                ),
+          ),
+        );
+      },
     );
   }
 
@@ -1474,6 +1651,13 @@ class _TextTutorPageState extends State<TextTutorPage> {
             icon: const Icon(Icons.volume_up_rounded),
             tooltip: 'Speak this chunk',
           ),
+          if (_chunk?.isTimed == true)
+            OutlinedButton.icon(
+              key: const ValueKey('text-tutor-replay-chunk'),
+              onPressed: _replayVideoChunk,
+              icon: const Icon(Icons.replay_rounded, size: 16),
+              label: const Text('Replay chunk'),
+            ),
           OutlinedButton.icon(
             key: const ValueKey('text-tutor-translate'),
             onPressed: _translateLoading ? null : _toggleTranslate,

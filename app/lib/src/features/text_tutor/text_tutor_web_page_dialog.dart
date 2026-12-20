@@ -1,10 +1,13 @@
-// Loads a URL in a real web view so JS-rendered pages work, then hands the
-// post-JS HTML to the SAME Dart extractor used on every other platform. Keeping
-// one extraction pipeline guarantees identical, equally clean text everywhere.
+// Loads a URL in a real embedded web view so JS-rendered pages work, then
+// hands the post-JS HTML to the SAME Dart extractor used on every other
+// platform. Keeping one extraction pipeline guarantees identical, equally
+// clean text everywhere.
 library;
 
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:webview_all/webview_all.dart';
 
 import 'text_tutor_web_import.dart';
 
@@ -23,31 +26,52 @@ class TextTutorWebPageDialog extends StatefulWidget {
 }
 
 class _TextTutorWebPageDialogState extends State<TextTutorWebPageDialog> {
+  late final WebViewController _controller;
   bool _extracted = false;
   bool _extracting = false;
   bool _fetching = false;
   String _status = 'Loading the page…';
 
-  Future<void> _extract(InAppWebViewController controller) async {
+  @override
+  void initState() {
+    super.initState();
+    _controller = WebViewController(
+      mediaPlaybackPolicy: WebViewMediaPlaybackPolicy.allowWithoutUserGesture,
+    )..setJavaScriptMode(JavaScriptMode.unrestricted);
+    _controller.setNavigationDelegate(
+      NavigationDelegate(
+        onPageFinished: (_) => _extract(),
+        onWebResourceError: (error) {
+          if (!mounted || _extracted) return;
+          if (error.isForMainFrame == false) return;
+          setState(
+            () => _status = 'Could not load this page: ${error.description}',
+          );
+        },
+      ),
+    );
+    _controller.loadRequest(widget.url);
+  }
+
+  Future<void> _extract() async {
     if (_extracted || _extracting || !mounted) return;
     _extracting = true;
     try {
       // Give SPA/JS-rendered articles a brief moment to settle after load.
       await Future<void>.delayed(const Duration(milliseconds: 400));
       if (!mounted || _extracted) return;
-      final raw = await controller.evaluateJavascript(
-        source:
-            'document.documentElement ? '
-            'document.documentElement.outerHTML : ""',
+      final raw = await _controller.runJavaScriptReturningResult(
+        'document.documentElement ? document.documentElement.outerHTML : ""',
       );
-      if (raw is! String || raw.isEmpty) {
+      final html = _jsString(raw);
+      if (html.isEmpty) {
         throw const TextTutorWebImportException(
           TextTutorWebImportFailure.noContent,
         );
       }
       // Same extractor as the pure-Dart fallback: one pipeline for all
       // platforms, including Satori Reader's embedded-model handling.
-      final result = TextTutorWebImport.fromHtml(raw, widget.url);
+      final result = TextTutorWebImport.fromHtml(html, widget.url);
       _extracted = true;
       if (!mounted) return;
       widget.onResult(result);
@@ -62,6 +86,18 @@ class _TextTutorWebPageDialogState extends State<TextTutorWebPageDialog> {
     } finally {
       _extracting = false;
     }
+  }
+
+  /// Android returns JS strings JSON-encoded; other platforms return raw text.
+  static String _jsString(Object? raw) {
+    if (raw is! String) return raw?.toString() ?? '';
+    if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is String) return decoded;
+      } catch (_) {}
+    }
+    return raw;
   }
 
   Future<void> _fetchDirectly() async {
@@ -128,18 +164,7 @@ class _TextTutorWebPageDialogState extends State<TextTutorWebPageDialog> {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: InAppWebView(
-                  initialUrlRequest: URLRequest(
-                    url: WebUri(widget.url.toString()),
-                  ),
-                  onLoadStop: (controller, url) => _extract(controller),
-                  onLoadError: (controller, url, code, message) {
-                    if (!mounted || _extracted) return;
-                    setState(
-                      () => _status = 'Could not load this page: $message',
-                    );
-                  },
-                ),
+                child: WebViewWidget(controller: _controller),
               ),
             ),
             Padding(

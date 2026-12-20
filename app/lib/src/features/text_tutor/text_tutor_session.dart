@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'text_tutor_chunk.dart';
+import 'text_tutor_youtube.dart';
 
 class TextTutorTurn {
   const TextTutorTurn({required this.role, required this.text});
@@ -32,6 +33,7 @@ class TextTutorSession {
     required this.createdAt,
     this.updatedAt = 0,
     this.chunkSize = TextTutorChunkSize.small,
+    this.video,
     Map<String, List<TextTutorTurn>>? conversations,
     Map<String, String>? translations,
     Map<String, String>? explanations,
@@ -45,14 +47,25 @@ class TextTutorSession {
   final int createdAt;
   final int updatedAt;
   final TextTutorChunkSize chunkSize;
+
+  /// Present for YouTube sessions: timed subtitle cues that drive both the
+  /// embedded player and the chunks.
+  final TextTutorYoutubeVideo? video;
+
   final Map<String, List<TextTutorTurn>> conversations;
   final Map<String, String> translations;
   final Map<String, String> explanations;
 
   /// Chunks are derived from the session's own chunk-size preset, never
   /// stored: changing or fixing the chunker updates how a session splits.
-  List<TextTutorChunk> get chunks =>
-      splitIntoTextTutorChunks(text, size: chunkSize);
+  /// Video sessions derive timed chunks from their subtitle cues instead.
+  List<TextTutorChunk> get chunks {
+    final v = video;
+    if (v != null) {
+      return TextTutorYoutube.chunksFromVideo(v, size: chunkSize);
+    }
+    return splitIntoTextTutorChunks(text, size: chunkSize);
+  }
 
   static String titleFor(String text) {
     final first = text.trim().split(RegExp(r'\s+')).take(5).join(' ');
@@ -67,6 +80,7 @@ class TextTutorSession {
     createdAt: createdAt,
     updatedAt: DateTime.now().millisecondsSinceEpoch,
     chunkSize: chunkSize,
+    video: video,
     conversations: conversations,
     translations: translations,
     explanations: explanations,
@@ -79,6 +93,7 @@ class TextTutorSession {
     'createdAt': createdAt,
     'updatedAt': updatedAt,
     'chunkSize': chunkSize.id,
+    if (video != null) 'video': video!.toJson(),
     'conversations': conversations.map(
       (k, v) => MapEntry(k, v.map((t) => t.toJson()).toList()),
     ),
@@ -112,6 +127,7 @@ class TextTutorSession {
         if (v is String && v.isNotEmpty) explanations[k.toString()] = v;
       });
     }
+    final rawVideo = json['video'];
     return TextTutorSession(
       id: json['id'] as String? ?? 's0',
       title: json['title'] as String? ?? 'Untitled',
@@ -119,6 +135,9 @@ class TextTutorSession {
       createdAt: (json['createdAt'] as num?)?.toInt() ?? 0,
       updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
       chunkSize: TextTutorChunkSize.fromId(json['chunkSize'] as String?),
+      video: rawVideo is Map
+          ? TextTutorYoutubeVideo.fromJson(Map<String, dynamic>.from(rawVideo))
+          : null,
       conversations: conversations,
       translations: translations,
       explanations: explanations,
@@ -165,11 +184,24 @@ class TextTutorStore {
   TextTutorSession create(
     String text, {
     TextTutorChunkSize chunkSize = TextTutorChunkSize.small,
+    TextTutorYoutubeVideo? video,
+    String? title,
   }) => TextTutorSession(
     id: 'd${DateTime.now().microsecondsSinceEpoch}',
-    title: TextTutorSession.titleFor(text),
+    title: title ?? video?.title ?? TextTutorSession.titleFor(text),
     text: text.trim(),
     createdAt: DateTime.now().millisecondsSinceEpoch,
     chunkSize: chunkSize,
+    video: video,
+  );
+
+  TextTutorSession createVideo(
+    TextTutorYoutubeVideo video, {
+    TextTutorChunkSize chunkSize = TextTutorChunkSize.small,
+  }) => create(
+    video.transcriptText,
+    chunkSize: chunkSize,
+    video: video,
+    title: video.title.isNotEmpty ? video.title : 'YouTube ${video.videoId}',
   );
 }

@@ -42,20 +42,14 @@ dependencies:
   unseal: ^1.3.0
   charset: ^2.0.1
   html: ^0.15.8
-  flutter_inappwebview: 6.1.5
   html_readability: ^0.2.1
   http: ^1.7.0
+  webview_all: ^1.5.5
+  youtube_transcript_api: ^1.0.0
 
 dependency_overrides:
   flutter_gemma_litertlm:
     path: plugins/flutter_gemma_litertlm
-  # Vendored upstream flutter_inappwebview_android 1.1.3 with ONE change: its
-  # library proguardFiles used the deprecated `proguard-android.txt`, which
-  # AGP 9 rejects at configure time. Switched to
-  # `proguard-android-optimize.txt`. (The 6.2 beta adds Linux support but needs
-  # WPE WebKit installed; Linux uses TextTutor's pure-Dart fetch fallback.)
-  flutter_inappwebview_android:
-    path: plugins/flutter_inappwebview_android
 
 dev_dependencies:
   flutter_test:
