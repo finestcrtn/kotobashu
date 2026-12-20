@@ -31,7 +31,7 @@ Everything about that partner can be changed: prompts, personas, languages and v
 - **Real speaking practice** — local speech recognition, spoken replies, roleplay and suggestions when you are stuck.
 - **Corrections that explain** — see what you got wrong, why, and how to say it better.
 - **How to say** — type or speak what you mean in your language, get the natural target-language sentence, then a part-by-part explanation of why it works.
-- **TextTutor** — paste lyrics, articles, stories or dialogue, study them chunk by chunk, tap words to look them up, and ask a tutor about each chunk in its own saved conversation.
+- **TextTutor** — paste lyrics, articles, stories or dialogue, or import a text/ebook file, then study chunk by chunk, tap words to look them up, and ask a tutor about each chunk in its own saved conversation.
 - **Meaning at a tap** — tap a word in any reply for its meaning in context.
 - **Review what you learn** — Anki-style cards and a bank of your own repeated mistakes.
 - **Your AI, your way** — built-in offline model, your own online provider, or a model on `localhost`.
@@ -89,7 +89,7 @@ Know what you want to say but not how to say it? Tap **how to say** under the Sp
 
 **TextTutor** is a second mode inside Kotobashu for learning from content *you* choose. Switch to it from the floating **Chat | TextTutor** control at the top of the app.
 
-- **Paste anything** — song lyrics, a news article, a book excerpt, a dialogue, a few sentences. TextTutor turns it into a study session instantly.
+- **Paste or import anything** — song lyrics, a news article, a book excerpt, a dialogue, a few sentences — or a `.txt`, EPUB, FB2, PDF, DOCX/ODT/RTF, Markdown or HTML file from your device. Import opens your system file explorer, extracts clean text (including Japanese Shift_JIS files), and puts it in the paste box for review. PDFs need a real text layer — scanned image-only PDFs are refused because there is no OCR.
 - **Chunk sizes that fit you** — choose **Small** (one sentence / lyric line per chunk), **Normal** (up to 100 characters), **Big** (up to 200) or **Huge** (up to 400). Sentences are never cut in half; lyric lines stay intact and are grouped cleanly with line breaks preserved. The size is remembered for your next session and can be changed for an existing session at any time.
 - **Read one piece at a time** — step through chunks with back/forward arrows, hear a chunk spoken, and tap any word for the same instant lookup and **Add to deck** you get in chat.
 - **Ask a tutor about the chunk** — questions are answered in your native language, with grammar forms unpacked and real-life examples when you ask how to use a phrase. Every chunk has its own conversation context: switch chunks and come back later and it is still there.

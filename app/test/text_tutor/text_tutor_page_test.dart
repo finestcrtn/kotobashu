@@ -9,6 +9,7 @@ import 'package:kotoba/src/core/brain/llm_client.dart';
 import 'package:kotoba/src/core/speech/speech_service.dart';
 import 'package:kotoba/src/core/lang/pair_config.dart';
 import 'package:kotoba/src/core/stt/language_pair.dart';
+import 'package:kotoba/src/features/text_tutor/text_tutor_file_import.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_page.dart';
 
 class FakeClient extends LlmClient {
@@ -100,6 +101,7 @@ void main() {
     required FakeSpeech speech,
     LanguagePair pair = const LanguagePair(target: 'ja', native_: 'en'),
     Map<String, dynamic> extraConfig = const {},
+    TextTutorImportPicker? importPicker,
   }) async {
     File('${tmp.path}/config.json').writeAsStringSync(
       jsonEncode({
@@ -116,6 +118,7 @@ void main() {
           client: client,
           speech: speech,
           pair: pair,
+          importPicker: importPicker,
         ),
       ),
     );
@@ -200,7 +203,8 @@ void main() {
     expect(find.text('Tutor reply.'), findsOneWidget);
 
     final tutorCalls = client.calls.where(
-      (m) => (m.first['content'] as String).contains('MUST write your answer in'),
+      (m) =>
+          (m.first['content'] as String).contains('MUST write your answer in'),
     );
     final initial = tutorCalls.first;
     expect((initial.first['content'] as String), contains('English'));
@@ -643,4 +647,64 @@ void main() {
     expect((tutorCall.first['content'] as String), isNot(contains('{native}')));
     expect((tutorCall.last['content'] as String), contains('Hola mundo.'));
   });
+
+  testWidgets('imported file text is prefilled and starts a normal session', (
+    tester,
+  ) async {
+    final client = FakeClient();
+    final speech = FakeSpeech();
+    var picks = 0;
+    await pumpTextTutor(
+      tester,
+      client: client,
+      speech: speech,
+      importPicker: () async {
+        picks++;
+        return const TextTutorImportResult(
+          text: '吾輩は猫である。\n名前はまだ無い。',
+          name: 'book.txt',
+        );
+      },
+    );
+
+    expect(
+      find.byKey(const ValueKey('text-tutor-import-file')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-import-file')));
+    await settle(tester);
+
+    expect(picks, 1);
+    expect(find.textContaining('Imported book.txt'), findsOneWidget);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('text-tutor-new-text')),
+    );
+    expect(field.controller!.text, contains('吾輩は猫である。'));
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
+    await settle(tester);
+    expect(find.text('1 / 2'), findsOneWidget);
+    expect(find.textContaining('吾輩は猫である。'), findsWidgets);
+  });
+
+  testWidgets(
+    'import failures are shown without leaving the new-session form',
+    (tester) async {
+      await pumpTextTutor(
+        tester,
+        client: FakeClient(),
+        speech: FakeSpeech(),
+        importPicker: () async => throw const TextTutorImportException(
+          TextTutorImportFailure.noTextLayer,
+        ),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('text-tutor-import-file')));
+      await settle(tester);
+
+      expect(find.textContaining('no text layer'), findsOneWidget);
+      expect(find.text('What do you want to read?'), findsOneWidget);
+      expect(find.byKey(const ValueKey('text-tutor-new-text')), findsOneWidget);
+    },
+  );
 }

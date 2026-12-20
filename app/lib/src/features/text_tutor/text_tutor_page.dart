@@ -30,6 +30,7 @@ import '../lookup/popup_placement.dart';
 import '../lookup/word_lookup_popup.dart';
 import '../srs/srs_store.dart';
 import 'text_tutor_chunk.dart';
+import 'text_tutor_file_import.dart';
 import 'text_tutor_lookup.dart';
 import 'text_tutor_prompts.dart';
 import 'text_tutor_session.dart';
@@ -45,6 +46,7 @@ class TextTutorPage extends StatefulWidget {
     required this.speech,
     this.pair,
     this.onOverlayOpenChanged,
+    this.importPicker,
   });
 
   final String? storageRoot;
@@ -63,6 +65,10 @@ class TextTutorPage extends StatefulWidget {
   /// the floating Chat | TextTutor switch hides instead of covering it.
   final ValueChanged<bool>? onOverlayOpenChanged;
 
+  /// Test seam for file import. Production uses the OS-native picker; widget
+  /// tests inject a canned result instead.
+  final TextTutorImportPicker? importPicker;
+
   @override
   State<TextTutorPage> createState() => _TextTutorPageState();
 }
@@ -73,6 +79,8 @@ class _TextTutorPageState extends State<TextTutorPage> {
   LanguagePair _pair = const LanguagePair(target: 'ja', native_: 'en');
   bool _ready = false;
   String? _status;
+  bool _statusIsError = true;
+  bool _importing = false;
   bool _onlineTranslations = true;
 
   List<TextTutorSession> _sessions = [];
@@ -405,6 +413,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _showTranslation = true;
       _showExplanation = true;
       _status = null;
+      _statusIsError = true;
       _sessionsOpen = false;
     });
     _notifyOverlayChanged();
@@ -424,11 +433,57 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _showTranslation = true;
       _showExplanation = true;
       _status = null;
+      _statusIsError = true;
       _sessionsOpen = false;
     });
     _notifyOverlayChanged();
     await _persist();
     _autoRunForCurrentChunk();
+  }
+
+  /// Import a file and put its text into the paste box. The user still picks a
+  /// chunk size and presses Start learning — exactly the pasted-text flow.
+  Future<void> _importFile() async {
+    if (_importing) return;
+    setState(() {
+      _importing = true;
+      _status = null;
+    });
+    try {
+      final picker = widget.importPicker ?? TextTutorFileImport.pick;
+      final result = await picker();
+      if (result == null) {
+        if (mounted) setState(() => _importing = false);
+        return;
+      }
+      final text = TextTutorFileImport.normalise(result.text);
+      if (text.isEmpty) {
+        throw const TextTutorImportException(
+          TextTutorImportFailure.emptyDocument,
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _newText.text = text;
+        _importing = false;
+        _statusIsError = false;
+        _status = 'Imported ${result.name} — review, then start learning.';
+      });
+    } on TextTutorImportException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _importing = false;
+        _statusIsError = true;
+        _status = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _importing = false;
+        _statusIsError = true;
+        _status = 'Import failed: $e';
+      });
+    }
   }
 
   void _selectSession(String id) {
@@ -1073,21 +1128,57 @@ class _TextTutorPageState extends State<TextTutorPage> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        'What do you want to read?',
-                        style: Theme.of(context).textTheme.titleMedium,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'What do you want to read?',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            key: const ValueKey('text-tutor-import-file'),
+                            onPressed: _importing ? null : _importFile,
+                            icon: _importing
+                                ? const SizedBox.square(
+                                    dimension: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.upload_file_outlined,
+                                    size: 18,
+                                  ),
+                            label: Text(
+                              _importing ? 'Importing…' : 'Import file',
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Paste a text, a few lines, or song lyrics. TextTutor '
-                        'splits it into whole sentences you can study one by one.',
+                        'Paste a text, a few lines, or song lyrics — or import '
+                        'a text or ebook file. TextTutor splits it into whole '
+                        'sentences you can study one by one.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
-                      const SizedBox(height: 14),
+                      if (_status != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            _status!,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: _statusIsError ? cs.error : cs.primary,
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: 10),
                       TextField(
                         key: const ValueKey('text-tutor-new-text'),
                         controller: _newText,
-                        maxLines: 7,
+                        maxLines: 5,
                         decoration: const InputDecoration(
                           hintText: 'Paste your text here…',
                           border: OutlineInputBorder(),
