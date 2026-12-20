@@ -155,6 +155,8 @@ void main() {
     await settle(tester);
 
     expect(find.text('1 / 2'), findsOneWidget);
+    // Text sessions have no video, so no hide/show video button.
+    expect(find.byKey(const ValueKey('text-tutor-video-toggle')), findsNothing);
     // Translate and Explain are labelled buttons; Speak answers lives in
     // settings now, not on the session page.
     expect(find.text('Translate'), findsOneWidget);
@@ -833,14 +835,34 @@ void main() {
       expect(playerCalls.last.chunkIndex, 0);
       expect(playerCalls.last.playNonce, 0);
 
-      // Player is full-width and sits above the chunk text.
+      // Video section spans full width; the player keeps 16:9 and sits above
+      // the chunk text.
+      final sectionFinder = find.byKey(
+        const ValueKey('text-tutor-video-section'),
+      );
       final playerFinder = find.byKey(const ValueKey('test-video-player'));
       final chunkFinder = find.text('最初の文です。');
-      expect(tester.getSize(playerFinder).width, 800);
+      expect(tester.getSize(sectionFinder).width, 800);
+      final playerSize = tester.getSize(playerFinder);
+      expect(playerSize.width / playerSize.height, closeTo(16 / 9, 0.01));
       expect(
         tester.getTopLeft(playerFinder).dy,
         lessThan(tester.getTopLeft(chunkFinder).dy),
       );
+
+      // Hide/show video button exists only for video sessions and collapses
+      // the player without losing the session.
+      final toggleFinder = find.byKey(
+        const ValueKey('text-tutor-video-toggle'),
+      );
+      expect(toggleFinder, findsOneWidget);
+      await tester.tap(toggleFinder);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('test-video-player')), findsNothing);
+      expect(toggleFinder, findsOneWidget);
+      await tester.tap(toggleFinder);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('test-video-player')), findsOneWidget);
 
       // Next chunk: the player receives the new timed chunk (auto start);
       // the replay nonce only changes when Replay chunk is pressed.

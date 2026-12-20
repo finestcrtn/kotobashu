@@ -91,6 +91,20 @@ void main() {
     expect(TextTutorYoutube.chooseTranscript(listOf([autoEs]), 'ja'), autoEs);
   });
 
+  test('language choice works for any target pair (e.g. German)', () {
+    final manualDe = track('de', generated: false);
+    final autoDe = track('de', generated: true);
+    final manualEn = track('en', generated: false);
+    expect(
+      TextTutorYoutube.chooseTranscript(listOf([manualEn, autoDe]), 'de'),
+      autoDe,
+    );
+    expect(
+      TextTutorYoutube.chooseTranscript(listOf([autoDe, manualDe]), 'de'),
+      manualDe,
+    );
+  });
+
   test('snippets are cleaned, trimmed and exact duplicates merged', () {
     final cues = TextTutorYoutube.cuesFromSnippets([
       const TranscriptSnippet(text: '  こんにちは。\n', start: 1.0, duration: 2.0),

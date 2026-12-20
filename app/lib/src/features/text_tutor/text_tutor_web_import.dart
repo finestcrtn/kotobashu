@@ -76,8 +76,15 @@ class TextTutorWebImport {
     return uri;
   }
 
-  /// Pure function used by tests and by both extraction paths.
-  static TextTutorWebImportResult fromHtml(String source, Uri url) {
+  /// Pure function used by tests and by both extraction paths. [targetLanguage]
+  /// gates language-specific cleanup rules (e.g. Japanese furigana / chrome)
+  /// so every language pair uses the same generic reader mode.
+  static TextTutorWebImportResult fromHtml(
+    String source,
+    Uri url, {
+    String targetLanguage = 'en',
+  }) {
+    final japanese = _isJapanese(targetLanguage);
     // Satori Reader renders its article from an embedded JSON model, so a
     // JS-less fetch sees only UI chrome. Read that model directly when present.
     if (url.host.endsWith('satorireader.com') ||
@@ -91,13 +98,13 @@ class TextTutorWebImport {
             ).firstMatch(source)?.group(1)?.trim() ??
             '';
         return TextTutorWebImportResult(
-          text: cleanup(satoriText),
+          text: cleanup(satoriText, targetLanguage: targetLanguage),
           title: title,
           url: url.toString(),
         );
       }
     }
-    final prepared = _prepareHtml(source);
+    final prepared = _prepareHtml(source, japanese: japanese);
     final article = readability(
       prepared,
       documentUri: url,
@@ -112,6 +119,7 @@ class TextTutorWebImport {
       articleHtml.isEmpty
           ? article.textContent
           : articleHtmlToText(articleHtml),
+      targetLanguage: targetLanguage,
     );
     if (text.length < minChars) {
       throw const TextTutorWebImportException(
@@ -264,7 +272,10 @@ class TextTutorWebImport {
 
   /// Fetch raw HTML and extract the article. Used on Linux (no stable WebView)
   /// and as the fallback when the in-page extraction finds too little text.
-  static Future<TextTutorWebImportResult> fetch(Uri url) async {
+  static Future<TextTutorWebImportResult> fetch(
+    Uri url, {
+    String targetLanguage = 'en',
+  }) async {
     late http.Response response;
     try {
       response = await http
@@ -300,23 +311,33 @@ class TextTutorWebImport {
         'HTTP ${response.statusCode}',
       );
     }
-    return fromHtml(_decodeBody(response.bodyBytes), url);
+    return fromHtml(
+      _decodeBody(response.bodyBytes),
+      url,
+      targetLanguage: targetLanguage,
+    );
   }
 
-  /// Pre-clean markup that would otherwise leak into the study text: furigana
-  /// readings, scripts, styles and embeds. Readability handles nav/ads/widgets.
-  static String _prepareHtml(String source) {
+  static bool _isJapanese(String languageCode) =>
+      languageCode.toLowerCase().startsWith('ja');
+
+  /// Pre-clean markup that would otherwise leak into the study text: scripts,
+  /// styles, embeds, and (for Japanese only) furigana readings. Readability
+  /// handles nav/ads/widgets generically for every language.
+  static String _prepareHtml(String source, {required bool japanese}) {
     final document = parser.parse(source);
-    for (final node in document.querySelectorAll(
-      'rt, script, style, noscript, iframe, object, svg',
-    )) {
+    final selector = japanese
+        ? 'rt, rp, script, style, noscript, iframe, object, svg'
+        : 'script, style, noscript, iframe, object, svg';
+    for (final node in document.querySelectorAll(selector)) {
       node.remove();
     }
     return document.outerHtml;
   }
 
   /// Strip tag-like remnants, decode entities and drop obvious UI chrome lines.
-  static String cleanup(String raw) {
+  static String cleanup(String raw, {String targetLanguage = 'en'}) {
+    final japanese = _isJapanese(targetLanguage);
     // Decode first: escaped markup (`&lt;span&gt;`) must be stripped as a tag
     // too, otherwise it reaches the study text as a literal "<span>".
     var text = raw
@@ -332,35 +353,45 @@ class TextTutorWebImport {
         .replaceAll('\r', '\n')
         .split('\n')
         .map((line) => line.replaceAll(RegExp(r'[ \t]+'), ' ').trim())
-        .where((line) => line.isNotEmpty && !_isChrome(line))
+        .where((line) => line.isNotEmpty && !_isChrome(line, japanese))
         .join('\n')
         .trim();
   }
 
-  static const List<String> _chrome = [
+  /// Language-neutral UI chrome words (work for any page language).
+  static const List<String> _genericChrome = [
+    'Cookie',
+    'Share this',
+    'Subscribe',
+    'All rights reserved',
+  ];
+
+  /// Japanese-only chrome cues, applied only when Japanese is the target.
+  static const List<String> _japaneseChrome = [
     '関連記事',
     'もっと見る',
     'おすすめ記事',
     'この記事をシェア',
     '記事をシェア',
     '広告',
-    'Cookie',
     'プライバシー',
     '会員登録',
     'ニュースレター',
-    'Share this',
-    'Subscribe',
-    'All rights reserved',
   ];
 
-  static bool _isChrome(String line) {
-    if (line.length < 90 && _chrome.any((word) => line.contains(word))) {
+  static bool _isChrome(String line, bool japanese) {
+    if (line.length < 90 && _genericChrome.any((word) => line.contains(word))) {
       return true;
     }
-    // Breadcrumb trails ("Site > Section > Story") and Wikipedia's source
-    // footnote are page chrome, not article prose.
+    if (japanese &&
+        line.length < 90 &&
+        _japaneseChrome.any((word) => line.contains(word))) {
+      return true;
+    }
+    // Breadcrumb trails ("Site > Section > Story") are chrome in any language.
     if (line.length < 120 && ' > '.allMatches(line).length >= 2) return true;
-    if (line.startsWith('出典:')) return true;
+    // Wikipedia's Japanese source footnote.
+    if (japanese && line.startsWith('出典:')) return true;
     return false;
   }
 

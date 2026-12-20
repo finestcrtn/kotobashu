@@ -16,9 +16,11 @@ class TextTutorWebPageDialog extends StatefulWidget {
     super.key,
     required this.url,
     required this.onResult,
+    this.targetLanguage = 'en',
   });
 
   final Uri url;
+  final String targetLanguage;
   final ValueChanged<TextTutorWebImportResult> onResult;
 
   @override
@@ -71,7 +73,11 @@ class _TextTutorWebPageDialogState extends State<TextTutorWebPageDialog> {
       }
       // Same extractor as the pure-Dart fallback: one pipeline for all
       // platforms, including Satori Reader's embedded-model handling.
-      final result = TextTutorWebImport.fromHtml(html, widget.url);
+      final result = TextTutorWebImport.fromHtml(
+        html,
+        widget.url,
+        targetLanguage: widget.targetLanguage,
+      );
       _extracted = true;
       if (!mounted) return;
       widget.onResult(result);
@@ -107,7 +113,10 @@ class _TextTutorWebPageDialogState extends State<TextTutorWebPageDialog> {
       _status = 'Fetching the page text…';
     });
     try {
-      final result = await TextTutorWebImport.fetch(widget.url);
+      final result = await TextTutorWebImport.fetch(
+        widget.url,
+        targetLanguage: widget.targetLanguage,
+      );
       _extracted = true;
       if (!mounted) return;
       widget.onResult(result);

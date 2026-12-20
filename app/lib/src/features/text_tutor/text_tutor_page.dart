@@ -8,6 +8,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -105,6 +106,9 @@ class _TextTutorPageState extends State<TextTutorPage> {
   /// Bumped by the Replay chunk button; the player starts the active chunk's
   /// range whenever a new chunk opens or this counter changes.
   int _videoPlayNonce = 0;
+
+  /// User hid the video section to focus on the text (video sessions only).
+  bool _videoHidden = false;
 
   List<TextTutorSession> _sessions = [];
   String? _activeId;
@@ -353,6 +357,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _showExplanation = true;
       _status = null;
       _sessionsOpen = false;
+      _videoHidden = false;
     });
     _notifyOverlayChanged();
     _persistConfig();
@@ -460,6 +465,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _status = null;
       _statusIsError = true;
       _sessionsOpen = false;
+      _videoHidden = false;
     });
     _notifyOverlayChanged();
     await _persist();
@@ -606,6 +612,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       context: context,
       builder: (_) => TextTutorWebPageDialog(
         url: url,
+        targetLanguage: _pair.target,
         onResult: (result) {
           if (!mounted) return;
           _applyImportedText(result.text, 'web page');
@@ -700,6 +707,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         _statusIsError = true;
         _importing = false;
         _sessionsOpen = false;
+        _videoHidden = false;
       });
       _notifyOverlayChanged();
       await _persist();
@@ -732,6 +740,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _showTranslation = true;
       _showExplanation = true;
       _sessionsOpen = false;
+      _videoHidden = false;
     });
     _notifyOverlayChanged();
     _autoRunForCurrentChunk();
@@ -1490,91 +1499,135 @@ class _TextTutorPageState extends State<TextTutorPage> {
     final cs = Theme.of(context).colorScheme;
     final session = _session;
     final video = session?.video;
-    return Column(
-      children: [
-        if (video != null && session != null)
-          _buildVideoSection(video, chunk, session.id),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
-          child: Row(
-            children: [
-              _sessionsButton(),
-              const Spacer(),
-              if (_status != null)
-                Flexible(
-                  child: Text(
-                    _status!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: cs.error),
-                  ),
-                ),
-              IconButton(
-                key: const ValueKey('text-tutor-chunk-size-button'),
-                onPressed: _openChunkSizeDialog,
-                tooltip: 'Change chunk size',
-                icon: const Icon(Icons.segment_rounded, size: 20),
-              ),
-              _settingsButton(),
-            ],
-          ),
-        ),
-        Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildChunkBubble(chunk),
-                _buildToolRow(),
-                _buildTranslationBubble(),
-                _buildExplanationBubble(),
-                const SizedBox(height: 12),
-                _buildChunkNavRow(),
-                const SizedBox(height: 16),
-                for (final turn in _turns) _buildTurnBubble(turn),
-              ],
-            ),
-          ),
-        ),
-        _buildInputRow(),
-      ],
-    );
-  }
-
-  /// Embedded YouTube player pinned at the very top of the session, full width
-  /// with a 16:9-ish height (capped on wide desktop windows).
-  Widget _buildVideoSection(
-    TextTutorYoutubeVideo video,
-    TextTutorChunk chunk,
-    String sessionId,
-  ) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final height = (constraints.maxWidth * 9 / 16).clamp(190.0, 340.0);
-        return ClipRRect(
-          borderRadius: const BorderRadius.vertical(
-            bottom: Radius.circular(16),
-          ),
-          child: SizedBox(
-            width: double.infinity,
-            height: height,
-            child:
-                widget.videoPlayerBuilder?.call(
-                  video.videoId,
-                  chunk,
-                  _videoPlayNonce,
-                ) ??
-                TextTutorVideoPlayer(
-                  key: ValueKey('text-tutor-video-$sessionId-${video.videoId}'),
-                  videoId: video.videoId,
-                  activeChunk: chunk,
-                  playNonce: _videoPlayNonce,
+        return Column(
+          children: [
+            if (video != null && session != null)
+              _buildVideoSection(
+                video,
+                chunk,
+                session.id,
+                constraints: constraints,
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+              child: Row(
+                children: [
+                  _sessionsButton(),
+                  const Spacer(),
+                  if (_status != null)
+                    Flexible(
+                      child: Text(
+                        _status!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: cs.error),
+                      ),
+                    ),
+                  if (video != null)
+                    IconButton(
+                      key: const ValueKey('text-tutor-video-toggle'),
+                      onPressed: () =>
+                          setState(() => _videoHidden = !_videoHidden),
+                      tooltip: _videoHidden ? 'Show video' : 'Hide video',
+                      icon: Icon(
+                        _videoHidden
+                            ? Icons.videocam_outlined
+                            : Icons.videocam_off_outlined,
+                        size: 20,
+                      ),
+                    ),
+                  IconButton(
+                    key: const ValueKey('text-tutor-chunk-size-button'),
+                    onPressed: _openChunkSizeDialog,
+                    tooltip: 'Change chunk size',
+                    icon: const Icon(Icons.segment_rounded, size: 20),
+                  ),
+                  _settingsButton(),
+                ],
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 6,
                 ),
-          ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildChunkBubble(chunk),
+                    _buildToolRow(),
+                    _buildTranslationBubble(),
+                    _buildExplanationBubble(),
+                    const SizedBox(height: 12),
+                    _buildChunkNavRow(),
+                    const SizedBox(height: 16),
+                    for (final turn in _turns) _buildTurnBubble(turn),
+                  ],
+                ),
+              ),
+            ),
+            _buildInputRow(),
+          ],
         );
       },
     );
+  }
+
+  /// Embedded YouTube player pinned at the very top of the session. It keeps
+  /// the real video ratio (letterboxed on wide/short windows) and scales with
+  /// both window width and height. Hidden via the header button while the
+  /// widget state (and loaded player) stays alive.
+  Widget _buildVideoSection(
+    TextTutorYoutubeVideo video,
+    TextTutorChunk chunk,
+    String sessionId, {
+    required BoxConstraints constraints,
+  }) {
+    final widthLimited = constraints.maxWidth * 9 / 16;
+    final heightBudget = constraints.maxHeight * 0.55;
+    final height = math
+        .min(widthLimited, heightBudget)
+        .clamp(140.0, 560.0)
+        .toDouble();
+    final width = height * 16 / 9;
+    final player =
+        widget.videoPlayerBuilder?.call(
+          video.videoId,
+          chunk,
+          _videoPlayNonce,
+        ) ??
+        TextTutorVideoPlayer(
+          key: ValueKey('text-tutor-video-$sessionId-${video.videoId}'),
+          videoId: video.videoId,
+          activeChunk: chunk,
+          playNonce: _videoPlayNonce,
+          hidden: _videoHidden,
+          obscured: _lookupActive != null,
+        );
+    final section = SizedBox(
+      key: const ValueKey('text-tutor-video-section'),
+      width: double.infinity,
+      height: height,
+      child: ColoredBox(
+        color: Colors.black,
+        child: Center(
+          child: SizedBox(
+            width: width,
+            height: height,
+            child: ClipRRect(
+              borderRadius: const BorderRadius.vertical(
+                bottom: Radius.circular(16),
+              ),
+              child: player,
+            ),
+          ),
+        ),
+      ),
+    );
+    return Offstage(offstage: _videoHidden, child: section);
   }
 
   /// Dedicated chunk-navigation section: large arrows + counter, placed below

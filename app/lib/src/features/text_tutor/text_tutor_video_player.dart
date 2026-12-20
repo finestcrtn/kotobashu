@@ -6,8 +6,9 @@
 // real origin/Referer (otherwise YouTube shows "Error 153" in a WebView) while
 // playback still happens in YouTube's own player — no stream extraction.
 //
-// A thin script drives the player: play from a chunk's start timestamp, pause
-// at its end, and replay the same range.
+// The video is loaded once and each chunk is played by seeking to its start;
+// a Dart-side poll pauses precisely at the chunk's end. This avoids reloading
+// on every chunk and works even when WebKit throttles page timers.
 library;
 
 import 'dart:async';
@@ -17,6 +18,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:webview_all/webview_all.dart';
 
+import '../../core/debug/debug_log.dart';
 import 'text_tutor_chunk.dart';
 
 class TextTutorVideoPlayer extends StatefulWidget {
@@ -25,6 +27,8 @@ class TextTutorVideoPlayer extends StatefulWidget {
     required this.videoId,
     required this.activeChunk,
     required this.playNonce,
+    this.hidden = false,
+    this.obscured = false,
     this.onEnded,
     this.onEvent,
   });
@@ -36,6 +40,15 @@ class TextTutorVideoPlayer extends StatefulWidget {
 
   /// Incremented by the Replay chunk button to replay the same range.
   final int playNonce;
+
+  /// The user hid the video section to focus on the text. Playback pauses and
+  /// polling stops; showing it again plays the active chunk.
+  final bool hidden;
+
+  /// A Flutter overlay (the word-lookup popup) is open. The native web view is
+  /// taken off-screen so the popup is never covered by the video layer, while
+  /// the player state is preserved.
+  final bool obscured;
 
   final VoidCallback? onEnded;
 
@@ -51,6 +64,10 @@ class _TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
   late final WebViewController _controller;
   HttpServer? _server;
   bool _videoReady = false;
+  bool _endNotified = false;
+  bool _polling = false;
+  Timer? _pollTimer;
+  Object? _lastState;
   String? _message;
 
   @override
@@ -60,7 +77,6 @@ class _TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
       mediaPlaybackPolicy: WebViewMediaPlaybackPolicy.allowWithoutUserGesture,
     );
     _controller.setJavaScriptMode(JavaScriptMode.unrestricted);
-    _controller.setUserAgent(_userAgent());
     _controller.setMediaPlaybackRequiresUserGesture(false);
     _controller.addJavaScriptChannel(
       'FlutterVideo',
@@ -72,6 +88,7 @@ class _TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
           _videoReady = false;
         },
         onWebResourceError: (error) {
+          DebugLog.log('TT-VIDEO', 'resource error ${error.description}');
           if (!mounted || error.isForMainFrame == false) return;
           setState(
             () => _message = 'Could not load the video: ${error.description}',
@@ -85,6 +102,7 @@ class _TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
   Future<void> _startServerAndLoad() async {
     try {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      DebugLog.log('TT-VIDEO', 'loopback server port=${server.port}');
       if (!mounted) {
         await server.close(force: true);
         return;
@@ -92,6 +110,7 @@ class _TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
       _server = server;
       server.listen(_serve);
       final url = 'http://127.0.0.1:${server.port}/player';
+      DebugLog.log('TT-VIDEO', 'loading $url video=${widget.videoId}');
       await _controller.loadRequest(Uri.parse(url));
     } catch (e) {
       if (!mounted) return;
@@ -114,12 +133,6 @@ class _TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
     await request.response.close();
   }
 
-  static String _userAgent() {
-    // A clean Chrome UA avoids "browser not supported" embeds inside WebViews.
-    return 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
-        '(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
-  }
-
   void _onMessage(JavaScriptMessage message) {
     Map<String, dynamic> data;
     try {
@@ -128,30 +141,105 @@ class _TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
       return;
     }
     final type = data['type'] as String? ?? '';
+    if (type != 'state' && type != 'playing') {
+      DebugLog.log('TT-VIDEO', 'event ${message.message}');
+    }
     if (type.isNotEmpty) widget.onEvent?.call(type);
     switch (type) {
       case 'videoReady':
         _videoReady = true;
-        _playActiveChunk();
+        if (!widget.hidden) {
+          _startPolling();
+          if (!widget.obscured) _playActiveChunk();
+        }
       case 'playing':
         if (mounted && _message != null) setState(() => _message = null);
       case 'playError':
         if (mounted) {
           setState(() => _message = 'Tap the video to start playback.');
         }
-      case 'ended':
-        widget.onEnded?.call();
     }
+  }
+
+  /// Dart-side poll (150 ms) so pausing at the chunk end never depends on page
+  /// timers, which WebViews may throttle.
+  void _startPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(milliseconds: 150), (_) {
+      _pollOnce();
+    });
+  }
+
+  Future<void> _pollOnce() async {
+    if (_polling || !_videoReady || !mounted) return;
+    _polling = true;
+    try {
+      final raw = await _controller.runJavaScriptReturningResult(
+        'window.__ttTick ? window.__ttTick() : ""',
+      );
+      final json = _jsString(raw);
+      if (json.isEmpty) return;
+      final data = jsonDecode(json) as Map<String, dynamic>;
+      final t = (data['t'] as num?)?.toDouble() ?? 0;
+      final state = (data['st'] as num?)?.toInt() ?? -1;
+      if (data['st'] != _lastState) {
+        _lastState = data['st'];
+        DebugLog.log('TT-VIDEO', 'state=$state t=${t.toStringAsFixed(2)}');
+      }
+      final endMs = widget.activeChunk.endMs;
+      if (endMs != null && !_endNotified) {
+        final endSec = endMs / 1000;
+        if (t >= endSec - 0.05) {
+          _endNotified = true;
+          await _controller.runJavaScript(
+            'window.__ttPause && window.__ttPause();',
+          );
+          DebugLog.log(
+            'TT-VIDEO',
+            'chunk ${widget.activeChunk.index + 1} ended at ${t.toStringAsFixed(2)}s',
+          );
+          widget.onEvent?.call('ended');
+          widget.onEnded?.call();
+        } else if (state == 0 && t > 0.2) {
+          // Natural end of the whole video while the chunk was playing.
+          _endNotified = true;
+          widget.onEvent?.call('ended');
+          widget.onEnded?.call();
+        }
+      }
+    } catch (_) {
+      // Ignore transient JS errors while the page is navigating.
+    } finally {
+      _polling = false;
+    }
+  }
+
+  /// Android returns JS strings JSON-encoded; other platforms return raw text.
+  static String _jsString(Object? raw) {
+    if (raw is! String) return raw?.toString() ?? '';
+    if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is String) return decoded;
+      } catch (_) {}
+    }
+    return raw;
   }
 
   void _playActiveChunk() {
     final startMs = widget.activeChunk.startMs;
     final endMs = widget.activeChunk.endMs;
     if (startMs == null || endMs == null) return;
+    if (widget.hidden || widget.obscured) return;
     final start = (startMs / 1000).toStringAsFixed(3);
-    final end = (endMs / 1000).toStringAsFixed(3);
+    _endNotified = false;
+    DebugLog.log(
+      'TT-VIDEO',
+      'playRange chunk=${widget.activeChunk.index + 1} '
+          'start=${startMs}ms end=${endMs}ms nonce=${widget.playNonce}',
+    );
     _controller.runJavaScript(
-      'window.__ttPlayRange && window.__ttPlayRange($start, $end);',
+      'window.__ttPlayChunk && window.__ttPlayChunk($start);',
     );
   }
 
@@ -160,23 +248,42 @@ class _TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.videoId != widget.videoId) {
       _videoReady = false;
+      _endNotified = false;
       _controller.loadRequest(
         Uri.parse('http://127.0.0.1:${_server?.port ?? 0}/player'),
       );
       return;
+    }
+    if (oldWidget.obscured != widget.obscured && widget.obscured) {
+      _controller.runJavaScript('window.__ttPause && window.__ttPause();');
+      DebugLog.log('TT-VIDEO', 'obscured by overlay — paused');
+    }
+    if (oldWidget.hidden != widget.hidden) {
+      if (widget.hidden) {
+        _pollTimer?.cancel();
+        _controller.runJavaScript('window.__ttPause && window.__ttPause();');
+        DebugLog.log('TT-VIDEO', 'hidden — paused');
+      } else if (_videoReady && !widget.obscured) {
+        _startPolling();
+        _playActiveChunk();
+      }
     }
     final chunkChanged =
         oldWidget.activeChunk.index != widget.activeChunk.index ||
         oldWidget.activeChunk.startMs != widget.activeChunk.startMs ||
         oldWidget.activeChunk.endMs != widget.activeChunk.endMs;
     if ((chunkChanged || oldWidget.playNonce != widget.playNonce) &&
-        _videoReady) {
+        _videoReady &&
+        !widget.hidden &&
+        !widget.obscured) {
+      if (!(_pollTimer?.isActive ?? false)) _startPolling();
       _playActiveChunk();
     }
   }
 
   @override
   void dispose() {
+    _pollTimer?.cancel();
     _server?.close(force: true);
     super.dispose();
   }
@@ -187,7 +294,12 @@ class _TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
       color: Colors.black,
       child: Column(
         children: [
-          Expanded(child: WebViewWidget(controller: _controller)),
+          Expanded(
+            child: Offstage(
+              offstage: widget.obscured,
+              child: WebViewWidget(controller: _controller),
+            ),
+          ),
           if (_message != null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -221,15 +333,18 @@ String _playerPage(String videoId) {
   <script>
     var player = null;
     var ready = false;
-    var pending = null;
-    var rangeStart = 0;
-    var rangeEnd = 0;
+    var pendingStart = null;
     function post(obj) {
       try {
         if (window.FlutterVideo && window.FlutterVideo.postMessage) {
           window.FlutterVideo.postMessage(JSON.stringify(obj));
         }
       } catch (e) {}
+    }
+    function hideCaptions() {
+      try { player.unloadModule('captions'); } catch (e) {}
+      try { player.unloadModule('cc'); } catch (e) {}
+      try { player.setOption('captions', 'track', {}); } catch (e) {}
     }
     function onYouTubeIframeAPIReady() {
       player = new YT.Player('player', {
@@ -250,45 +365,45 @@ String _playerPage(String videoId) {
         events: {
           onReady: function () {
             ready = true;
+            hideCaptions();
             post({type: 'videoReady'});
-            if (pending) {
-              var p = pending;
-              pending = null;
-              window.__ttPlayRange(p[0], p[1]);
+            if (pendingStart !== null) {
+              var s = pendingStart;
+              pendingStart = null;
+              window.__ttPlayChunk(s);
             }
           },
           onStateChange: function (e) {
+            if (e.data === 1 || e.data === 5) hideCaptions();
             post({type: 'state', state: e.data});
-            if ((e.data === 0 || e.data === 2) && rangeEnd > 0) {
-              try {
-                if (player.getCurrentTime() >= rangeEnd - 0.3) {
-                  rangeEnd = 0;
-                  post({type: 'ended'});
-                }
-              } catch (err) {}
-            }
           },
-          onError: function (e) { post({type: 'playError', message: 'YouTube error ' + e.data}); }
+          onError: function (e) {
+            post({type: 'playError', message: 'YouTube error ' + e.data});
+          }
         }
       });
     }
-    window.__ttPlayRange = function (start, end) {
-      rangeStart = start;
-      rangeEnd = end;
+    window.__ttPlayChunk = function (start) {
       if (!ready || !player) {
-        pending = [start, end];
+        pendingStart = start;
         return;
       }
+      hideCaptions();
+      try { player.seekTo(start, true); } catch (e) {}
+      try { player.playVideo(); } catch (e) {}
+      post({type: 'playing', start: start});
+    };
+    window.__ttPause = function () {
+      try { player.pauseVideo(); } catch (e) {}
+    };
+    window.__ttTick = function () {
       try {
-        player.loadVideoById({
-          videoId: '$videoId',
-          startSeconds: start,
-          endSeconds: end
-        });
+        var st = (player && player.getPlayerState) ? player.getPlayerState() : -1;
+        var t = (player && player.getCurrentTime) ? player.getCurrentTime() : 0;
+        return JSON.stringify({t: t, st: st});
       } catch (e) {
-        try { player.seekTo(start, true); player.playVideo(); } catch (e2) {}
+        return JSON.stringify({t: 0, st: -1});
       }
-      post({type: 'playing', start: start, end: end});
     };
   </script>
 </body>

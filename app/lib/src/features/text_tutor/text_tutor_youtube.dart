@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:youtube_transcript_api/youtube_transcript_api.dart';
 
+import '../../core/debug/debug_log.dart';
 import 'text_tutor_chunk.dart';
 
 enum TextTutorYoutubeFailure {
@@ -209,6 +210,12 @@ class TextTutorYoutube {
         );
       }
       final title = await _fetchTitle(videoId);
+      DebugLog.log(
+        'TT-YT',
+        'fetched video=$videoId target=$targetLanguage '
+            'lang=${fetched.languageCode} auto=${fetched.isGenerated} '
+            'cues=${cues.length} title=«${title ?? ''}»',
+      );
       return TextTutorYoutubeVideo(
         videoId: videoId,
         title: title ?? 'YouTube $videoId',

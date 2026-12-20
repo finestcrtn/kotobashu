@@ -55,6 +55,7 @@ void main() {
       final result = TextTutorWebImport.fromHtml(
         noisyPage,
         Uri.parse('https://example.org/weather'),
+        targetLanguage: 'ja',
       );
       expect(result.url, 'https://example.org/weather');
       expect(result.title, 'Journal');
@@ -83,6 +84,7 @@ void main() {
       File('test/fixtures/web_import/mozilla-hukumusume.html')
           .readAsStringSync(),
       Uri.parse('https://example.org/hukumusume'),
+      targetLanguage: 'ja',
     );
     expect(result.text, contains('肉をくわえたイヌ'));
     expect(result.text, contains('欲張るとけっきょく損をする'));
@@ -97,6 +99,7 @@ void main() {
       File('test/fixtures/web_import/ja-wikipedia-gengogaku.html')
           .readAsStringSync(),
       Uri.parse('https://ja.wikipedia.org/wiki/%E8%A8%80%E8%AA%9E%E5%AD%A6'),
+      targetLanguage: 'ja',
     );
     expect(result.text, contains('言語学（げんごがく'));
     expect(result.text, contains('音声学'));
@@ -113,6 +116,7 @@ void main() {
     final result = TextTutorWebImport.fromHtml(
       File('test/fixtures/web_import/watanoc.html').readAsStringSync(),
       Uri.parse('https://watanoc.com/post-1608-nishichiba'),
+      targetLanguage: 'ja',
     );
     expect(result.text, contains('西千葉'));
     expect(result.text, contains('かき氷'));
@@ -126,6 +130,7 @@ void main() {
     final result = TextTutorWebImport.fromHtml(
       File('test/fixtures/web_import/genius.html').readAsStringSync(),
       Uri.parse('https://genius.com/Ado-freedom-lyrics'),
+      targetLanguage: 'ja',
     );
     expect(result.text, contains('Ado「FREEDOM」歌詞'));
     expect(result.text, contains('コソコソして隠したがったって'));
@@ -149,6 +154,7 @@ void main() {
     });
     final result = await TextTutorWebImport.fetch(
       Uri.parse('http://${server.address.host}:${server.port}/a'),
+      targetLanguage: 'ja',
     );
     expect(result.text, contains('きんぴか の やかん'));
     expect(result.text, contains('raccoon dog'));
@@ -163,6 +169,7 @@ void main() {
       Uri.parse(
         'https://www.satorireader.com/articles/hina-matsuri-episode-1-edition-m',
       ),
+      targetLanguage: 'ja',
     );
     expect(result.text, contains('今日は３月３日、ひな祭りだ。'));
     expect(result.text, contains('おひな様は、早めに飾るの。'));
@@ -188,6 +195,7 @@ void main() {
       TextTutorWebImport.cleanup(
         '<p> 今日は &nbsp;いい天気 &amp; 暖かい。 </p>\n'
         '&lt;span&gt;  <b>残り</b>  \n関連記事を見る',
+        targetLanguage: 'ja',
       ),
       '今日は いい天気 & 暖かい。\n残り',
     );
@@ -216,6 +224,7 @@ void main() {
       Uri.parse(
         'https://www.satorireader.com/articles/hina-matsuri-episode-1-edition-m',
       ),
+      targetLanguage: 'ja',
     );
     expect(result.text, contains('今日は３月３日、ひな祭りだ。'));
     expect(result.text, contains('おひな様は、早めに飾るの。'));
@@ -230,6 +239,68 @@ void main() {
       ),
       failsWith(TextTutorWebImportFailure.noContent),
     );
+  });
+
+  test('works for other language pairs (German) without Japanese rules', () {
+    const german = '''
+<!DOCTYPE html>
+<html><head><title>Nachrichten</title><script>var x=1;</script></head>
+<body>
+  <nav>Startseite Menü Anmelden Suche</nav>
+  <article>
+    <h1>Das Wetter heute</h1>
+    <p>Heute ist es sonnig und warm. Der Himmel ist fast wolkenlos und ein leichter Wind weht durch die Stadt.</p>
+    <p>Morgen soll es ebenfalls freundlich bleiben. Viele Menschen werden wohl einen Spaziergang im Park machen.</p>
+    <p>Am Wochenende kühlt es am Abend etwas ab, tagsüber bleibt es aber angenehm mild.</p>
+  </article>
+  <footer>Cookie Einstellungen</footer>
+</body></html>
+''';
+    final result = TextTutorWebImport.fromHtml(
+      german,
+      Uri.parse('https://example.de/wetter'),
+      targetLanguage: 'de',
+    );
+    expect(result.text, contains('Heute ist es sonnig und warm.'));
+    expect(result.text, contains('Spaziergang im Park'));
+    expect(result.text, isNot(contains('Startseite')));
+    expect(result.text, isNot(contains('Cookie')));
+    expect(result.text, isNot(contains('<')));
+  });
+
+  test('Japanese-only cleanup rules are gated by target language', () {
+    // A Japanese chrome line is dropped for Japanese, kept for other targets.
+    const raw = '関連記事を見る\nNützlicher Text';
+    expect(
+      TextTutorWebImport.cleanup(raw, targetLanguage: 'ja'),
+      'Nützlicher Text',
+    );
+    expect(
+      TextTutorWebImport.cleanup(raw, targetLanguage: 'de'),
+      contains('関連記事を見る'),
+    );
+    // Furigana readings are stripped only for Japanese.
+    const html =
+        '<html><body><article>'
+        '<p>今日は<ruby>晴天<rt>せいてん</rt></ruby>です。'
+        'とても気持ちのよい一日になりました。明日も晴れるでしょう。</p>'
+        '<p>朝から青い空が広がっていて、公園を散歩する人たちの姿も多く見られました。'
+        '午後は少し風が出るかもしれませんが、過ごしやすい天気が続くようです。'
+        '週末にかけても同じような天気が続き、多くの人が外出を楽しめそうです。'
+        '夜は少し冷えるので、薄い上着を持っていくと安心でしょう。</p>'
+        '</article></body></html>';
+    final ja = TextTutorWebImport.fromHtml(
+      html,
+      Uri.parse('https://example.org/a'),
+      targetLanguage: 'ja',
+    );
+    expect(ja.text, isNot(contains('せいてん')));
+    final de = TextTutorWebImport.fromHtml(
+      html,
+      Uri.parse('https://example.org/a'),
+      targetLanguage: 'de',
+    );
+    expect(de.text, contains('せいてん'));
   });
 
   test('fetch decodes a Japanese page from a local server', () async {
