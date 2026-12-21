@@ -84,7 +84,7 @@ class TextTutorLocalVideoPlayerState extends State<TextTutorLocalVideoPlayer> {
         Media(Uri.file(video.filePath).toString()),
         play: false,
       );
-      await _applyTracks();
+      await _applyTracksWhenReady();
       if (!mounted) return;
       _ready = true;
       if (_message != null) setState(() => _message = null);
@@ -101,6 +101,28 @@ class TextTutorLocalVideoPlayerState extends State<TextTutorLocalVideoPlayer> {
       DebugLog.log('TT-LOCAL', 'open failed $e');
       setState(() => _message = 'Could not open this video: $e');
     }
+  }
+
+  /// mpv publishes its `track-list` asynchronously after open(), so applying
+  /// the chosen audio/subtitle tracks against the immediate state (which still
+  /// holds only the synthetic `auto`/`no` entries) silently does nothing.
+  Future<void> _applyTracksWhenReady() async {
+    final tracks = _player.state.tracks;
+    if (tracks.audio.length > 2 || tracks.subtitle.length > 2) {
+      await _applyTracks();
+      return;
+    }
+    try {
+      await _player.stream.tracks
+          .firstWhere((t) => t.audio.length > 2 || t.subtitle.length > 2)
+          .timeout(
+            const Duration(seconds: 3),
+            onTimeout: () => _player.state.tracks,
+          );
+    } catch (_) {
+      // A file with no audio/subtitle tracks: applying nothing is fine.
+    }
+    await _applyTracks();
   }
 
   /// Select the audio track and subtitle source chosen in the import dialog.

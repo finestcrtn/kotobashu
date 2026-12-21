@@ -13,6 +13,13 @@ void main() {
     expect(loader, isA<Function>());
   });
 
+  test('external subtitle selection is not treated as an embedded stream', () {
+    expect(TextTutorLocalVideoService.embeddedIndexFor(-1), isNull);
+    expect(TextTutorLocalVideoService.embeddedIndexFor(null), isNull);
+    expect(TextTutorLocalVideoService.embeddedIndexFor(0), 0);
+    expect(TextTutorLocalVideoService.embeddedIndexFor(2), 2);
+  });
+
   group('subtitle parsing', () {
     test('parses SubRip with BOM, multi-line cues and comma timestamps', () {
       final cues = TextTutorLocalVideoService.parseSrt(

@@ -320,31 +320,46 @@ class TextTutorLocalVideoService {
       );
     }
     try {
-      // FFprobe reads the container headers directly. A libmpv Player would
-      // only publish `track-list` asynchronously after open(), so reading
-      // player.state.tracks immediately can report zero audio tracks.
-      final session = await FFprobeKit.getMediaInformation(path, 30000);
-      final info = await session.getMediaInformation();
-      if (info == null) {
-        throw const TextTutorLocalVideoException(
+      // Direct ffprobe JSON: the callback-based getMediaInformation wrapper
+      // could fail on repeated calls in one process (re-import after delete).
+      final session = await FFprobeKit.executeWithArguments([
+        '-v',
+        'error',
+        '-hide_banner',
+        '-of',
+        'json',
+        '-show_streams',
+        '-show_format',
+        '-i',
+        path,
+      ]);
+      final code = await session.getReturnCode();
+      if (!ReturnCode.isSuccess(code)) {
+        throw TextTutorLocalVideoException(
           TextTutorLocalVideoFailure.probeFailed,
+          await session.getLogsAsString(),
         );
       }
+      final output = await session.getOutput();
+      final decoded = jsonDecode(output ?? '{}') as Map<String, dynamic>;
+      final streams = decoded['streams'] as List? ?? const [];
       final audio = <TextTutorMediaTrack>[];
       final subtitle = <TextTutorMediaTrack>[];
-      for (final stream in info.getStreams()) {
-        final type = stream.getType();
+      for (final item in streams) {
+        if (item is! Map) continue;
+        final type = item['codec_type']?.toString();
         if (type != 'audio' && type != 'subtitle') continue;
-        final tags = stream.getTags() ?? const {};
+        final tags = item['tags'];
+        Map<dynamic, dynamic> tagMap = tags is Map ? tags : const {};
         final track = TextTutorMediaTrack(
           index: type == 'audio' ? audio.length : subtitle.length,
           kind: type == 'audio'
               ? TextTutorMediaTrackKind.audio
               : TextTutorMediaTrackKind.subtitle,
-          title: tags['title']?.toString(),
-          language: tags['language']?.toString(),
-          codec: stream.getCodec(),
-          isDefault: tags['default']?.toString().toLowerCase() == 'default',
+          title: tagMap['title']?.toString(),
+          language: tagMap['language']?.toString(),
+          codec: item['codec_name']?.toString(),
+          isDefault: tagMap['default']?.toString().toLowerCase() == 'default',
         );
         if (type == 'audio') {
           audio.add(track);
@@ -352,6 +367,10 @@ class TextTutorLocalVideoService {
           subtitle.add(track);
         }
       }
+      final format = decoded['format'];
+      final durationSeconds = format is Map
+          ? double.tryParse(format['duration']?.toString() ?? '') ?? 0
+          : 0;
       DebugLog.log(
         'TT-LOCAL',
         'ffprobe ${p.basename(path)} audio=${audio.length} '
@@ -360,11 +379,12 @@ class TextTutorLocalVideoService {
       return TextTutorMediaTracks(
         audio: audio,
         subtitle: subtitle,
-        durationMs: (int.tryParse(info.getDuration() ?? '') ?? 0) ~/ 1000,
+        durationMs: (durationSeconds * 1000).round(),
       );
     } on TextTutorLocalVideoException {
       rethrow;
     } catch (e) {
+      DebugLog.log('TT-LOCAL', 'probe failed $e');
       throw TextTutorLocalVideoException(
         TextTutorLocalVideoFailure.probeFailed,
         e.toString(),
@@ -381,14 +401,20 @@ class TextTutorLocalVideoService {
     String externalSubtitlePath,
     String workDir,
   ) async {
-    if (subtitleIndex != null) {
-      return extractEmbedded(videoPath, subtitleIndex, workDir);
+    final embedded = embeddedIndexFor(subtitleIndex);
+    if (embedded != null) {
+      return extractEmbedded(videoPath, embedded, workDir);
     }
     if (externalSubtitlePath.isNotEmpty) {
       return readSubtitleFile(externalSubtitlePath, workDir);
     }
     throw const TextTutorLocalVideoException(TextTutorLocalVideoFailure.noCues);
   }
+
+  /// The dialog uses -1 for "no embedded track selected" (external subtitle
+  /// file). Passing that to ffmpeg would map a nonexistent 0:s:-1 stream.
+  static int? embeddedIndexFor(int? index) =>
+      (index != null && index >= 0) ? index : null;
 
   /// `ffmpeg -map 0:s:N -c:s srt` — a stream copy-style conversion of one
   /// embedded subtitle track into plain SRT. Works for SRT/ASS/SSA/PGS text
