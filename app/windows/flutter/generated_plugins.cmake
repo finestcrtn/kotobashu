@@ -5,7 +5,10 @@
 list(APPEND FLUTTER_PLUGIN_LIST
   audioplayers_windows
   connectivity_plus
+  ffmpeg_kit_flutter_new_min
   flutter_gemma
+  media_kit_libs_windows_video
+  media_kit_video
   record_windows
   sqlite3_flutter_libs
   webview_all_windows

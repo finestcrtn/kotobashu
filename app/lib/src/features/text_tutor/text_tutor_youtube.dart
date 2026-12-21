@@ -45,30 +45,9 @@ class TextTutorYoutubeException implements Exception {
       'TextTutorYoutubeException($kind): ${message}${detail.isEmpty ? '' : ' — $detail'}';
 }
 
-class TextTutorYoutubeCue {
-  const TextTutorYoutubeCue({
-    required this.text,
-    required this.startMs,
-    required this.endMs,
-  });
-
-  final String text;
-  final int startMs;
-  final int endMs;
-
-  Map<String, dynamic> toJson() => {
-    'text': text,
-    'startMs': startMs,
-    'endMs': endMs,
-  };
-
-  factory TextTutorYoutubeCue.fromJson(Map<String, dynamic> json) =>
-      TextTutorYoutubeCue(
-        text: json['text'] as String? ?? '',
-        startMs: (json['startMs'] as num?)?.toInt() ?? 0,
-        endMs: (json['endMs'] as num?)?.toInt() ?? 0,
-      );
-}
+/// A timed cue. The shared model lives in text_tutor_chunk.dart so YouTube and
+/// local-video sessions chunk subtitles identically.
+typedef TextTutorYoutubeCue = TextTutorCue;
 
 class TextTutorYoutubeVideo {
   const TextTutorYoutubeVideo({
@@ -306,136 +285,9 @@ class TextTutorYoutube {
     return null;
   }
 
-  /// Group timed cues into TextTutor chunks. A chunk is never cut mid-cue;
-  /// Japanese-ish text joins cues without spaces, other scripts with spaces.
+  /// Group timed cues into TextTutor chunks. A chunk is never cut mid-cue.
   static List<TextTutorChunk> chunksFromVideo(
     TextTutorYoutubeVideo video, {
     TextTutorChunkSize size = TextTutorChunkSize.small,
-  }) {
-    final cues = video.cues;
-    if (cues.isEmpty) return const [];
-    final maxChars = switch (size) {
-      TextTutorChunkSize.small => 40,
-      TextTutorChunkSize.normal => 100,
-      TextTutorChunkSize.big => 200,
-      TextTutorChunkSize.huge => 400,
-    };
-    final maxMs = switch (size) {
-      TextTutorChunkSize.small => 12000,
-      TextTutorChunkSize.normal => 20000,
-      TextTutorChunkSize.big => 32000,
-      TextTutorChunkSize.huge => 48000,
-    };
-    final minSentenceChars = switch (size) {
-      TextTutorChunkSize.small => 0,
-      TextTutorChunkSize.normal => 20,
-      TextTutorChunkSize.big => 40,
-      TextTutorChunkSize.huge => 80,
-    };
-
-    final chunks = <TextTutorChunk>[];
-    final buffer = StringBuffer();
-    int? startMs;
-    int endMs = 0;
-
-    void emit() {
-      final text = buffer.toString().trim();
-      if (text.isNotEmpty && startMs != null) {
-        chunks.add(
-          TextTutorChunk(
-            index: chunks.length,
-            text: text,
-            startMs: startMs,
-            endMs: endMs,
-          ),
-        );
-      }
-      buffer.clear();
-      startMs = null;
-      endMs = 0;
-    }
-
-    for (final cue in cues) {
-      final piece = cue.text.trim();
-      if (piece.isEmpty) continue;
-      final needsSpace =
-          buffer.isNotEmpty && _needsSpaceBetween(buffer.toString(), piece);
-      final currentChars = buffer.length;
-      final projectedChars = currentChars + (needsSpace ? 1 : 0) + piece.length;
-      final projectedStart = startMs ?? cue.startMs;
-      final projectedDuration = cue.endMs - projectedStart;
-      if (buffer.isNotEmpty &&
-          (projectedChars > maxChars || projectedDuration > maxMs)) {
-        emit();
-      }
-      final addSpace =
-          buffer.isNotEmpty && _needsSpaceBetween(buffer.toString(), piece);
-      if (addSpace) buffer.write(' ');
-      buffer.write(piece);
-      startMs ??= cue.startMs;
-      if (cue.endMs > endMs) endMs = cue.endMs;
-      if (_endsSentence(piece) && buffer.length >= minSentenceChars) {
-        emit();
-      }
-    }
-    emit();
-    return chunks;
-  }
-
-  static bool _isCjk(int c) =>
-      c >= 0x2E80 && c <= 0x9FFF || // CJK radicals, kana, CJK ideographs
-      c >= 0xAC00 && c <= 0xD7AF || // Hangul
-      c >= 0xF900 && c <= 0xFAFF || // CJK compatibility
-      c >= 0xFF00 && c <= 0xFFEF || // fullwidth forms
-      c == 0x3000; // ideographic space
-
-  static bool _needsSpaceBetween(String left, String right) {
-    final a = left.codeUnitAt(left.length - 1);
-    final b = right.codeUnitAt(0);
-    if (_isCjk(a) || _isCjk(b)) return false;
-    // Don't insert a space before closing/trailing punctuation.
-    if (const {
-      0x2E,
-      0x2C,
-      0x21,
-      0x3F,
-      0x3A,
-      0x3B,
-      0x29,
-      0x5D,
-      0x7D,
-    }.contains(b)) {
-      return false;
-    }
-    return true;
-  }
-
-  static bool _endsSentence(String piece) {
-    var text = piece.trimRight();
-    while (text.isNotEmpty) {
-      final c = text.codeUnitAt(text.length - 1);
-      // Skip closing quotes/brackets after the terminator.
-      if (c == 0x300D ||
-          c == 0x300F ||
-          c == 0x3009 ||
-          c == 0x3011 ||
-          c == 0xFF09 ||
-          c == 0x29 ||
-          c == 0x5D ||
-          c == 0x22 ||
-          c == 0x201D) {
-        text = text.substring(0, text.length - 1);
-        continue;
-      }
-      return c == 0x3002 || // 。
-          c == 0xFF01 || // ！
-          c == 0xFF1F || // ？
-          c == 0xFF0E || // ．
-          c == 0x21 || // !
-          c == 0x3F || // ?
-          c == 0x2E || // .
-          c == 0x2026; // …
-    }
-    return false;
-  }
+  }) => chunksFromCues(video.cues, size: size);
 }

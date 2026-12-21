@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:media_kit/media_kit.dart';
 
 import 'src/app_startup.dart';
 import 'src/core/theme/app_theme.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  // libmpv powers local-video TextTutor sessions (media_kit). Initialising it
+  // once at startup keeps video import/probe from depending on a widget frame.
+  MediaKit.ensureInitialized();
   runApp(const KotobaApp());
 }
 

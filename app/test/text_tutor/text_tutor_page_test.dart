@@ -11,6 +11,7 @@ import 'package:kotoba/src/core/speech/speech_service.dart';
 import 'package:kotoba/src/core/lang/pair_config.dart';
 import 'package:kotoba/src/core/stt/language_pair.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_chunk.dart';
+import 'package:kotoba/src/features/text_tutor/text_tutor_local_video.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_file_import.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_page.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_web_import.dart';
@@ -127,6 +128,18 @@ void main() {
     Future<TextTutorYoutubeVideo> Function(String, String)? youtubeFetcher,
     Widget Function(String, TextTutorChunk, int, bool, ValueChanged<int>?)?
     videoPlayerBuilder,
+    TextTutorVideoPicker? videoPicker,
+    TextTutorSubtitlePicker? subtitlePicker,
+    TextTutorVideoProber? videoProber,
+    TextTutorCueLoader? cueLoader,
+    Widget Function(
+      TextTutorLocalVideo,
+      TextTutorChunk,
+      int,
+      bool,
+      ValueChanged<int>?,
+    )?
+    localVideoPlayerBuilder,
   }) async {
     File('${tmp.path}/config.json').writeAsStringSync(
       jsonEncode({
@@ -147,6 +160,11 @@ void main() {
           webFetcher: webFetcher,
           youtubeFetcher: youtubeFetcher,
           videoPlayerBuilder: videoPlayerBuilder,
+          videoPicker: videoPicker,
+          subtitlePicker: subtitlePicker,
+          videoProber: videoProber,
+          cueLoader: cueLoader,
+          localVideoPlayerBuilder: localVideoPlayerBuilder,
         ),
       ),
     );
@@ -834,6 +852,202 @@ void main() {
 
     expect(find.textContaining('http:// or https://'), findsOneWidget);
     expect(find.text('Import from a web page'), findsOneWidget);
+  });
+
+  testWidgets(
+    'local video import lists tracks, accepts an external subtitle file and '
+    'opens a timed session with the same toggles as YouTube',
+    (tester) async {
+      final client = FakeClient();
+      final speech = FakeSpeech();
+      final cues = [
+        const TextTutorCue(text: '最初の文です。', startMs: 1000, endMs: 4000),
+        const TextTutorCue(text: '次の文です。', startMs: 5000, endMs: 9000),
+      ];
+      await pumpTextTutor(
+        tester,
+        client: client,
+        speech: speech,
+        videoPicker: () async => const TextTutorPickedFile(
+          path: '/videos/episode.mkv',
+          name: 'episode.mkv',
+        ),
+        videoProber: (path) async => TextTutorMediaTracks(
+          audio: [
+            const TextTutorMediaTrack(
+              index: 0,
+              kind: TextTutorMediaTrackKind.audio,
+              language: 'rus',
+            ),
+            const TextTutorMediaTrack(
+              index: 1,
+              kind: TextTutorMediaTrackKind.audio,
+              language: 'jpn',
+            ),
+          ],
+          subtitle: [
+            const TextTutorMediaTrack(
+              index: 0,
+              kind: TextTutorMediaTrackKind.subtitle,
+              language: 'rus',
+            ),
+            const TextTutorMediaTrack(
+              index: 1,
+              kind: TextTutorMediaTrackKind.subtitle,
+              language: 'jpn',
+            ),
+          ],
+          durationMs: 60000,
+        ),
+        subtitlePicker: () async => const TextTutorPickedFile(
+          path: '/subs/episode.srt',
+          name: 'episode.srt',
+        ),
+        cueLoader: (path, subtitleIndex, externalPath, workDir) async {
+          expect(externalPath, '/subs/episode.srt');
+          return cues;
+        },
+        localVideoPlayerBuilder: (video, chunk, nonce, viewMode, onPosition) =>
+            const SizedBox(key: ValueKey('fake-local-player')),
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('text-tutor-import-video-file')),
+      );
+      await settle(tester);
+
+      expect(find.text('Video subtitles & audio'), findsOneWidget);
+      expect(find.textContaining('episode.mkv'), findsWidgets);
+      expect(
+        find.byKey(const ValueKey('text-tutor-subtitle-track-0')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('text-tutor-subtitle-track-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('text-tutor-audio-track-1')),
+        findsOneWidget,
+      );
+      // Both lists default to their first track.
+      expect(
+        tester
+            .widget<RadioListTile<int>>(
+              find.byKey(const ValueKey('text-tutor-subtitle-track-0')),
+            )
+            .groupValue,
+        0,
+      );
+      expect(
+        tester
+            .widget<RadioListTile<int>>(
+              find.byKey(const ValueKey('text-tutor-audio-track-1')),
+            )
+            .groupValue,
+        0,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('text-tutor-pick-subtitle')));
+      await settle(tester);
+      expect(find.textContaining('Using episode.srt'), findsOneWidget);
+      expect(find.textContaining('2 subtitle lines ready'), findsOneWidget);
+      expect(
+        tester
+            .widget<ButtonStyleButton>(
+              find.byKey(const ValueKey('text-tutor-local-start')),
+            )
+            .enabled,
+        isTrue,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('text-tutor-local-start')));
+      await settle(tester);
+
+      expect(find.text('1 / 2'), findsOneWidget);
+      expect(find.byKey(const ValueKey('fake-local-player')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('text-tutor-video-toggle')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('text-tutor-video-view-mode')),
+        findsOneWidget,
+      );
+
+      final saved = jsonDecode(
+        File('${tmp.path}/text_tutor_sessions.json').readAsStringSync(),
+      ) as List;
+      expect(saved.length, 1);
+      final storedVideo = (saved.first as Map)['localVideo'] as Map;
+      expect(storedVideo['filePath'], '/videos/episode.mkv');
+      expect(storedVideo['subtitleFilePath'], '/subs/episode.srt');
+      expect((storedVideo['cues'] as List).length, 2);
+      expect((storedVideo['audioTracks'] as List).length, 2);
+      expect(storedVideo['selectedAudioIndex'], 0);
+    },
+  );
+
+  testWidgets('local video with a single subtitle track auto-selects it', (
+    tester,
+  ) async {
+    final client = FakeClient();
+    final speech = FakeSpeech();
+    await pumpTextTutor(
+      tester,
+      client: client,
+      speech: speech,
+      videoPicker: () async =>
+          const TextTutorPickedFile(path: '/videos/one.mkv', name: 'one.mkv'),
+      videoProber: (path) async => TextTutorMediaTracks(
+        audio: const [
+          TextTutorMediaTrack(
+            index: 0,
+            kind: TextTutorMediaTrackKind.audio,
+            language: 'jpn',
+          ),
+        ],
+        subtitle: const [
+          TextTutorMediaTrack(
+            index: 0,
+            kind: TextTutorMediaTrackKind.subtitle,
+            language: 'jpn',
+          ),
+        ],
+        durationMs: 10000,
+      ),
+      cueLoader: (path, subtitleIndex, externalPath, workDir) async {
+        expect(subtitleIndex, 0);
+        expect(externalPath, '');
+        return const [TextTutorCue(text: '一つだけ。', startMs: 0, endMs: 2000)];
+      },
+      localVideoPlayerBuilder: (video, chunk, nonce, viewMode, onPosition) =>
+          const SizedBox(key: ValueKey('fake-local-player')),
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('text-tutor-import-video-file')),
+    );
+    await settle(tester);
+
+    expect(
+      find.byKey(const ValueKey('text-tutor-subtitle-track-1')),
+      findsNothing,
+    );
+    expect(
+      tester
+          .widget<RadioListTile<int>>(
+            find.byKey(const ValueKey('text-tutor-subtitle-track-0')),
+          )
+          .groupValue,
+      0,
+    );
+    expect(find.textContaining('1 subtitle lines ready'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-local-start')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('fake-local-player')), findsOneWidget);
+    expect(find.text('1 / 1'), findsOneWidget);
   });
 
   testWidgets(

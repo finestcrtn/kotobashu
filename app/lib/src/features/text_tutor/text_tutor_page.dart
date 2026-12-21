@@ -33,6 +33,8 @@ import '../lookup/word_lookup_popup.dart';
 import '../srs/srs_store.dart';
 import 'text_tutor_chunk.dart';
 import 'text_tutor_file_import.dart';
+import 'text_tutor_local_video.dart';
+import 'text_tutor_local_video_player.dart';
 import 'text_tutor_lookup.dart';
 import 'text_tutor_video_player.dart';
 import 'text_tutor_web_import.dart';
@@ -56,6 +58,11 @@ class TextTutorPage extends StatefulWidget {
     this.webFetcher,
     this.youtubeFetcher,
     this.videoPlayerBuilder,
+    this.videoPicker,
+    this.subtitlePicker,
+    this.videoProber,
+    this.cueLoader,
+    this.localVideoPlayerBuilder,
   });
 
   final String? storageRoot;
@@ -96,6 +103,23 @@ class TextTutorPage extends StatefulWidget {
   )?
   videoPlayerBuilder;
 
+  /// Test seams for local-video import. Production uses the OS picker, libmpv
+  /// track probing and FFmpeg subtitle extraction; tests inject canned values.
+  final TextTutorVideoPicker? videoPicker;
+  final TextTutorSubtitlePicker? subtitlePicker;
+  final TextTutorVideoProber? videoProber;
+  final TextTutorCueLoader? cueLoader;
+
+  /// Test seam for the native local-video player.
+  final Widget Function(
+    TextTutorLocalVideo video,
+    TextTutorChunk chunk,
+    int playNonce,
+    bool viewMode,
+    ValueChanged<int>? onPositionMs,
+  )?
+  localVideoPlayerBuilder;
+
   @override
   State<TextTutorPage> createState() => _TextTutorPageState();
 }
@@ -131,6 +155,8 @@ class _TextTutorPageState extends State<TextTutorPage> {
   /// videos.
   final GlobalKey<TextTutorVideoPlayerState> _videoPlayerKey =
       GlobalKey<TextTutorVideoPlayerState>();
+  final GlobalKey<TextTutorLocalVideoPlayerState> _localVideoPlayerKey =
+      GlobalKey<TextTutorLocalVideoPlayerState>();
 
   /// Bumped whenever content changes or a pending lookup is dismissed, so a
   /// late word-lookup result from a previous chunk can never open its popup on
@@ -370,6 +396,8 @@ class _TextTutorPageState extends State<TextTutorPage> {
     _chunkSize = size;
     final replacement = old.video != null
         ? _textTutorStore.createVideo(old.video!, chunkSize: size)
+        : old.localVideo != null
+        ? _textTutorStore.createLocalVideo(old.localVideo!, chunkSize: size)
         : _textTutorStore.create(old.text, chunkSize: size);
     setState(() {
       final idx = _sessions.indexWhere((s) => s.id == old.id);
@@ -387,7 +415,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _sessionsOpen = false;
       _videoHidden = false;
       _videoViewMode = false;
-      if (old.video != null) _videoPlayNonce++;
+      if (old.hasMedia) _videoPlayNonce++;
     });
     _notifyOverlayChanged();
     _persistConfig();
@@ -400,6 +428,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   /// so it can never be applied to the chunk now on screen.
   void _stopVideoPlayback() {
     _videoPlayerKey.currentState?.stopPlayback();
+    _localVideoPlayerKey.currentState?.stopPlayback();
   }
 
   void _abortPendingWork() {
@@ -592,6 +621,308 @@ class _TextTutorPageState extends State<TextTutorPage> {
     } else {
       setState(() => _status = null);
     }
+  }
+
+  /// Import a local video file. Embedded audio/subtitle tracks are listed for
+  /// the learner to pick from (a single track is preselected); an external
+  /// subtitle file can always be chosen instead and becomes the chunk source.
+  Future<void> _importLocalVideo() async {
+    if (_importing) return;
+    setState(() {
+      _importing = true;
+      _status = null;
+      _statusIsError = true;
+    });
+    try {
+      final picker = widget.videoPicker ?? TextTutorLocalVideoService.pickVideo;
+      final picked = await picker();
+      if (picked == null) {
+        if (mounted) setState(() => _importing = false);
+        return;
+      }
+      if (!mounted) return;
+      final prober = widget.videoProber ?? TextTutorLocalVideoService.probe;
+      final tracks = await prober(picked.path);
+      if (!mounted) return;
+      setState(() => _importing = false);
+      final video = await _showLocalVideoDialog(picked, tracks);
+      if (video == null || !mounted) return;
+      final session = _textTutorStore.createLocalVideo(
+        video,
+        chunkSize: _chunkSize,
+      );
+      _stopVideoPlayback();
+      _abortPendingWork();
+      setState(() {
+        _sessions.insert(0, session);
+        _activeId = session.id;
+        _chunkIndex = 0;
+        _tutors.clear();
+        _newText.clear();
+        _showTranslation = true;
+        _showExplanation = true;
+        _status = null;
+        _statusIsError = true;
+        _importing = false;
+        _sessionsOpen = false;
+        _videoHidden = false;
+        _videoViewMode = false;
+      });
+      _notifyOverlayChanged();
+      await _persist();
+      _autoRunForCurrentChunk();
+    } on TextTutorLocalVideoException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _importing = false;
+        _statusIsError = true;
+        _status = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _importing = false;
+        _statusIsError = true;
+        _status = 'Could not import video: $e';
+      });
+    }
+  }
+
+  Future<TextTutorLocalVideo?> _showLocalVideoDialog(
+    TextTutorPickedFile picked,
+    TextTutorMediaTracks tracks,
+  ) async {
+    var selectedAudio = tracks.audio.isEmpty ? -1 : 0;
+    var selectedSubtitle = tracks.subtitle.isEmpty ? -1 : 0;
+    TextTutorPickedFile? external;
+    List<TextTutorCue> cues = const [];
+    String? error;
+    var busy = false;
+    var started = false;
+    var dialogOpen = true;
+    StateSetter? update;
+    final workDir = _textTutorStore.file.parent.path;
+
+    Future<void> loadCues() async {
+      if (!dialogOpen) return;
+      update?.call(() {
+        busy = true;
+        error = null;
+      });
+      try {
+        final loader = widget.cueLoader ?? TextTutorLocalVideoService.loadCues;
+        final loaded = await loader(
+          picked.path,
+          selectedSubtitle,
+          external?.path ?? '',
+          workDir,
+        );
+        update?.call(() {
+          cues = loaded;
+          busy = false;
+        });
+      } on TextTutorLocalVideoException catch (e) {
+        update?.call(() {
+          cues = const [];
+          busy = false;
+          error = e.message;
+        });
+      } catch (e) {
+        update?.call(() {
+          cues = const [];
+          busy = false;
+          error = 'Could not read subtitles: $e';
+        });
+      }
+    }
+
+    Future<void> chooseSubtitle() async {
+      try {
+        final picker =
+            widget.subtitlePicker ?? TextTutorLocalVideoService.pickSubtitle;
+        final file = await picker();
+        if (file == null) return;
+        update?.call(() {
+          external = file;
+          selectedSubtitle = -1;
+          cues = const [];
+        });
+        await loadCues();
+      } catch (e) {
+        update?.call(() {
+          error = e is TextTutorLocalVideoException
+              ? e.message
+              : 'Could not read subtitle file: $e';
+        });
+      }
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            update = setDialogState;
+            if (!started) {
+              started = true;
+              WidgetsBinding.instance.addPostFrameCallback((_) => loadCues());
+            }
+            final cs = Theme.of(ctx).colorScheme;
+            return AlertDialog(
+              title: const Text('Video subtitles & audio'),
+              content: SizedBox(
+                width: 460,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        picked.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: cs.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Embedded subtitles',
+                        style: Theme.of(ctx).textTheme.titleSmall,
+                      ),
+                      if (tracks.subtitle.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 6),
+                          child: Text(
+                            'No embedded subtitle tracks found. '
+                            'Choose a subtitle file below.',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        )
+                      else
+                        for (final track in tracks.subtitle)
+                          RadioListTile<int>(
+                            key: ValueKey(
+                              'text-tutor-subtitle-track-${track.index}',
+                            ),
+                            dense: true,
+                            title: Text(
+                              track.label,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                            value: track.index,
+                            groupValue: selectedSubtitle,
+                            onChanged: busy
+                                ? null
+                                : (value) {
+                                    setDialogState(() {
+                                      selectedSubtitle = value ?? -1;
+                                      external = null;
+                                      cues = const [];
+                                    });
+                                    loadCues();
+                                  },
+                          ),
+                      const Divider(height: 16),
+                      Text(
+                        'Audio tracks',
+                        style: Theme.of(ctx).textTheme.titleSmall,
+                      ),
+                      if (tracks.audio.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 6),
+                          child: Text(
+                            'No audio tracks found.',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        )
+                      else
+                        for (final track in tracks.audio)
+                          RadioListTile<int>(
+                            key: ValueKey(
+                              'text-tutor-audio-track-${track.index}',
+                            ),
+                            dense: true,
+                            title: Text(
+                              track.label,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                            value: track.index,
+                            groupValue: selectedAudio,
+                            onChanged: (value) => setDialogState(
+                              () => selectedAudio = value ?? -1,
+                            ),
+                          ),
+                      const Divider(height: 16),
+                      OutlinedButton.icon(
+                        key: const ValueKey('text-tutor-pick-subtitle'),
+                        onPressed: busy ? null : chooseSubtitle,
+                        icon: const Icon(Icons.closed_caption_outlined),
+                        label: const Text('Choose subtitle file…'),
+                      ),
+                      if (external != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            'Using ${external!.name}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      if (busy)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 10),
+                          child: LinearProgressIndicator(),
+                        ),
+                      if (error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            error!,
+                            style: TextStyle(fontSize: 11, color: cs.error),
+                          ),
+                        )
+                      else if (cues.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            '${cues.length} subtitle lines ready',
+                            style: TextStyle(fontSize: 11, color: cs.primary),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  key: const ValueKey('text-tutor-local-start'),
+                  onPressed: cues.isEmpty || busy
+                      ? null
+                      : () => Navigator.of(ctx).pop(true),
+                  child: const Text('Start learning'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    dialogOpen = false;
+    if (confirmed != true) return null;
+    return TextTutorLocalVideo(
+      filePath: picked.path,
+      title: picked.name,
+      cues: cues,
+      audioTracks: tracks.audio,
+      subtitleTracks: tracks.subtitle,
+      selectedAudioIndex: selectedAudio < 0 ? 0 : selectedAudio,
+      selectedSubtitleIndex: selectedSubtitle,
+      subtitleFilePath: external?.path,
+      subtitleFileLabel: external?.name,
+    );
   }
 
   Future<void> _importFile() async {
@@ -841,7 +1172,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
     _dismissLookup();
     _stopVideoPlayback();
     _abortPendingWork();
-    final targetHasVideo = _sessions.any((s) => s.id == id && s.video != null);
+    final targetHasMedia = _sessions.any((s) => s.id == id && s.hasMedia);
     setState(() {
       _activeId = id;
       _chunkIndex = 0;
@@ -851,7 +1182,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _sessionsOpen = false;
       _videoHidden = false;
       _videoViewMode = false;
-      if (targetHasVideo) _videoPlayNonce++;
+      if (targetHasMedia) _videoPlayNonce++;
     });
     _notifyOverlayChanged();
     _autoRunForCurrentChunk();
@@ -868,7 +1199,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         _tutors.clear();
         _videoHidden = false;
         _videoViewMode = false;
-        if (_session?.video != null) _videoPlayNonce++;
+        if (_session?.hasMedia ?? false) _videoPlayNonce++;
       }
     });
     await _persist();
@@ -889,7 +1220,9 @@ class _TextTutorPageState extends State<TextTutorPage> {
       // In view mode the video drives chunk changes, so a manual arrow click
       // must explicitly request playback; normal mode auto-seeks on chunk
       // change already.
-      if (_session?.video != null && _videoViewMode) _videoPlayNonce++;
+      if ((_session?.hasMedia ?? false) && _videoViewMode) {
+        _videoPlayNonce++;
+      }
     });
     _autoRunForCurrentChunk();
   }
@@ -906,7 +1239,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   void _onVideoPositionMs(int timeMs) {
     if (!_videoViewMode) return;
     final session = _session;
-    if (session?.video == null) return;
+    if (session?.hasMedia != true) return;
     final chunks = _chunks;
     if (chunks.isEmpty) return;
     final target = chunkIndexForVideoTime(chunks, timeMs);
@@ -1671,6 +2004,13 @@ class _TextTutorPageState extends State<TextTutorPage> {
                         ),
                         const SizedBox(height: 10),
                         sourceButton(
+                          key: const ValueKey('text-tutor-import-video-file'),
+                          icon: Icons.movie_outlined,
+                          label: 'Video file',
+                          onPressed: _importLocalVideo,
+                        ),
+                        const SizedBox(height: 10),
+                        sourceButton(
                           key: const ValueKey('text-tutor-import-paste'),
                           icon: Icons.article_outlined,
                           label: 'Paste text',
@@ -1719,14 +2059,14 @@ class _TextTutorPageState extends State<TextTutorPage> {
     final chunk = _chunk!;
     final cs = Theme.of(context).colorScheme;
     final session = _session;
-    final video = session?.video;
+    final hasMedia = session?.hasMedia ?? false;
     return LayoutBuilder(
       builder: (context, constraints) {
         return Column(
           children: [
-            if (video != null && session != null)
+            if (hasMedia && session != null)
               _buildVideoSection(
-                video,
+                session,
                 chunk,
                 session.id,
                 constraints: constraints,
@@ -1746,7 +2086,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
                         style: TextStyle(fontSize: 11, color: cs.error),
                       ),
                     ),
-                  if (video != null)
+                  if (hasMedia)
                     IconButton(
                       key: const ValueKey('text-tutor-video-toggle'),
                       onPressed: () =>
@@ -1759,7 +2099,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
                         size: 20,
                       ),
                     ),
-                  if (video != null)
+                  if (hasMedia)
                     IconButton(
                       key: const ValueKey('text-tutor-video-view-mode'),
                       onPressed: _toggleVideoViewMode,
@@ -1815,7 +2155,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   /// both window width and height. Hidden via the header button while the
   /// widget state (and loaded player) stays alive.
   Widget _buildVideoSection(
-    TextTutorYoutubeVideo video,
+    TextTutorSession session,
     TextTutorChunk chunk,
     String sessionId, {
     required BoxConstraints constraints,
@@ -1827,24 +2167,45 @@ class _TextTutorPageState extends State<TextTutorPage> {
         .clamp(140.0, 560.0)
         .toDouble();
     final width = height * 16 / 9;
-    final player =
-        widget.videoPlayerBuilder?.call(
-          video.videoId,
-          chunk,
-          _videoPlayNonce,
-          _videoViewMode,
-          _onVideoPositionMs,
-        ) ??
-        TextTutorVideoPlayer(
-          key: _videoPlayerKey,
-          videoId: video.videoId,
-          activeChunk: chunk,
-          playNonce: _videoPlayNonce,
-          hidden: _videoHidden,
-          obscured: _lookupActive != null,
-          viewMode: _videoViewMode,
-          onPositionMs: _onVideoPositionMs,
-        );
+    final local = session.localVideo;
+    final youtube = session.video;
+    final player = local != null
+        ? widget.localVideoPlayerBuilder?.call(
+                local,
+                chunk,
+                _videoPlayNonce,
+                _videoViewMode,
+                _onVideoPositionMs,
+              ) ??
+              TextTutorLocalVideoPlayer(
+                key: _localVideoPlayerKey,
+                video: local,
+                activeChunk: chunk,
+                playNonce: _videoPlayNonce,
+                hidden: _videoHidden,
+                obscured: _lookupActive != null,
+                viewMode: _videoViewMode,
+                onPositionMs: _onVideoPositionMs,
+              )
+        : youtube != null
+        ? widget.videoPlayerBuilder?.call(
+                youtube.videoId,
+                chunk,
+                _videoPlayNonce,
+                _videoViewMode,
+                _onVideoPositionMs,
+              ) ??
+              TextTutorVideoPlayer(
+                key: _videoPlayerKey,
+                videoId: youtube.videoId,
+                activeChunk: chunk,
+                playNonce: _videoPlayNonce,
+                hidden: _videoHidden,
+                obscured: _lookupActive != null,
+                viewMode: _videoViewMode,
+                onPositionMs: _onVideoPositionMs,
+              )
+        : const SizedBox.shrink();
     final section = SizedBox(
       key: const ValueKey('text-tutor-video-section'),
       width: double.infinity,
