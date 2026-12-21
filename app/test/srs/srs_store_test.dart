@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/features/srs/srs_card.dart';
+import 'package:kotoba/src/features/srs/srs_scheduler.dart';
 import 'package:kotoba/src/features/srs/srs_store.dart';
 
 void main() {
@@ -22,7 +23,13 @@ void main() {
 
   test('insert and findByExpression', () {
     final now = DateTime.now().millisecondsSinceEpoch;
-    store.insertCard(expression: '古い', reading: 'ふるい', glossesJson: 'old', contextSentence: '机は古い。', nowMs: now);
+    store.insertCard(
+      expression: '古い',
+      reading: 'ふるい',
+      glossesJson: 'old',
+      contextSentence: '机は古い。',
+      nowMs: now,
+    );
     expect(store.totalCount, 1);
     final found = store.findByExpression('古い');
     expect(found, isNotNull);
@@ -32,39 +39,79 @@ void main() {
 
   test('counts new/learn/due', () {
     final now = 1000000;
-    store.insertCard(expression: 'a', reading: 'a', glossesJson: '', contextSentence: '', nowMs: now);
-    store.insertCard(expression: 'b', reading: 'b', glossesJson: '', contextSentence: '', nowMs: now);
+    store.insertCard(
+      expression: 'a',
+      reading: 'a',
+      glossesJson: '',
+      contextSentence: '',
+      nowMs: now,
+    );
+    store.insertCard(
+      expression: 'b',
+      reading: 'b',
+      glossesJson: '',
+      contextSentence: '',
+      nowMs: now,
+    );
     var c = store.counts(now);
     expect(c.newCount, 2);
     expect(c.learnCount, 0);
     expect(c.dueCount, 0);
     // move one to learning
     final card = store.findByExpression('a')!;
-    store.updateCard(card.copyWith(state: SrsCardState.learning, due: now + 60000, remainingSteps: 1));
+    store.updateCard(
+      card.copyWith(
+        state: SrsCardState.learning,
+        due: now + 60000,
+        remainingSteps: 1,
+      ),
+    );
     c = store.counts(now);
     expect(c.newCount, 1);
     expect(c.learnCount, 1);
     // make review due
     final cardB = store.findByExpression('b')!;
-    store.updateCard(cardB.copyWith(state: SrsCardState.review, due: now, interval: 5));
+    store.updateCard(
+      cardB.copyWith(state: SrsCardState.review, due: now, interval: 5),
+    );
     c = store.counts(now);
     expect(c.dueCount, 1);
   });
 
   test('dueCards and newCards', () {
     final now = 1000000;
-    store.insertCard(expression: 'x', reading: 'x', glossesJson: '', contextSentence: '', nowMs: now);
-    store.insertCard(expression: 'y', reading: 'y', glossesJson: '', contextSentence: '', nowMs: now);
+    store.insertCard(
+      expression: 'x',
+      reading: 'x',
+      glossesJson: '',
+      contextSentence: '',
+      nowMs: now,
+    );
+    store.insertCard(
+      expression: 'y',
+      reading: 'y',
+      glossesJson: '',
+      contextSentence: '',
+      nowMs: now,
+    );
     expect(store.newCards(limit: 10).length, 2);
     expect(store.dueCards(now, limit: 10).length, 0); // new excluded
     final c = store.findByExpression('x')!;
-    store.updateCard(c.copyWith(state: SrsCardState.review, due: now, interval: 3));
+    store.updateCard(
+      c.copyWith(state: SrsCardState.review, due: now, interval: 3),
+    );
     expect(store.dueCards(now, limit: 10).length, 1);
   });
 
   test('delete', () {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final id = store.insertCard(expression: 'del', reading: 'del', glossesJson: '', contextSentence: '', nowMs: now);
+    final id = store.insertCard(
+      expression: 'del',
+      reading: 'del',
+      glossesJson: '',
+      contextSentence: '',
+      nowMs: now,
+    );
     expect(store.totalCount, 1);
     store.deleteCard(id);
     expect(store.totalCount, 0);
@@ -81,15 +128,19 @@ void main() {
     );
     // Regression: updateCard used to write only scheduling columns, so an
     // editor that changed the front/reading silently lost the edit on reload.
-    store.updateCard(store.cardById(id)!.copyWith(
-      expression: 'new front',
-      reading: 'new reading',
-      glossesJson: 'new back',
-      contextSentence: 'new sentence',
-      notes: 'my own note',
-      state: SrsCardState.review,
-      due: now + 1000,
-    ));
+    store.updateCard(
+      store
+          .cardById(id)!
+          .copyWith(
+            expression: 'new front',
+            reading: 'new reading',
+            glossesJson: 'new back',
+            contextSentence: 'new sentence',
+            notes: 'my own note',
+            state: SrsCardState.review,
+            due: now + 1000,
+          ),
+    );
     final reloaded = store.cardById(id)!;
     expect(reloaded.expression, 'new front');
     expect(reloaded.reading, 'new reading');
@@ -118,6 +169,33 @@ void main() {
     expect(store.cardById(999), isNull);
   });
 
+  test('last review rating persists for Learn from cards filters', () {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final id = store.insertCard(
+      expression: '水',
+      reading: 'みず',
+      glossesJson: 'water',
+      contextSentence: '',
+      nowMs: now,
+      languageCode: 'ja',
+    );
+    expect(store.cardById(id)!.lastRating, isNull);
+    const scheduler = SrsScheduler();
+    final answered = scheduler.answer(store.cardById(id)!, SrsRating.good, now);
+    expect(answered.lastRating, SrsRating.good);
+    store.updateCard(answered);
+    expect(store.cardById(id)!.lastRating, SrsRating.good);
+    expect(store.allCards().single.lastRating, SrsRating.good);
+
+    final again = scheduler.answer(
+      store.cardById(id)!,
+      SrsRating.again,
+      now + 1000,
+    );
+    store.updateCard(again);
+    expect(store.cardById(id)!.lastRating, SrsRating.again);
+  });
+
   test('the scheduler preserves content through an answer', () {
     // The editor and the scheduler both call updateCard; an answer must not
     // wipe a freshly edited front/back.
@@ -129,11 +207,13 @@ void main() {
       notes: 'note',
       nowMs: 1000000,
     );
-    final card = store.cardById(id)!.copyWith(
-      expression: 'edited',
-      glossesJson: 'edited back',
-      notes: 'note',
-    );
+    final card = store
+        .cardById(id)!
+        .copyWith(
+          expression: 'edited',
+          glossesJson: 'edited back',
+          notes: 'note',
+        );
     store.updateCard(card.copyWith(state: SrsCardState.learning));
     final reloaded = store.cardById(id)!;
     expect(reloaded.expression, 'edited');

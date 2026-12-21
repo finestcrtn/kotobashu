@@ -17,6 +17,7 @@ class SrsStore {
     _createSchema(db);
     _ensureLanguageColumn(db);
     _ensureCategoryColumn(db);
+    _ensureLastRatingColumn(db);
     return SrsStore._(db);
   }
 
@@ -40,6 +41,14 @@ class SrsStore {
     db.execute(
       "ALTER TABLE cards ADD COLUMN category TEXT NOT NULL DEFAULT 'vocabulary'",
     );
+  }
+
+  /// Last chosen SRS rating (0..3) or NULL when never rated. Needed by
+  /// CustomDrill's "Learn from cards" filters (Again/Hard/Good/Easy).
+  static void _ensureLastRatingColumn(Database db) {
+    final columns = db.select('PRAGMA table_info(cards)');
+    if (columns.any((c) => c['name'] == 'last_rating')) return;
+    db.execute('ALTER TABLE cards ADD COLUMN last_rating INTEGER');
   }
 
   static void _createSchema(Database db) {
@@ -82,7 +91,8 @@ class SrsStore {
         deck_id INTEGER NOT NULL DEFAULT 1,
         language_code TEXT NOT NULL DEFAULT '',
         custom_data TEXT NOT NULL DEFAULT '',
-        category TEXT NOT NULL DEFAULT 'vocabulary'
+        category TEXT NOT NULL DEFAULT 'vocabulary',
+        last_rating INTEGER
       );
       CREATE INDEX IF NOT EXISTS idx_cards_due ON cards(due);
       CREATE INDEX IF NOT EXISTS idx_cards_state ON cards(state);
@@ -273,7 +283,7 @@ class SrsStore {
   /// `SrsScheduler.answer` preserves content through `copyWith`.
   void updateCard(SrsCard card) {
     _db.execute(
-      'UPDATE cards SET expression=?, reading=?, glosses_json=?, context_sentence=?, custom_data=?, language_code=?, due=?, state=?, interval_days=?, ease=?, reps=?, lapses=?, remaining_steps=? WHERE id=?',
+      'UPDATE cards SET expression=?, reading=?, glosses_json=?, context_sentence=?, custom_data=?, language_code=?, due=?, state=?, interval_days=?, ease=?, reps=?, lapses=?, remaining_steps=?, last_rating=? WHERE id=?',
       [
         card.expression,
         card.reading,
@@ -288,6 +298,7 @@ class SrsStore {
         card.reps,
         card.lapses,
         card.remainingSteps,
+        card.lastRating?.index,
         card.id,
       ],
     );

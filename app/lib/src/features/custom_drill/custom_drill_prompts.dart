@@ -42,6 +42,7 @@ No extra text, no markdown fences.
 /// sentence multiple choice all work without a separate tokenizer.
 const String customDrillSentencePrompt = '''You write simple {target} example sentences for an {native} speaker about the topic "{topic}" ({level} level).
 Use these {target} words as much as possible: {words}
+{context_block}
 Write exactly {count} short, natural {level} sentences. Each sentence must contain at least one word from the list. Do not repeat the same sentence pattern.
 Write each sentence on ONE line with two parts separated by " ||| ":
 <{target} sentence with " / " between natural words> ||| <{native} translation>
@@ -79,7 +80,8 @@ String fillCustomDrillWordPrompt(
   return filled.replaceAll('{topic}', topic);
 }
 
-/// Fills the sentence prompt. The vocabulary list and topic are inserted last.
+/// Fills the sentence prompt. The vocabulary list, optional card context and
+/// topic are inserted last.
 String fillCustomDrillSentencePrompt(
   String template, {
   required String nativeLanguage,
@@ -90,6 +92,7 @@ String fillCustomDrillSentencePrompt(
   required String level,
   required String words,
   required int count,
+  List<String> contextSentences = const [],
 }) {
   final japanese = targetCode.trim().toLowerCase() == 'ja';
   final englishNative = nativeCode.trim().toLowerCase() == 'en';
@@ -97,6 +100,14 @@ String fillCustomDrillSentencePrompt(
   final example = japanese && englishNative
       ? customDrillJapaneseSentenceExample
       : '';
+  final contexts = contextSentences
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+  final contextBlock = contexts.isEmpty
+      ? ''
+      : 'The learner saved these sentences from their cards (reuse or adapt '
+            'them when natural):\n${contexts.map((s) => '- $s').join('\n')}';
   final filled = template
       .replaceAll('{native}', nativeLanguage)
       .replaceAll('{target}', targetLanguage)
@@ -104,6 +115,7 @@ String fillCustomDrillSentencePrompt(
       .replaceAll('{count}', '$count')
       .replaceAll('{script_rules}', rules)
       .replaceAll('{example}', example)
+      .replaceAll('{context_block}', contextBlock)
       .replaceAll(RegExp(r'\n{3,}'), '\n\n');
   return filled.replaceAll('{words}', words).replaceAll('{topic}', topic);
 }

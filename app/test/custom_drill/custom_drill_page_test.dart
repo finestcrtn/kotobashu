@@ -5,11 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/brain/llm_client.dart';
 import 'package:kotoba/src/core/stt/language_pair.dart';
+import 'package:kotoba/src/features/custom_drill/custom_drill_engine.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_generator.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_page.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_player.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_resource.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_store.dart';
+import 'package:kotoba/src/features/srs/srs_card.dart';
+import 'package:kotoba/src/features/srs/srs_store.dart';
 
 class _FakeClient extends LlmClient {
   _FakeClient() : super(baseUrl: 'http://127.0.0.1:0');
@@ -20,6 +23,10 @@ class _FakeGenerator implements DrillGenerator {
   final bool failWords;
   final bool failSentences;
   final List<({String topic, DrillLevel level, LanguagePair pair})> calls = [];
+  final List<List<String>> wordCalls = [];
+  final List<List<String>> contextCalls = [];
+  final List<({String topic, DrillLevel level, LanguagePair pair})> topicCalls =
+      [];
 
   @override
   Future<DrillGenerationOutcome> generate({
@@ -123,6 +130,101 @@ class _FakeGenerator implements DrillGenerator {
     );
     return DrillGenerationOutcome(resource: base, steps: steps);
   }
+
+  @override
+  Future<DrillGenerationOutcome> generateFromWords({
+    required String topic,
+    required DrillLevel level,
+    required LanguagePair pair,
+    required List<DrillWord> words,
+    List<String> contextSentences = const [],
+    void Function(DrillStepUpdate update)? onUpdate,
+    CancelToken? cancelToken,
+  }) async {
+    calls.add((topic: topic, level: level, pair: pair));
+    topicCalls.add((topic: topic, level: level, pair: pair));
+    wordCalls.add([for (final w in words) w.word]);
+    contextCalls.add([...contextSentences]);
+    onUpdate?.call(
+      const DrillStepUpdate(
+        id: 'sentences',
+        label: 'Writing sentences',
+        state: DrillGenStepState.running,
+      ),
+    );
+    final sentences = failSentences
+        ? const <DrillSentence>[]
+        : _resource(topic: topic, level: level, pair: pair).sentences;
+    if (failSentences) {
+      const detail = 'No usable sentences in the reply';
+      onUpdate?.call(
+        const DrillStepUpdate(
+          id: 'sentences',
+          label: 'Writing sentences',
+          state: DrillGenStepState.failed,
+          detail: detail,
+        ),
+      );
+      return DrillGenerationOutcome(
+        resource: DrillResource(
+          topic: topic,
+          level: level,
+          targetLang: pair.target,
+          nativeLang: pair.native_,
+          source: DrillResourceSource.cards,
+          words: words,
+          sentences: const [],
+        ),
+        steps: [
+          DrillGenerationStep(
+            id: 'words',
+            label: 'Reading cards',
+            ok: true,
+            detail: '${words.length} words',
+          ),
+          const DrillGenerationStep(
+            id: 'sentences',
+            label: 'Writing sentences',
+            ok: false,
+            detail: detail,
+          ),
+        ],
+      );
+    }
+    onUpdate?.call(
+      const DrillStepUpdate(
+        id: 'sentences',
+        label: 'Writing sentences',
+        state: DrillGenStepState.ok,
+        detail: '4 sentences',
+      ),
+    );
+    return DrillGenerationOutcome(
+      resource: DrillResource(
+        topic: topic,
+        level: level,
+        targetLang: pair.target,
+        nativeLang: pair.native_,
+        source: DrillResourceSource.cards,
+        words: words,
+        sentences: sentences,
+      ),
+      steps: [
+        DrillGenerationStep(
+          id: 'words',
+          label: 'Reading cards',
+          ok: true,
+          detail: '${words.length} words',
+        ),
+        const DrillGenerationStep(
+          id: 'sentences',
+          label: 'Writing sentences',
+          ok: true,
+          detail: '4 sentences',
+        ),
+      ],
+    );
+  }
 }
 
 DrillResource _resource({
@@ -172,6 +274,37 @@ DrillResource _premade() => DrillResource.tryParse(
 )!;
 
 Widget _app(Widget child) => MaterialApp(home: child);
+
+Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+void _seedCards(
+  String root,
+  List<({String word, String meaning, String? context, SrsRating? rating})>
+  cards,
+) {
+  final srs = SrsStore.open('$root/srs.db');
+  var now = 1000;
+  for (final c in cards) {
+    srs.insertCard(
+      expression: c.word,
+      reading: c.word,
+      glossesJson: c.meaning,
+      contextSentence: c.context ?? '',
+      nowMs: now++,
+      languageCode: 'ja',
+    );
+    if (c.rating != null) {
+      final stored = srs.findByExpression(c.word)!;
+      srs.updateCard(stored.copyWith(lastRating: c.rating));
+    }
+  }
+  srs.close();
+}
 
 void main() {
   late Directory tmp;
@@ -242,7 +375,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(CustomDrillPlayer), findsOneWidget);
-      expect(find.text('1 / 12'), findsOneWidget);
+      expect(find.text('New words'), findsOneWidget);
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('custom-drill-intro-continue')),
+      );
+      expect(find.text('1 / 14'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('custom-drill-close')));
       await tester.pumpAndSettle();
@@ -293,10 +431,14 @@ void main() {
         find.byKey(const ValueKey('custom-drill-topic-input')),
         'sport',
       );
-      await tester.tap(find.byKey(const ValueKey('custom-drill-level-normal')));
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('custom-drill-generate')));
-      await tester.pumpAndSettle();
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('custom-drill-level-normal')),
+      );
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('custom-drill-generate')),
+      );
 
       expect(generator.calls.length, 1);
       expect(generator.calls.single.topic, 'sport');
@@ -338,8 +480,10 @@ void main() {
       find.byKey(const ValueKey('custom-drill-topic-input')),
       'food',
     );
-    await tester.tap(find.byKey(const ValueKey('custom-drill-generate')));
-    await tester.pumpAndSettle();
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-generate')),
+    );
 
     expect(find.byType(CustomDrillPlayer), findsNothing);
     expect(find.text('Finding words'), findsOneWidget);
@@ -355,10 +499,17 @@ void main() {
       find.byKey(const ValueKey('custom-drill-play-partial')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('custom-drill-play-partial')));
-    await tester.pumpAndSettle();
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-play-partial')),
+    );
     expect(find.byType(CustomDrillPlayer), findsOneWidget);
-    // Word-only resource: one match-pairs drill + four word multiple choice.
+    expect(find.text('New words'), findsOneWidget);
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-intro-continue')),
+    );
+    // Word-only resource: one match-pairs drill + word MC + typed translation.
     expect(find.text('1 / 5'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
   });
@@ -384,8 +535,10 @@ void main() {
       find.byKey(const ValueKey('custom-drill-topic-input')),
       'space',
     );
-    await tester.tap(find.byKey(const ValueKey('custom-drill-generate')));
-    await tester.pumpAndSettle();
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-generate')),
+    );
 
     expect(find.byType(CustomDrillPlayer), findsNothing);
     expect(find.text('Finding words'), findsOneWidget);
@@ -416,4 +569,279 @@ void main() {
     expect(find.text('anime'), findsOneWidget);
     expect(find.text('4 words · 4 sentences · Easy'), findsOneWidget);
   });
+
+  testWidgets('drill menu defaults to all and filters the started lesson', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        CustomDrillPage(
+          storageRoot: tmp.path,
+          client: _FakeClient(),
+          pair: const LanguagePair(target: 'ja', native_: 'en'),
+          premadeLoader: () async => [_premade()],
+          store: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('custom-drill-choose-drills')));
+    await tester.pumpAndSettle();
+    for (final kind in kAllDrillKinds) {
+      final tile = tester.widget<CheckboxListTile>(
+        find.byKey(ValueKey('drill-kind-${kind.id}')),
+      );
+      expect(tile.value, isTrue, reason: '${kind.id} is on by default');
+    }
+    await tester.tap(find.byKey(const ValueKey('drill-kind-matchPairs')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('drill-menu-done')));
+    await tester.pumpAndSettle();
+
+    final cfg = jsonDecode(
+      File('${tmp.path}/config.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    final saved = (cfg[kCustomDrillKindsConfigKey] as List).cast<String>();
+    expect(saved, isNot(contains(DrillKind.matchPairs.id)));
+    expect(saved, contains(DrillKind.multipleChoice.id));
+
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-premade-Everyday life')),
+    );
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-intro-continue')),
+    );
+    final player = tester.widget<CustomDrillPlayer>(
+      find.byType(CustomDrillPlayer),
+    );
+    expect(player.session.exercises, isNotEmpty);
+    expect(
+      player.session.exercises.any((e) => e.kind == DrillKind.matchPairs),
+      isFalse,
+    );
+    expect(
+      player.session.exercises.any((e) => e.kind == DrillKind.multipleChoice),
+      isTrue,
+    );
+  });
+
+  testWidgets('saved drill selection is reused on boot', (tester) async {
+    File('${tmp.path}/config.json').writeAsStringSync(
+      jsonEncode({
+        kCustomDrillKindsConfigKey: [DrillKind.cloze.id],
+      }),
+    );
+    await tester.pumpWidget(
+      _app(
+        CustomDrillPage(
+          storageRoot: tmp.path,
+          client: _FakeClient(),
+          pair: const LanguagePair(target: 'ja', native_: 'en'),
+          premadeLoader: () async => [_premade()],
+          store: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-premade-Everyday life')),
+    );
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-intro-continue')),
+    );
+    final player = tester.widget<CustomDrillPlayer>(
+      find.byType(CustomDrillPlayer),
+    );
+    expect(player.session.exercises, isNotEmpty);
+    expect(
+      player.session.exercises.every((e) => e.kind == DrillKind.cloze),
+      isTrue,
+    );
+  });
+
+  testWidgets('learn from cards opens a picker with filters and min limit', (
+    tester,
+  ) async {
+    _seedCards(tmp.path, [
+      (word: '水', meaning: 'water', context: '水を飲みます。', rating: SrsRating.good),
+      (word: '火', meaning: 'fire', context: null, rating: SrsRating.again),
+      (word: 'パン', meaning: 'bread', context: null, rating: null),
+      (word: '走る', meaning: 'to run', context: null, rating: SrsRating.easy),
+      (word: '食べる', meaning: 'to eat', context: null, rating: SrsRating.hard),
+    ]);
+    await tester.pumpWidget(
+      _app(
+        CustomDrillPage(
+          storageRoot: tmp.path,
+          client: _FakeClient(),
+          pair: const LanguagePair(target: 'ja', native_: 'en'),
+          premadeLoader: () async => const [],
+          store: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('custom-drill-from-cards')),
+      findsOneWidget,
+    );
+    expect(
+      find.text('5 words in your deck · pick some or a review group'),
+      findsOneWidget,
+    );
+
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-from-cards')),
+    );
+    expect(find.text('Learn from cards'), findsWidgets);
+    expect(find.text('5 selected'), findsOneWidget);
+    for (final filter in ['all', 'newCards', 'again', 'hard', 'good', 'easy']) {
+      expect(find.byKey(ValueKey('cards-filter-$filter')), findsOneWidget);
+    }
+    // Filter to Good leaves only the card whose last rating was Good.
+    await tester.tap(find.byKey(const ValueKey('cards-filter-good')));
+    await tester.pumpAndSettle();
+    expect(find.text('水'), findsOneWidget);
+    expect(find.text('火'), findsNothing);
+    expect(find.text('Good'), findsWidgets);
+
+    // Clear all, then 0 selected -> below minimum, Start disabled.
+    await tester.tap(find.byKey(const ValueKey('cards-filter-all')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('cards-clear')));
+    await tester.pumpAndSettle();
+    expect(find.text('Pick at least 4 words'), findsOneWidget);
+    final start = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('cards-start-button')),
+    );
+    expect(start.onPressed, isNull);
+  });
+
+  testWidgets('too few cards cannot be started', (tester) async {
+    _seedCards(tmp.path, [
+      (word: '水', meaning: 'water', context: null, rating: null),
+      (word: '火', meaning: 'fire', context: null, rating: null),
+    ]);
+    await tester.pumpWidget(
+      _app(
+        CustomDrillPage(
+          storageRoot: tmp.path,
+          client: _FakeClient(),
+          pair: const LanguagePair(target: 'ja', native_: 'en'),
+          premadeLoader: () async => const [],
+          store: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-from-cards')),
+    );
+    expect(find.text('Pick at least 4 words'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('cards-start-button')),
+          )
+          .onPressed,
+      isNull,
+    );
+  });
+
+  testWidgets(
+    'learn from cards generates from selected words + contexts and rotates',
+    (tester) async {
+      _seedCards(tmp.path, [
+        for (var i = 0; i < 10; i++)
+          (
+            word: ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'][i],
+            meaning: [
+              'one',
+              'two',
+              'three',
+              'four',
+              'five',
+              'six',
+              'seven',
+              'eight',
+              'nine',
+              'ten',
+            ][i],
+            context: i == 9 ? '十を飲みます。' : null,
+            rating: null,
+          ),
+      ]);
+      final generator = _FakeGenerator();
+      await tester.pumpWidget(
+        _app(
+          CustomDrillPage(
+            storageRoot: tmp.path,
+            client: _FakeClient(),
+            pair: const LanguagePair(target: 'ja', native_: 'en'),
+            premadeLoader: () async => const [],
+            generator: generator,
+            store: store,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('custom-drill-from-cards')),
+      );
+      // Keep only four specific cards selected via Clear + tapping four rows.
+      await tester.tap(find.byKey(const ValueKey('cards-clear')));
+      await tester.pumpAndSettle();
+      // Select the four newest cards (ids 10..7; they are at the top of the list).
+      for (final id in [10, 9, 8, 7]) {
+        await tester.ensureVisible(find.byKey(ValueKey('cards-pick-$id')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey('cards-pick-$id')));
+        await tester.pump();
+      }
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('cards-start-button')),
+      );
+      await tester.pumpAndSettle();
+      expect(generator.calls.length, 1);
+      expect(generator.topicCalls.first.topic, 'Your cards');
+      expect(generator.wordCalls.single.length, 4);
+      expect(generator.contextCalls.single, ['十を飲みます。']);
+      final player = tester.widget<CustomDrillPlayer>(
+        find.byType(CustomDrillPlayer),
+      );
+      expect(player.session.resource.source, DrillResourceSource.cards);
+      expect(player.session.resource.words.length, 4);
+      final stats = await store.loadCardStats();
+      expect(stats.values.where((s) => s.used == 1).length, 4);
+
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('custom-drill-close')),
+      );
+      // Reopening with all ten selected uses at most 8 and prefers the unused ones.
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('custom-drill-from-cards')),
+      );
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('cards-start-button')),
+      );
+      await tester.pumpAndSettle();
+      expect(generator.wordCalls.length, 2);
+      final second = generator.wordCalls[1];
+      expect(second.length, kCardLessonMaxWords);
+      final firstUsed = generator.wordCalls[0].toSet();
+      final unused = {'一', '二', '三', '四', '五', '六'}.difference(firstUsed);
+      expect(second.toSet().containsAll(unused), isTrue);
+    },
+  );
 }

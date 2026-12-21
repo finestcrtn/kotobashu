@@ -25,6 +25,7 @@ Future<void> main(List<String> args) async {
   var runs = 1;
   var topics = <String>['sport', 'food', 'travel'];
   var level = DrillLevel.easy;
+  var cardsMode = false;
   for (var i = 0; i < args.length; i++) {
     switch (args[i]) {
       case '--url':
@@ -46,6 +47,8 @@ Future<void> main(List<String> args) async {
       case '--level':
         if (i + 1 >= args.length) _usage();
         level = DrillLevel.fromId(args[++i]);
+      case '--cards':
+        cardsMode = true;
       default:
         _usage();
     }
@@ -77,6 +80,39 @@ Future<void> main(List<String> args) async {
   var clean = 0;
   var total = 0;
   try {
+    if (cardsMode) {
+      const cardWords = <DrillWord>[
+        DrillWord(word: '水', meaning: 'water', pos: 'noun'),
+        DrillWord(word: 'パン', meaning: 'bread', pos: 'noun'),
+        DrillWord(word: '食べる', meaning: 'to eat', pos: 'verb'),
+        DrillWord(word: '飲む', meaning: 'to drink', pos: 'verb'),
+        DrillWord(word: '朝', meaning: 'morning', pos: 'noun'),
+        DrillWord(word: '家', meaning: 'home', pos: 'noun'),
+      ];
+      final sw = Stopwatch()..start();
+      final outcome = await generator.generateFromWords(
+        topic: 'Your cards',
+        level: level,
+        pair: pair,
+        words: cardWords,
+        contextSentences: const ['私は水を飲みます。', '朝ごはんはパンです。'],
+      );
+      final ok = outcome.allOk;
+      if (ok) clean++;
+      total++;
+      stdout.writeln(
+        '${ok ? "PASS" : "PARTIAL"} cards words=${outcome.resource.words.length} '
+        'sentences=${outcome.resource.sentences.length} ${sw.elapsedMilliseconds}ms '
+        'steps=${outcome.steps.map((s) => "${s.id}:${s.ok ? "ok" : "FAIL"}").join(", ")}',
+      );
+      for (final s in outcome.resource.sentences) {
+        stdout.writeln('   s: ${s.tokens.join(" / ")} ||| ${s.native}');
+      }
+      await service?.stop();
+      stdout.writeln('SUMMARY clean=$clean/$total');
+      if (clean < total) exitCode = 1;
+      return;
+    }
     for (final topic in topics) {
       for (var run = 0; run < runs; run++) {
         total++;
@@ -119,7 +155,8 @@ void _usage() {
   stderr.writeln(
     'Usage: dart run tool/custom_drill_probe.dart '
     '[--model gemma-4-e2b] [--url http://127.0.0.1:PORT/v1] '
-    '[--topics sport,food,travel] [--runs 1] [--level easy|normal|advanced]',
+    '[--topics sport,food,travel] [--runs 1] [--level easy|normal|advanced] '
+    '[--cards]',
   );
   exit(2);
 }

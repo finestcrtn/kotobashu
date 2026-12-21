@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import '../../core/speech/speech_service.dart';
 import '../../core/brain/llm_client.dart';
 import '../../core/storage/app_paths.dart';
+import '../lookup/word_resolver.dart';
 import '../chat/chat_page.dart';
 import '../custom_drill/custom_drill_page.dart';
 import '../text_tutor/text_tutor_page.dart';
@@ -42,6 +43,7 @@ class _AppShellState extends State<AppShell> {
   late int _tab;
   LlmClient? _client;
   SpeechService? _speech;
+  WordResolver? _lookupResolver;
   double _chatInset = 0;
   bool _selectorMinimized = false;
   bool _chatOverlayOpen = false;
@@ -83,6 +85,10 @@ class _AppShellState extends State<AppShell> {
                 settingsEpoch: widget.settingsEpoch,
                 bootLlm: widget.chatBootLlm,
                 onServicesReady: _servicesReady,
+                onLookupResolverChanged: (resolver) {
+                  if (!mounted || identical(_lookupResolver, resolver)) return;
+                  setState(() => _lookupResolver = resolver);
+                },
                 onGlobalSettingsOpener: (opener) {
                   if (!mounted) return;
                   _openGlobalSettings = opener;
@@ -115,6 +121,14 @@ class _AppShellState extends State<AppShell> {
                   storageRoot: widget.storageRoot,
                   settingsEpoch: widget.settingsEpoch,
                   client: client,
+                  lookupResolver: _lookupResolver,
+                  onSpeak: (text, lang) async {
+                    try {
+                      await speech.speak(text, lang: lang);
+                    } catch (_) {
+                      // A missing voice must never break a drill.
+                    }
+                  },
                   onOpenGlobalSettings: () async {
                     await _openGlobalSettings?.call();
                   },

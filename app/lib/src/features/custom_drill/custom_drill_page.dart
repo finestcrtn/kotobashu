@@ -1,10 +1,12 @@
-// CustomDrill mini app — pick a premade lesson or type any topic, generate a
-// resource locally with small chained tools, and play Duolingo-style drills.
+// CustomDrill mini app — premade lessons, "Learn from cards", or type any
+// topic; generate locally with small chained tools and play Duolingo-style
+// drills with intro, lookup, TTS, feedback sounds and selectable drill types.
 library;
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 
@@ -14,12 +16,20 @@ import '../../core/storage/app_storage.dart';
 import '../../core/stt/language_pair.dart';
 import '../../core/theme/app_theme.dart';
 import '../chat/app_toast.dart';
+import '../lookup/word_resolver.dart';
+import '../srs/srs_card.dart';
+import '../srs/srs_store.dart';
 import 'custom_drill_engine.dart';
 import 'custom_drill_generator.dart';
 import 'custom_drill_player.dart';
 import 'custom_drill_premade.dart';
 import 'custom_drill_resource.dart';
+import 'custom_drill_sounds.dart';
 import 'custom_drill_store.dart';
+
+const String kCustomDrillKindsConfigKey = 'customDrillDrills';
+const int kCardLessonMinWords = 4;
+const int kCardLessonMaxWords = 8;
 
 class CustomDrillPage extends StatefulWidget {
   const CustomDrillPage({
@@ -28,11 +38,15 @@ class CustomDrillPage extends StatefulWidget {
     this.settingsEpoch,
     required this.client,
     this.pair,
+    this.lookupResolver,
+    this.onSpeak,
+    this.onFeedbackSound,
     this.onOverlayOpenChanged,
     this.onOpenGlobalSettings,
     this.generator,
     this.premadeLoader,
     this.store,
+    this.srsStore,
   });
 
   final String? storageRoot;
@@ -43,6 +57,15 @@ class CustomDrillPage extends StatefulWidget {
 
   /// Test seam. In the app the pair is read from config.
   final LanguagePair? pair;
+
+  /// Active-pair lookup resolver shared from the main app.
+  final WordResolver? lookupResolver;
+
+  /// TTS callback shared from the main app's SpeechService.
+  final DrillSpeak? onSpeak;
+
+  /// Test seam: feedback correct/wrong sound.
+  final void Function(bool correct)? onFeedbackSound;
 
   /// Hides the floating shell switcher while a lesson is being played.
   final ValueChanged<bool>? onOverlayOpenChanged;
@@ -58,6 +81,9 @@ class CustomDrillPage extends StatefulWidget {
   /// Test seam for the generated-resource cache.
   final CustomDrillStore? store;
 
+  /// Test seam for the shared deck database.
+  final SrsStore? srsStore;
+
   @override
   State<CustomDrillPage> createState() => _CustomDrillPageState();
 }
@@ -65,6 +91,8 @@ class CustomDrillPage extends StatefulWidget {
 class _CustomDrillPageState extends State<CustomDrillPage> {
   AppStorage? _storage;
   CustomDrillStore? _store;
+  SrsStore? _srs;
+  bool _ownsSrs = false;
   LanguagePair _pair = const LanguagePair(target: 'ja', native_: 'en');
   bool _ready = false;
   String? _bootError;
@@ -72,6 +100,9 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
   List<DrillResource> _premade = const [];
   List<DrillResource> _generatedAll = const [];
   DrillSession? _activeSession;
+  Set<String> _cardLessonWords = {};
+
+  Set<DrillKind> _enabledKinds = kAllDrillKinds.toSet();
 
   final TextEditingController _topicController = TextEditingController();
   DrillLevel _level = DrillLevel.easy;
@@ -80,6 +111,8 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
   final Map<String, DrillStepUpdate> _stepUpdates = {};
   String? _generationError;
   DrillGenerationOutcome? _lastOutcome;
+
+  DrillSounds? _sounds;
 
   @override
   void initState() {
@@ -103,7 +136,19 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
     widget.settingsEpoch?.removeListener(_onSettingsChanged);
     _genCancel?.cancel();
     _topicController.dispose();
+    unawaited(_sounds?.dispose());
+    _closeSrs();
     super.dispose();
+  }
+
+  void _closeSrs() {
+    if (_ownsSrs) {
+      try {
+        _srs?.close();
+      } catch (_) {}
+    }
+    _srs = null;
+    _ownsSrs = false;
   }
 
   void _onSettingsChanged() {
@@ -127,12 +172,27 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
       final premade =
           await (widget.premadeLoader ?? loadPremadeDrillResources)();
       final generated = await store.loadGenerated();
+      final kinds = _readEnabledKinds(cfg);
+      if (widget.srsStore != null) {
+        _srs = widget.srsStore;
+        _ownsSrs = false;
+      } else {
+        _closeSrs();
+        try {
+          _srs = SrsStore.open('${_storage!.path}/srs.db');
+          _ownsSrs = true;
+        } catch (_) {
+          _srs = null;
+          _ownsSrs = false;
+        }
+      }
       if (!mounted) return;
       setState(() {
         _pair = pair;
         _store = store;
         _premade = premade;
         _generatedAll = generated;
+        _enabledKinds = kinds;
         _ready = true;
         _bootError = null;
       });
@@ -145,31 +205,86 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
     }
   }
 
+  Set<DrillKind> _readEnabledKinds(Map<String, dynamic>? cfg) {
+    final raw = cfg?[kCustomDrillKindsConfigKey];
+    if (raw is! List) return kAllDrillKinds.toSet();
+    final parsed = <DrillKind>{};
+    for (final item in raw) {
+      final kind = DrillKind.fromId(item?.toString());
+      if (kind != null) parsed.add(kind);
+    }
+    return parsed.isEmpty ? kAllDrillKinds.toSet() : parsed;
+  }
+
+  void _persistEnabledKinds() {
+    final storage = _storage;
+    if (storage == null) return;
+    try {
+      final file = storage.configFile();
+      Map<String, dynamic> cfg = {};
+      try {
+        final decoded = jsonDecode(file.readAsStringSync());
+        if (decoded is Map<String, dynamic>) cfg = decoded;
+      } catch (_) {}
+      cfg[kCustomDrillKindsConfigKey] = [
+        for (final k in kAllDrillKinds)
+          if (_enabledKinds.contains(k)) k.id,
+      ];
+      final scratch = File('${file.path}.tmp');
+      scratch.writeAsStringSync(jsonEncode(cfg), flush: true);
+      if (file.existsSync()) file.deleteSync();
+      scratch.renameSync(file.path);
+    } catch (_) {}
+  }
+
   List<DrillResource> get _premadeForPair =>
       _premade.where((r) => r.matchesPair(_pair)).toList();
   List<DrillResource> get _generatedForPair =>
       _generatedAll.where((r) => r.matchesPair(_pair)).toList();
 
-  void _startResource(DrillResource resource) {
-    final session = buildDrillSession(resource);
+  List<SrsCard> _deckCardsForPair() {
+    final srs = _srs;
+    if (srs == null) return const [];
+    try {
+      return srs
+          .allCards()
+          .where(
+            (c) =>
+                c.languageCode == _pair.target &&
+                c.expression.trim().isNotEmpty,
+          )
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  bool _startResource(DrillResource resource, {List<String>? cardWords}) {
+    final session = buildDrillSession(resource, enabledKinds: _enabledKinds);
     if (session.exercises.isEmpty) {
       showAppToast(
         context,
-        'No drills could be built from this lesson yet',
+        'No drills of the selected types could be built for this lesson',
         icon: Icons.info_outline_rounded,
       );
-      return;
+      return false;
     }
     FocusScope.of(context).unfocus();
     setState(() {
       _activeSession = session;
+      _cardLessonWords = {
+        if (cardWords != null)
+          for (final w in cardWords) w.trim().toLowerCase(),
+      };
     });
     widget.onOverlayOpenChanged?.call(true);
+    return true;
   }
 
   void _exitSession() {
     setState(() {
       _activeSession = null;
+      _cardLessonWords = {};
       _stepUpdates.clear();
       _lastOutcome = null;
       _generationError = null;
@@ -196,6 +311,14 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
     final topic = _topicController.text.trim();
     if (topic.isEmpty) {
       showAppToast(context, 'Type a topic first', icon: Icons.edit_outlined);
+      return;
+    }
+    if (_enabledKinds.isEmpty) {
+      showAppToast(
+        context,
+        'Choose at least one drill type',
+        icon: Icons.info_outline_rounded,
+      );
       return;
     }
     FocusScope.of(context).unfocus();
@@ -270,6 +393,324 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
     _genCancel?.cancel();
   }
 
+  // ------------------------------------------------------- drill selection
+
+  Future<void> _openDrillMenu() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          void toggle(DrillKind kind, bool selected) {
+            if (!selected && _enabledKinds.length <= 1) {
+              showAppToast(
+                context,
+                'Keep at least one drill type on',
+                icon: Icons.info_outline_rounded,
+              );
+              return;
+            }
+            setState(() {
+              if (selected) {
+                _enabledKinds.add(kind);
+              } else {
+                _enabledKinds.remove(kind);
+              }
+            });
+            setSheetState(() {});
+            _persistEnabledKinds();
+          }
+
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Choose drills',
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      TextButton(
+                        key: const ValueKey('drill-menu-all'),
+                        onPressed: () {
+                          setState(
+                            () => _enabledKinds = kAllDrillKinds.toSet(),
+                          );
+                          setSheetState(() {});
+                          _persistEnabledKinds();
+                        },
+                        child: const Text('All on'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Default is every drill type. Turn off any you do not want '
+                    'in your lessons.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final kind in kAllDrillKinds)
+                            CheckboxListTile(
+                              key: ValueKey('drill-kind-${kind.id}'),
+                              value: _enabledKinds.contains(kind),
+                              onChanged: (v) => toggle(kind, v ?? false),
+                              contentPadding: EdgeInsets.zero,
+                              controlAffinity: ListTileControlAffinity.leading,
+                              title: Text(
+                                kind.label,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              subtitle: Text(
+                                kind.description,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 44,
+                    child: FilledButton(
+                      key: const ValueKey('drill-menu-done'),
+                      onPressed: () => Navigator.pop(sheetContext),
+                      child: const Text('Done'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  // ------------------------------------------------------- learn from cards
+
+  Future<void> _openCardsPicker() async {
+    final cards = _deckCardsForPair();
+    if (cards.isEmpty) {
+      showAppToast(
+        context,
+        'No ${LanguagePair.nameOf(_pair.target)} cards in your deck yet',
+        icon: Icons.style_rounded,
+      );
+      return;
+    }
+    final store = _store;
+    final stats = store == null
+        ? <String, DrillCardStat>{}
+        : await store.loadCardStats();
+    if (!mounted) return;
+    final picked = await showModalBottomSheet<List<SrsCard>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) =>
+          _CardPickerSheet(cards: cards, stats: stats, pair: _pair),
+    );
+    if (picked == null || !mounted) return;
+    await _startCardsLesson(picked);
+  }
+
+  Future<void> _startCardsLesson(List<SrsCard> selected) async {
+    if (_generating) return;
+    if (_enabledKinds.isEmpty) {
+      showAppToast(
+        context,
+        'Choose at least one drill type',
+        icon: Icons.info_outline_rounded,
+      );
+      return;
+    }
+    final store = _store;
+    final stats = store == null
+        ? <String, DrillCardStat>{}
+        : await store.loadCardStats();
+    if (!mounted) return;
+    final chosen = pickCardsForRotation(
+      items: selected,
+      stats: stats,
+      keyOf: (c) => drillCardStatKey(_pair, c.expression),
+      limit: kCardLessonMaxWords,
+    );
+    final words = <DrillWord>[];
+    final contextSentences = <String>[];
+    final chosenExpressions = <String>[];
+    for (final card in chosen) {
+      final expression = card.expression.trim();
+      final meaning = _meaningFromCard(card);
+      if (expression.isEmpty || meaning.isEmpty) continue;
+      words.add(
+        DrillWord(
+          word: expression,
+          meaning: meaning,
+          pos: _guessPos(expression, meaning, _pair.target),
+          reading: card.reading.trim(),
+        ),
+      );
+      chosenExpressions.add(expression);
+      final ctx = card.contextSentence.trim();
+      if (ctx.isNotEmpty && !contextSentences.contains(ctx)) {
+        contextSentences.add(ctx);
+      }
+    }
+    if (words.length < kCardLessonMinWords) {
+      showAppToast(
+        context,
+        'Pick at least $kCardLessonMinWords cards with meanings',
+        icon: Icons.info_outline_rounded,
+      );
+      return;
+    }
+    final token = CancelToken();
+    setState(() {
+      _generating = true;
+      _generationError = null;
+      _lastOutcome = null;
+      _stepUpdates.clear();
+      _genCancel = token;
+      _stepUpdates['cards'] = DrillStepUpdate(
+        id: 'cards',
+        label: 'Reading cards',
+        state: DrillGenStepState.ok,
+        detail: '${words.length} words',
+      );
+    });
+    final generator =
+        widget.generator ?? LlmDrillGenerator(client: widget.client);
+    try {
+      final outcome = await generator.generateFromWords(
+        topic: 'Your cards',
+        level: _level,
+        pair: _pair,
+        words: words,
+        contextSentences: contextSentences,
+        onUpdate: _onStep,
+        cancelToken: token,
+      );
+      if (!mounted || token.isCancelled) return;
+      setState(() {
+        _generating = false;
+        _genCancel = null;
+        _lastOutcome = outcome;
+      });
+      final started = _startResource(
+        outcome.resource,
+        cardWords: chosenExpressions,
+      );
+      if (started) {
+        if (store != null) {
+          await store.markCardsUsed(_pair, chosenExpressions);
+        }
+        if (!mounted) return;
+        if (outcome.sentencesFailed) {
+          showAppToast(
+            context,
+            'Sentences failed — word drills are ready',
+            icon: Icons.info_outline_rounded,
+          );
+        }
+      } else if (!mounted) {
+        return;
+      } else {
+        setState(() {
+          _generationError =
+              'No drills of the selected types could be built from these cards';
+        });
+      }
+    } on LlmCancelledException {
+      if (!mounted) return;
+      setState(() {
+        _generating = false;
+        _genCancel = null;
+        _stepUpdates.clear();
+        _generationError = null;
+        _lastOutcome = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _generating = false;
+        _genCancel = null;
+        _generationError = e is DrillGenerationException
+            ? '${_capitalize(e.part)} failed: ${e.message}'
+            : 'Could not generate this cards lesson: $e';
+      });
+      showAppToast(
+        context,
+        'Generation failed',
+        icon: Icons.error_outline_rounded,
+      );
+    }
+  }
+
+  String _meaningFromCard(SrsCard card) {
+    final parts = card.glossesJson.split('|');
+    for (final part in parts) {
+      final cleaned = part.replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (cleaned.isNotEmpty) return cleaned;
+    }
+    return '';
+  }
+
+  String _guessPos(String word, String meaning, String targetLang) {
+    final lower = meaning.toLowerCase().trim();
+    if (word.contains(' ')) return 'expression';
+    if (lower.startsWith('to ')) return 'verb';
+    if (lower.endsWith('ly')) return 'adverb';
+    if (targetLang == 'ja') {
+      final runes = word.runes.toList();
+      if (runes.isNotEmpty) {
+        final last = String.fromCharCode(runes.last);
+        if ('うくぐすつぬぶむる'.contains(last)) return 'verb';
+        if (last == 'い') return 'adjective';
+      }
+    }
+    return 'noun';
+  }
+
+  void _onMissedWord(String word) {
+    final key = word.trim().toLowerCase();
+    if (key.isEmpty || !_cardLessonWords.contains(key)) return;
+    final store = _store;
+    if (store == null) return;
+    unawaited(store.markCardMissed(_pair, word));
+  }
+
+  void _playFeedbackSound(bool correct) {
+    final injected = widget.onFeedbackSound;
+    if (injected != null) {
+      injected(correct);
+      return;
+    }
+    final sounds = _sounds ??= DrillSounds();
+    unawaited(sounds.play(correct));
+  }
+
+  // -------------------------------------------------------------- build
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -290,7 +731,15 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
           ),
         ),
         child: session != null
-            ? CustomDrillPlayer(session: session, onExit: _exitSession)
+            ? CustomDrillPlayer(
+                session: session,
+                onExit: _exitSession,
+                lookupResolver: widget.lookupResolver,
+                speak: widget.onSpeak,
+                onFeedbackSound: _playFeedbackSound,
+                onMissedWord: _onMissedWord,
+                srsStore: _srs,
+              )
             : _buildStartScreen(context, cs),
       ),
     );
@@ -307,6 +756,12 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
             child: Row(
               children: [
                 const Spacer(),
+                IconButton(
+                  key: const ValueKey('custom-drill-choose-drills'),
+                  tooltip: 'Choose drills',
+                  icon: const Icon(Icons.tune_rounded, size: 20),
+                  onPressed: _openDrillMenu,
+                ),
                 IconButton(
                   key: const ValueKey('custom-drill-settings'),
                   tooltip: 'Global settings',
@@ -331,6 +786,12 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
                         _ErrorCard(message: _bootError!),
                         const SizedBox(height: 14),
                       ],
+                      _LearnFromCardsCard(
+                        key: const ValueKey('custom-drill-from-cards'),
+                        cardCount: _deckCardsForPair().length,
+                        onTap: _openCardsPicker,
+                      ),
+                      const SizedBox(height: 14),
                       if (premade.isNotEmpty) ...[
                         _sectionTitle(cs, 'Premade lessons'),
                         for (final resource in premade) ...[
@@ -431,11 +892,10 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
   );
 
   Widget _buildGeneratorCard(BuildContext context, ColorScheme cs) {
-    final steps = <Widget>[];
-    for (final id in const ['words', 'sentences']) {
-      final update = _stepUpdates[id];
-      if (update != null) steps.add(_StepRow(update: update, cs: cs));
-    }
+    final steps = <Widget>[
+      for (final update in _stepUpdates.values)
+        _StepRow(update: update, cs: cs),
+    ];
     final partial = _lastOutcome;
     final showPartialPlay = partial != null && !partial.allOk && !_generating;
     return Container(
@@ -607,6 +1067,320 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------- cards picker sheet
+
+enum _CardFilter { all, newCards, again, hard, good, easy }
+
+extension on _CardFilter {
+  String get label => switch (this) {
+    _CardFilter.all => 'All',
+    _CardFilter.newCards => 'New',
+    _CardFilter.again => 'Again',
+    _CardFilter.hard => 'Hard',
+    _CardFilter.good => 'Good',
+    _CardFilter.easy => 'Easy',
+  };
+
+  bool matches(SrsCard card) => switch (this) {
+    _CardFilter.all => true,
+    _CardFilter.newCards => card.lastRating == null,
+    _CardFilter.again => card.lastRating == SrsRating.again,
+    _CardFilter.hard => card.lastRating == SrsRating.hard,
+    _CardFilter.good => card.lastRating == SrsRating.good,
+    _CardFilter.easy => card.lastRating == SrsRating.easy,
+  };
+}
+
+class _CardPickerSheet extends StatefulWidget {
+  const _CardPickerSheet({
+    required this.cards,
+    required this.stats,
+    required this.pair,
+  });
+  final List<SrsCard> cards;
+  final Map<String, DrillCardStat> stats;
+  final LanguagePair pair;
+
+  @override
+  State<_CardPickerSheet> createState() => _CardPickerSheetState();
+}
+
+class _CardPickerSheetState extends State<_CardPickerSheet> {
+  _CardFilter _filter = _CardFilter.all;
+  late Set<int> _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = {for (final c in widget.cards) c.id};
+  }
+
+  List<SrsCard> _visible() => widget.cards.where(_filter.matches).toList();
+
+  String _statusLabel(SrsCard card) => switch (card.lastRating) {
+    null => 'New',
+    SrsRating.again => 'Again',
+    SrsRating.hard => 'Hard',
+    SrsRating.good => 'Good',
+    SrsRating.easy => 'Easy',
+  };
+
+  void _start() {
+    final picked = widget.cards.where((c) => _selected.contains(c.id)).toList();
+    if (picked.length < kCardLessonMinWords) return;
+    Navigator.pop(context, picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final visible = _visible();
+    final count = _selected.length;
+    final shownCount = min(count, kCardLessonMaxWords);
+    final canStart = count >= kCardLessonMinWords;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          0,
+          16,
+          16 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Learn from cards',
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('cards-close'),
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+            Text(
+              'Pick words from your deck. Choose 4–$kCardLessonMaxWords now; '
+              'if you pick more than $kCardLessonMaxWords, the rest stay for '
+              'later runs. Missed words come back first next time.',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 10),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final filter in _CardFilter.values) ...[
+                    ChoiceChip(
+                      key: ValueKey('cards-filter-${filter.name}'),
+                      label: Text(filter.label),
+                      selected: _filter == filter,
+                      onSelected: (_) => setState(() => _filter = filter),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Text(
+                  '$count selected',
+                  key: const ValueKey('cards-selected-count'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+                const Spacer(),
+                TextButton(
+                  key: const ValueKey('cards-select-all'),
+                  onPressed: () => setState(() {
+                    for (final c in visible) {
+                      _selected.add(c.id);
+                    }
+                  }),
+                  child: const Text('Select shown'),
+                ),
+                TextButton(
+                  key: const ValueKey('cards-clear'),
+                  onPressed: () => setState(() {
+                    for (final c in visible) {
+                      _selected.remove(c.id);
+                    }
+                  }),
+                  child: const Text('Clear'),
+                ),
+              ],
+            ),
+            Flexible(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 360),
+                child: visible.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          'No cards in this group.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: cs.onSurfaceVariant),
+                        ),
+                      )
+                    : ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: visible.length,
+                        itemBuilder: (context, i) {
+                          final card = visible[i];
+                          final selected = _selected.contains(card.id);
+                          return CheckboxListTile(
+                            key: ValueKey('cards-pick-${card.id}'),
+                            value: selected,
+                            onChanged: (v) => setState(() {
+                              if (v == true) {
+                                _selected.add(card.id);
+                              } else {
+                                _selected.remove(card.id);
+                              }
+                            }),
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: Text(
+                              card.expression,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            subtitle: Text(
+                              '${card.glossesJson.split('|').first.trim()}'
+                              '${card.contextSentence.trim().isNotEmpty ? ' · ${card.contextSentence.trim()}' : ''}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            secondary: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: cs.surfaceContainerHigh,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                _statusLabel(card),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 48,
+              child: FilledButton(
+                key: const ValueKey('cards-start-button'),
+                onPressed: canStart ? _start : null,
+                child: Text(
+                  canStart
+                      ? (count > kCardLessonMaxWords
+                            ? 'Start drills ($shownCount of $count words)'
+                            : 'Start drills ($count words)')
+                      : 'Pick at least $kCardLessonMinWords words',
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LearnFromCardsCard extends StatelessWidget {
+  const _LearnFromCardsCard({
+    super.key,
+    required this.cardCount,
+    required this.onTap,
+  });
+  final int cardCount;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.primaryContainer.withValues(alpha: 0.55),
+      borderRadius: BorderRadius.circular(AppRadii.card),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadii.card),
+            border: Border.all(color: cs.primary.withValues(alpha: 0.35)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: cs.primary.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(Icons.style_rounded, color: cs.primary, size: 24),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Learn from cards',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      cardCount == 0
+                          ? 'No words in your deck for this language yet'
+                          : '$cardCount words in your deck · pick some or a review group',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: cs.primary),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -106,4 +106,37 @@ void main() {
     );
     expect(out, contains('sport {weird}'));
   });
+
+  test('sentence prompt includes card contexts only when provided', () {
+    final plain = fillCustomDrillSentencePrompt(
+      customDrillSentencePrompt,
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+      nativeCode: 'en',
+      topic: 'Your cards',
+      level: 'easy',
+      words: '水、パン',
+      count: 4,
+    );
+    expect(plain, isNot(contains('saved these sentences')));
+
+    final withContext = fillCustomDrillSentencePrompt(
+      customDrillSentencePrompt,
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+      nativeCode: 'en',
+      topic: 'Your cards',
+      level: 'easy',
+      words: '水、パン',
+      count: 4,
+      contextSentences: const ['私は水を飲みます。', 'パンを食べます。', '   '],
+    );
+    expect(withContext, contains('saved these sentences'));
+    expect(withContext, contains('- 私は水を飲みます。'));
+    expect(withContext, contains('- パンを食べます。'));
+    expect(withContext, isNot(contains('{context_block}')));
+    expect(withContext, contains('Rules for Japanese tokens'));
+  });
 }

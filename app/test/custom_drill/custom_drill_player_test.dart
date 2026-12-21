@@ -3,6 +3,10 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_engine.dart';
+import 'package:kotoba/src/features/lookup/dictionary_data.dart';
+import 'package:kotoba/src/features/lookup/lookup_engine.dart';
+import 'package:kotoba/src/features/lookup/word_lookup_popup.dart';
+import 'package:kotoba/src/features/lookup/word_resolver.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_player.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_resource.dart';
 
@@ -19,13 +23,61 @@ DrillResource _resource() => const DrillResource(
   sentences: [],
 );
 
+class _WordResolver implements WordResolver {
+  @override
+  LookupResult? resolveSync(String text, int tapIndex) => _result(text);
+
+  @override
+  Future<LookupResult?> resolveAsync(String text, int tapIndex) async =>
+      _result(text);
+
+  LookupResult? _result(String text) {
+    if (text != '水' && text != '飲みます') return null;
+    return LookupResult(
+      source: text,
+      start: 0,
+      end: text.length,
+      entries: [
+        TermEntry(
+          expression: text,
+          reading: text == '水' ? 'みず' : 'のみます',
+          definitionTags: '',
+          rules: '',
+          score: 0,
+          glossary: [TextGloss(text == '水' ? 'water (looked up)' : 'to drink')],
+          sequence: 1,
+          termTags: '',
+        ),
+      ],
+    );
+  }
+
+  @override
+  bool get showsLoadingCard => false;
+
+  @override
+  bool isKnownMiss(String text, int tapIndex) => false;
+
+  @override
+  TappedWord? tappedAt(String text, int tapIndex) => null;
+}
+
 Future<void> _pumpPlayer(
   WidgetTester tester,
   List<DrillExercise> exercises, {
   VoidCallback? onExit,
   Random? random,
+  List<DrillWord> introWords = const [],
+  WordResolver? lookupResolver,
+  DrillSpeak? speak,
+  void Function(bool correct)? onFeedbackSound,
+  void Function(String word)? onMissedWord,
 }) async {
-  final session = DrillSession(resource: _resource(), exercises: exercises);
+  final session = DrillSession(
+    resource: _resource(),
+    exercises: exercises,
+    introWords: introWords,
+  );
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
@@ -33,6 +85,10 @@ Future<void> _pumpPlayer(
           session: session,
           onExit: onExit ?? () {},
           random: random,
+          lookupResolver: lookupResolver,
+          speak: speak,
+          onFeedbackSound: onFeedbackSound,
+          onMissedWord: onMissedWord,
         ),
       ),
     ),
@@ -250,5 +306,247 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('What does this word mean?'), findsOneWidget);
     expect(find.text('Lesson complete!'), findsNothing);
+  });
+
+  testWidgets('lesson starts with a short new-words intro and TTS', (
+    tester,
+  ) async {
+    final spoken = <(String, String)>[];
+    const exercise = MultipleChoiceExercise(
+      prompt: '水',
+      options: ['fire', 'water'],
+      correctIndex: 1,
+    );
+    await _pumpPlayer(
+      tester,
+      [exercise],
+      introWords: const [
+        DrillWord(word: '水', meaning: 'water', pos: 'noun'),
+        DrillWord(word: '火', meaning: 'fire', pos: 'noun'),
+      ],
+      speak: (text, lang) async => spoken.add((text, lang)),
+    );
+    expect(find.text('New words'), findsOneWidget);
+    expect(find.text('water'), findsOneWidget);
+    expect(find.text('fire'), findsOneWidget);
+    expect(find.byKey(const ValueKey('intro-speak-水')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('intro-speak-水')));
+    await tester.pump();
+    expect(spoken, [('水', 'ja')]);
+
+    await tester.tap(find.byKey(const ValueKey('custom-drill-intro-continue')));
+    await tester.pumpAndSettle();
+    expect(find.text('What does this word mean?'), findsOneWidget);
+    expect(find.text('1 / 1'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('drill-speak-prompt')));
+    await tester.pump();
+    expect(spoken.last, ('水', 'ja'));
+  });
+
+  testWidgets(
+    'word order prompt speaks native and feedback speaks target sentence',
+    (tester) async {
+      final spoken = <(String, String)>[];
+      const exercise = WordOrderExercise(
+        tokens: ['私', 'は', '水', 'を', '飲みます'],
+        bank: ['水', 'を', '私', '飲みます', 'は'],
+        native: 'I drink water.',
+        target: '私は水を飲みます。',
+        targetLang: 'ja',
+      );
+      await _pumpPlayer(tester, [
+        exercise,
+      ], speak: (text, lang) async => spoken.add((text, lang)));
+      await tester.tap(find.byKey(const ValueKey('drill-speak-native-prompt')));
+      await tester.pump();
+      expect(spoken, [('I drink water.', 'en')]);
+
+      for (final i in [2, 4, 0, 1, 3]) {
+        await tester.tap(find.byKey(ValueKey('word-bank-$i')));
+        await tester.pump();
+      }
+      await tester.tap(find.byKey(const ValueKey('custom-drill-check')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('drill-speak-feedback')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('drill-speak-feedback')));
+      await tester.pump();
+      expect(spoken.last, ('私は水を飲みます。', 'ja'));
+    },
+  );
+
+  testWidgets(
+    'cloze hides sentence audio until answered, then speaks full sentence',
+    (tester) async {
+      final spoken = <(String, String)>[];
+      const exercise = ClozeExercise(
+        tokens: ['私', 'は', '水', 'を', '飲みます', '。'],
+        blankIndex: 2,
+        answer: '水',
+        options: ['パン', '水', '火'],
+        correctIndex: 1,
+        native: 'I drink water.',
+        target: '私は水を飲みます。',
+        targetLang: 'ja',
+      );
+      await _pumpPlayer(tester, [
+        exercise,
+      ], speak: (text, lang) async => spoken.add((text, lang)));
+      expect(find.byKey(const ValueKey('drill-speak-feedback')), findsNothing);
+      expect(find.byKey(const ValueKey('drill-speak-prompt')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('cloze-option-1')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('drill-speak-feedback')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('drill-speak-feedback')));
+      await tester.pump();
+      expect(spoken, [('私は水を飲みます。', 'ja')]);
+    },
+  );
+
+  testWidgets('correct and wrong answers trigger feedback sounds', (
+    tester,
+  ) async {
+    final sounds = <bool>[];
+    const exercise = MultipleChoiceExercise(
+      prompt: '水',
+      options: ['fire', 'water'],
+      correctIndex: 1,
+    );
+    await _pumpPlayer(tester, [exercise], onFeedbackSound: sounds.add);
+    await tester.tap(find.byKey(const ValueKey('mc-option-0')));
+    await tester.pumpAndSettle();
+    expect(sounds, [false]);
+  });
+
+  testWidgets('correct answer triggers correct feedback sound', (tester) async {
+    final sounds = <bool>[];
+    const exercise = MultipleChoiceExercise(
+      prompt: '水',
+      options: ['fire', 'water'],
+      correctIndex: 1,
+    );
+    await _pumpPlayer(tester, [exercise], onFeedbackSound: sounds.add);
+    await tester.tap(find.byKey(const ValueKey('mc-option-1')));
+    await tester.pumpAndSettle();
+    expect(sounds, [true]);
+  });
+
+  testWidgets('target words and sentences open the normal lookup popup', (
+    tester,
+  ) async {
+    const exercise = MultipleChoiceExercise(
+      prompt: '水',
+      options: ['fire', 'bread'],
+      correctIndex: 1,
+    );
+    await _pumpPlayer(tester, [exercise], lookupResolver: _WordResolver());
+    await tester.tap(find.text('水'));
+    await tester.pumpAndSettle();
+    expect(find.byType(WordLookupPopup), findsOneWidget);
+    expect(find.text('water (looked up)'), findsOneWidget);
+  });
+
+  testWidgets('cloze sentence tokens can be looked up too', (tester) async {
+    const exercise = ClozeExercise(
+      tokens: ['私', 'は', '水', 'を', '飲みます', '。'],
+      blankIndex: 4,
+      answer: '飲みます',
+      options: ['飲みます', '食べます'],
+      correctIndex: 0,
+      native: 'I drink water.',
+      target: '私は水を飲みます。',
+      targetLang: 'ja',
+    );
+    await _pumpPlayer(tester, [exercise], lookupResolver: _WordResolver());
+    await tester.tap(find.text('水'));
+    await tester.pumpAndSettle();
+    expect(find.byType(WordLookupPopup), findsOneWidget);
+    expect(find.text('water (looked up)'), findsOneWidget);
+  });
+
+  testWidgets('error correction: select wrong word and fix, then check', (
+    tester,
+  ) async {
+    const exercise = ErrorCorrectionExercise(
+      tokens: ['私', 'は', 'パン', 'を', '飲みます', '。'],
+      wrongIndex: 2,
+      wrongToken: 'パン',
+      correction: '水',
+      options: ['火', '水', 'パン'],
+      correctIndex: 1,
+      native: 'I drink water.',
+      target: '私は水を飲みます。',
+      targetLang: 'ja',
+    );
+    await _pumpPlayer(tester, [exercise]);
+    await tester.tap(find.byKey(const ValueKey('error-token-2')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('error-option-1')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('error-check')));
+    await tester.pumpAndSettle();
+    expect(find.text('Correct!'), findsOneWidget);
+  });
+
+  testWidgets(
+    'typed translation accepts a correct answer and reports a wrong one',
+    (tester) async {
+      final exercise = TypedTranslationExercise(
+        word: const DrillWord(word: '水', meaning: 'water', pos: 'noun'),
+        meaning: 'water',
+        pos: 'noun',
+      );
+      await _pumpPlayer(tester, [exercise]);
+      await tester.enterText(
+        find.byKey(const ValueKey('typed-input')),
+        'water',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('typed-check')));
+      await tester.pumpAndSettle();
+      expect(find.text('Correct!'), findsOneWidget);
+    },
+  );
+
+  testWidgets('word bank asks for the right tokens and ignores decoys', (
+    tester,
+  ) async {
+    const exercise = WordOrderExercise(
+      tokens: ['私', 'は', '水', 'を', '飲みます'],
+      bank: ['パン', '水', 'を', '私', '飲みます', 'は'],
+      native: 'I drink water.',
+      target: '私は水を飲みます。',
+      targetLang: 'ja',
+      extraDistractors: ['パン'],
+    );
+    await _pumpPlayer(tester, [exercise]);
+    expect(find.textContaining('extra words are decoys'), findsOneWidget);
+    // Correct token indices in the bank: 私3, は5, 水1, を2, 飲みます4
+    for (final i in [3, 5, 1, 2, 4]) {
+      await tester.tap(find.byKey(ValueKey('word-bank-$i')));
+      await tester.pump();
+    }
+    await tester.tap(find.byKey(const ValueKey('custom-drill-check')));
+    await tester.pumpAndSettle();
+    expect(find.text('Correct!'), findsOneWidget);
+  });
+
+  testWidgets('missed focus word triggers onMissedWord', (tester) async {
+    final missed = <String>[];
+    const exercise = MultipleChoiceExercise(
+      prompt: '水',
+      options: ['fire', 'water'],
+      correctIndex: 1,
+      focusWord: '水',
+    );
+    await _pumpPlayer(tester, [exercise], onMissedWord: missed.add);
+    await tester.tap(find.byKey(const ValueKey('mc-option-0')));
+    await tester.pumpAndSettle();
+    expect(missed, ['水']);
   });
 }

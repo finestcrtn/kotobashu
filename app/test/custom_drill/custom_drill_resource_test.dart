@@ -6,13 +6,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_engine.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_resource.dart';
 
+DrillResource _premade() => DrillResource.tryParse(
+  jsonDecode(
+    File('assets/custom_drill/premade/daily_life.json').readAsStringSync(),
+  ),
+)!;
+
 void main() {
   test('premade sheet parses and its tokens match its sentences', () {
-    final raw = File('assets/custom_drill/premade/daily_life.json')
-        .readAsStringSync();
-    final resource = DrillResource.tryParse(jsonDecode(raw));
-    expect(resource, isNotNull);
-    expect(resource!.topic, 'Everyday life');
+    final resource = _premade();
+    expect(resource.topic, 'Everyday life');
     expect(resource.source, DrillResourceSource.premade);
     expect(resource.targetLang, 'ja');
     expect(resource.nativeLang, 'en');
@@ -60,6 +63,22 @@ void main() {
     expect(parsed.sentences.single.native, 'I drink water.');
   });
 
+  test('cards source round-trips', () {
+    const resource = DrillResource(
+      topic: 'Your cards',
+      level: DrillLevel.easy,
+      targetLang: 'ja',
+      nativeLang: 'en',
+      source: DrillResourceSource.cards,
+      words: [DrillWord(word: '水', meaning: 'water', pos: 'noun')],
+      sentences: [],
+    );
+    final parsed = DrillResource.tryParse(
+      jsonDecode(jsonEncode(resource.toJson())),
+    );
+    expect(parsed!.source, DrillResourceSource.cards);
+  });
+
   test('malformed resources are rejected cleanly', () {
     expect(DrillResource.tryParse(null), isNull);
     expect(DrillResource.tryParse(<String, dynamic>{}), isNull);
@@ -95,47 +114,176 @@ void main() {
     expect(normalizeDrillPos(''), 'other');
   });
 
-  test(
-    'buildDrillSession builds all core exercise kinds from the premade sheet',
-    () {
-      final resource = DrillResource.tryParse(
-        jsonDecode(
-          File('assets/custom_drill/premade/daily_life.json')
-              .readAsStringSync(),
-        ),
-      )!;
-      final session = buildDrillSession(resource, random: Random(7));
-      expect(session.exercises.length, 12);
-      final kinds = session.exercises.map((e) => e.kind).toList();
-      expect(kinds.where((k) => k == DrillKind.matchPairs).length, 2);
-      expect(kinds.where((k) => k == DrillKind.multipleChoice).length, 4);
-      expect(kinds.where((k) => k == DrillKind.wordOrder).length, 3);
-      expect(kinds.where((k) => k == DrillKind.cloze).length, 3);
+  test('punctuation is ignored as a word and split from word edges', () {
+    expect(isDrillPunctuation('。'), isTrue);
+    expect(isDrillPunctuation('！'), isTrue);
+    expect(isDrillPunctuation('水'), isFalse);
+    expect(displayDrillTokens(['私', 'は', 'です。']), ['私', 'は', 'です', '。']);
+    expect(displayDrillTokens(['水', '。']), ['水', '。']);
+    expect(displayDrillTokens(['water', '.']), ['water', '.']);
+  });
 
-      for (final exercise in session.exercises) {
-        switch (exercise) {
-          case MatchPairsExercise e:
-            expect(e.pairs.length, inInclusiveRange(2, 4));
-          case WordOrderExercise e:
-            expect(e.tokens, isNotEmpty);
-            expect(e.bank.toList()..sort(), e.tokens.toList()..sort());
+  test('buildDrillSession builds all core kinds from the premade sheet', () {
+    final session = buildDrillSession(_premade(), random: Random(7));
+    final kinds = session.exercises.map((e) => e.kind).toList();
+    expect(session.introWords.length, 5);
+    expect(kinds.where((k) => k == DrillKind.matchPairs).length, 2);
+    expect(kinds.where((k) => k == DrillKind.wordOrder).length, 3);
+    expect(kinds.where((k) => k == DrillKind.wordBank).length, 1);
+    expect(kinds.where((k) => k == DrillKind.multipleChoice).length, 4);
+    expect(kinds.where((k) => k == DrillKind.cloze).length, 2);
+    expect(kinds.where((k) => k == DrillKind.errorCorrection).length, 1);
+    expect(kinds.where((k) => k == DrillKind.typedTranslation).length, 1);
+    expect(session.exercises.length, 14);
+
+    for (final exercise in session.exercises) {
+      switch (exercise) {
+        case MatchPairsExercise e:
+          expect(e.pairs.length, inInclusiveRange(2, 4));
+        case WordOrderExercise e:
+          expect(e.tokens, isNotEmpty);
+          expect(e.tokens.any(isDrillPunctuation), isFalse);
+          expect(e.bank.any(isDrillPunctuation), isFalse);
+          if (e.hasDistractors) {
+            expect(e.bank.length, greaterThan(e.tokens.length));
+            expect(e.bank, containsAll(e.tokens));
+            expect(e.extraDistractors, isNotEmpty);
+          } else {
+            expect([...e.bank]..sort(), [...e.tokens]..sort());
             expect(e.bank, isNot(equals(e.tokens)));
-            expect(e.target, joinDrillTokens(e.tokens, 'ja'));
-            expect(e.native, isNotEmpty);
-          case MultipleChoiceExercise e:
-            expect(e.options.length, inInclusiveRange(2, 4));
-            expect(e.options.toSet().length, e.options.length);
-            expect(e.correctIndex, inInclusiveRange(0, e.options.length - 1));
-            expect(e.prompt, isNotEmpty);
-          case ClozeExercise e:
-            expect(e.tokens[e.blankIndex], e.answer);
-            expect(e.options[e.correctIndex], e.answer);
-            expect(e.options.length, inInclusiveRange(2, 4));
-            expect(e.options.toSet().length, e.options.length);
-            expect(e.target, joinDrillTokens(e.tokens, 'ja'));
-            expect(e.native, isNotEmpty);
+          }
+          expect(
+            e.target.replaceAll(RegExp(r'[。、！？]'), ''),
+            joinDrillTokens(e.tokens, 'ja'),
+          );
+          expect(e.native, isNotEmpty);
+        case MultipleChoiceExercise e:
+          expect(e.options.length, inInclusiveRange(2, 4));
+          expect(e.options.toSet().length, e.options.length);
+          expect(e.correctIndex, inInclusiveRange(0, e.options.length - 1));
+          expect(e.prompt, isNotEmpty);
+        case ClozeExercise e:
+          expect(e.tokens[e.blankIndex], e.answer);
+          expect(isDrillPunctuation(e.answer), isFalse);
+          expect(e.options[e.correctIndex], e.answer);
+          expect(e.options.length, inInclusiveRange(2, 4));
+          expect(e.options.toSet().length, e.options.length);
+          expect(e.target, joinDrillTokens(e.tokens, 'ja'));
+          expect(e.native, isNotEmpty);
+        case ErrorCorrectionExercise e:
+          expect(e.tokens[e.wrongIndex], e.wrongToken);
+          expect(e.wrongToken, isNot(e.correction));
+          expect(e.options[e.correctIndex], e.correction);
+          expect(e.options.length, inInclusiveRange(2, 4));
+          expect(e.target, isNotEmpty);
+          expect(e.native, isNotEmpty);
+        case TypedTranslationExercise e:
+          expect(e.isCorrect(e.meaning), isTrue);
+          expect(e.isCorrect('definitely wrong'), isFalse);
+      }
+    }
+  });
+
+  test('word-level focus words are distinct, so one word cannot dominate', () {
+    final resource = DrillResource(
+      topic: 'anime',
+      level: DrillLevel.easy,
+      targetLang: 'ja',
+      nativeLang: 'en',
+      source: DrillResourceSource.generated,
+      words: const [
+        DrillWord(word: 'アニメ', meaning: 'anime', pos: 'noun'),
+        DrillWord(word: '映画', meaning: 'movie', pos: 'noun'),
+        DrillWord(word: '見る', meaning: 'to watch', pos: 'verb'),
+        DrillWord(word: '好き', meaning: 'like', pos: 'adjective'),
+        DrillWord(word: '面白い', meaning: 'interesting', pos: 'adjective'),
+        DrillWord(word: '話', meaning: 'story', pos: 'noun'),
+      ],
+      sentences: const [
+        DrillSentence(
+          target: 'アニメを見る。',
+          tokens: ['アニメ', 'を', '見る', '。'],
+          native: 'I watch anime.',
+        ),
+        DrillSentence(
+          target: 'アニメが好きです。',
+          tokens: ['アニメ', 'が', '好き', 'です', '。'],
+          native: 'I like anime.',
+        ),
+        DrillSentence(
+          target: 'アニメは面白いです。',
+          tokens: ['アニメ', 'は', '面白い', 'です', '。'],
+          native: 'Anime is interesting.',
+        ),
+        DrillSentence(
+          target: 'アニメの話を見る。',
+          tokens: ['アニメ', 'の', '話', 'を', '見る', '。'],
+          native: 'I watch an anime story.',
+        ),
+      ],
+    );
+    for (var seed = 0; seed < 20; seed++) {
+      final session = buildDrillSession(resource, random: Random(seed));
+      final focus = <String>[];
+      for (final e in session.exercises) {
+        if (e is MultipleChoiceExercise && !e.isSentence) {
+          expect(e.focusWord, isNotNull);
+          focus.add(e.focusWord!);
+        } else if (e is TypedTranslationExercise) {
+          focus.add(e.focusWord);
+        } else if (e is ClozeExercise) {
+          expect(e.focusWord, isNotNull);
+          focus.add(e.focusWord!);
+        } else if (e is ErrorCorrectionExercise) {
+          expect(e.focusWord, isNotNull);
+          focus.add(e.focusWord!);
         }
       }
+      expect(
+        focus.toSet().length,
+        focus.length,
+        reason: 'no word should be the focus answer twice in one lesson',
+      );
+      expect(focus, isNotEmpty);
+      // Word order banks never turn the full stop into a tile.
+      for (final e in session.exercises.whereType<WordOrderExercise>()) {
+        expect(e.bank, isNot(contains('。')));
+        expect(e.tokens, isNot(contains('。')));
+        expect(e.target, endsWith('。'));
+      }
+    }
+  });
+
+  test(
+    'enabled drill kinds filter the lesson without touching the default',
+    () {
+      final resource = _premade();
+      final all = buildDrillSession(resource, random: Random(1));
+      expect(
+        all.exercises.map((e) => e.kind).toSet(),
+        containsAll(kAllDrillKinds),
+      );
+
+      final only = buildDrillSession(
+        resource,
+        random: Random(1),
+        enabledKinds: {DrillKind.multipleChoice, DrillKind.cloze},
+      );
+      expect(only.exercises, isNotEmpty);
+      expect(
+        only.exercises.every(
+          (e) =>
+              e.kind == DrillKind.multipleChoice || e.kind == DrillKind.cloze,
+        ),
+        isTrue,
+      );
+
+      final none = buildDrillSession(
+        resource,
+        random: Random(1),
+        enabledKinds: {},
+      );
+      expect(none.exercises, isEmpty);
     },
   );
 
@@ -160,7 +308,8 @@ void main() {
       session.exercises.every(
         (e) =>
             e.kind == DrillKind.matchPairs ||
-            e.kind == DrillKind.multipleChoice,
+            e.kind == DrillKind.multipleChoice ||
+            e.kind == DrillKind.typedTranslation,
       ),
       isTrue,
     );
@@ -168,5 +317,31 @@ void main() {
       session.exercises.where((e) => e.kind == DrillKind.wordOrder),
       isEmpty,
     );
+  });
+
+  test('typed translation accepts flexible meanings', () {
+    final ex = TypedTranslationExercise(
+      word: const DrillWord(word: '走る', meaning: 'to run / dash', pos: 'verb'),
+      meaning: 'to run / dash',
+      pos: 'verb',
+    );
+    expect(ex.isCorrect('run'), isTrue);
+    expect(ex.isCorrect('To RUN!'), isTrue);
+    expect(ex.isCorrect('dash'), isTrue);
+    expect(ex.isCorrect('walk'), isFalse);
+    expect(ex.isCorrect(''), isFalse);
+  });
+
+  test('feedback sound assets exist for every target format', () {
+    for (final path in const [
+      'assets/sounds/custom_drill_correct.wav',
+      'assets/sounds/custom_drill_correct.ogg',
+      'assets/sounds/custom_drill_wrong.wav',
+      'assets/sounds/custom_drill_wrong.ogg',
+    ]) {
+      final file = File(path);
+      expect(file.existsSync(), isTrue, reason: path);
+      expect(file.lengthSync(), greaterThan(1000), reason: path);
+    }
   });
 }

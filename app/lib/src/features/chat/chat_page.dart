@@ -123,6 +123,7 @@ class ChatPage extends StatefulWidget {
     this.paths,
     this.settingsEpoch,
     this.onServicesReady,
+    this.onLookupResolverChanged,
     this.onGlobalSettingsOpener,
     this.onContentInsetChanged,
     this.onOverlayOpenChanged,
@@ -152,6 +153,11 @@ class ChatPage extends StatefulWidget {
   /// engine. Both objects are mutated in place by provider/settings switches,
   /// so a single hand-off is enough. Optional: nothing changes when absent.
   final void Function(LlmClient client, SpeechService speech)? onServicesReady;
+
+  /// Publishes the active-pair lookup resolver whenever the pair/config
+  /// rebuilds it, so miniapps (CustomDrill) can reuse the exact same
+  /// dictionary / API / LLM lookup stack and popup as the main app.
+  final ValueChanged<WordResolver?>? onLookupResolverChanged;
 
   /// Publishes the horizontal width consumed by the left rail (0 when hidden)
   /// so the floating Chat | TextTutor switch can centre over the main pane
@@ -760,6 +766,12 @@ class _ChatPageState extends State<ChatPage>
       _lookupStore?.close();
     } catch (_) {}
     _lookupStore = null;
+    _publishLookupResolver();
+  }
+
+  void _publishLookupResolver() {
+    if (!mounted) return;
+    widget.onLookupResolverChanged?.call(_lookupResolver);
   }
 
   Future<void> _ensureDictionary() async {
@@ -848,6 +860,7 @@ class _ChatPageState extends State<ChatPage>
           _lookupStore = null;
           _lookupEngine = null;
           _lookupReady = true;
+          _publishLookupResolver();
           DebugLog.log(
             'LLM-LOOKUP',
             'pair $packId uses local context lookup (${resolver.langPair})',
@@ -874,6 +887,7 @@ class _ChatPageState extends State<ChatPage>
         _lookupStore = null;
         _lookupEngine = null;
         _lookupReady = true;
+        _publishLookupResolver();
         DebugLog.log(
           'TRANSLATE',
           'pair $packId uses cached translation API (${resolver.langPair})',
@@ -1094,6 +1108,8 @@ class _ChatPageState extends State<ChatPage>
       DebugLog.log('DICT', 'ready: ${store.info}');
     } catch (e) {
       DebugLog.log('DICT', 'open failed: $e');
+    } finally {
+      _publishLookupResolver();
     }
   }
 
@@ -1418,6 +1434,7 @@ class _ChatPageState extends State<ChatPage>
         fuzzyEnabled: store.hasDelimitedWords,
       );
       _lookupResolver = _lookupEngine;
+      _publishLookupResolver();
     }
     _writeConfig(lookupFuzzyThreshold: clamped);
   }

@@ -24,10 +24,7 @@ void main() {
     } catch (_) {}
   });
 
-  MaterialApp host(
-    void Function(SrsCard?) onResult, {
-    SrsCard? card,
-  }) =>
+  MaterialApp host(void Function(SrsCard?) onResult, {SrsCard? card}) =>
       MaterialApp(
         home: Builder(
           builder: (context) => ElevatedButton(
@@ -45,8 +42,11 @@ void main() {
         ),
       );
 
-  Future<void> open(WidgetTester tester, void Function(SrsCard?) onResult,
-      {SrsCard? card}) async {
+  Future<void> open(
+    WidgetTester tester,
+    void Function(SrsCard?) onResult, {
+    SrsCard? card,
+  }) async {
     await tester.pumpWidget(host(onResult, card: card));
     await tester.tap(find.byKey(const ValueKey('open-editor')));
     await tester.pumpAndSettle();
@@ -81,7 +81,9 @@ void main() {
     expect(persisted.notes, 'my note');
   });
 
-  testWidgets('an existing card is prefilled and edits persist', (tester) async {
+  testWidgets('an existing card is prefilled and edits persist', (
+    tester,
+  ) async {
     final id = store.insertCard(
       expression: '古い',
       reading: 'ふるい',
@@ -96,8 +98,10 @@ void main() {
 
     expect(find.text('Edit card'), findsOneWidget);
     expect(
-      tester.widget<TextFormField>(find.byKey(const ValueKey('card-front-field')))
-          .controller!.text,
+      tester
+          .widget<TextFormField>(find.byKey(const ValueKey('card-front-field')))
+          .controller!
+          .text,
       '古い',
     );
     await fill(tester, 'card-front-field', '古くなった');
@@ -130,8 +134,9 @@ void main() {
     expect(store.totalCount, 0);
   });
 
-  testWidgets('a duplicate front is rejected but can be corrected in place',
-      (tester) async {
+  testWidgets('a duplicate front is rejected but can be corrected in place', (
+    tester,
+  ) async {
     store.insertCard(
       expression: 'taken',
       reading: '',

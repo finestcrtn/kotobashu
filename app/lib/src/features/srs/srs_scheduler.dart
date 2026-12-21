@@ -85,7 +85,8 @@ class SrsScheduler {
   int _againDelay(List<double> steps) => (steps.first * 60 * 1000).round();
 
   int _hardDelay(List<double> steps, int remaining) {
-    if (steps.length == 1) return (steps.first * 60 * 1000 * 1.5).round().clamp(0, 24 * 3600 * 1000);
+    if (steps.length == 1)
+      return (steps.first * 60 * 1000 * 1.5).round().clamp(0, 24 * 3600 * 1000);
     final idx = steps.length - remaining;
     if (idx == 0) {
       return ((steps[0] + steps[1]) / 2 * 60 * 1000).round();
@@ -105,13 +106,11 @@ class SrsScheduler {
   /// Preview intervals for the 4 buttons (due delta ms).
   Map<SrsRating, int> previewDueDelta(SrsCard card, int nowMs) {
     final states = _nextStates(card, nowMs);
-    return {
-      for (final e in states.entries) e.key: e.value.due - nowMs,
-    };
+    return {for (final e in states.entries) e.key: e.value.due - nowMs};
   }
 
   SrsCard answer(SrsCard card, SrsRating rating, int nowMs) {
-    return _nextStates(card, nowMs)[rating]!;
+    return _nextStates(card, nowMs)[rating]!.copyWith(lastRating: rating);
   }
 
   Map<SrsRating, SrsCard> _nextStates(SrsCard card, int nowMs) {
@@ -119,7 +118,12 @@ class SrsScheduler {
       case SrsCardState.newCard:
         return _newStates(card, nowMs);
       case SrsCardState.learning:
-        return _learningStates(card, nowMs, config.learnSteps, isRelearn: false);
+        return _learningStates(
+          card,
+          nowMs,
+          config.learnSteps,
+          isRelearn: false,
+        );
       case SrsCardState.review:
         return _reviewStates(card, nowMs);
       case SrsCardState.relearning:
@@ -129,12 +133,27 @@ class SrsScheduler {
 
   Map<SrsRating, SrsCard> _newStates(SrsCard card, int nowMs) {
     // New delegates to learning with remaining = len
-    final learnCard = card.copyWith(state: SrsCardState.learning, remainingSteps: config.learnSteps.length, ease: config.initialEase);
-    return _learningStates(learnCard, nowMs, config.learnSteps, isRelearn: false, isNew: true);
+    final learnCard = card.copyWith(
+      state: SrsCardState.learning,
+      remainingSteps: config.learnSteps.length,
+      ease: config.initialEase,
+    );
+    return _learningStates(
+      learnCard,
+      nowMs,
+      config.learnSteps,
+      isRelearn: false,
+      isNew: true,
+    );
   }
 
-  Map<SrsRating, SrsCard> _learningStates(SrsCard card, int nowMs, List<double> steps,
-      {bool isRelearn = false, bool isNew = false}) {
+  Map<SrsRating, SrsCard> _learningStates(
+    SrsCard card,
+    int nowMs,
+    List<double> steps, {
+    bool isRelearn = false,
+    bool isNew = false,
+  }) {
     final len = steps.length;
     final rem = card.remainingSteps.clamp(1, len);
     // Again
@@ -179,7 +198,9 @@ class SrsScheduler {
     // Easy — always graduates
     final easyInterval = _withFuzz(config.graduatingEasy);
     // ensure easy > good when good also graduates
-    final easyIntervalClamped = good.state == SrsCardState.review ? math.max(easyInterval, good.interval + 1) : easyInterval;
+    final easyIntervalClamped = good.state == SrsCardState.review
+        ? math.max(easyInterval, good.interval + 1)
+        : easyInterval;
     final easy = card.copyWith(
       state: SrsCardState.review,
       interval: easyIntervalClamped,
@@ -203,13 +224,16 @@ class SrsScheduler {
     // If due is in future (early review), elapsed < scheduled. Our due is ms, so compute elapsed days
     // For simplicity, compute elapsedDays from interval and now-due
     final elapsedDays = (elapsedMs / (24 * 3600 * 1000)).floor();
-    final daysLate = (nowMs - card.due) ~/ (24 * 3600 * 1000); // negative if early
+    final daysLate =
+        (nowMs - card.due) ~/ (24 * 3600 * 1000); // negative if early
     final isEarly = daysLate < 0;
 
     // Failing — Again
     final againEase = math.max(card.ease + _againDelta, _minEase);
     final rawAgainInterval = (scheduled * config.lapseMultiplier).round();
-    final againInterval = _clampInterval(_withFuzz(math.max(rawAgainInterval, config.minimumLapse)));
+    final againInterval = _clampInterval(
+      _withFuzz(math.max(rawAgainInterval, config.minimumLapse)),
+    );
     final againReview = card.copyWith(
       interval: againInterval,
       ease: againEase,
@@ -237,13 +261,20 @@ class SrsScheduler {
     if (isEarly) {
       // early: review.rs 260-289 simplified
       final elapsed = elapsedDays.clamp(0, 100000);
-      hardInterval = _clampInterval(_withFuzz(math.max(
-          (elapsed * config.hardMultiplier).round(), (scheduled * config.hardMultiplier / 2).round())));
+      hardInterval = _clampInterval(
+        _withFuzz(
+          math.max(
+            (elapsed * config.hardMultiplier).round(),
+            (scheduled * config.hardMultiplier / 2).round(),
+          ),
+        ),
+      );
       final goodBase = math.max((elapsed * card.ease).round(), scheduled);
       goodInterval = _clampInterval(_withFuzz(goodBase));
-      final easyBase = (math.max((elapsed * card.ease).round(), scheduled) *
-              (config.easyMultiplier - (config.easyMultiplier - 1) / 2))
-          .round();
+      final easyBase =
+          (math.max((elapsed * card.ease).round(), scheduled) *
+                  (config.easyMultiplier - (config.easyMultiplier - 1) / 2))
+              .round();
       easyInterval = _clampInterval(_withFuzz(easyBase));
       // ensure monotonic
       if (hardInterval >= goodInterval) goodInterval = hardInterval + 1;
@@ -253,14 +284,27 @@ class SrsScheduler {
       easyInterval = easyInterval.clamp(1, config.maximumInterval);
     } else {
       // non-early
-      hardInterval = _clampInterval(_withFuzz(((scheduled * config.hardMultiplier * config.intervalMultiplier).round())));
+      hardInterval = _clampInterval(
+        _withFuzz(
+          ((scheduled * config.hardMultiplier * config.intervalMultiplier)
+              .round()),
+        ),
+      );
       // min = scheduled+1 if hardMult>1
-      if (config.hardMultiplier > 1 && hardInterval <= scheduled) hardInterval = scheduled + 1;
-      final goodBase = ((scheduled + daysLate / 2) * card.ease * config.intervalMultiplier).round();
+      if (config.hardMultiplier > 1 && hardInterval <= scheduled)
+        hardInterval = scheduled + 1;
+      final goodBase =
+          ((scheduled + daysLate / 2) * card.ease * config.intervalMultiplier)
+              .round();
       goodInterval = _clampInterval(_withFuzz(goodBase));
       if (goodInterval <= hardInterval) goodInterval = hardInterval + 1;
       if (goodInterval <= scheduled) goodInterval = scheduled + 1;
-      final easyBase = ((scheduled + daysLate) * card.ease * config.easyMultiplier * config.intervalMultiplier).round();
+      final easyBase =
+          ((scheduled + daysLate) *
+                  card.ease *
+                  config.easyMultiplier *
+                  config.intervalMultiplier)
+              .round();
       easyInterval = _clampInterval(_withFuzz(easyBase));
       if (easyInterval <= goodInterval) easyInterval = goodInterval + 1;
     }

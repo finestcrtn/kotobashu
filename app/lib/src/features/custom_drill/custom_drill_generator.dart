@@ -15,6 +15,7 @@ import '../../core/brain/llm_client.dart';
 import '../../core/debug/debug_log.dart';
 import '../../core/stt/language_pair.dart';
 import '../lookup/japanese_text.dart';
+import 'custom_drill_engine.dart' show isDrillPunctuation;
 import 'custom_drill_prompts.dart';
 import 'custom_drill_resource.dart';
 
@@ -75,10 +76,23 @@ class DrillGenerationException implements Exception {
 /// Interface the page uses. Tests inject a fake; production uses
 /// [LlmDrillGenerator] with the shared app [LlmClient].
 abstract class DrillGenerator {
+  /// Full topic lesson: word list tool, then sentence tool.
   Future<DrillGenerationOutcome> generate({
     required String topic,
     required DrillLevel level,
     required LanguagePair pair,
+    void Function(DrillStepUpdate update)? onUpdate,
+    CancelToken? cancelToken,
+  });
+
+  /// Cards lesson: the words already come from the learner's deck; only the
+  /// sentence tool runs, optionally nudged by the cards' saved contexts.
+  Future<DrillGenerationOutcome> generateFromWords({
+    required String topic,
+    required DrillLevel level,
+    required LanguagePair pair,
+    required List<DrillWord> words,
+    List<String> contextSentences = const [],
     void Function(DrillStepUpdate update)? onUpdate,
     CancelToken? cancelToken,
   });
@@ -189,6 +203,88 @@ class LlmDrillGenerator implements DrillGenerator {
     );
 
     // ---- Tool 2: sentences (takes the word list) ----------------------
+    final sentenceStep = await _runSentenceStep(
+      topic: cleanTopic,
+      level: level,
+      pair: pair,
+      words: selectedWords,
+      contextSentences: const [],
+      onUpdate: onUpdate,
+      cancelToken: cancelToken,
+    );
+    steps.add(sentenceStep);
+
+    final resource = DrillResource(
+      topic: cleanTopic,
+      level: level,
+      targetLang: pair.target,
+      nativeLang: pair.native_,
+      source: DrillResourceSource.generated,
+      words: selectedWords,
+      sentences: _lastSentences,
+    );
+    return DrillGenerationOutcome(resource: resource, steps: steps);
+  }
+
+  /// Used by "Learn from cards": words are already chosen, only the sentence
+  /// tool runs (with the cards' context sentences offered as hints).
+  @override
+  Future<DrillGenerationOutcome> generateFromWords({
+    required String topic,
+    required DrillLevel level,
+    required LanguagePair pair,
+    required List<DrillWord> words,
+    List<String> contextSentences = const [],
+    void Function(DrillStepUpdate update)? onUpdate,
+    CancelToken? cancelToken,
+  }) async {
+    final cleanTopic = topic.trim();
+    final sentenceStep = await _runSentenceStep(
+      topic: cleanTopic,
+      level: level,
+      pair: pair,
+      words: words,
+      contextSentences: contextSentences,
+      onUpdate: onUpdate,
+      cancelToken: cancelToken,
+    );
+    final resource = DrillResource(
+      topic: cleanTopic,
+      level: level,
+      targetLang: pair.target,
+      nativeLang: pair.native_,
+      source: DrillResourceSource.cards,
+      words: words,
+      sentences: _lastSentences,
+    );
+    return DrillGenerationOutcome(
+      resource: resource,
+      steps: [
+        DrillGenerationStep(
+          id: 'words',
+          label: 'Reading cards',
+          ok: true,
+          detail: '${words.length} words',
+        ),
+        sentenceStep,
+      ],
+    );
+  }
+
+  /// Result of the most recent [_runSentenceStep] call (avoids returning a
+  /// record with a list on an interface). Sequential by design: the app runs
+  /// one generation at a time.
+  List<DrillSentence> _lastSentences = const [];
+
+  Future<DrillGenerationStep> _runSentenceStep({
+    required String topic,
+    required DrillLevel level,
+    required LanguagePair pair,
+    required List<DrillWord> words,
+    required List<String> contextSentences,
+    void Function(DrillStepUpdate update)? onUpdate,
+    CancelToken? cancelToken,
+  }) async {
     onUpdate?.call(
       const DrillStepUpdate(
         id: _sentenceStep,
@@ -198,7 +294,7 @@ class LlmDrillGenerator implements DrillGenerator {
     );
     var bestSentences = <DrillSentence>[];
     String? sentenceError;
-    final wordList = selectedWords.map((w) => w.word).join('、');
+    final wordList = words.map((w) => w.word).join('、');
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
       _throwIfCancelled(cancelToken);
       try {
@@ -208,15 +304,16 @@ class LlmDrillGenerator implements DrillGenerator {
           targetLanguage: LanguagePair.nameOf(pair.target),
           targetCode: pair.target,
           nativeCode: pair.native_,
-          topic: cleanTopic,
+          topic: topic,
           level: level.id,
           words: wordList,
           count: sentenceCount,
+          contextSentences: contextSentences,
         );
         final raw = await client.chatCompletion(
           messages: [
             {'role': 'system', 'content': system},
-            {'role': 'user', 'content': cleanTopic},
+            {'role': 'user', 'content': topic},
           ],
           stream: false,
           temperature: 0.3,
@@ -241,17 +338,10 @@ class LlmDrillGenerator implements DrillGenerator {
       }
     }
     final sentences = bestSentences.take(6).toList();
+    _lastSentences = sentences;
     if (sentences.isEmpty) {
       final detail =
           sentenceError ?? 'The model did not return usable sentences';
-      steps.add(
-        DrillGenerationStep(
-          id: _sentenceStep,
-          label: 'Writing sentences',
-          ok: false,
-          detail: detail,
-        ),
-      );
       onUpdate?.call(
         DrillStepUpdate(
           id: _sentenceStep,
@@ -260,35 +350,27 @@ class LlmDrillGenerator implements DrillGenerator {
           detail: detail,
         ),
       );
-    } else {
-      steps.add(
-        DrillGenerationStep(
-          id: _sentenceStep,
-          label: 'Writing sentences',
-          ok: true,
-          detail: '${sentences.length} sentences',
-        ),
-      );
-      onUpdate?.call(
-        DrillStepUpdate(
-          id: _sentenceStep,
-          label: 'Writing sentences',
-          state: DrillGenStepState.ok,
-          detail: '${sentences.length} sentences',
-        ),
+      return DrillGenerationStep(
+        id: _sentenceStep,
+        label: 'Writing sentences',
+        ok: false,
+        detail: detail,
       );
     }
-
-    final resource = DrillResource(
-      topic: cleanTopic,
-      level: level,
-      targetLang: pair.target,
-      nativeLang: pair.native_,
-      source: DrillResourceSource.generated,
-      words: selectedWords,
-      sentences: sentences,
+    onUpdate?.call(
+      DrillStepUpdate(
+        id: _sentenceStep,
+        label: 'Writing sentences',
+        state: DrillGenStepState.ok,
+        detail: '${sentences.length} sentences',
+      ),
     );
-    return DrillGenerationOutcome(resource: resource, steps: steps);
+    return DrillGenerationStep(
+      id: _sentenceStep,
+      label: 'Writing sentences',
+      ok: true,
+      detail: '${sentences.length} sentences',
+    );
   }
 
   static void _throwIfCancelled(CancelToken? token) {
@@ -450,7 +532,8 @@ List<DrillSentence> parseCustomDrillSentences(
           .where((t) => t.isNotEmpty)
           .toList();
     }
-    if (tokens.length < 2 || tokens.length > 30) continue;
+    final wordCount = tokens.where((t) => !isDrillPunctuation(t)).length;
+    if (wordCount < 2 || tokens.length > 30) continue;
     if (tokens.any(
       (t) =>
           t.contains('|||') ||

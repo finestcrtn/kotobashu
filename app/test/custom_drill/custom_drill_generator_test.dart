@@ -94,6 +94,7 @@ void main() {
         '私 / は / 水 / を / 飲みます / 。 ||| I drink water.\n'
         'water / o / nomimasu ||| I drink water.\n'
         'broken line without separator\n'
+        '水 / 。 ||| water only\n'
         '私 ||| I am\n'
         '私 / は / 水 / を / 飲みます / 。 ||| duplicate\n',
         targetLang: 'ja',
@@ -208,5 +209,58 @@ void main() {
       );
       expect(updates.last.state, DrillGenStepState.failed);
     });
+
+    test(
+      'generateFromWords uses only the sentence tool with card contexts',
+      () async {
+        final client = _FakeClient([
+          '私 / は / 水 / を / 飲みます / 。 ||| I drink water.\n'
+              'パン / を / 食べます / 。 ||| I eat bread.\n',
+        ]);
+        final words = const [
+          DrillWord(word: '水', meaning: 'water', pos: 'noun'),
+          DrillWord(word: 'パン', meaning: 'bread', pos: 'noun'),
+          DrillWord(word: '食べる', meaning: 'to eat', pos: 'verb'),
+          DrillWord(word: '飲む', meaning: 'to drink', pos: 'verb'),
+        ];
+        final outcome = await LlmDrillGenerator(client: client)
+            .generateFromWords(
+              topic: 'Your cards',
+              level: DrillLevel.easy,
+              pair: const LanguagePair(target: 'ja', native_: 'en'),
+              words: words,
+              contextSentences: const ['今日は水を飲みました。'],
+            );
+        expect(client.calls.length, 1);
+        final system = client.calls.single.first['content'] as String;
+        expect(system, contains('今日は水を飲みました。'));
+        expect(system, contains('水、パン、食べる、飲む'));
+        expect(outcome.allOk, isTrue);
+        expect(outcome.resource.source, DrillResourceSource.cards);
+        expect(outcome.resource.words.length, 4);
+        expect(outcome.resource.sentences.length, 2);
+      },
+    );
+
+    test(
+      'generateFromWords keeps words when sentence generation fails',
+      () async {
+        final client = _FakeClient(['bad', 'bad', 'bad']);
+        final outcome = await LlmDrillGenerator(client: client)
+            .generateFromWords(
+              topic: 'Your cards',
+              level: DrillLevel.easy,
+              pair: const LanguagePair(target: 'ja', native_: 'en'),
+              words: const [
+                DrillWord(word: '水', meaning: 'water', pos: 'noun'),
+              ],
+            );
+        expect(outcome.allOk, isFalse);
+        expect(outcome.sentencesFailed, isTrue);
+        expect(outcome.resource.source, DrillResourceSource.cards);
+        expect(outcome.resource.words.single.word, '水');
+        expect(outcome.resource.sentences, isEmpty);
+      },
+    );
   });
 }

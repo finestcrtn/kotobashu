@@ -109,4 +109,70 @@ void main() {
     expect(loaded.length, 1);
     expect(loaded.single.topic, 'sport');
   });
+
+  test(
+    'card rotation prioritizes missed, then unused, then least recent',
+    () async {
+      const pair = LanguagePair(target: 'ja', native_: 'en');
+      final keys = ['a', 'b', 'c', 'd'];
+      expect(
+        pickCardsForRotation(
+          items: keys,
+          stats: const {},
+          keyOf: (k) => k,
+          limit: 2,
+        ),
+        ['a', 'b'],
+      );
+
+      await store.markCardsUsed(pair, ['a'], nowMs: 100);
+      var stats = await store.loadCardStats();
+      expect(
+        pickCardsForRotation(
+          items: keys,
+          stats: stats,
+          keyOf: (k) => drillCardStatKey(pair, k),
+          limit: 2,
+        ),
+        ['b', 'c'],
+      );
+
+      await store.markCardsUsed(pair, ['b'], nowMs: 200);
+      await store.markCardMissed(pair, 'a', nowMs: 300);
+      stats = await store.loadCardStats();
+      final ordered = orderCardsForRotation(
+        items: keys,
+        stats: stats,
+        keyOf: (k) => drillCardStatKey(pair, k),
+      );
+      expect(ordered.first, 'a', reason: 'missed word comes back first');
+      expect(ordered[1], 'c', reason: 'unused words come before used ones');
+      expect(ordered[2], 'd');
+
+      // Using a missed word again clears the pending-review flag.
+      await store.markCardsUsed(pair, ['a'], nowMs: 400);
+      stats = await store.loadCardStats();
+      expect(stats[drillCardStatKey(pair, 'a')]!.needsReview, isFalse);
+      expect(
+        orderCardsForRotation(
+          items: keys,
+          stats: stats,
+          keyOf: (k) => drillCardStatKey(pair, k),
+        ),
+        ['c', 'd', 'b', 'a'],
+      );
+      // Stats survive a new store instance (persisted on disk).
+      final reopened = CustomDrillStore(tmp.path);
+      expect((await reopened.loadCardStats()).length, 2);
+    },
+  );
+
+  test('card stats are scoped by language pair', () async {
+    const ja = LanguagePair(target: 'ja', native_: 'en');
+    const es = LanguagePair(target: 'es', native_: 'en');
+    await store.markCardMissed(ja, '水', nowMs: 10);
+    final stats = await store.loadCardStats();
+    expect(stats.containsKey(drillCardStatKey(ja, '水')), isTrue);
+    expect(stats.containsKey(drillCardStatKey(es, '水')), isFalse);
+  });
 }

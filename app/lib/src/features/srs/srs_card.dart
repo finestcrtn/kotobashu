@@ -48,6 +48,7 @@ class SrsCard {
     this.notes = '',
     this.languageCode = '',
     this.category = SrsCardCategory.vocabulary,
+    this.lastRating,
   });
 
   final int id;
@@ -80,6 +81,11 @@ class SrsCard {
 
   final SrsCardCategory category;
 
+  /// Last rating chosen in the SRS study screen (again/hard/good/easy), or
+  /// null for a new/never-rated card. CustomDrill's "Learn from cards" uses
+  /// this to let the learner pick Again/Hard/Good/Easy word groups.
+  final SrsRating? lastRating;
+
   SrsCard copyWith({
     int? id,
     String? expression,
@@ -98,6 +104,7 @@ class SrsCard {
     String? notes,
     String? languageCode,
     SrsCardCategory? category,
+    SrsRating? lastRating,
   }) => SrsCard(
     id: id ?? this.id,
     expression: expression ?? this.expression,
@@ -116,6 +123,7 @@ class SrsCard {
     notes: notes ?? this.notes,
     languageCode: languageCode ?? this.languageCode,
     category: category ?? this.category,
+    lastRating: lastRating ?? this.lastRating,
   );
 
   Map<String, Object?> toMap() => {
@@ -136,6 +144,7 @@ class SrsCard {
     'language_code': languageCode,
     'custom_data': notes,
     'category': category.id,
+    'last_rating': lastRating?.index,
   };
 
   static SrsCard fromRow(Map<String, Object?> row) => SrsCard(
@@ -156,5 +165,11 @@ class SrsCard {
     languageCode: (row['language_code'] as String?) ?? '',
     notes: (row['custom_data'] as String?) ?? '',
     category: SrsCardCategory.fromId(row['category'] as String?),
+    lastRating: _ratingFromRow(row['last_rating']),
   );
+
+  static SrsRating? _ratingFromRow(Object? raw) {
+    if (raw is! int || raw < 0 || raw >= SrsRating.values.length) return null;
+    return SrsRating.values[raw];
+  }
 }

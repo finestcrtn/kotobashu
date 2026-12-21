@@ -30,15 +30,19 @@ enum DrillLevel {
 
 enum DrillResourceSource {
   premade('premade'),
-  generated('generated');
+  generated('generated'),
+  cards('cards');
 
   const DrillResourceSource(this.id);
   final String id;
 
-  static DrillResourceSource fromId(Object? raw) =>
-      raw is String && raw.trim().toLowerCase() == 'premade'
-      ? DrillResourceSource.premade
-      : DrillResourceSource.generated;
+  static DrillResourceSource fromId(Object? raw) {
+    final value = raw is String ? raw.trim().toLowerCase() : '';
+    for (final source in values) {
+      if (source.id == value) return source;
+    }
+    return DrillResourceSource.generated;
+  }
 }
 
 const List<String> kDrillPosValues = [
