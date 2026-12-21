@@ -67,6 +67,7 @@ class TextTutorChat {
     String msg, {
     required String chunk,
     required bool initial,
+    CancelToken? cancelToken,
   }) async {
     final trimmed = msg.trim();
     if (trimmed.isEmpty) return '';
@@ -98,7 +99,11 @@ class TextTutorChat {
         messages: messages,
         stream: false,
         temperature: 0.4,
+        cancelToken: cancelToken,
       );
+      if (cancelToken?.isCancelled ?? false) {
+        throw const LlmCancelledException();
+      }
       final trimmedRaw = raw.trim();
       final reply = cleanTextTutorOutput(
         trimmedRaw,

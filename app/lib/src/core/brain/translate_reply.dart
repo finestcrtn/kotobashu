@@ -83,9 +83,68 @@ Future<String?> translateToEnglish({
       cancelToken: cancelToken,
     );
     DebugLog.log('TRANSLATE-RAW', 'chars=${raw.length}\n$raw');
-    final out = _clean(raw,
-        original: message, targetLang: targetLang, nativeLang: nativeLang);
-    DebugLog.log('TRANSLATE-OUT', out == null ? 'null (keep original)' : '«$out»');
+    var out = _clean(
+      raw,
+      original: message,
+      targetLang: targetLang,
+      nativeLang: nativeLang,
+    );
+    // Small/on-device models occasionally leave a single word or phrase in the
+    // target language (e.g. "On the バド, your grades..."). Try once more with
+    // the model's own answer as feedback; if that still isn't perfect, show the
+    // best non-empty translation anyway. An empty bubble is never better.
+    final cancelled = cancelToken?.isCancelled ?? false;
+    if (out == null && raw.trim().isNotEmpty && !cancelled) {
+      final targetName = LanguagePair.nameOf(targetLang);
+      final nativeName = LanguagePair.nameOf(nativeLang);
+      final retryMessages = <Map<String, dynamic>>[
+        {'role': 'system', 'content': filled},
+        {'role': 'user', 'content': message},
+        {'role': 'assistant', 'content': raw},
+        {
+          'role': 'user',
+          'content':
+              'Your previous answer still contains $targetName or pronunciation '
+              'helpers. Translate EVERY $targetName part into $nativeName. '
+              'The answer must contain ZERO $targetName characters, no readings '
+              'and no notes. Reply with only the complete $nativeName translation.',
+        },
+      ];
+      DebugLog.log('TRANSLATE-RETRY', 'previous answer needs a second pass');
+      final retryRaw = await client.chatCompletion(
+        messages: retryMessages,
+        stream: false,
+        temperature: temperature,
+        cancelToken: cancelToken,
+      );
+      DebugLog.log(
+        'TRANSLATE-RETRY-RAW',
+        'chars=${retryRaw.length}\n$retryRaw',
+      );
+      final retryClean = _clean(
+        retryRaw,
+        original: message,
+        targetLang: targetLang,
+        nativeLang: nativeLang,
+      );
+      final retryLoose = _looseClean(
+        retryRaw,
+        original: message,
+        nativeLang: nativeLang,
+      );
+      final firstLoose = _looseClean(
+        raw,
+        original: message,
+        nativeLang: nativeLang,
+      );
+      out = retryClean ?? retryLoose ?? firstLoose;
+    } else if (out == null) {
+      out = _looseClean(raw, original: message, nativeLang: nativeLang);
+    }
+    DebugLog.log(
+      'TRANSLATE-OUT',
+      out == null ? 'null (keep original)' : '«$out»',
+    );
     return out;
   } on LlmCancelledException {
     DebugLog.log('TRANSLATE', 'cancelled');
@@ -130,19 +189,41 @@ bool _isDirty(String t, String targetLang, String nativeLang) {
     if (native == 0) return true; // nothing at all in the user's language
     if (source > native) return true; // still mostly the source language
   }
-  // Latin text wrapped in parentheses/brackets → "word (reading)" annotations.
-  final re = RegExp(r'[\(（\[［][A-Za-z]{2,}[\)）\]］]');
-  if (re.hasMatch(t)) return true;
+  // NOTE: parenthetical Latin text is NOT itself rejected. Subtitle lines
+  // legitimately translate to "(laughs) ..." or "(Taiki) ..."; rejecting every
+  // "(word)" silently discarded valid translations. Romaji annotation
+  // artifacts are still caught by the standalone-token check below, and
+  // leftover target script is already rejected above.
   // Known romaji transliterations as standalone words (arigatou, gozaimasu…).
   // Japanese artifacts, so only checked for a Japanese target: for a Russian
   // learner these words are not what a mistranslation looks like, and checking
   // them anyway would only ever produce false rejections.
   if (targetLang == 'ja') {
     const tokens = <String>[
-      'arigatou', 'gozaimasu', 'konnichiwa', 'konbanwa', 'onegaishimasu',
-      'sayounara', 'sayonara', 'majide', 'mazide', 'yabai', 'sugoi', 'kawaii',
-      'daijoubu', 'genki', 'sumimasen', 'gomen', 'oishii', 'tanoshii',
-      'omoshiroi', 'yoroshiku', 'doumo', 'hontouni', 'daijobu', 'tabemashou',
+      'arigatou',
+      'gozaimasu',
+      'konnichiwa',
+      'konbanwa',
+      'onegaishimasu',
+      'sayounara',
+      'sayonara',
+      'majide',
+      'mazide',
+      'yabai',
+      'sugoi',
+      'kawaii',
+      'daijoubu',
+      'genki',
+      'sumimasen',
+      'gomen',
+      'oishii',
+      'tanoshii',
+      'omoshiroi',
+      'yoroshiku',
+      'doumo',
+      'hontouni',
+      'daijobu',
+      'tabemashou',
     ];
     final lower = t.toLowerCase();
     for (final tk in tokens) {
@@ -155,21 +236,44 @@ bool _isDirty(String t, String targetLang, String nativeLang) {
 
 /// How many letters of [text] belong to [family] per [ScriptCheck.profileOf].
 int _lettersIn(ScriptProfile p, String? family) => switch (family) {
-      'cjk' => p.kana + p.kanji,
-      'cyrillic' => p.cyrillic,
-      'hangul' => p.hangul,
-      'latin' => p.latin,
-      _ => p.other,
-    };
+  'cjk' => p.kana + p.kanji,
+  'cyrillic' => p.cyrillic,
+  'hangul' => p.hangul,
+  'latin' => p.latin,
+  _ => p.other,
+};
 
 /// Light cleanup of a raw translate output: strip whitespace and any stray
 /// enclosing quote pair, then validate. Returns null when the output is
 /// unusable (empty, echoes the original, or is dirty — leftover Japanese or
 /// romaji artifacts).
-String? _clean(String raw,
-    {required String original,
-    required String targetLang,
-    required String nativeLang}) {
+String? _clean(
+  String raw, {
+  required String original,
+  required String targetLang,
+  required String nativeLang,
+}) {
+  final t = _looseClean(raw, original: original, nativeLang: nativeLang);
+  if (t == null) return null;
+  if (_isDirty(t, targetLang, nativeLang)) {
+    DebugLog.log(
+      'TRANSLATE-CLEAN',
+      'imperfect output (leftover target/romaji): «$t»',
+    );
+    return null;
+  }
+  return t;
+}
+
+/// Final fallback gate: accept ANY non-empty answer that is not just the
+/// original, as long as it contains at least some native-language text. Used
+/// when both the strict pass and the corrective retry still contain a leftover
+/// source word — something readable beats an empty bubble.
+String? _looseClean(
+  String raw, {
+  required String original,
+  required String nativeLang,
+}) {
   var t = raw.trim();
   if (t.isEmpty) return null;
   if (t.length >= 2 &&
@@ -178,10 +282,10 @@ String? _clean(String raw,
     t = t.substring(1, t.length - 1).trim();
   }
   if (t.isEmpty || t == original) return null;
-  if (_isDirty(t, targetLang, nativeLang)) {
-    DebugLog.log('TRANSLATE-CLEAN',
-        'rejected dirty output (leftover JP/romaji): «$t»');
-    return null;
+  final family = LanguagePair.scriptFamily[nativeLang];
+  if (family != null) {
+    final profile = ScriptCheck.profileOf(t);
+    if (_lettersIn(profile, family) == 0) return null;
   }
   return t;
 }

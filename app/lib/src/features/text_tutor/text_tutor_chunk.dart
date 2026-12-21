@@ -42,16 +42,232 @@ enum TextTutorChunkSize {
 }
 
 class TextTutorChunk {
-  const TextTutorChunk({required this.index, required this.text});
+  const TextTutorChunk({
+    required this.index,
+    required this.text,
+    this.startMs,
+    this.endMs,
+  });
 
   final int index;
   final String text;
 
-  Map<String, dynamic> toJson() => {'index': index, 'text': text};
+  /// Optional video timing for subtitle-derived chunks (null for text chunks).
+  final int? startMs;
+  final int? endMs;
+
+  bool get isTimed => startMs != null && endMs != null;
+
+  Map<String, dynamic> toJson() => {
+    'index': index,
+    'text': text,
+    if (startMs != null) 'startMs': startMs,
+    if (endMs != null) 'endMs': endMs,
+  };
 
   factory TextTutorChunk.fromJson(Map<String, dynamic> json) => TextTutorChunk(
     index: (json['index'] as num?)?.toInt() ?? 0,
     text: json['text'] as String? ?? '',
+    startMs: (json['startMs'] as num?)?.toInt(),
+    endMs: (json['endMs'] as num?)?.toInt(),
+  );
+}
+
+/// Extra video playback time before and after a timed chunk's subtitle range.
+/// Subtitle timings often run slightly tight, so a word shown in this chunk can
+/// otherwise be heard in the next/previous chunk while playing. Adjust these
+/// two values freely — one place controls both preview and end-pause timing.
+const int kTextTutorVideoPadStartMs = 0;
+const int kTextTutorVideoPadEndMs = 500;
+
+/// One timed subtitle cue, shared by YouTube transcripts, embedded video
+/// subtitle tracks and external subtitle files. Only text + timing matter for
+/// study chunks; source-specific metadata lives on the session's video object.
+class TextTutorCue {
+  const TextTutorCue({
+    required this.text,
+    required this.startMs,
+    required this.endMs,
+  });
+
+  final String text;
+  final int startMs;
+  final int endMs;
+
+  Map<String, dynamic> toJson() => {
+    'text': text,
+    'startMs': startMs,
+    'endMs': endMs,
+  };
+
+  factory TextTutorCue.fromJson(Map<String, dynamic> json) => TextTutorCue(
+    text: json['text'] as String? ?? '',
+    startMs: (json['startMs'] as num?)?.toInt() ?? 0,
+    endMs: (json['endMs'] as num?)?.toInt() ?? 0,
+  );
+}
+
+/// Group timed cues into TextTutor chunks. A chunk is never cut mid-cue;
+/// Japanese-ish text joins cues without spaces, other scripts with spaces.
+/// Used by every timed source (YouTube, embedded tracks, subtitle files) so all
+/// of them produce the same study units for the same chunk-size preset.
+List<TextTutorChunk> chunksFromCues(
+  List<TextTutorCue> cues, {
+  TextTutorChunkSize size = TextTutorChunkSize.small,
+}) {
+  if (cues.isEmpty) return const [];
+  final maxChars = switch (size) {
+    TextTutorChunkSize.small => 40,
+    TextTutorChunkSize.normal => 100,
+    TextTutorChunkSize.big => 200,
+    TextTutorChunkSize.huge => 400,
+  };
+  final maxMs = switch (size) {
+    TextTutorChunkSize.small => 12000,
+    TextTutorChunkSize.normal => 20000,
+    TextTutorChunkSize.big => 32000,
+    TextTutorChunkSize.huge => 48000,
+  };
+  final minSentenceChars = switch (size) {
+    TextTutorChunkSize.small => 0,
+    TextTutorChunkSize.normal => 20,
+    TextTutorChunkSize.big => 40,
+    TextTutorChunkSize.huge => 80,
+  };
+
+  final chunks = <TextTutorChunk>[];
+  final buffer = StringBuffer();
+  int? startMs;
+  int endMs = 0;
+
+  void emit() {
+    final text = buffer.toString().trim();
+    if (text.isNotEmpty && startMs != null) {
+      chunks.add(
+        TextTutorChunk(
+          index: chunks.length,
+          text: text,
+          startMs: startMs,
+          endMs: endMs,
+        ),
+      );
+    }
+    buffer.clear();
+    startMs = null;
+    endMs = 0;
+  }
+
+  for (final cue in cues) {
+    final piece = cue.text.trim();
+    if (piece.isEmpty) continue;
+    final needsSpace =
+        buffer.isNotEmpty && _cuesNeedSpace(buffer.toString(), piece);
+    final projectedChars = buffer.length + (needsSpace ? 1 : 0) + piece.length;
+    final projectedStart = startMs ?? cue.startMs;
+    final projectedDuration = cue.endMs - projectedStart;
+    if (buffer.isNotEmpty &&
+        (projectedChars > maxChars || projectedDuration > maxMs)) {
+      emit();
+    }
+    if (buffer.isNotEmpty && _cuesNeedSpace(buffer.toString(), piece)) {
+      buffer.write(' ');
+    }
+    buffer.write(piece);
+    startMs ??= cue.startMs;
+    if (cue.endMs > endMs) endMs = cue.endMs;
+    if (_cueEndsSentence(piece) && buffer.length >= minSentenceChars) {
+      emit();
+    }
+  }
+  emit();
+  return chunks;
+}
+
+bool _cueIsCjk(int c) =>
+    c >= 0x2E80 && c <= 0x9FFF ||
+    c >= 0xAC00 && c <= 0xD7AF ||
+    c >= 0xF900 && c <= 0xFAFF ||
+    c >= 0xFF00 && c <= 0xFFEF ||
+    c == 0x3000;
+
+bool _cuesNeedSpace(String left, String right) {
+  final a = left.codeUnitAt(left.length - 1);
+  final b = right.codeUnitAt(0);
+  if (_cueIsCjk(a) || _cueIsCjk(b)) return false;
+  if (const {
+    0x2E,
+    0x2C,
+    0x21,
+    0x3F,
+    0x3A,
+    0x3B,
+    0x29,
+    0x5D,
+    0x7D,
+  }.contains(b)) {
+    return false;
+  }
+  return true;
+}
+
+bool _cueEndsSentence(String piece) {
+  var text = piece.trimRight();
+  while (text.isNotEmpty) {
+    final c = text.codeUnitAt(text.length - 1);
+    if (const {
+      0x300D,
+      0x300F,
+      0x3009,
+      0x3011,
+      0xFF09,
+      0x29,
+      0x5D,
+      0x22,
+      0x201D,
+    }.contains(c)) {
+      text = text.substring(0, text.length - 1);
+      continue;
+    }
+    return const {
+      0x3002,
+      0xFF01,
+      0xFF1F,
+      0xFF0E,
+      0x21,
+      0x3F,
+      0x2E,
+      0x2026,
+    }.contains(c);
+  }
+  return false;
+}
+
+/// Index of the timed chunk that a video position belongs to: the last chunk
+/// whose (unpadded) start is at or before [timeMs], clamped to the list.
+int chunkIndexForVideoTime(List<TextTutorChunk> chunks, int timeMs) {
+  if (chunks.isEmpty) return 0;
+  var index = 0;
+  for (var i = 0; i < chunks.length; i++) {
+    final start = chunks[i].startMs;
+    if (start == null) continue;
+    if (timeMs >= start) {
+      index = i;
+    } else {
+      break;
+    }
+  }
+  return index;
+}
+
+/// Effective playback range for a timed chunk, including the padding above and
+/// clamped at the start of the video.
+({int startMs, int endMs}) videoPlaybackRange(TextTutorChunk chunk) {
+  final start = chunk.startMs ?? 0;
+  final end = chunk.endMs ?? start;
+  final paddedStart = start - kTextTutorVideoPadStartMs;
+  return (
+    startMs: paddedStart < 0 ? 0 : paddedStart,
+    endMs: end + kTextTutorVideoPadEndMs,
   );
 }
 

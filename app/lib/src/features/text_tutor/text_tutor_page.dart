@@ -6,13 +6,16 @@
 // every media session keeps its own chunks. Nothing here changes Chat mode.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../../core/brain/explain_reply.dart';
 import '../../core/brain/llm_client.dart';
+import '../../core/brain/tool_harness.dart';
 import '../../core/brain/translate_reply.dart';
 import '../../core/lang/pair_config.dart';
 import '../../core/speech/speech_service.dart';
@@ -28,9 +31,17 @@ import '../lookup/google_translation.dart';
 import '../lookup/lookup_engine.dart';
 import '../lookup/popup_placement.dart';
 import '../lookup/word_lookup_popup.dart';
+import '../srs/deck_page.dart';
 import '../srs/srs_store.dart';
 import 'text_tutor_chunk.dart';
+import 'text_tutor_file_import.dart';
+import 'text_tutor_local_video.dart';
+import 'text_tutor_local_video_player.dart';
 import 'text_tutor_lookup.dart';
+import 'text_tutor_video_player.dart';
+import 'text_tutor_web_import.dart';
+import 'text_tutor_web_page_dialog.dart';
+import 'text_tutor_youtube.dart';
 import 'text_tutor_prompts.dart';
 import 'text_tutor_session.dart';
 import 'text_tutor_chat.dart';
@@ -45,6 +56,16 @@ class TextTutorPage extends StatefulWidget {
     required this.speech,
     this.pair,
     this.onOverlayOpenChanged,
+    this.importPicker,
+    this.webFetcher,
+    this.youtubeFetcher,
+    this.onOpenGlobalSettings,
+    this.videoPlayerBuilder,
+    this.videoPicker,
+    this.subtitlePicker,
+    this.videoProber,
+    this.cueLoader,
+    this.localVideoPlayerBuilder,
   });
 
   final String? storageRoot;
@@ -63,6 +84,52 @@ class TextTutorPage extends StatefulWidget {
   /// the floating Chat | TextTutor switch hides instead of covering it.
   final ValueChanged<bool>? onOverlayOpenChanged;
 
+  /// Test seam for file import. Production uses the OS-native picker; widget
+  /// tests inject a canned result instead.
+  final TextTutorImportPicker? importPicker;
+
+  /// Test seam for the direct web fetch fallback; tests inject canned text.
+  final Future<TextTutorWebImportResult> Function(Uri)? webFetcher;
+
+  /// Test seam for YouTube subtitle import; tests inject canned video data.
+  final Future<TextTutorYoutubeVideo> Function(String videoId, String target)?
+  youtubeFetcher;
+
+  /// Opens the app-wide settings page supplied by the shell (owned by the
+  /// Speak miniapp's booted services). TextTutor-specific switches stay in
+  /// this page's own gear menu.
+  final Future<void> Function()? onOpenGlobalSettings;
+
+  /// Test seam for the embedded video player; tests inject a placeholder so
+  /// they can verify chunk timing/playback triggers without a native WebView.
+  final Widget Function(
+    String videoId,
+    TextTutorChunk chunk,
+    int playNonce,
+    bool viewMode,
+    bool autoPlay,
+    ValueChanged<int>? onPositionMs,
+  )?
+  videoPlayerBuilder;
+
+  /// Test seams for local-video import. Production uses the OS picker, libmpv
+  /// track probing and FFmpeg subtitle extraction; tests inject canned values.
+  final TextTutorVideoPicker? videoPicker;
+  final TextTutorSubtitlePicker? subtitlePicker;
+  final TextTutorVideoProber? videoProber;
+  final TextTutorCueLoader? cueLoader;
+
+  /// Test seam for the native local-video player.
+  final Widget Function(
+    TextTutorLocalVideo video,
+    TextTutorChunk chunk,
+    int playNonce,
+    bool viewMode,
+    bool autoPlay,
+    ValueChanged<int>? onPositionMs,
+  )?
+  localVideoPlayerBuilder;
+
   @override
   State<TextTutorPage> createState() => _TextTutorPageState();
 }
@@ -73,7 +140,43 @@ class _TextTutorPageState extends State<TextTutorPage> {
   LanguagePair _pair = const LanguagePair(target: 'ja', native_: 'en');
   bool _ready = false;
   String? _status;
+  bool _statusIsError = true;
+  bool _importing = false;
   bool _onlineTranslations = true;
+
+  /// Bumped by the Replay chunk button; the player starts the active chunk's
+  /// range whenever a new chunk opens or this counter changes.
+  int _videoPlayNonce = 0;
+
+  /// False until the learner actually interacts with TextTutor. A restored
+  /// video session must not start playing on app launch while the app is still
+  /// showing the main Speak mode.
+  bool _videoAutoPlayAllowed = false;
+
+  /// User hid the video section to focus on the text (video sessions only).
+  bool _videoHidden = false;
+
+  /// View mode: watch continuously (no auto pause at chunk ends); the video
+  /// position drives the active chunk and auto study tools are suppressed.
+  bool _videoViewMode = false;
+
+  /// Tracks in-flight translate/explain/tutor calls so chunk/session switches
+  /// cancel them like the main app's undo does — stale results never land in
+  /// the wrong chunk.
+  final ToolHarness _tools = ToolHarness();
+
+  /// Stable key for the embedded video player so the page can stop it when the
+  /// session closes/switches, while reusing the loaded web view between
+  /// videos.
+  final GlobalKey<TextTutorVideoPlayerState> _videoPlayerKey =
+      GlobalKey<TextTutorVideoPlayerState>();
+  final GlobalKey<TextTutorLocalVideoPlayerState> _localVideoPlayerKey =
+      GlobalKey<TextTutorLocalVideoPlayerState>();
+
+  /// Bumped whenever content changes or a pending lookup is dismissed, so a
+  /// late word-lookup result from a previous chunk can never open its popup on
+  /// the new chunk.
+  int _contentGen = 0;
 
   List<TextTutorSession> _sessions = [];
   String? _activeId;
@@ -86,7 +189,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
   bool _sending = false;
   bool _recording = false;
-  final ValueNotifier<bool> _speakAnswersNotifier = ValueNotifier(true);
+  final ValueNotifier<bool> _speakAnswersNotifier = ValueNotifier(false);
   final ValueNotifier<bool> _autoTranslateNotifier = ValueNotifier(false);
   final ValueNotifier<bool> _autoExplainNotifier = ValueNotifier(false);
   bool get _ttsOn => _speakAnswersNotifier.value;
@@ -156,7 +259,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       } catch (_) {}
       final pair = widget.pair ?? configuredPair(cfg);
       _onlineTranslations = cfg?[kConfigOnlineTranslations] != false;
-      _speakAnswersNotifier.value = cfg?[kConfigTextTutorSpeakAnswers] != false;
+      _speakAnswersNotifier.value = cfg?[kConfigTextTutorSpeakAnswers] == true;
       _autoTranslateNotifier.value =
           cfg?[kConfigTextTutorAutoTranslate] == true;
       _autoExplainNotifier.value = cfg?[kConfigTextTutorAutoExplain] == true;
@@ -168,7 +271,10 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
       _textTutorStore = TextTutorStore(_storage.path);
       _sessions = await _textTutorStore.load();
-      if (_sessions.isNotEmpty) _activeId = _sessions.first.id;
+      if (_sessions.isNotEmpty) {
+        _activeId = _sessions.first.id;
+        _chunkIndex = _resumeChunkIndex(_sessions.first);
+      }
       _lookup = TextTutorLookup(
         storageRoot: _storage.path,
         client: widget.client,
@@ -300,12 +406,18 @@ class _TextTutorPageState extends State<TextTutorPage> {
   }
 
   void _recreateSessionWithChunkSize(TextTutorChunkSize size) {
+    _allowVideoAutoPlay();
     final old = _session;
     if (old == null) return;
     _dismissLookup();
-    _autoRunGen++;
+    _stopVideoPlayback();
+    _abortPendingWork();
     _chunkSize = size;
-    final replacement = _textTutorStore.create(old.text, chunkSize: size);
+    final replacement = old.video != null
+        ? _textTutorStore.createVideo(old.video!, chunkSize: size)
+        : old.localVideo != null
+        ? _textTutorStore.createLocalVideo(old.localVideo!, chunkSize: size)
+        : _textTutorStore.create(old.text, chunkSize: size);
     setState(() {
       final idx = _sessions.indexWhere((s) => s.id == old.id);
       if (idx >= 0) {
@@ -320,6 +432,9 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _showExplanation = true;
       _status = null;
       _sessionsOpen = false;
+      _videoHidden = false;
+      _videoViewMode = false;
+      if (old.hasMedia) _videoPlayNonce++;
     });
     _notifyOverlayChanged();
     _persistConfig();
@@ -327,10 +442,35 @@ class _TextTutorPageState extends State<TextTutorPage> {
     _autoRunForCurrentChunk();
   }
 
+  /// Interrupts pending translate/explain/tutor work (chunk or session switch).
+  /// Cancels network requests where possible and invalidates any late result
+  /// so it can never be applied to the chunk now on screen.
+  void _allowVideoAutoPlay() => _videoAutoPlayAllowed = true;
+
+  void _stopVideoPlayback() {
+    _videoPlayerKey.currentState?.stopPlayback();
+    _localVideoPlayerKey.currentState?.stopPlayback();
+  }
+
+  void _abortPendingWork() {
+    _tools.cancelAll();
+    _contentGen++;
+    _autoRunGen++;
+    if (_translateLoading || _explainLoading || _sending) {
+      _translateLoading = false;
+      _explainLoading = false;
+      _sending = false;
+      if (mounted) setState(() {});
+    }
+  }
+
   /// Runs auto translate and/or auto explain for the chunk currently open, as
   /// if the learner tapped the buttons: auto translate first, then auto explain
   /// (or auto explain alone when auto translate is off).
   Future<void> _autoRunForCurrentChunk() async {
+    // View mode temporarily suppresses all automatic study actions; the
+    // settings themselves stay untouched.
+    if (_videoViewMode) return;
     final gen = ++_autoRunGen;
     final session = _session;
     final chunk = _chunk;
@@ -352,7 +492,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         await _toggleTranslate();
       }
     }
-    if (!alive()) return;
+    if (!alive() || _videoViewMode) return;
     if (_autoExplain) {
       if (session.explanations.containsKey(key)) {
         if (alive() && !_showExplanation) {
@@ -370,6 +510,24 @@ class _TextTutorPageState extends State<TextTutorPage> {
     } catch (e) {
       if (mounted) setState(() => _status = 'Could not save: $e');
     }
+  }
+
+  int _resumeChunkIndex(TextTutorSession? session) {
+    if (session == null) return 0;
+    final count = session.chunks.length;
+    if (count == 0) return 0;
+    return session.lastChunk.clamp(0, count - 1);
+  }
+
+  /// Stores the currently visible chunk on the active session so reopening the
+  /// session (even after restarting the app) lands on the same chunk.
+  void _rememberCurrentChunk() {
+    final session = _session;
+    if (session == null || session.lastChunk == _chunkIndex) return;
+    final updated = session.copyWithLastChunk(_chunkIndex);
+    final i = _sessions.indexWhere((s) => s.id == updated.id);
+    if (i >= 0) _sessions[i] = updated;
+    unawaited(_persist());
   }
 
   TextTutorChat _tutorFor(int index) {
@@ -396,25 +554,31 @@ class _TextTutorPageState extends State<TextTutorPage> {
   /// can be reopened with one tap.
   void _newSession() {
     _dismissLookup();
-    _autoRunGen++;
+    _stopVideoPlayback();
+    _abortPendingWork();
     setState(() {
       _activeId = null;
+      _videoHidden = false;
+      _videoViewMode = false;
       _chunkIndex = 0;
       _tutors.clear();
       _newText.clear();
       _showTranslation = true;
       _showExplanation = true;
       _status = null;
+      _statusIsError = true;
       _sessionsOpen = false;
     });
     _notifyOverlayChanged();
   }
 
   Future<void> _createSession() async {
+    _allowVideoAutoPlay();
     final text = _newText.text.trim();
     if (text.isEmpty) return;
     final session = _textTutorStore.create(text, chunkSize: _chunkSize);
-    _autoRunGen++;
+    _stopVideoPlayback();
+    _abortPendingWork();
     setState(() {
       _sessions.insert(0, session);
       _activeId = session.id;
@@ -424,37 +588,668 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _showTranslation = true;
       _showExplanation = true;
       _status = null;
+      _statusIsError = true;
       _sessionsOpen = false;
+      _videoHidden = false;
+      _videoViewMode = false;
     });
     _notifyOverlayChanged();
     await _persist();
     _autoRunForCurrentChunk();
   }
 
+  /// Imported text always lands in the paste dialog: the user reviews/edits it
+  /// and presses Start learning, exactly as for pasted text.
+  Future<void> _applyImportedText(String text, String label) async {
+    _allowVideoAutoPlay();
+    final clean = TextTutorFileImport.normalise(text);
+    if (clean.isEmpty) {
+      throw const TextTutorImportException(
+        TextTutorImportFailure.emptyDocument,
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _newText.text = clean;
+      _importing = false;
+      _statusIsError = false;
+      _status = 'Imported $label — review, then start learning.';
+    });
+    await _openPasteDialog();
+  }
+
+  /// The editable text window used by "Paste text" and by file/web imports:
+  /// type or edit the text, then Start learning creates the session.
+  Future<void> _openPasteDialog() async {
+    if (!mounted) return;
+    final cs = Theme.of(context).colorScheme;
+    final start = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Paste text'),
+        content: SizedBox(
+          width: 480,
+          child: TextField(
+            key: const ValueKey('text-tutor-new-text'),
+            controller: _newText,
+            autofocus: true,
+            minLines: 6,
+            maxLines: 12,
+            decoration: const InputDecoration(
+              hintText: 'Paste your text here…',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('text-tutor-paste-cancel'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('text-tutor-start-session'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(backgroundColor: cs.primary),
+            child: const Text('Start learning'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (start == true) {
+      await _createSession();
+    } else {
+      setState(() => _status = null);
+    }
+  }
+
+  /// Import a local video file. Embedded audio/subtitle tracks are listed for
+  /// the learner to pick from (a single track is preselected); an external
+  /// subtitle file can always be chosen instead and becomes the chunk source.
+  Future<void> _importLocalVideo() async {
+    _allowVideoAutoPlay();
+    if (_importing) return;
+    setState(() {
+      _importing = true;
+      _status = null;
+      _statusIsError = true;
+    });
+    try {
+      final picker = widget.videoPicker ?? TextTutorLocalVideoService.pickVideo;
+      final picked = await picker();
+      if (picked == null) {
+        if (mounted) setState(() => _importing = false);
+        return;
+      }
+      if (!mounted) return;
+      final prober = widget.videoProber ?? TextTutorLocalVideoService.probe;
+      final tracks = await prober(picked.path);
+      if (!mounted) return;
+      setState(() => _importing = false);
+      final video = await _showLocalVideoDialog(picked, tracks);
+      if (video == null || !mounted) return;
+      final session = _textTutorStore.createLocalVideo(
+        video,
+        chunkSize: _chunkSize,
+      );
+      _stopVideoPlayback();
+      _abortPendingWork();
+      setState(() {
+        _sessions.insert(0, session);
+        _activeId = session.id;
+        _chunkIndex = 0;
+        _tutors.clear();
+        _newText.clear();
+        _showTranslation = true;
+        _showExplanation = true;
+        _status = null;
+        _statusIsError = true;
+        _importing = false;
+        _sessionsOpen = false;
+        _videoHidden = false;
+        _videoViewMode = false;
+      });
+      _notifyOverlayChanged();
+      await _persist();
+      _autoRunForCurrentChunk();
+    } on TextTutorLocalVideoException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _importing = false;
+        _statusIsError = true;
+        _status = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _importing = false;
+        _statusIsError = true;
+        _status = 'Could not import this video. Check the file and try again.';
+      });
+    }
+  }
+
+  Future<TextTutorLocalVideo?> _showLocalVideoDialog(
+    TextTutorPickedFile picked,
+    TextTutorMediaTracks tracks,
+  ) async {
+    var selectedAudio = tracks.audio.isEmpty ? -1 : 0;
+    var selectedSubtitle = tracks.subtitle.isEmpty ? -1 : 0;
+    TextTutorPickedFile? external;
+    List<TextTutorCue> cues = const [];
+    String? error;
+    var busy = false;
+    var started = false;
+    var dialogOpen = true;
+    StateSetter? update;
+    final workDir = _textTutorStore.file.parent.path;
+
+    Future<void> loadCues() async {
+      if (!dialogOpen) return;
+      update?.call(() {
+        busy = true;
+        error = null;
+      });
+      try {
+        final loader = widget.cueLoader ?? TextTutorLocalVideoService.loadCues;
+        final loaded = await loader(
+          picked.path,
+          selectedSubtitle,
+          external?.path ?? '',
+          workDir,
+        );
+        update?.call(() {
+          cues = loaded;
+          busy = false;
+        });
+      } on TextTutorLocalVideoException catch (e) {
+        update?.call(() {
+          cues = const [];
+          busy = false;
+          error = e.message;
+        });
+      } catch (e) {
+        update?.call(() {
+          cues = const [];
+          busy = false;
+          error =
+              'Could not read subtitles from this file. '
+              'Try a different subtitle file.';
+        });
+      }
+    }
+
+    Future<void> chooseSubtitle() async {
+      try {
+        final picker =
+            widget.subtitlePicker ?? TextTutorLocalVideoService.pickSubtitle;
+        final file = await picker();
+        if (file == null) return;
+        update?.call(() {
+          external = file;
+          selectedSubtitle = -1;
+          cues = const [];
+        });
+        await loadCues();
+      } catch (e) {
+        update?.call(() {
+          error = e is TextTutorLocalVideoException
+              ? e.message
+              : 'Could not read that subtitle file. Try a different file.';
+        });
+      }
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            update = setDialogState;
+            if (!started) {
+              started = true;
+              WidgetsBinding.instance.addPostFrameCallback((_) => loadCues());
+            }
+            final cs = Theme.of(ctx).colorScheme;
+            return AlertDialog(
+              title: const Text('Video subtitles & audio'),
+              content: SizedBox(
+                width: 460,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        picked.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: cs.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Embedded subtitles',
+                        style: Theme.of(ctx).textTheme.titleSmall,
+                      ),
+                      if (tracks.subtitle.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 6),
+                          child: Text(
+                            'No embedded subtitle tracks found. '
+                            'Choose a subtitle file below.',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        )
+                      else
+                        for (final track in tracks.subtitle)
+                          RadioListTile<int>(
+                            key: ValueKey(
+                              'text-tutor-subtitle-track-${track.index}',
+                            ),
+                            dense: true,
+                            title: Text(
+                              track.label,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                            value: track.index,
+                            groupValue: selectedSubtitle,
+                            onChanged: busy
+                                ? null
+                                : (value) {
+                                    setDialogState(() {
+                                      selectedSubtitle = value ?? -1;
+                                      external = null;
+                                      cues = const [];
+                                    });
+                                    loadCues();
+                                  },
+                          ),
+                      const Divider(height: 16),
+                      Text(
+                        'Audio tracks',
+                        style: Theme.of(ctx).textTheme.titleSmall,
+                      ),
+                      if (tracks.audio.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 6),
+                          child: Text(
+                            'No audio tracks found.',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        )
+                      else
+                        for (final track in tracks.audio)
+                          RadioListTile<int>(
+                            key: ValueKey(
+                              'text-tutor-audio-track-${track.index}',
+                            ),
+                            dense: true,
+                            title: Text(
+                              track.label,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                            value: track.index,
+                            groupValue: selectedAudio,
+                            onChanged: (value) => setDialogState(
+                              () => selectedAudio = value ?? -1,
+                            ),
+                          ),
+                      const Divider(height: 16),
+                      OutlinedButton.icon(
+                        key: const ValueKey('text-tutor-pick-subtitle'),
+                        onPressed: busy ? null : chooseSubtitle,
+                        icon: const Icon(Icons.closed_caption_outlined),
+                        label: const Text('Choose subtitle file…'),
+                      ),
+                      if (external != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            'Using ${external!.name}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      if (busy)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 10),
+                          child: LinearProgressIndicator(),
+                        ),
+                      if (error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            error!,
+                            style: TextStyle(fontSize: 11, color: cs.error),
+                          ),
+                        )
+                      else if (cues.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            '${cues.length} subtitle lines ready',
+                            style: TextStyle(fontSize: 11, color: cs.primary),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  key: const ValueKey('text-tutor-local-start'),
+                  onPressed: cues.isEmpty || busy
+                      ? null
+                      : () => Navigator.of(ctx).pop(true),
+                  child: const Text('Start learning'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    dialogOpen = false;
+    if (confirmed != true) return null;
+    return TextTutorLocalVideo(
+      filePath: picked.path,
+      title: picked.name,
+      cues: cues,
+      audioTracks: tracks.audio,
+      subtitleTracks: tracks.subtitle,
+      selectedAudioIndex: selectedAudio < 0 ? 0 : selectedAudio,
+      selectedSubtitleIndex: selectedSubtitle,
+      subtitleFilePath: external?.path,
+      subtitleFileLabel: external?.name,
+    );
+  }
+
+  Future<void> _importFile() async {
+    if (_importing) return;
+    setState(() {
+      _importing = true;
+      _status = null;
+    });
+    try {
+      final picker = widget.importPicker ?? TextTutorFileImport.pick;
+      final result = await picker();
+      if (result == null) {
+        if (mounted) setState(() => _importing = false);
+        return;
+      }
+      if (!mounted) return;
+      await _applyImportedText(result.text, result.name);
+    } on TextTutorImportException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _importing = false;
+        _statusIsError = true;
+        _status = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _importing = false;
+        _statusIsError = true;
+        _status = 'Import failed: $e';
+      });
+    }
+  }
+
+  /// Ask for a URL, then read the page in a real web view with reader mode.
+  /// Linux has no stable WebView package, so it uses the pure-Dart article
+  /// extractor directly; the web dialog also offers that as a fallback.
+  Future<void> _importLink() async {
+    final address = TextEditingController();
+    String? inputError;
+    final url = await showDialog<Uri>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Import from a web page'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: address,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'https://example.com/article',
+                  labelText: 'Page address',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (inputError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    inputError!,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Theme.of(ctx).colorScheme.error,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                try {
+                  Navigator.of(ctx)
+                      .pop(TextTutorWebImport.parseUrl(address.text));
+                } on TextTutorWebImportException catch (e) {
+                  setDialogState(() => inputError = e.message);
+                }
+              },
+              child: const Text('Load'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (url == null || !mounted) return;
+
+    final directFetcher = widget.webFetcher;
+    if (directFetcher != null) {
+      // Test seam (pure-Dart fetch without opening a real web view).
+      setState(() {
+        _importing = true;
+        _status = null;
+      });
+      try {
+        final result = await directFetcher(url);
+        if (!mounted) return;
+        await _applyImportedText(result.text, 'web page');
+      } on TextTutorWebImportException catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _importing = false;
+          _statusIsError = true;
+          _status = e.message;
+        });
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _importing = false;
+          _statusIsError = true;
+          _status = 'Import failed: $e';
+        });
+      }
+      return;
+    }
+
+    TextTutorWebImportResult? imported;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => TextTutorWebPageDialog(
+        url: url,
+        targetLanguage: _pair.target,
+        onResult: (result) => imported = result,
+      ),
+    );
+    if (!mounted || imported == null) return;
+    await _applyImportedText(imported!.text, 'web page');
+  }
+
+  /// Ask for a YouTube link, fetch its timed subtitles and open a video
+  /// session. The embedded player lives at the top of the session and plays
+  /// each chunk's time range automatically or via the Replay chunk button.
+  Future<void> _importYoutube() async {
+    _allowVideoAutoPlay();
+    final address = TextEditingController();
+    String? inputError;
+    final videoId = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Import YouTube video'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: address,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'https://www.youtube.com/watch?v=…',
+                  labelText: 'YouTube link',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (inputError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    inputError!,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Theme.of(ctx).colorScheme.error,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final id = TextTutorYoutube.parseVideoId(address.text);
+                if (id == null) {
+                  setDialogState(
+                    () => inputError = 'Enter a YouTube link like https://www.youtube.com/watch?v=…',
+                  );
+                  return;
+                }
+                Navigator.of(ctx).pop(id);
+              },
+              child: const Text('Load'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (videoId == null || !mounted) return;
+
+    setState(() {
+      _importing = true;
+      _status = 'Fetching YouTube subtitles…';
+      _statusIsError = false;
+    });
+    try {
+      final fetcher =
+          widget.youtubeFetcher ??
+          (String id, String target) =>
+              TextTutorYoutube.fetch(id, targetLanguage: target);
+      final video = await fetcher(videoId, _pair.target);
+      if (!mounted) return;
+      final session = _textTutorStore.createVideo(video, chunkSize: _chunkSize);
+      _stopVideoPlayback();
+      _abortPendingWork();
+      setState(() {
+        _sessions.insert(0, session);
+        _activeId = session.id;
+        _chunkIndex = 0;
+        _tutors.clear();
+        _newText.clear();
+        _showTranslation = true;
+        _showExplanation = true;
+        _status = null;
+        _statusIsError = true;
+        _importing = false;
+        _sessionsOpen = false;
+        _videoHidden = false;
+        _videoViewMode = false;
+      });
+      _notifyOverlayChanged();
+      await _persist();
+      _autoRunForCurrentChunk();
+    } on TextTutorYoutubeException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _importing = false;
+        _statusIsError = true;
+        _status = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _importing = false;
+        _statusIsError = true;
+        _status = 'Could not import YouTube video: $e';
+      });
+    }
+  }
+
   void _selectSession(String id) {
+    _allowVideoAutoPlay();
     if (_activeId == id) return;
     _dismissLookup();
-    _autoRunGen++;
+    _stopVideoPlayback();
+    _abortPendingWork();
+    final targetHasMedia = _sessions.any((s) => s.id == id && s.hasMedia);
+    final targetIdx = _sessions.indexWhere((s) => s.id == id);
+    final target = targetIdx >= 0 ? _sessions[targetIdx] : null;
     setState(() {
       _activeId = id;
-      _chunkIndex = 0;
+      _chunkIndex = _resumeChunkIndex(target);
       _tutors.clear();
       _showTranslation = true;
       _showExplanation = true;
       _sessionsOpen = false;
+      _videoHidden = false;
+      _videoViewMode = false;
+      if (targetHasMedia) _videoPlayNonce++;
     });
     _notifyOverlayChanged();
     _autoRunForCurrentChunk();
   }
 
   Future<void> _deleteSession(String id) async {
-    _autoRunGen++;
+    if (id == _activeId) _stopVideoPlayback();
+    _abortPendingWork();
     setState(() {
       _sessions.removeWhere((s) => s.id == id);
       if (_activeId == id) {
         _activeId = _sessions.isNotEmpty ? _sessions.first.id : null;
-        _chunkIndex = 0;
+        _chunkIndex = _sessions.isNotEmpty
+            ? _resumeChunkIndex(_sessions.first)
+            : 0;
         _tutors.clear();
+        _videoHidden = false;
+        _videoViewMode = false;
+        if (_session?.hasMedia ?? false) _videoPlayNonce++;
       }
     });
     await _persist();
@@ -462,18 +1257,60 @@ class _TextTutorPageState extends State<TextTutorPage> {
   }
 
   void _goChunk(int delta) {
+    _allowVideoAutoPlay();
     final chunks = _chunks;
     if (chunks.isEmpty) return;
     final next = (_chunkIndex + delta).clamp(0, chunks.length - 1);
     if (next == _chunkIndex) return;
     _dismissLookup();
-    _autoRunGen++;
+    _abortPendingWork();
     setState(() {
       _chunkIndex = next;
       _showTranslation = true;
       _showExplanation = true;
+      // In view mode the video drives chunk changes, so a manual arrow click
+      // must explicitly request playback; normal mode auto-seeks on chunk
+      // change already.
+      if ((_session?.hasMedia ?? false) && _videoViewMode) {
+        _videoPlayNonce++;
+      }
     });
+    _rememberCurrentChunk();
     _autoRunForCurrentChunk();
+  }
+
+  void _toggleVideoViewMode() {
+    _allowVideoAutoPlay();
+    setState(() {
+      _videoViewMode = !_videoViewMode;
+      if (_videoViewMode) _autoRunGen++;
+    });
+  }
+
+  /// View mode: follow the video head — if the learner seeks/plays into
+  /// another chunk's time range, switch the visible chunk there.
+  void _onVideoPositionMs(int timeMs) {
+    if (!_videoViewMode) return;
+    final session = _session;
+    if (session?.hasMedia != true) return;
+    final chunks = _chunks;
+    if (chunks.isEmpty) return;
+    final target = chunkIndexForVideoTime(chunks, timeMs);
+    if (target == _chunkIndex) return;
+    _abortPendingWork();
+    setState(() {
+      _chunkIndex = target;
+      _showTranslation = true;
+      _showExplanation = true;
+    });
+    _rememberCurrentChunk();
+  }
+
+  void _replayVideoChunk() {
+    _allowVideoAutoPlay();
+    final chunk = _chunk;
+    if (chunk == null || !chunk.isTimed) return;
+    setState(() => _videoPlayNonce++);
   }
 
   // ------------------------------------------------------------------- tools
@@ -519,10 +1356,20 @@ class _TextTutorPageState extends State<TextTutorPage> {
     final session = _session;
     final chunk = _chunk;
     if (session == null || chunk == null || _translateLoading) return;
-    if (session.translations.containsKey(_chunkKey)) {
+    final key = _chunkKey;
+    if (session.translations.containsKey(key)) {
       setState(() => _showTranslation = !_showTranslation);
       return;
     }
+    final sid = session.id;
+    final gen = _tools.generation;
+    final token = _tools.start();
+    bool current() =>
+        mounted &&
+        _tools.generation == gen &&
+        !token.isCancelled &&
+        _session?.id == sid &&
+        _chunkKey == key;
     setState(() => _translateLoading = true);
     String? out;
     try {
@@ -532,6 +1379,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
           chunk.text,
           '${_pair.target}|${_pair.native_}',
         );
+        if (!current()) return;
         out = result.primary.trim();
       } else {
         out = await translateToEnglish(
@@ -545,22 +1393,31 @@ class _TextTutorPageState extends State<TextTutorPage> {
           ),
           targetLang: _pair.target,
           nativeLang: _pair.native_,
+          cancelToken: token,
         );
       }
+      if (!current()) return;
       if (out != null) {
         out = cleanTextTutorOutput(out, japanese: false).trim();
       }
       if (out != null &&
           out.trim().isNotEmpty &&
           out.trim() != chunk.text.trim()) {
-        session.translations[_chunkKey] = out.trim();
-        _showTranslation = true;
+        session.translations[key] = out.trim();
+        if (mounted) setState(() => _showTranslation = true);
       }
+    } on LlmCancelledException {
+      return;
     } catch (e) {
+      if (!current()) return;
       if (mounted) setState(() => _status = 'Translate failed: $e');
     } finally {
-      if (mounted) setState(() => _translateLoading = false);
+      _tools.done(token);
+      if (current() && mounted) {
+        setState(() => _translateLoading = false);
+      }
     }
+    if (!current()) return;
     await _persist();
   }
 
@@ -568,10 +1425,20 @@ class _TextTutorPageState extends State<TextTutorPage> {
     final session = _session;
     final chunk = _chunk;
     if (session == null || chunk == null || _explainLoading) return;
-    if (session.explanations.containsKey(_chunkKey)) {
+    final key = _chunkKey;
+    if (session.explanations.containsKey(key)) {
       setState(() => _showExplanation = !_showExplanation);
       return;
     }
+    final sid = session.id;
+    final gen = _tools.generation;
+    final token = _tools.start();
+    bool current() =>
+        mounted &&
+        _tools.generation == gen &&
+        !token.isCancelled &&
+        _session?.id == sid &&
+        _chunkKey == key;
     setState(() => _explainLoading = true);
     try {
       final out = await explainMessage(
@@ -587,19 +1454,28 @@ class _TextTutorPageState extends State<TextTutorPage> {
         nativeLang: _pair.native_,
         maxChars: null,
         maxTokens: 1024,
+        cancelToken: token,
       );
+      if (!current()) return;
       if (out != null && out.isNotEmpty) {
-        session.explanations[_chunkKey] = cleanTextTutorOutput(
+        session.explanations[key] = cleanTextTutorOutput(
           out,
           japanese: _pair.target == 'ja',
         );
-        _showExplanation = true;
+        if (mounted) setState(() => _showExplanation = true);
       }
+    } on LlmCancelledException {
+      return;
     } catch (e) {
+      if (!current()) return;
       if (mounted) setState(() => _status = 'Explain failed: $e');
     } finally {
-      if (mounted) setState(() => _explainLoading = false);
+      _tools.done(token);
+      if (current() && mounted) {
+        setState(() => _explainLoading = false);
+      }
     }
+    if (!current()) return;
     await _persist();
   }
 
@@ -611,9 +1487,18 @@ class _TextTutorPageState extends State<TextTutorPage> {
     final chunk = _chunk;
     if (text.isEmpty || session == null || chunk == null || _sending) return;
     final key = _chunkKey;
+    final sid = session.id;
     final initial = (session.conversations[key]?.isEmpty ?? true);
     final tutor = _tutorFor(_chunkIndex);
     final userTurn = TextTutorTurn(role: 'user', text: text);
+    final gen = _tools.generation;
+    final token = _tools.start();
+    bool current() =>
+        mounted &&
+        _tools.generation == gen &&
+        !token.isCancelled &&
+        _session?.id == sid &&
+        _chunkKey == key;
     setState(() {
       _sending = true;
       _status = null;
@@ -622,8 +1507,16 @@ class _TextTutorPageState extends State<TextTutorPage> {
     });
 
     try {
-      final reply = await tutor.ask(text, chunk: chunk.text, initial: initial);
-      if (!mounted) return;
+      final reply = await tutor.ask(
+        text,
+        chunk: chunk.text,
+        initial: initial,
+        cancelToken: token,
+      );
+      if (!current()) {
+        _discardPendingTurn(session, key, userTurn);
+        return;
+      }
       setState(() {
         _sending = false;
         session.conversations[key] = [
@@ -634,6 +1527,10 @@ class _TextTutorPageState extends State<TextTutorPage> {
       await _persist();
       if (_ttsOn) await _speakReply(reply);
     } catch (e) {
+      if (!current()) {
+        _discardPendingTurn(session, key, userTurn);
+        return;
+      }
       if (!mounted) return;
       setState(() {
         _sending = false;
@@ -642,7 +1539,23 @@ class _TextTutorPageState extends State<TextTutorPage> {
             .toList();
         _status = 'Tutor failed: $e';
       });
+    } finally {
+      _tools.done(token);
     }
+  }
+
+  /// Removes a question whose reply was aborted by a chunk/session switch.
+  void _discardPendingTurn(
+    TextTutorSession session,
+    String key,
+    TextTutorTurn turn,
+  ) {
+    final list = session.conversations[key];
+    if (list != null) {
+      list.remove(turn);
+      if (list.isEmpty) session.conversations.remove(key);
+    }
+    if (mounted) _persist();
   }
 
   Future<void> _startRecording() async {
@@ -684,6 +1597,9 @@ class _TextTutorPageState extends State<TextTutorPage> {
   // ----------------------------------------------------------- word lookup
 
   void _dismissLookup() {
+    if (_lookupActive?.presentation == LookupCardPresentation.loading) {
+      _contentGen++;
+    }
     _lookupOverlay?.remove();
     _lookupOverlay = null;
     if (_lookupActive == null && _lookupAnchorGlobal == null) return;
@@ -853,14 +1769,26 @@ class _TextTutorPageState extends State<TextTutorPage> {
     return bubbleText;
   }
 
-  Widget _lookable(String text, TextStyle style) => LookableText(
-    text: text,
-    style: style,
-    lookupEngine: _lookup?.resolver,
-    onLookup: _handleLookup,
-    onMissedTap: _dismissLookup,
-    onLookupPending: _handleLookupPending,
-  );
+  Widget _lookable(String text, TextStyle style) {
+    final gen = _contentGen;
+    return LookableText(
+      text: text,
+      style: style,
+      lookupEngine: _lookup?.resolver,
+      onLookup: (result, anchor, tap, bubble) {
+        if (gen != _contentGen) return;
+        _handleLookup(result, anchor, tap, bubble);
+      },
+      onMissedTap: () {
+        if (gen != _contentGen) return;
+        _dismissLookup();
+      },
+      onLookupPending: (word, anchor, tap, bubble) {
+        if (gen != _contentGen) return;
+        _handleLookupPending(word, anchor, tap, bubble);
+      },
+    );
+  }
 
   // --------------------------------------------------------------------- UI
 
@@ -923,9 +1851,12 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _settingsMenuOpen = false;
       _notifyOverlayChanged();
     },
-    onSelected: (_) {
+    onSelected: (value) {
       _settingsMenuOpen = false;
       _notifyOverlayChanged();
+      if (value == 'global') {
+        widget.onOpenGlobalSettings?.call();
+      }
     },
     itemBuilder: (context) => [
       PopupMenuItem<String>(
@@ -961,8 +1892,41 @@ class _TextTutorPageState extends State<TextTutorPage> {
           onChanged: (v) => _applySettings(_ttsOn, _autoTranslate, v),
         ),
       ),
+      const PopupMenuDivider(),
+      const PopupMenuItem<String>(
+        key: ValueKey('text-tutor-global-settings'),
+        value: 'global',
+        child: ListTile(
+          dense: true,
+          leading: Icon(Icons.tune_rounded, size: 20),
+          title: Text('Global settings'),
+          subtitle: Text('Theme, AI, voice, models'),
+        ),
+      ),
     ],
   );
+
+  /// Opens the exact same Cards page the Speak miniapp uses. TextTutor also
+  /// creates cards (from word lookups), so the deck must be reachable here.
+  Future<void> _openStudyCards() async {
+    final srs = _srs;
+    if (srs == null) {
+      if (mounted) setState(() => _status = 'Cards are not ready yet.');
+      return;
+    }
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DeckPage(
+          store: srs,
+          languageCode: _pair.target,
+          onSpeakWord: (word, languageCode) =>
+              widget.speech.speak(word, lang: languageCode),
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
 
   Widget _sessionsButton() => IconButton(
     key: const ValueKey('text-tutor-sessions-button'),
@@ -1012,6 +1976,16 @@ class _TextTutorPageState extends State<TextTutorPage> {
             ),
           ),
           const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: OutlinedButton.icon(
+              key: const ValueKey('text-tutor-study-cards'),
+              onPressed: _openStudyCards,
+              icon: const Icon(Icons.style_rounded, size: 16),
+              label: const Text('Study cards'),
+            ),
+          ),
+          const SizedBox(height: 8),
           Expanded(
             child: ListView.builder(
               padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -1054,6 +2028,35 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
   Widget _buildNewSession() {
     final cs = Theme.of(context).colorScheme;
+    Widget sourceButton({
+      required Key key,
+      required IconData icon,
+      required String label,
+      required VoidCallback onPressed,
+    }) {
+      return OutlinedButton.icon(
+        key: key,
+        onPressed: _importing ? null : onPressed,
+        icon: Icon(icon, size: 22),
+        label: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          ),
+        ),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size.fromHeight(52),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          alignment: Alignment.centerLeft,
+          side: BorderSide(color: cs.outlineVariant),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      );
+    }
+
     return Column(
       children: [
         Padding(
@@ -1064,51 +2067,85 @@ class _TextTutorPageState extends State<TextTutorPage> {
         ),
         Expanded(
           child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'What do you want to read?',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Paste a text, a few lines, or song lyrics. TextTutor '
-                        'splits it into whole sentences you can study one by one.',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 14),
-                      TextField(
-                        key: const ValueKey('text-tutor-new-text'),
-                        controller: _newText,
-                        maxLines: 7,
-                        decoration: const InputDecoration(
-                          hintText: 'Paste your text here…',
-                          border: OutlineInputBorder(),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'What do you want to learn with?',
+                          style: Theme.of(context).textTheme.titleMedium,
                         ),
-                      ),
-                      const SizedBox(height: 14),
-                      _ChunkSizeSelector(
-                        selected: _chunkSize,
-                        onChanged: _setNewSessionChunkSize,
-                      ),
-                      const SizedBox(height: 14),
-                      FilledButton.icon(
-                        key: const ValueKey('text-tutor-start-session'),
-                        onPressed: _createSession,
-                        icon: const Icon(Icons.play_arrow_rounded),
-                        label: const Text('Start learning'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: cs.primary,
+                        const SizedBox(height: 14),
+                        sourceButton(
+                          key: const ValueKey('text-tutor-import-file'),
+                          icon: Icons.upload_file_outlined,
+                          label: 'Text file',
+                          onPressed: _importFile,
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 10),
+                        sourceButton(
+                          key: const ValueKey('text-tutor-import-web'),
+                          icon: Icons.link_rounded,
+                          label: 'Web page',
+                          onPressed: _importLink,
+                        ),
+                        const SizedBox(height: 10),
+                        sourceButton(
+                          key: const ValueKey('text-tutor-import-youtube'),
+                          icon: Icons.smart_display_outlined,
+                          label: 'YouTube video',
+                          onPressed: _importYoutube,
+                        ),
+                        const SizedBox(height: 10),
+                        sourceButton(
+                          key: const ValueKey('text-tutor-import-video-file'),
+                          icon: Icons.movie_outlined,
+                          label: 'Video file',
+                          onPressed: _importLocalVideo,
+                        ),
+                        const SizedBox(height: 10),
+                        sourceButton(
+                          key: const ValueKey('text-tutor-import-paste'),
+                          icon: Icons.article_outlined,
+                          label: 'Paste text',
+                          onPressed: () {
+                            _newText.clear();
+                            setState(() {
+                              _status = null;
+                              _statusIsError = true;
+                            });
+                            _openPasteDialog();
+                          },
+                        ),
+                        if (_importing) ...[
+                          const SizedBox(height: 12),
+                          const LinearProgressIndicator(),
+                        ],
+                        if (_status != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: Text(
+                              _status!,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: _statusIsError ? cs.error : cs.primary,
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 16),
+                        _ChunkSizeSelector(
+                          selected: _chunkSize,
+                          onChanged: _setNewSessionChunkSize,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1122,54 +2159,179 @@ class _TextTutorPageState extends State<TextTutorPage> {
   Widget _buildSessionView() {
     final chunk = _chunk!;
     final cs = Theme.of(context).colorScheme;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
-          child: Row(
-            children: [
-              _sessionsButton(),
-              const Spacer(),
-              if (_status != null)
-                Flexible(
-                  child: Text(
-                    _status!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: cs.error),
-                  ),
-                ),
-              IconButton(
-                key: const ValueKey('text-tutor-chunk-size-button'),
-                onPressed: _openChunkSizeDialog,
-                tooltip: 'Change chunk size',
-                icon: const Icon(Icons.segment_rounded, size: 20),
+    final session = _session;
+    final hasMedia = session?.hasMedia ?? false;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return Column(
+          children: [
+            if (hasMedia && session != null)
+              _buildVideoSection(
+                session,
+                chunk,
+                session.id,
+                constraints: constraints,
               ),
-              _settingsButton(),
-            ],
-          ),
-        ),
-        Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildChunkBubble(chunk),
-                _buildToolRow(),
-                _buildTranslationBubble(),
-                _buildExplanationBubble(),
-                const SizedBox(height: 12),
-                _buildChunkNavRow(),
-                const SizedBox(height: 16),
-                for (final turn in _turns) _buildTurnBubble(turn),
-              ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+              child: Row(
+                children: [
+                  _sessionsButton(),
+                  const Spacer(),
+                  if (_status != null)
+                    Flexible(
+                      child: Text(
+                        _status!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: cs.error),
+                      ),
+                    ),
+                  if (hasMedia)
+                    IconButton(
+                      key: const ValueKey('text-tutor-video-toggle'),
+                      onPressed: () =>
+                          setState(() => _videoHidden = !_videoHidden),
+                      tooltip: _videoHidden ? 'Show video' : 'Hide video',
+                      icon: Icon(
+                        _videoHidden
+                            ? Icons.videocam_outlined
+                            : Icons.videocam_off_outlined,
+                        size: 20,
+                      ),
+                    ),
+                  if (hasMedia)
+                    IconButton(
+                      key: const ValueKey('text-tutor-video-view-mode'),
+                      onPressed: _toggleVideoViewMode,
+                      tooltip: _videoViewMode
+                          ? 'View mode on: video plays without chunk pauses'
+                          : 'View mode off: tap to watch continuously',
+                      icon: _PauseToggleIcon(
+                        crossed: _videoViewMode,
+                        size: 20,
+                        color: _videoViewMode ? cs.primary : null,
+                      ),
+                    ),
+                  IconButton(
+                    key: const ValueKey('text-tutor-chunk-size-button'),
+                    onPressed: _openChunkSizeDialog,
+                    tooltip: 'Change chunk size',
+                    icon: const Icon(Icons.segment_rounded, size: 20),
+                  ),
+                  _settingsButton(),
+                ],
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 6,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildChunkBubble(chunk),
+                    _buildToolRow(),
+                    _buildTranslationBubble(),
+                    _buildExplanationBubble(),
+                    const SizedBox(height: 12),
+                    _buildChunkNavRow(),
+                    const SizedBox(height: 16),
+                    for (final turn in _turns) _buildTurnBubble(turn),
+                  ],
+                ),
+              ),
+            ),
+            _buildInputRow(),
+          ],
+        );
+      },
+    );
+  }
+
+  /// Embedded YouTube player pinned at the very top of the session. It keeps
+  /// the real video ratio (letterboxed on wide/short windows) and scales with
+  /// both window width and height. Hidden via the header button while the
+  /// widget state (and loaded player) stays alive.
+  Widget _buildVideoSection(
+    TextTutorSession session,
+    TextTutorChunk chunk,
+    String sessionId, {
+    required BoxConstraints constraints,
+  }) {
+    final widthLimited = constraints.maxWidth * 9 / 16;
+    final heightBudget = constraints.maxHeight * 0.55;
+    final height = math
+        .min(widthLimited, heightBudget)
+        .clamp(140.0, 560.0)
+        .toDouble();
+    final width = height * 16 / 9;
+    final local = session.localVideo;
+    final youtube = session.video;
+    final player = local != null
+        ? widget.localVideoPlayerBuilder?.call(
+                local,
+                chunk,
+                _videoPlayNonce,
+                _videoViewMode,
+                _videoAutoPlayAllowed,
+                _onVideoPositionMs,
+              ) ??
+              TextTutorLocalVideoPlayer(
+                key: _localVideoPlayerKey,
+                video: local,
+                activeChunk: chunk,
+                playNonce: _videoPlayNonce,
+                hidden: _videoHidden,
+                obscured: _lookupActive != null,
+                viewMode: _videoViewMode,
+                autoPlay: _videoAutoPlayAllowed,
+                onPositionMs: _onVideoPositionMs,
+              )
+        : youtube != null
+        ? widget.videoPlayerBuilder?.call(
+                youtube.videoId,
+                chunk,
+                _videoPlayNonce,
+                _videoViewMode,
+                _videoAutoPlayAllowed,
+                _onVideoPositionMs,
+              ) ??
+              TextTutorVideoPlayer(
+                key: _videoPlayerKey,
+                videoId: youtube.videoId,
+                activeChunk: chunk,
+                playNonce: _videoPlayNonce,
+                hidden: _videoHidden,
+                obscured: _lookupActive != null,
+                viewMode: _videoViewMode,
+                autoPlay: _videoAutoPlayAllowed,
+                onPositionMs: _onVideoPositionMs,
+              )
+        : const SizedBox.shrink();
+    final section = SizedBox(
+      key: const ValueKey('text-tutor-video-section'),
+      width: double.infinity,
+      height: height,
+      child: ColoredBox(
+        color: Colors.black,
+        child: Center(
+          child: SizedBox(
+            width: width,
+            height: height,
+            child: ClipRRect(
+              borderRadius: const BorderRadius.vertical(
+                bottom: Radius.circular(16),
+              ),
+              child: player,
             ),
           ),
         ),
-        _buildInputRow(),
-      ],
+      ),
     );
+    return Offstage(offstage: _videoHidden, child: section);
   }
 
   /// Dedicated chunk-navigation section: large arrows + counter, placed below
@@ -1246,6 +2408,13 @@ class _TextTutorPageState extends State<TextTutorPage> {
             icon: const Icon(Icons.volume_up_rounded),
             tooltip: 'Speak this chunk',
           ),
+          if (_chunk?.isTimed == true)
+            OutlinedButton.icon(
+              key: const ValueKey('text-tutor-replay-chunk'),
+              onPressed: _replayVideoChunk,
+              icon: const Icon(Icons.replay_rounded, size: 16),
+              label: const Text('Replay chunk'),
+            ),
           OutlinedButton.icon(
             key: const ValueKey('text-tutor-translate'),
             onPressed: _translateLoading ? null : _toggleTranslate,
@@ -1406,6 +2575,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
   @override
   void dispose() {
+    _tools.cancelAll();
     _dismissLookup();
     _input.dispose();
     _newText.dispose();
@@ -1424,6 +2594,37 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
 /// Four-preset chunk-size picker shared by the new-session form and the
 /// change-chunk-size dialog.
+class _PauseToggleIcon extends StatelessWidget {
+  const _PauseToggleIcon({required this.crossed, this.size = 20, this.color});
+
+  final bool crossed;
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final c =
+        color ??
+        IconTheme.of(context).color ??
+        Theme.of(context).colorScheme.onSurface;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Icon(Icons.pause_rounded, size: size, color: c),
+          if (crossed)
+            Transform.rotate(
+              angle: -0.78,
+              child: Container(width: size * 1.05, height: 1.8, color: c),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ChunkSizeSelector extends StatelessWidget {
   const _ChunkSizeSelector({required this.selected, required this.onChanged});
 

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/brain/llm_client.dart';
 import 'package:kotoba/src/core/brain/translate_reply.dart';
+
 import '../support/language_model.dart';
 
 /// Records the messages passed to the hidden translate call so tests can assert
@@ -10,6 +11,7 @@ class _TranslateClient extends LlmClient {
   _TranslateClient() : super(baseUrl: 'http://fake');
   List<List<Map<String, dynamic>>> calls = [];
   String reply = 'I want to eat. Let\'s go.';
+  List<String> queuedReplies = [];
   bool throwOnCall = false;
 
   @override
@@ -23,6 +25,7 @@ class _TranslateClient extends LlmClient {
   }) async {
     calls.add(messages);
     if (throwOnCall) throw StateError('translate boom');
+    if (queuedReplies.isNotEmpty) return queuedReplies.removeAt(0);
     return reply;
   }
 }
@@ -47,11 +50,20 @@ void main() {
     });
 
     test('full English → false (tool must be skipped, no LLM call)', () {
-      expect(hasAnyTarget("I love this. It's beautiful and amazing.", 'ja'), isFalse);
+      expect(
+        hasAnyTarget("I love this. It's beautiful and amazing.", 'ja'),
+        isFalse,
+      );
     });
 
     test('numbers/ASCII punctuation only → false', () {
-      expect(hasAnyTarget('Room 302 is on the third floor, near the elevator.', 'ja'), isFalse);
+      expect(
+        hasAnyTarget(
+          'Room 302 is on the third floor, near the elevator.',
+          'ja',
+        ),
+        isFalse,
+      );
       expect(hasAnyTarget('Call me 555-1234!', 'ja'), isFalse);
     });
 
@@ -67,7 +79,9 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: "I love this. It's beautiful and amazing.",
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        targetLang: 'ja',
+        nativeLang: 'en',
       );
       expect(out, isNull);
       expect(client.calls, isEmpty, reason: 'no Japanese → no LLM call at all');
@@ -75,17 +89,23 @@ void main() {
 
     test('mixed JP+EN → passes system-filled prompt + raw user message, '
         'stream=false (byte-exact QC shape)', () async {
-      final client = _TranslateClient()..reply = 'I want to eat. I want to eat.';
+      final client = _TranslateClient()
+        ..reply = 'I want to eat. I want to eat.';
       final out = await translateToEnglish(
         client: client,
         message: 'I want to eat. 食べたいです。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        targetLang: 'ja',
+        nativeLang: 'en',
       );
       expect(out, "I want to eat. I want to eat.");
       expect(client.calls, hasLength(1));
       final messages = client.calls.single;
       expect(messages.first['role'], 'system');
-      expect(messages.first['content'], contains('Translate each Japanese portion.'));
+      expect(
+        messages.first['content'],
+        contains('Translate each Japanese portion.'),
+      );
       expect(messages.first['content'], contains('I want to eat. 食べたいです。'));
       expect(messages.last['role'], 'user');
       expect(messages.last['content'], 'I want to eat. 食べたいです。');
@@ -97,7 +117,9 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: '今日はいい天気ですね。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        targetLang: 'ja',
+        nativeLang: 'en',
       );
       expect(out, 'Nice weather.');
       expect(client.calls.single.first['content'], contains('Message:'));
@@ -108,7 +130,9 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: '今日はいい天気ですね。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        targetLang: 'ja',
+        nativeLang: 'en',
       );
       expect(out, 'Nice weather today.');
     });
@@ -118,42 +142,66 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: '今日はいい天気ですね。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        targetLang: 'ja',
+        nativeLang: 'en',
       );
       expect(out, isNull);
     });
 
-    test('rejects output that still contains Japanese (leftover kana/kanji)',
-        () async {
-      final client = _TranslateClient()
-        ..reply = 'Thank you very much. ありがとうございます。';
-      final out = await translateToEnglish(
-        client: client,
-        message: 'ありがとうございます。助かりました。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
-      );
-      expect(out, isNull, reason: 'leftover Japanese must never reach the UI');
-    });
+    test(
+      'shows a leftover-Japanese translation after retry instead of blank',
+      () async {
+        final client = _TranslateClient()
+          ..reply = 'Thank you very much. ありがとうございます。';
+        final out = await translateToEnglish(
+          client: client,
+          message: 'ありがとうございます。助かりました。',
+          systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+          targetLang: 'ja',
+          nativeLang: 'en',
+        );
+        expect(out, 'Thank you very much. ありがとうございます。');
+        expect(client.calls.length, 2, reason: 'one corrective retry is made');
+      },
+    );
 
-    test('rejects romaji annotation output "(arigatou gozaimasu)"', () async {
+    test('keeps romaji annotation output instead of blank', () async {
       final client = _TranslateClient()
         ..reply = 'Thank you very much (arigatou gozaimasu).';
       final out = await translateToEnglish(
         client: client,
         message: 'ありがとうございます。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        targetLang: 'ja',
+        nativeLang: 'en',
       );
-      expect(out, isNull);
+      expect(out, 'Thank you very much (arigatou gozaimasu).');
     });
 
-    test('rejects standalone romaji word in output', () async {
+    test('accepts parenthetical names/sounds in English translation', () async {
+      final client = _TranslateClient()
+        ..reply = "(Taiki) There's someone I want to see.";
+      final out = await translateToEnglish(
+        client: client,
+        message: '会いたい人が',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        targetLang: 'ja',
+        nativeLang: 'en',
+      );
+      expect(out, "(Taiki) There's someone I want to see.");
+    });
+
+    test('keeps standalone romaji word instead of returning blank', () async {
       final client = _TranslateClient()..reply = 'Thanks, arigatou!';
       final out = await translateToEnglish(
         client: client,
         message: 'ありがとう！',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        targetLang: 'ja',
+        nativeLang: 'en',
       );
-      expect(out, isNull);
+      expect(out, 'Thanks, arigatou!');
     });
 
     test('accepts clean all-English output even mid-sentence', () async {
@@ -162,10 +210,37 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: 'ありがとうございます、助かりました！',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        targetLang: 'ja',
+        nativeLang: 'en',
       );
       expect(out, 'Thank you very much, I really appreciate it!');
     });
+
+    test(
+      'retries once when a target-language word is left untranslated',
+      () async {
+        final client = _TranslateClient()
+          ..queuedReplies = [
+            'On the バド, your grades are so-so...',
+            'On badminton, your grades are so-so...',
+          ];
+        final out = await translateToEnglish(
+          client: client,
+          message: '一方 お前は バドの成績は\nまあ そこそこだけど…',
+          systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+          targetLang: 'ja',
+          nativeLang: 'en',
+        );
+        expect(out, 'On badminton, your grades are so-so...');
+        expect(client.calls.length, 2);
+        expect(client.calls.last.length, 4);
+        expect(
+          client.calls.last.last['content'] as String,
+          contains('Translate EVERY Japanese part into English'),
+        );
+      },
+    );
 
     test('returns null on call failure, temperature restored', () async {
       final client = _TranslateClient()..throwOnCall = true;
@@ -173,7 +248,9 @@ void main() {
       final out = await translateToEnglish(
         client: client,
         message: '食べたいです。',
-        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',        targetLang: 'ja', nativeLang: 'en',
+        systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+        targetLang: 'ja',
+        nativeLang: 'en',
       );
       expect(out, isNull);
       expect(client.temperature, before);

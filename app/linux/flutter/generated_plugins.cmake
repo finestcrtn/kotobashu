@@ -4,9 +4,13 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   audioplayers_linux
+  ffmpeg_kit_flutter_new_min
   flutter_gemma
+  media_kit_libs_linux
+  media_kit_video
   record_linux
   sqlite3_flutter_libs
+  webview_all_linux
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST

@@ -72,13 +72,17 @@ class _DeckPageState extends State<DeckPage> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _startStudy({String? languageCode}) async {
+  Future<void> _startStudy({
+    String? languageCode,
+    SrsCardCategory? category,
+  }) async {
     await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => StudyPage(
           store: widget.store,
           languageCode: languageCode,
+          category: category,
           onSpeakWord: widget.onSpeakWord,
         ),
       ),
@@ -142,6 +146,9 @@ class _DeckPageState extends State<DeckPage> {
     final canStudyCount = total > 0 ? total : totalCards;
     final studyLabel = 'Study All ($canStudyCount)';
     final languageCodes = widget.store.distinctLanguageCodes();
+    final howToSayCount = widget.store
+        .cardsByCategory(SrsCardCategory.howToSay)
+        .length;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Cards'), centerTitle: true),
@@ -156,7 +163,7 @@ class _DeckPageState extends State<DeckPage> {
           ),
         ),
         child: SafeArea(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Column(
               children: [
@@ -250,6 +257,29 @@ class _DeckPageState extends State<DeckPage> {
                     label: const Text(
                       'Study single language',
                       style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                WideAction(
+                  height: 44,
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('how-to-say-review-button'),
+                    onPressed: howToSayCount == 0
+                        ? null
+                        : () => _startStudy(category: SrsCardCategory.howToSay),
+                    icon: const Icon(Icons.translate_rounded, size: 20),
+                    label: Text(
+                      'Review how to say it ($howToSayCount)',
+                      style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
                       ),

@@ -45,6 +45,7 @@ class _AppShellState extends State<AppShell> {
   bool _selectorMinimized = false;
   bool _chatOverlayOpen = false;
   bool _tutorOverlayOpen = false;
+  Future<void> Function()? _openGlobalSettings;
 
   @override
   void initState() {
@@ -78,6 +79,10 @@ class _AppShellState extends State<AppShell> {
                 settingsEpoch: widget.settingsEpoch,
                 bootLlm: widget.chatBootLlm,
                 onServicesReady: _servicesReady,
+                onGlobalSettingsOpener: (opener) {
+                  if (!mounted) return;
+                  _openGlobalSettings = opener;
+                },
                 onContentInsetChanged: (inset) {
                   if (!mounted || inset == _chatInset) return;
                   setState(() => _chatInset = inset);
@@ -94,6 +99,9 @@ class _AppShellState extends State<AppShell> {
                   settingsEpoch: widget.settingsEpoch,
                   client: client,
                   speech: speech,
+                  onOpenGlobalSettings: () async {
+                    await _openGlobalSettings?.call();
+                  },
                   onOverlayOpenChanged: (open) {
                     if (!mounted || open == _tutorOverlayOpen) return;
                     setState(() => _tutorOverlayOpen = open);

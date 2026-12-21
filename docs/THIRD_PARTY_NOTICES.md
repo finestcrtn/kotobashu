@@ -35,3 +35,27 @@ from the same project.
 
 No code from the project is bundled as a package; the algorithm was translated
 so the app needs no extra dependency for the handshake.
+
+
+## media_kit (local video playback)
+
+- Package: https://pub.dev/packages/media_kit
+- Video rendering: https://pub.dev/packages/media_kit_video
+- Native video libraries: https://pub.dev/packages/media_kit_libs_video
+- Licence: **MIT** (libmpv and its bundled codecs keep their own licences).
+
+Used for local-video TextTutor sessions: track enumeration/selection (audio,
+subtitles), playback and subtitle rendering. In-app attribution for libmpv is
+provided by the package.
+
+## FFmpeg Kit (`ffmpeg_kit_flutter_new_min`)
+
+- Package: https://pub.dev/packages/ffmpeg_kit_flutter_new_min
+- Upstream: https://github.com/sk3llo/ffmpeg_kit_flutter
+- Licence: **LGPL-3.0** (this variant contains no GPL codecs); FFmpeg and each
+  bundled library keep their own licences.
+
+Used only to convert embedded subtitle tracks and user-supplied subtitle files
+into plain SRT for TextTutor chunks. Windows/Linux builds install the bundle's
+`LICENSES/` notices next to the executable; other platforms carry them inside
+the plugin's platform bundle.

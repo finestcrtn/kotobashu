@@ -38,5 +38,13 @@
 	     works there; correctness on the affected hardware wins. -->
 	<key>FLTEnableImpeller</key>
 	<false/>
+	<!-- TextTutor's YouTube player page is served from a loopback HTTP server
+	     so the official embed gets a real origin/Referer. Only local network
+	     HTTP is allowed; external traffic stays HTTPS. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 </dict>
 </plist>
