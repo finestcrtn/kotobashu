@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/features/chat/chat_page.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_page.dart';
 import 'package:kotoba/src/features/shell/app_shell.dart';
+import 'package:kotoba/src/features/chat/settings_entries_page.dart';
 
 void main() {
   late Directory tmp;
@@ -113,4 +114,31 @@ void main() {
       expect(find.byKey(const ValueKey('shell-tab-texttutor')), findsOneWidget);
     },
   );
+
+  testWidgets('TextTutor settings opens the global settings page', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(home: AppShell(storageRoot: tmp.path, chatBootLlm: false)),
+    );
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.tap(find.byKey(const ValueKey('shell-tab-texttutor')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-settings')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const ValueKey('text-tutor-global-settings')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byType(SettingsEntriesPage), findsOneWidget);
+    expect(find.text('Dark theme'), findsOneWidget);
+    expect(find.text('Online translations'), findsOneWidget);
+    // Speak-only rows must not appear in the global page.
+    expect(find.textContaining('Personality:'), findsNothing);
+  });
 }

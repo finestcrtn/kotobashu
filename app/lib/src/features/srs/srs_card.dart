@@ -13,6 +13,22 @@ enum SrsCardState {
 
 enum SrsRating { again, hard, good, easy }
 
+/// Cards from the word lookup stay in the normal study deck. "How to say"
+/// results are saved as their own review-only category: they are phrases, not
+/// words, and must never appear in Study All or in a language's card list.
+enum SrsCardCategory {
+  vocabulary('vocabulary'),
+  howToSay('how_to_say');
+
+  const SrsCardCategory(this.id);
+  final String id;
+
+  static SrsCardCategory fromId(String? id) => switch (id) {
+    'how_to_say' => SrsCardCategory.howToSay,
+    _ => SrsCardCategory.vocabulary,
+  };
+}
+
 class SrsCard {
   const SrsCard({
     required this.id,
@@ -31,6 +47,7 @@ class SrsCard {
     this.deckId = 1,
     this.notes = '',
     this.languageCode = '',
+    this.category = SrsCardCategory.vocabulary,
   });
 
   final int id;
@@ -61,6 +78,8 @@ class SrsCard {
   /// is no reliable language to speak them in.
   final String languageCode;
 
+  final SrsCardCategory category;
+
   SrsCard copyWith({
     int? id,
     String? expression,
@@ -78,61 +97,64 @@ class SrsCard {
     int? deckId,
     String? notes,
     String? languageCode,
-  }) =>
-      SrsCard(
-        id: id ?? this.id,
-        expression: expression ?? this.expression,
-        reading: reading ?? this.reading,
-        glossesJson: glossesJson ?? this.glossesJson,
-        contextSentence: contextSentence ?? this.contextSentence,
-        createdAt: createdAt ?? this.createdAt,
-        due: due ?? this.due,
-        state: state ?? this.state,
-        interval: interval ?? this.interval,
-        ease: ease ?? this.ease,
-        reps: reps ?? this.reps,
-        lapses: lapses ?? this.lapses,
-        remainingSteps: remainingSteps ?? this.remainingSteps,
-        deckId: deckId ?? this.deckId,
-        notes: notes ?? this.notes,
-        languageCode: languageCode ?? this.languageCode,
-      );
+    SrsCardCategory? category,
+  }) => SrsCard(
+    id: id ?? this.id,
+    expression: expression ?? this.expression,
+    reading: reading ?? this.reading,
+    glossesJson: glossesJson ?? this.glossesJson,
+    contextSentence: contextSentence ?? this.contextSentence,
+    createdAt: createdAt ?? this.createdAt,
+    due: due ?? this.due,
+    state: state ?? this.state,
+    interval: interval ?? this.interval,
+    ease: ease ?? this.ease,
+    reps: reps ?? this.reps,
+    lapses: lapses ?? this.lapses,
+    remainingSteps: remainingSteps ?? this.remainingSteps,
+    deckId: deckId ?? this.deckId,
+    notes: notes ?? this.notes,
+    languageCode: languageCode ?? this.languageCode,
+    category: category ?? this.category,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'expression': expression,
-        'reading': reading,
-        'glosses_json': glossesJson,
-        'context_sentence': contextSentence,
-        'created_at': createdAt,
-        'due': due,
-        'state': state.index,
-        'interval_days': interval,
-        'ease': ease,
-        'reps': reps,
-        'lapses': lapses,
-        'remaining_steps': remainingSteps,
-        'deck_id': deckId,
-        'language_code': languageCode,
-        'custom_data': notes,
-      };
+    'id': id,
+    'expression': expression,
+    'reading': reading,
+    'glosses_json': glossesJson,
+    'context_sentence': contextSentence,
+    'created_at': createdAt,
+    'due': due,
+    'state': state.index,
+    'interval_days': interval,
+    'ease': ease,
+    'reps': reps,
+    'lapses': lapses,
+    'remaining_steps': remainingSteps,
+    'deck_id': deckId,
+    'language_code': languageCode,
+    'custom_data': notes,
+    'category': category.id,
+  };
 
   static SrsCard fromRow(Map<String, Object?> row) => SrsCard(
-        id: row['id'] as int,
-        expression: row['expression'] as String,
-        reading: row['reading'] as String,
-        glossesJson: row['glosses_json'] as String,
-        contextSentence: row['context_sentence'] as String,
-        createdAt: row['created_at'] as int,
-        due: row['due'] as int,
-        state: SrsCardState.values[row['state'] as int],
-        interval: row['interval_days'] as int,
-        ease: (row['ease'] as num).toDouble(),
-        reps: row['reps'] as int,
-        lapses: row['lapses'] as int,
-        remainingSteps: row['remaining_steps'] as int,
-        deckId: row['deck_id'] as int,
-        languageCode: (row['language_code'] as String?) ?? '',
-        notes: (row['custom_data'] as String?) ?? '',
-      );
+    id: row['id'] as int,
+    expression: row['expression'] as String,
+    reading: row['reading'] as String,
+    glossesJson: row['glosses_json'] as String,
+    contextSentence: row['context_sentence'] as String,
+    createdAt: row['created_at'] as int,
+    due: row['due'] as int,
+    state: SrsCardState.values[row['state'] as int],
+    interval: row['interval_days'] as int,
+    ease: (row['ease'] as num).toDouble(),
+    reps: row['reps'] as int,
+    lapses: row['lapses'] as int,
+    remainingSteps: row['remaining_steps'] as int,
+    deckId: row['deck_id'] as int,
+    languageCode: (row['language_code'] as String?) ?? '',
+    notes: (row['custom_data'] as String?) ?? '',
+    category: SrsCardCategory.fromId(row['category'] as String?),
+  );
 }

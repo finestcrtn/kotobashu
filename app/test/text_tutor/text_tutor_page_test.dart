@@ -140,6 +140,7 @@ void main() {
     TextTutorSubtitlePicker? subtitlePicker,
     TextTutorVideoProber? videoProber,
     TextTutorCueLoader? cueLoader,
+    Future<void> Function()? onOpenGlobalSettings,
     Widget Function(
       TextTutorLocalVideo,
       TextTutorChunk,
@@ -173,6 +174,7 @@ void main() {
           subtitlePicker: subtitlePicker,
           videoProber: videoProber,
           cueLoader: cueLoader,
+          onOpenGlobalSettings: onOpenGlobalSettings,
           localVideoPlayerBuilder: localVideoPlayerBuilder,
         ),
       ),
@@ -897,6 +899,39 @@ void main() {
       isTrue,
       reason: 'user interaction enables playback',
     );
+  });
+
+  testWidgets('TextTutor panel opens the shared Cards page', (tester) async {
+    await pumpTextTutor(tester, client: FakeClient(), speech: FakeSpeech());
+    await tester.tap(find.byKey(const ValueKey('text-tutor-sessions-button')));
+    await tester.pumpAndSettle();
+    final cardsButton = find.byKey(const ValueKey('text-tutor-study-cards'));
+    expect(cardsButton, findsOneWidget);
+    await tester.tap(cardsButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Spaced Repetition'), findsOneWidget);
+    expect(find.byKey(const ValueKey('study-all-button')), findsOneWidget);
+  });
+
+  testWidgets('TextTutor settings menu opens global settings', (tester) async {
+    var opened = 0;
+    await pumpTextTutor(
+      tester,
+      client: FakeClient(),
+      speech: FakeSpeech(),
+      onOpenGlobalSettings: () async => opened++,
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-settings')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('text-tutor-setting-speak')),
+      findsOneWidget,
+    );
+    final global = find.byKey(const ValueKey('text-tutor-global-settings'));
+    expect(global, findsOneWidget);
+    await tester.tap(global);
+    await tester.pumpAndSettle();
+    expect(opened, 1);
   });
 
   testWidgets(

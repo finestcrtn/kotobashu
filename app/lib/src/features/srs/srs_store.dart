@@ -16,6 +16,7 @@ class SrsStore {
     db.execute('PRAGMA synchronous = NORMAL;');
     _createSchema(db);
     _ensureLanguageColumn(db);
+    _ensureCategoryColumn(db);
     return SrsStore._(db);
   }
 
@@ -28,6 +29,16 @@ class SrsStore {
     if (columns.any((c) => c['name'] == 'language_code')) return;
     db.execute(
       "ALTER TABLE cards ADD COLUMN language_code TEXT NOT NULL DEFAULT ''",
+    );
+  }
+
+  /// "How to say" cards live in their own review-only category. Older decks
+  /// have no column, so add it in place with the normal vocabulary default.
+  static void _ensureCategoryColumn(Database db) {
+    final columns = db.select('PRAGMA table_info(cards)');
+    if (columns.any((c) => c['name'] == 'category')) return;
+    db.execute(
+      "ALTER TABLE cards ADD COLUMN category TEXT NOT NULL DEFAULT 'vocabulary'",
     );
   }
 
@@ -70,18 +81,21 @@ class SrsStore {
         remaining_steps INTEGER NOT NULL DEFAULT 0,
         deck_id INTEGER NOT NULL DEFAULT 1,
         language_code TEXT NOT NULL DEFAULT '',
-        custom_data TEXT NOT NULL DEFAULT ''
+        custom_data TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL DEFAULT 'vocabulary'
       );
       CREATE INDEX IF NOT EXISTS idx_cards_due ON cards(due);
       CREATE INDEX IF NOT EXISTS idx_cards_state ON cards(state);
       CREATE INDEX IF NOT EXISTS idx_cards_expression ON cards(expression);
     ''');
     // seed default deck + config if missing
-    final hasDeck = db.select('SELECT COUNT(*) as n FROM decks').first['n'] as int;
+    final hasDeck =
+        db.select('SELECT COUNT(*) as n FROM decks').first['n'] as int;
     if (hasDeck == 0) {
       db.execute("INSERT INTO decks(id, name) VALUES (1, 'Default')");
     }
-    final hasCfg = db.select('SELECT COUNT(*) as n FROM deck_config').first['n'] as int;
+    final hasCfg =
+        db.select('SELECT COUNT(*) as n FROM deck_config').first['n'] as int;
     if (hasCfg == 0) {
       db.execute('INSERT INTO deck_config(id) VALUES (1)');
     }
@@ -95,9 +109,11 @@ class SrsStore {
     required int nowMs,
     String notes = '',
     String? languageCode,
+    SrsCardCategory category = SrsCardCategory.vocabulary,
   }) {
     final stmt = _db.prepare(
-        'INSERT INTO cards(expression, reading, glosses_json, context_sentence, created_at, due, state, interval_days, ease, reps, lapses, remaining_steps, deck_id, language_code, custom_data) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+      'INSERT INTO cards(expression, reading, glosses_json, context_sentence, created_at, due, state, interval_days, ease, reps, lapses, remaining_steps, deck_id, language_code, custom_data, category) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    );
     try {
       // new card: due = now (available immediately), state=new, remaining = learnSteps.length
       // For now use 2 steps (1,10) -> remaining 2
@@ -117,6 +133,7 @@ class SrsStore {
         1,
         languageCode ?? '',
         notes,
+        category.id,
       ]);
       return _db.lastInsertRowId;
     } finally {
@@ -129,15 +146,42 @@ class SrsStore {
   /// they still appear in Study All.
   List<String> distinctLanguageCodes() {
     final rs = _db.select(
-      "SELECT DISTINCT language_code AS code FROM cards WHERE language_code <> '' ORDER BY language_code",
+      "SELECT DISTINCT language_code AS code FROM cards "
+      "WHERE language_code <> '' AND category <> '${SrsCardCategory.howToSay.id}' "
+      'ORDER BY language_code',
     );
     return rs.map((r) => r['code'] as String).toList();
   }
 
   SrsCard? findByExpression(String expression) {
-    final rs = _db.select('SELECT * FROM cards WHERE expression = ? LIMIT 1', [expression]);
+    final rs = _db.select(
+      "SELECT * FROM cards WHERE expression = ? AND category <> '${SrsCardCategory.howToSay.id}' LIMIT 1",
+      [expression],
+    );
     if (rs.isEmpty) return null;
     return SrsCard.fromRow(rs.first);
+  }
+
+  /// Phrases saved by "How to say" are deduplicated within their own category
+  /// so the same phrase can also exist as a normal vocabulary card.
+  SrsCard? findByExpressionAndCategory(
+    String expression,
+    SrsCardCategory category,
+  ) {
+    final rs = _db.select(
+      'SELECT * FROM cards WHERE expression = ? AND category = ? LIMIT 1',
+      [expression, category.id],
+    );
+    return rs.isEmpty ? null : SrsCard.fromRow(rs.first);
+  }
+
+  /// Cards in a special review-only category, newest first.
+  List<SrsCard> cardsByCategory(SrsCardCategory category) {
+    final rs = _db.select(
+      'SELECT * FROM cards WHERE category = ? ORDER BY created_at DESC',
+      [category.id],
+    );
+    return rs.map((r) => SrsCard.fromRow(r)).toList();
   }
 
   /// Fetch one card by id — used by the editor after an insert to show the
@@ -148,7 +192,10 @@ class SrsStore {
   }
 
   List<SrsCard> allCards() {
-    final rs = _db.select('SELECT * FROM cards ORDER BY created_at DESC');
+    final rs = _db.select(
+      "SELECT * FROM cards WHERE category <> '${SrsCardCategory.howToSay.id}' "
+      'ORDER BY created_at DESC',
+    );
     return rs.map((r) => SrsCard.fromRow(r)).toList();
   }
 
@@ -156,36 +203,64 @@ class SrsStore {
   /// Caller splits by state.
   List<SrsCard> dueCards(int nowMs, {int limit = 200}) {
     final rs = _db.select(
-        'SELECT * FROM cards WHERE due <= ? AND state != ? ORDER BY due ASC, id ASC LIMIT ?',
-        [nowMs, SrsCardState.newCard.index, limit]);
+      "SELECT * FROM cards WHERE due <= ? AND state != ? "
+      "AND category <> '${SrsCardCategory.howToSay.id}' "
+      'ORDER BY due ASC, id ASC LIMIT ?',
+      [nowMs, SrsCardState.newCard.index, limit],
+    );
     return rs.map((r) => SrsCard.fromRow(r)).toList();
   }
 
   List<SrsCard> dueReviewCards(int nowMs, {int limit = 200}) {
     final rs = _db.select(
-        'SELECT * FROM cards WHERE due <= ? AND state = ? ORDER BY due ASC, id ASC LIMIT ?',
-        [nowMs, SrsCardState.review.index, limit]);
+      "SELECT * FROM cards WHERE due <= ? AND state = ? "
+      "AND category <> '${SrsCardCategory.howToSay.id}' "
+      'ORDER BY due ASC, id ASC LIMIT ?',
+      [nowMs, SrsCardState.review.index, limit],
+    );
     return rs.map((r) => SrsCard.fromRow(r)).toList();
   }
 
   List<SrsCard> learnCards({int limit = 200}) {
     final rs = _db.select(
-        'SELECT * FROM cards WHERE state IN (?,?) ORDER BY due ASC, id ASC LIMIT ?',
-        [SrsCardState.learning.index, SrsCardState.relearning.index, limit]);
+      "SELECT * FROM cards WHERE state IN (?,?) "
+      "AND category <> '${SrsCardCategory.howToSay.id}' "
+      'ORDER BY due ASC, id ASC LIMIT ?',
+      [SrsCardState.learning.index, SrsCardState.relearning.index, limit],
+    );
     return rs.map((r) => SrsCard.fromRow(r)).toList();
   }
 
   List<SrsCard> newCards({int limit = 20}) {
-    final rs = _db.select('SELECT * FROM cards WHERE state = ? ORDER BY created_at ASC, id ASC LIMIT ?',
-        [SrsCardState.newCard.index, limit]);
+    final rs = _db.select(
+      "SELECT * FROM cards WHERE state = ? "
+      "AND category <> '${SrsCardCategory.howToSay.id}' "
+      'ORDER BY created_at ASC, id ASC LIMIT ?',
+      [SrsCardState.newCard.index, limit],
+    );
     return rs.map((r) => SrsCard.fromRow(r)).toList();
   }
 
   /// Counts: new / learn / due (review+relearning)
   ({int newCount, int learnCount, int dueCount}) counts(int nowMs) {
-    final newN = _db.select('SELECT COUNT(*) as n FROM cards WHERE state = ?', [SrsCardState.newCard.index]).first['n'] as int;
-    final learnN = _db.select('SELECT COUNT(*) as n FROM cards WHERE state IN (?,?)', [SrsCardState.learning.index, SrsCardState.relearning.index]).first['n'] as int;
-    final dueN = _db.select('SELECT COUNT(*) as n FROM cards WHERE state = ? AND due <= ?', [SrsCardState.review.index, nowMs]).first['n'] as int;
+    final newN =
+        _db.select(
+              "SELECT COUNT(*) as n FROM cards WHERE state = ? AND category <> '${SrsCardCategory.howToSay.id}'",
+              [SrsCardState.newCard.index],
+            ).first['n']
+            as int;
+    final learnN =
+        _db.select(
+              "SELECT COUNT(*) as n FROM cards WHERE state IN (?,?) AND category <> '${SrsCardCategory.howToSay.id}'",
+              [SrsCardState.learning.index, SrsCardState.relearning.index],
+            ).first['n']
+            as int;
+    final dueN =
+        _db.select(
+              "SELECT COUNT(*) as n FROM cards WHERE state = ? AND due <= ? AND category <> '${SrsCardCategory.howToSay.id}'",
+              [SrsCardState.review.index, nowMs],
+            ).first['n']
+            as int;
     return (newCount: newN, learnCount: learnN, dueCount: dueN);
   }
 
@@ -198,23 +273,24 @@ class SrsStore {
   /// `SrsScheduler.answer` preserves content through `copyWith`.
   void updateCard(SrsCard card) {
     _db.execute(
-        'UPDATE cards SET expression=?, reading=?, glosses_json=?, context_sentence=?, custom_data=?, language_code=?, due=?, state=?, interval_days=?, ease=?, reps=?, lapses=?, remaining_steps=? WHERE id=?',
-        [
-          card.expression,
-          card.reading,
-          card.glossesJson,
-          card.contextSentence,
-          card.notes,
-          card.languageCode,
-          card.due,
-          card.state.index,
-          card.interval,
-          card.ease,
-          card.reps,
-          card.lapses,
-          card.remainingSteps,
-          card.id
-        ]);
+      'UPDATE cards SET expression=?, reading=?, glosses_json=?, context_sentence=?, custom_data=?, language_code=?, due=?, state=?, interval_days=?, ease=?, reps=?, lapses=?, remaining_steps=? WHERE id=?',
+      [
+        card.expression,
+        card.reading,
+        card.glossesJson,
+        card.contextSentence,
+        card.notes,
+        card.languageCode,
+        card.due,
+        card.state.index,
+        card.interval,
+        card.ease,
+        card.reps,
+        card.lapses,
+        card.remainingSteps,
+        card.id,
+      ],
+    );
   }
 
   void deleteCard(int id) {
@@ -229,7 +305,9 @@ class SrsStore {
   }
 
   int get totalCount {
-    final rs = _db.select('SELECT COUNT(*) as n FROM cards');
+    final rs = _db.select(
+      "SELECT COUNT(*) as n FROM cards WHERE category <> '${SrsCardCategory.howToSay.id}'",
+    );
     return rs.first['n'] as int;
   }
 

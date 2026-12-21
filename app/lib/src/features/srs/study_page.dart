@@ -19,6 +19,7 @@ class StudyPage extends StatefulWidget {
     required this.store,
     this.scheduler = const SrsScheduler(),
     this.languageCode,
+    this.category,
     this.onSpeakWord,
   });
   final SrsStore store;
@@ -26,6 +27,11 @@ class StudyPage extends StatefulWidget {
 
   /// When set, only cards with this stored language code are studied.
   final String? languageCode;
+
+  /// A review-only category (e.g. "How to say" phrases). Cards in a category
+  /// are never scheduled: they are shown front → Reveal → rating and removed
+  /// from the queue like a normal review session.
+  final SrsCardCategory? category;
 
   /// Optional callback for the speaker button on a revealed card. The card's
   /// own language code is passed, which may differ from the active pair.
@@ -50,6 +56,14 @@ class _StudyPageState extends State<StudyPage> {
 
   void _buildQueue() {
     final now = DateTime.now().millisecondsSinceEpoch;
+    if (widget.category != null) {
+      _queue = widget.store.cardsByCategory(widget.category!).toList();
+      _queue.shuffle();
+      _idx = 0;
+      _revealed = false;
+      _isReviewMode = true;
+      return;
+    }
     bool matches(SrsCard c) =>
         widget.languageCode == null || c.languageCode == widget.languageCode;
     final learn = widget.store.learnCards(limit: 200).where(matches).toList();

@@ -25,6 +25,8 @@ import 'explain_bubble.dart';
 import 'fixed_bottom_chat_layout.dart';
 import 'how_to_say_popup.dart';
 import '../srs/deck_page.dart';
+import 'settings_entries_page.dart';
+import '../srs/srs_card.dart';
 import '../srs/srs_store.dart';
 
 import '../../core/brain/brain.dart';
@@ -121,6 +123,7 @@ class ChatPage extends StatefulWidget {
     this.paths,
     this.settingsEpoch,
     this.onServicesReady,
+    this.onGlobalSettingsOpener,
     this.onContentInsetChanged,
     this.onOverlayOpenChanged,
   });
@@ -158,6 +161,10 @@ class ChatPage extends StatefulWidget {
   /// Tells the shell when the drawer or settings popup is open so the floating
   /// mode switcher can hide instead of covering them.
   final ValueChanged<bool>? onOverlayOpenChanged;
+
+  /// The shell hands ChatPage's own global settings entries to other miniapps
+  /// so they can open the exact same settings without duplicating any wiring.
+  final ValueChanged<Future<void> Function()>? onGlobalSettingsOpener;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -507,6 +514,7 @@ class _ChatPageState extends State<ChatPage>
 
   @override
   void initState() {
+    widget.onGlobalSettingsOpener?.call(_openGlobalSettingsPage);
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _settingsEpoch = widget.settingsEpoch;
@@ -3304,8 +3312,34 @@ class _ChatPageState extends State<ChatPage>
           : HowToSayPhase.translated;
       _refreshHowToSayOverlay();
     });
+    _saveHowToSayCard(phrase, translation);
     if (_howToSayAutoExplain) {
       await _runHowToSayExplain();
+    }
+  }
+
+  /// Every "How to say" result becomes a review-only card: front is the
+  /// native phrase the learner typed, back is the target-language translation.
+  /// It never enters Study All or a language's card list — only the dedicated
+  /// "Review how to say it" queue on the Cards page.
+  void _saveHowToSayCard(String phrase, String translation) {
+    final store = _srsStore;
+    if (store == null || phrase.isEmpty || translation.isEmpty) return;
+    if (store.findByExpressionAndCategory(phrase, SrsCardCategory.howToSay) !=
+        null) {
+      return;
+    }
+    store.insertCard(
+      expression: phrase,
+      reading: '',
+      glossesJson: translation,
+      contextSentence: '',
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+      languageCode: _configuredPair.native_,
+      category: SrsCardCategory.howToSay,
+    );
+    if (mounted) {
+      showAppToast(context, 'Saved to “Review how to say it”');
     }
   }
 
@@ -3740,6 +3774,209 @@ class _ChatPageState extends State<ChatPage>
     } catch (e) {
       DebugLog.log('FLUSH-ERR', '$e');
     }
+  }
+
+  Future<void> _openGlobalSettingsPage() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SettingsEntriesPage(
+          title: 'Global settings',
+          entries: _settingsEntries(
+            _configuredPair,
+            false,
+            includeSpecific: false,
+          ),
+          onSelected: _onMenuSelected,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  List<SettingsEntry> _settingsEntries(
+    LanguagePair shownPair,
+    bool packStale, {
+    bool includeSpecific = true,
+  }) {
+    return [
+      SettingsEntry(
+        height: 56,
+        child: ThemeModeSwitch(
+          onChanged: (mode) => unawaited(_setThemeMode(mode)),
+        ),
+      ),
+      SettingsEntry(
+        height: 56,
+        child: OnlineTranslationsSwitch(
+          onChanged: (value) => unawaited(_setOnlineTranslations(value)),
+        ),
+      ),
+      // Off by default. With it off the last user bubble keeps a
+      // manual "Check grammar" button; with it on the proofreader
+      // runs after every reply and the button is hidden.
+      if (includeSpecific) ...[
+        SettingsEntry(
+          height: 56,
+          child: AutoGrammarCheckSwitch(
+            onChanged: (value) => unawaited(_setAutoGrammarCheck(value)),
+          ),
+        ),
+      ],
+      if (includeSpecific) ...[
+        SettingsEntry(
+          height: 56,
+          child: HowToSayAutoExplainSwitch(
+            onChanged: (value) => unawaited(_setHowToSayAutoExplain(value)),
+          ),
+        ),
+      ],
+      // Online voice is deliberately independent of the pair: the
+      // labeler picks a native voice per chunk for ANY built-in or
+      // custom pair, so there is nothing to configure per pair.
+      SettingsEntry(
+        height: 56,
+        child: OnlineTtsSwitch(
+          onChanged: (value) => unawaited(_setOnlineTts(value)),
+        ),
+      ),
+      // Always available: dictionary pairs keep using their dictionary
+      // whatever this says, but hiding a persisted setting based on the
+      // currently open pair made it impossible to find or change.
+      SettingsEntry(
+        height: 56,
+        child: WordLookupSourceSwitch(
+          onChanged: (value) => unawaited(_setWordLookupSource(value)),
+        ),
+      ),
+      if (!_settingsReady)
+        const SettingsEntry(child: ListTile(title: Text('Loading settings…')))
+      else ...[
+        SettingsEntry(
+          value: 'appearance',
+          child: ListTile(
+            dense: true,
+            leading: const Icon(Icons.palette_outlined, size: 20),
+            title: const Text('Appearance'),
+            subtitle: Text(AppThemeController.preset.value.label),
+          ),
+        ),
+        // One destination for every AI setting: the hub has the
+        // Local/Online choice at the top and both sets of settings
+        // inline below, with links from all the old empty states.
+        SettingsEntry(
+          value: 'llm',
+          child: ListTile(
+            dense: true,
+            leading: const Icon(Icons.tune, size: 20),
+            title: const Text('AI Settings'),
+            subtitle: Text(
+              _provider == _providerOnline
+                  ? (_providerStore.activeProvider?.name ??
+                        'Online · not set up')
+                  : (LocalModelCatalog.preferredInstalledFor(
+                              _localModelId,
+                              android: AppPlatform.isAndroid,
+                            ) ??
+                            LocalModelCatalog.resolveIdFor(
+                              _localModelId,
+                              android: AppPlatform.isAndroid,
+                            ))
+                        .displayName,
+              style: const TextStyle(fontSize: 11),
+            ),
+          ),
+        ),
+        SettingsEntry(
+          value: 'voice',
+          child: ListTile(
+            dense: true,
+            leading: const Icon(Icons.record_voice_over_outlined, size: 20),
+            title: Text(
+              'Voice: ${_onlineTts ? edgePersonaDisplayName(_onlineVoice) : _currentVoiceName}',
+            ),
+          ),
+        ),
+        // Level sits next to Voice: both are per-reply settings, and both
+        // are read fresh when a reply is built rather than baked into the
+        // session.
+        if (includeSpecific) ...[
+          SettingsEntry(
+            value: 'level',
+            child: ListTile(
+              dense: true,
+              leading: const Icon(Icons.trending_up_rounded, size: 20),
+              title: Text(
+                'Level: $_level'
+                '${_levelNameSuffix()}',
+              ),
+            ),
+          ),
+        ],
+        // The pair, shown as its two languages rather than its id, because
+        // the id is a folder name and nobody thinks in folder names.
+        //
+        // Shown from the ACTIVE pack, not from the configured pair, and that
+        // distinction is the whole point: these two disagreed, the
+        // dictionary followed one of them and the display followed the
+        // other, and the user was told one pair while the app used another.
+        // Reading the resolver makes the line incapable of lying -- whatever
+        // the prompts, the dictionary and STT are actually running on is
+        // what gets printed.
+        // The pair, shown as its two languages rather than its id, because
+        // the id is a folder name and nobody thinks in folder names. Which
+        // pair it shows is decided in _buildAppBar, from the active pack.
+        SettingsEntry(
+          value: 'pair',
+          child: ListTile(
+            dense: true,
+            leading: const Icon(Icons.translate_rounded, size: 20),
+            title: Text(
+              '${LanguagePair.nameOf(shownPair.native_)} → '
+              '${LanguagePair.nameOf(shownPair.target)}',
+            ),
+            subtitle: packStale
+                ? Text(
+                    'configured: ${_configuredPair.id}',
+                    style: const TextStyle(fontSize: 11),
+                  )
+                : null,
+          ),
+        ),
+        // Personality: editable character traits, injected into the
+        // master prompt in place of {personality}.
+        if (includeSpecific) ...[
+          SettingsEntry(
+            value: 'personality',
+            child: ListTile(
+              dense: true,
+              leading: const Icon(Icons.psychology_outlined, size: 20),
+              title: Text(
+                'Personality: ${_personalityStore.activeFor(_configuredPair.id).name}',
+              ),
+            ),
+          ),
+        ],
+        const SettingsEntry(
+          value: 'reset',
+          child: ListTile(
+            dense: true,
+            leading: Icon(Icons.delete_sweep_outlined),
+            title: Text('Reset everything'),
+          ),
+        ),
+        // Data attribution (JMnedict / EDRDG, CC BY-SA 4.0) — always
+        // reachable so the license acknowledgment is never hidden.
+        const SettingsEntry(
+          value: 'about',
+          child: ListTile(
+            dense: true,
+            leading: Icon(Icons.info_outline_rounded),
+            title: Text('About & Sources'),
+          ),
+        ),
+      ],
+    ];
   }
 
   Future<void> _onMenuSelected(String value) async {
@@ -4963,188 +5200,18 @@ class _ChatPageState extends State<ChatPage>
               _onMenuSelected(value);
             },
             itemBuilder: (context) => [
-              PopupMenuItem<String>(
-                enabled: false,
-                height: 56,
-                child: ThemeModeSwitch(
-                  onChanged: (mode) => unawaited(_setThemeMode(mode)),
-                ),
-              ),
-              PopupMenuItem<String>(
-                enabled: false,
-                height: 56,
-                child: OnlineTranslationsSwitch(
-                  onChanged: (value) =>
-                      unawaited(_setOnlineTranslations(value)),
-                ),
-              ),
-              // Off by default. With it off the last user bubble keeps a
-              // manual "Check grammar" button; with it on the proofreader
-              // runs after every reply and the button is hidden.
-              PopupMenuItem<String>(
-                enabled: false,
-                height: 56,
-                child: AutoGrammarCheckSwitch(
-                  onChanged: (value) => unawaited(_setAutoGrammarCheck(value)),
-                ),
-              ),
-              PopupMenuItem<String>(
-                enabled: false,
-                height: 56,
-                child: HowToSayAutoExplainSwitch(
-                  onChanged: (value) =>
-                      unawaited(_setHowToSayAutoExplain(value)),
-                ),
-              ),
-              // Online voice is deliberately independent of the pair: the
-              // labeler picks a native voice per chunk for ANY built-in or
-              // custom pair, so there is nothing to configure per pair.
-              PopupMenuItem<String>(
-                enabled: false,
-                height: 56,
-                child: OnlineTtsSwitch(
-                  onChanged: (value) => unawaited(_setOnlineTts(value)),
-                ),
-              ),
-              // Always available: dictionary pairs keep using their dictionary
-              // whatever this says, but hiding a persisted setting based on the
-              // currently open pair made it impossible to find or change.
-              PopupMenuItem<String>(
-                enabled: false,
-                height: 56,
-                child: WordLookupSourceSwitch(
-                  onChanged: (value) => unawaited(_setWordLookupSource(value)),
-                ),
-              ),
-              if (!_settingsReady)
-                const PopupMenuItem<String>(
-                  enabled: false,
-                  child: ListTile(title: Text('Loading settings…')),
-                )
-              else ...[
-                PopupMenuItem(
-                  value: 'appearance',
-                  child: ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.palette_outlined, size: 20),
-                    title: const Text('Appearance'),
-                    subtitle: Text(AppThemeController.preset.value.label),
+              for (final entry in _settingsEntries(shownPair, packStale))
+                if (entry.value == null)
+                  PopupMenuItem<String>(
+                    enabled: false,
+                    height: entry.height ?? kMinInteractiveDimension,
+                    child: entry.child,
+                  )
+                else
+                  PopupMenuItem<String>(
+                    value: entry.value!,
+                    child: entry.child,
                   ),
-                ),
-                // One destination for every AI setting: the hub has the
-                // Local/Online choice at the top and both sets of settings
-                // inline below, with links from all the old empty states.
-                PopupMenuItem(
-                  value: 'llm',
-                  child: ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.tune, size: 20),
-                    title: const Text('AI Settings'),
-                    subtitle: Text(
-                      _provider == _providerOnline
-                          ? (_providerStore.activeProvider?.name ??
-                                'Online · not set up')
-                          : (LocalModelCatalog.preferredInstalledFor(
-                                      _localModelId,
-                                      android: AppPlatform.isAndroid,
-                                    ) ??
-                                    LocalModelCatalog.resolveIdFor(
-                                      _localModelId,
-                                      android: AppPlatform.isAndroid,
-                                    ))
-                                .displayName,
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'voice',
-                  child: ListTile(
-                    dense: true,
-                    leading: const Icon(
-                      Icons.record_voice_over_outlined,
-                      size: 20,
-                    ),
-                    title: Text(
-                      'Voice: ${_onlineTts ? edgePersonaDisplayName(_onlineVoice) : _currentVoiceName}',
-                    ),
-                  ),
-                ),
-                // Level sits next to Voice: both are per-reply settings, and both
-                // are read fresh when a reply is built rather than baked into the
-                // session.
-                PopupMenuItem(
-                  value: 'level',
-                  child: ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.trending_up_rounded, size: 20),
-                    title: Text(
-                      'Level: $_level'
-                      '${_levelNameSuffix()}',
-                    ),
-                  ),
-                ),
-                // The pair, shown as its two languages rather than its id, because
-                // the id is a folder name and nobody thinks in folder names.
-                //
-                // Shown from the ACTIVE pack, not from the configured pair, and that
-                // distinction is the whole point: these two disagreed, the
-                // dictionary followed one of them and the display followed the
-                // other, and the user was told one pair while the app used another.
-                // Reading the resolver makes the line incapable of lying -- whatever
-                // the prompts, the dictionary and STT are actually running on is
-                // what gets printed.
-                // The pair, shown as its two languages rather than its id, because
-                // the id is a folder name and nobody thinks in folder names. Which
-                // pair it shows is decided in _buildAppBar, from the active pack.
-                PopupMenuItem(
-                  value: 'pair',
-                  child: ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.translate_rounded, size: 20),
-                    title: Text(
-                      '${LanguagePair.nameOf(shownPair.native_)} → '
-                      '${LanguagePair.nameOf(shownPair.target)}',
-                    ),
-                    subtitle: packStale
-                        ? Text(
-                            'configured: ${_configuredPair.id}',
-                            style: const TextStyle(fontSize: 11),
-                          )
-                        : null,
-                  ),
-                ),
-                // Personality: editable character traits, injected into the
-                // master prompt in place of {personality}.
-                PopupMenuItem(
-                  value: 'personality',
-                  child: ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.psychology_outlined, size: 20),
-                    title: Text(
-                      'Personality: ${_personalityStore.activeFor(_configuredPair.id).name}',
-                    ),
-                  ),
-                ),
-                const PopupMenuItem(
-                  value: 'reset',
-                  child: ListTile(
-                    dense: true,
-                    leading: Icon(Icons.delete_sweep_outlined),
-                    title: Text('Reset everything'),
-                  ),
-                ),
-                // Data attribution (JMnedict / EDRDG, CC BY-SA 4.0) — always
-                // reachable so the license acknowledgment is never hidden.
-                const PopupMenuItem(
-                  value: 'about',
-                  child: ListTile(
-                    dense: true,
-                    leading: Icon(Icons.info_outline_rounded),
-                    title: Text('About & Sources'),
-                  ),
-                ),
-              ],
             ],
           ),
         ],

@@ -30,6 +30,7 @@ import '../lookup/google_translation.dart';
 import '../lookup/lookup_engine.dart';
 import '../lookup/popup_placement.dart';
 import '../lookup/word_lookup_popup.dart';
+import '../srs/deck_page.dart';
 import '../srs/srs_store.dart';
 import 'text_tutor_chunk.dart';
 import 'text_tutor_file_import.dart';
@@ -57,6 +58,7 @@ class TextTutorPage extends StatefulWidget {
     this.importPicker,
     this.webFetcher,
     this.youtubeFetcher,
+    this.onOpenGlobalSettings,
     this.videoPlayerBuilder,
     this.videoPicker,
     this.subtitlePicker,
@@ -91,6 +93,11 @@ class TextTutorPage extends StatefulWidget {
   /// Test seam for YouTube subtitle import; tests inject canned video data.
   final Future<TextTutorYoutubeVideo> Function(String videoId, String target)?
   youtubeFetcher;
+
+  /// Opens the app-wide settings page supplied by the shell (owned by the
+  /// Speak miniapp's booted services). TextTutor-specific switches stay in
+  /// this page's own gear menu.
+  final Future<void> Function()? onOpenGlobalSettings;
 
   /// Test seam for the embedded video player; tests inject a placeholder so
   /// they can verify chunk timing/playback triggers without a native WebView.
@@ -1816,9 +1823,12 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _settingsMenuOpen = false;
       _notifyOverlayChanged();
     },
-    onSelected: (_) {
+    onSelected: (value) {
       _settingsMenuOpen = false;
       _notifyOverlayChanged();
+      if (value == 'global') {
+        widget.onOpenGlobalSettings?.call();
+      }
     },
     itemBuilder: (context) => [
       PopupMenuItem<String>(
@@ -1854,8 +1864,41 @@ class _TextTutorPageState extends State<TextTutorPage> {
           onChanged: (v) => _applySettings(_ttsOn, _autoTranslate, v),
         ),
       ),
+      const PopupMenuDivider(),
+      const PopupMenuItem<String>(
+        key: ValueKey('text-tutor-global-settings'),
+        value: 'global',
+        child: ListTile(
+          dense: true,
+          leading: Icon(Icons.tune_rounded, size: 20),
+          title: Text('Global settings'),
+          subtitle: Text('Theme, AI, voice, models'),
+        ),
+      ),
     ],
   );
+
+  /// Opens the exact same Cards page the Speak miniapp uses. TextTutor also
+  /// creates cards (from word lookups), so the deck must be reachable here.
+  Future<void> _openStudyCards() async {
+    final srs = _srs;
+    if (srs == null) {
+      if (mounted) setState(() => _status = 'Cards are not ready yet.');
+      return;
+    }
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DeckPage(
+          store: srs,
+          languageCode: _pair.target,
+          onSpeakWord: (word, languageCode) =>
+              widget.speech.speak(word, lang: languageCode),
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
 
   Widget _sessionsButton() => IconButton(
     key: const ValueKey('text-tutor-sessions-button'),
@@ -1902,6 +1945,16 @@ class _TextTutorPageState extends State<TextTutorPage> {
               onPressed: _newSession,
               icon: const Icon(Icons.add_rounded, size: 16),
               label: const Text('New session'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: OutlinedButton.icon(
+              key: const ValueKey('text-tutor-study-cards'),
+              onPressed: _openStudyCards,
+              icon: const Icon(Icons.style_rounded, size: 16),
+              label: const Text('Study cards'),
             ),
           ),
           const SizedBox(height: 8),
