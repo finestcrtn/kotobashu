@@ -160,12 +160,19 @@ void main() {
   ) async {
     final client = FakeClient();
     final speech = FakeSpeech();
-    await pumpTextTutor(tester, client: client, speech: speech);
+    await pumpTextTutor(
+      tester,
+      client: client,
+      speech: speech,
+      extraConfig: const {kConfigTextTutorSpeakAnswers: true},
+    );
 
-    expect(find.text('What do you want to read?'), findsOneWidget);
+    expect(find.text('What do you want to learn with?'), findsOneWidget);
 
     final firstChunk = '${'あ' * 250}。';
     final secondChunk = '${'い' * 250}。';
+    await tester.tap(find.byKey(const ValueKey('text-tutor-import-paste')));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('text-tutor-new-text')),
       '$firstChunk$secondChunk',
@@ -286,6 +293,8 @@ void main() {
     final speech = FakeSpeech();
     await pumpTextTutor(tester, client: client, speech: speech);
 
+    await tester.tap(find.byKey(const ValueKey('text-tutor-import-paste')));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('text-tutor-new-text')),
       'Hello world this is a test sentence',
@@ -300,7 +309,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const ValueKey('text-tutor-new-session')));
     await settle(tester);
-    expect(find.text('What do you want to read?'), findsOneWidget);
+    expect(find.text('What do you want to learn with?'), findsOneWidget);
 
     // Reopen the old session from the panel, then use the mic: the transcript
     // must land in the input field, not be sent automatically.
@@ -368,11 +377,33 @@ void main() {
       final cfg = jsonDecode(
         File('${tmp.path}/config.json').readAsStringSync(),
       ) as Map<String, dynamic>;
-      expect(cfg[kConfigTextTutorSpeakAnswers], isFalse);
+      expect(cfg[kConfigTextTutorSpeakAnswers], isTrue);
       expect(cfg[kConfigTextTutorAutoTranslate], isTrue);
       expect(cfg[kConfigTextTutorAutoExplain], isTrue);
     },
   );
+
+  testWidgets('Speak answers is off by default', (tester) async {
+    final client = FakeClient();
+    final speech = FakeSpeech();
+    await pumpTextTutor(tester, client: client, speech: speech);
+    await tester.tap(find.byKey(const ValueKey('text-tutor-import-paste')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-new-text')),
+      'これは一つの文です。',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
+    await settle(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-input')),
+      'Question',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-send')));
+    await settle(tester);
+    expect(find.text('Tutor reply.'), findsOneWidget);
+    expect(speech.streamed, isEmpty);
+  });
 
   testWidgets('auto translate + auto explain run when a chunk opens', (
     tester,
@@ -390,6 +421,8 @@ void main() {
       },
     );
 
+    await tester.tap(find.byKey(const ValueKey('text-tutor-import-paste')));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('text-tutor-new-text')),
       '${'あ' * 59}。\n${'い' * 59}。',
@@ -450,6 +483,8 @@ void main() {
       },
     );
 
+    await tester.tap(find.byKey(const ValueKey('text-tutor-import-paste')));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('text-tutor-new-text')),
       'これは一つの文です。',
@@ -494,6 +529,8 @@ void main() {
       final speech = FakeSpeech();
       await pumpTextTutor(tester, client: client, speech: speech);
 
+      await tester.tap(find.byKey(const ValueKey('text-tutor-import-paste')));
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('text-tutor-new-text')),
         'これは説明が必要な文です。',
@@ -556,6 +593,8 @@ void main() {
     final sentences = [
       for (final c in ['あ', 'い', 'う', 'え']) '${c * 59}。',
     ];
+    await tester.tap(find.byKey(const ValueKey('text-tutor-import-paste')));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('text-tutor-new-text')),
       sentences.join(),
@@ -591,6 +630,8 @@ void main() {
     final sentences = [
       for (final c in ['あ', 'い', 'う', 'え']) '${c * 59}。',
     ];
+    await tester.tap(find.byKey(const ValueKey('text-tutor-import-paste')));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('text-tutor-new-text')),
       sentences.join(),
@@ -656,7 +697,9 @@ void main() {
       pair: const LanguagePair(target: 'es', native_: 'de'),
     );
 
-    expect(find.text('What do you want to read?'), findsOneWidget);
+    expect(find.text('What do you want to learn with?'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('text-tutor-import-paste')));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('text-tutor-new-text')),
       'Hola mundo. ¿Cómo estás?',
@@ -697,10 +740,11 @@ void main() {
       },
     );
 
-    expect(find.byKey(const ValueKey('text-tutor-import')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('text-tutor-import')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Text file…'));
+    expect(
+      find.byKey(const ValueKey('text-tutor-import-file')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-import-file')));
     await settle(tester);
 
     expect(picks, 1);
@@ -728,14 +772,15 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byKey(const ValueKey('text-tutor-import')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Text file…'));
+      await tester.tap(find.byKey(const ValueKey('text-tutor-import-file')));
       await settle(tester);
 
       expect(find.textContaining('no text layer'), findsOneWidget);
-      expect(find.text('What do you want to read?'), findsOneWidget);
-      expect(find.byKey(const ValueKey('text-tutor-new-text')), findsOneWidget);
+      expect(find.text('What do you want to learn with?'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('text-tutor-import-paste')),
+        findsOneWidget,
+      );
     },
   );
 
@@ -757,9 +802,7 @@ void main() {
       },
     );
 
-    await tester.tap(find.byKey(const ValueKey('text-tutor-import')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Web page…'));
+    await tester.tap(find.byKey(const ValueKey('text-tutor-import-web')));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).last, 'example.com/weather');
@@ -783,9 +826,7 @@ void main() {
       speech: FakeSpeech(),
       webFetcher: (_) async => throw StateError('should not be called'),
     );
-    await tester.tap(find.byKey(const ValueKey('text-tutor-import')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Web page…'));
+    await tester.tap(find.byKey(const ValueKey('text-tutor-import-web')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, 'ftp://example.com');
     await tester.tap(find.text('Load'));
@@ -836,9 +877,7 @@ void main() {
         },
       );
 
-      await tester.tap(find.byKey(const ValueKey('text-tutor-import')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('YouTube video…'));
+      await tester.tap(find.byKey(const ValueKey('text-tutor-import-youtube')));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byType(TextField).last,
@@ -961,9 +1000,7 @@ void main() {
           return const SizedBox(key: ValueKey('test-video-player'));
         },
       );
-      await tester.tap(find.byKey(const ValueKey('text-tutor-import')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('YouTube video…'));
+      await tester.tap(find.byKey(const ValueKey('text-tutor-import-youtube')));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byType(TextField).last,
@@ -999,6 +1036,8 @@ void main() {
         tutorGate: tutorGate,
       );
       await pumpTextTutor(tester, client: client, speech: FakeSpeech());
+      await tester.tap(find.byKey(const ValueKey('text-tutor-import-paste')));
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('text-tutor-new-text')),
         '最初の文です。\n次の文です。',
@@ -1065,9 +1104,7 @@ void main() {
       speech: FakeSpeech(),
       youtubeFetcher: (_, _) async => throw StateError('should not be called'),
     );
-    await tester.tap(find.byKey(const ValueKey('text-tutor-import')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('YouTube video…'));
+    await tester.tap(find.byKey(const ValueKey('text-tutor-import-youtube')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, 'https://vimeo.com/1');
     await tester.tap(find.text('Load'));

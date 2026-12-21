@@ -204,7 +204,7 @@ void main() {
       endMs: 5000,
     );
     final r1 = videoPlaybackRange(first);
-    expect(r1.startMs, 0); // clamped at video start
+    expect(r1.startMs, 500); // no start padding
     expect(r1.endMs, 5000 + kTextTutorVideoPadEndMs);
     const second = TextTutorChunk(
       index: 1,
@@ -213,10 +213,10 @@ void main() {
       endMs: 35000,
     );
     final r2 = videoPlaybackRange(second);
-    expect(r2.startMs, 30000 - kTextTutorVideoPadStartMs);
+    expect(r2.startMs, 30000);
     expect(r2.endMs, 35000 + kTextTutorVideoPadEndMs);
-    expect(kTextTutorVideoPadStartMs, 1000);
-    expect(kTextTutorVideoPadEndMs, 1000);
+    expect(kTextTutorVideoPadStartMs, 0);
+    expect(kTextTutorVideoPadEndMs, 500);
     final chunks = [first, second];
     expect(chunkIndexForVideoTime(chunks, 0), 0);
     expect(chunkIndexForVideoTime(chunks, 29999), 0);

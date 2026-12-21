@@ -67,10 +67,10 @@ class TextTutorVideoPlayer extends StatefulWidget {
   final ValueChanged<String>? onEvent;
 
   @override
-  State<TextTutorVideoPlayer> createState() => _TextTutorVideoPlayerState();
+  State<TextTutorVideoPlayer> createState() => TextTutorVideoPlayerState();
 }
 
-class _TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
+class TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
   late final WebViewController _controller;
   HttpServer? _server;
   bool _videoReady = false;
@@ -340,9 +340,19 @@ class _TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
     }
   }
 
+  /// Stops playback immediately (session switch / close). The loaded page is
+  /// kept alive so showing the video again can resume without reloading.
+  void stopPlayback() {
+    _pollTimer?.cancel();
+    DebugLog.log('TT-VIDEO', 'stopPlayback');
+    try {
+      _controller.runJavaScript('window.__ttStop && window.__ttStop();');
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
-    _pollTimer?.cancel();
+    stopPlayback();
     _server?.close(force: true);
     super.dispose();
   }
@@ -458,6 +468,11 @@ String _playerPage(String videoId) {
     window.__ttResume = function () {
       try {
         if (ready && player) player.playVideo();
+      } catch (e) {}
+    };
+    window.__ttStop = function () {
+      try {
+        if (ready && player && player.stopVideo) player.stopVideo();
       } catch (e) {}
     };
     window.__ttTick = function () {

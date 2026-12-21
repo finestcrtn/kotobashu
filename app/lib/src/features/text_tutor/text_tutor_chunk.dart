@@ -77,8 +77,8 @@ class TextTutorChunk {
 /// Subtitle timings often run slightly tight, so a word shown in this chunk can
 /// otherwise be heard in the next/previous chunk while playing. Adjust these
 /// two values freely — one place controls both preview and end-pause timing.
-const int kTextTutorVideoPadStartMs = 1000;
-const int kTextTutorVideoPadEndMs = 1000;
+const int kTextTutorVideoPadStartMs = 0;
+const int kTextTutorVideoPadEndMs = 500;
 
 /// Index of the timed chunk that a video position belongs to: the last chunk
 /// whose (unpadded) start is at or before [timeMs], clamped to the list.

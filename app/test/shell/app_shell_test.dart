@@ -41,7 +41,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.byType(TextTutorPage), findsOneWidget);
-    expect(find.text('What do you want to read?'), findsOneWidget);
+    expect(find.text('What do you want to learn with?'), findsOneWidget);
     expect(
       find.byType(ChatPage, skipOffstage: false),
       findsOneWidget,

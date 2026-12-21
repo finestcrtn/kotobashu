@@ -126,6 +126,12 @@ class _TextTutorPageState extends State<TextTutorPage> {
   /// the wrong chunk.
   final ToolHarness _tools = ToolHarness();
 
+  /// Stable key for the embedded video player so the page can stop it when the
+  /// session closes/switches, while reusing the loaded web view between
+  /// videos.
+  final GlobalKey<TextTutorVideoPlayerState> _videoPlayerKey =
+      GlobalKey<TextTutorVideoPlayerState>();
+
   /// Bumped whenever content changes or a pending lookup is dismissed, so a
   /// late word-lookup result from a previous chunk can never open its popup on
   /// the new chunk.
@@ -142,7 +148,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
   bool _sending = false;
   bool _recording = false;
-  final ValueNotifier<bool> _speakAnswersNotifier = ValueNotifier(true);
+  final ValueNotifier<bool> _speakAnswersNotifier = ValueNotifier(false);
   final ValueNotifier<bool> _autoTranslateNotifier = ValueNotifier(false);
   final ValueNotifier<bool> _autoExplainNotifier = ValueNotifier(false);
   bool get _ttsOn => _speakAnswersNotifier.value;
@@ -212,7 +218,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       } catch (_) {}
       final pair = widget.pair ?? configuredPair(cfg);
       _onlineTranslations = cfg?[kConfigOnlineTranslations] != false;
-      _speakAnswersNotifier.value = cfg?[kConfigTextTutorSpeakAnswers] != false;
+      _speakAnswersNotifier.value = cfg?[kConfigTextTutorSpeakAnswers] == true;
       _autoTranslateNotifier.value =
           cfg?[kConfigTextTutorAutoTranslate] == true;
       _autoExplainNotifier.value = cfg?[kConfigTextTutorAutoExplain] == true;
@@ -359,6 +365,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
     final old = _session;
     if (old == null) return;
     _dismissLookup();
+    _stopVideoPlayback();
     _abortPendingWork();
     _chunkSize = size;
     final replacement = old.video != null
@@ -380,6 +387,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _sessionsOpen = false;
       _videoHidden = false;
       _videoViewMode = false;
+      if (old.video != null) _videoPlayNonce++;
     });
     _notifyOverlayChanged();
     _persistConfig();
@@ -390,6 +398,10 @@ class _TextTutorPageState extends State<TextTutorPage> {
   /// Interrupts pending translate/explain/tutor work (chunk or session switch).
   /// Cancels network requests where possible and invalidates any late result
   /// so it can never be applied to the chunk now on screen.
+  void _stopVideoPlayback() {
+    _videoPlayerKey.currentState?.stopPlayback();
+  }
+
   void _abortPendingWork() {
     _tools.cancelAll();
     _contentGen++;
@@ -474,6 +486,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   /// can be reopened with one tap.
   void _newSession() {
     _dismissLookup();
+    _stopVideoPlayback();
     _abortPendingWork();
     setState(() {
       _activeId = null;
@@ -495,6 +508,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
     final text = _newText.text.trim();
     if (text.isEmpty) return;
     final session = _textTutorStore.create(text, chunkSize: _chunkSize);
+    _stopVideoPlayback();
     _abortPendingWork();
     setState(() {
       _sessions.insert(0, session);
@@ -515,21 +529,69 @@ class _TextTutorPageState extends State<TextTutorPage> {
     _autoRunForCurrentChunk();
   }
 
-  /// Imported text always lands in the paste box: the user still picks a chunk
-  /// size and presses Start learning, exactly as for pasted text.
-  void _applyImportedText(String text, String label) {
+  /// Imported text always lands in the paste dialog: the user reviews/edits it
+  /// and presses Start learning, exactly as for pasted text.
+  Future<void> _applyImportedText(String text, String label) async {
     final clean = TextTutorFileImport.normalise(text);
     if (clean.isEmpty) {
       throw const TextTutorImportException(
         TextTutorImportFailure.emptyDocument,
       );
     }
+    if (!mounted) return;
     setState(() {
       _newText.text = clean;
       _importing = false;
       _statusIsError = false;
       _status = 'Imported $label — review, then start learning.';
     });
+    await _openPasteDialog();
+  }
+
+  /// The editable text window used by "Paste text" and by file/web imports:
+  /// type or edit the text, then Start learning creates the session.
+  Future<void> _openPasteDialog() async {
+    if (!mounted) return;
+    final cs = Theme.of(context).colorScheme;
+    final start = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Paste text'),
+        content: SizedBox(
+          width: 480,
+          child: TextField(
+            key: const ValueKey('text-tutor-new-text'),
+            controller: _newText,
+            autofocus: true,
+            minLines: 6,
+            maxLines: 12,
+            decoration: const InputDecoration(
+              hintText: 'Paste your text here…',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('text-tutor-paste-cancel'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('text-tutor-start-session'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(backgroundColor: cs.primary),
+            child: const Text('Start learning'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (start == true) {
+      await _createSession();
+    } else {
+      setState(() => _status = null);
+    }
   }
 
   Future<void> _importFile() async {
@@ -546,7 +608,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         return;
       }
       if (!mounted) return;
-      _applyImportedText(result.text, result.name);
+      await _applyImportedText(result.text, result.name);
     } on TextTutorImportException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -632,7 +694,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       try {
         final result = await directFetcher(url);
         if (!mounted) return;
-        _applyImportedText(result.text, 'web page');
+        await _applyImportedText(result.text, 'web page');
       } on TextTutorWebImportException catch (e) {
         if (!mounted) return;
         setState(() {
@@ -651,17 +713,17 @@ class _TextTutorPageState extends State<TextTutorPage> {
       return;
     }
 
+    TextTutorWebImportResult? imported;
     await showDialog<void>(
       context: context,
       builder: (_) => TextTutorWebPageDialog(
         url: url,
         targetLanguage: _pair.target,
-        onResult: (result) {
-          if (!mounted) return;
-          _applyImportedText(result.text, 'web page');
-        },
+        onResult: (result) => imported = result,
       ),
     );
+    if (!mounted || imported == null) return;
+    await _applyImportedText(imported!.text, 'web page');
   }
 
   /// Ask for a YouTube link, fetch its timed subtitles and open a video
@@ -737,6 +799,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       final video = await fetcher(videoId, _pair.target);
       if (!mounted) return;
       final session = _textTutorStore.createVideo(video, chunkSize: _chunkSize);
+      _stopVideoPlayback();
       _abortPendingWork();
       setState(() {
         _sessions.insert(0, session);
@@ -776,7 +839,9 @@ class _TextTutorPageState extends State<TextTutorPage> {
   void _selectSession(String id) {
     if (_activeId == id) return;
     _dismissLookup();
+    _stopVideoPlayback();
     _abortPendingWork();
+    final targetHasVideo = _sessions.any((s) => s.id == id && s.video != null);
     setState(() {
       _activeId = id;
       _chunkIndex = 0;
@@ -786,12 +851,14 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _sessionsOpen = false;
       _videoHidden = false;
       _videoViewMode = false;
+      if (targetHasVideo) _videoPlayNonce++;
     });
     _notifyOverlayChanged();
     _autoRunForCurrentChunk();
   }
 
   Future<void> _deleteSession(String id) async {
+    if (id == _activeId) _stopVideoPlayback();
     _abortPendingWork();
     setState(() {
       _sessions.removeWhere((s) => s.id == id);
@@ -799,6 +866,9 @@ class _TextTutorPageState extends State<TextTutorPage> {
         _activeId = _sessions.isNotEmpty ? _sessions.first.id : null;
         _chunkIndex = 0;
         _tutors.clear();
+        _videoHidden = false;
+        _videoViewMode = false;
+        if (_session?.video != null) _videoPlayNonce++;
       }
     });
     await _persist();
@@ -1524,6 +1594,35 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
   Widget _buildNewSession() {
     final cs = Theme.of(context).colorScheme;
+    Widget sourceButton({
+      required Key key,
+      required IconData icon,
+      required String label,
+      required VoidCallback onPressed,
+    }) {
+      return OutlinedButton.icon(
+        key: key,
+        onPressed: _importing ? null : onPressed,
+        icon: Icon(icon, size: 22),
+        label: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          ),
+        ),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size.fromHeight(52),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          alignment: Alignment.centerLeft,
+          side: BorderSide(color: cs.outlineVariant),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      );
+    }
+
     return Column(
       children: [
         Padding(
@@ -1534,121 +1633,78 @@ class _TextTutorPageState extends State<TextTutorPage> {
         ),
         Expanded(
           child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'What do you want to read?',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                          ),
-                          PopupMenuButton<String>(
-                            key: const ValueKey('text-tutor-import'),
-                            enabled: !_importing,
-                            onSelected: (value) {
-                              if (value == 'file') _importFile();
-                              if (value == 'web') _importLink();
-                              if (value == 'youtube') _importYoutube();
-                            },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem<String>(
-                                value: 'file',
-                                child: Text('Text file…'),
-                              ),
-                              PopupMenuItem<String>(
-                                value: 'web',
-                                child: Text('Web page…'),
-                              ),
-                              PopupMenuItem<String>(
-                                value: 'youtube',
-                                child: Text('YouTube video…'),
-                              ),
-                            ],
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                border: Border.all(color: cs.outline),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (_importing)
-                                    const SizedBox.square(
-                                      dimension: 14,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  else
-                                    const Icon(
-                                      Icons.upload_file_outlined,
-                                      size: 18,
-                                    ),
-                                  const SizedBox(width: 5),
-                                  Text(_importing ? 'Importing…' : 'Import'),
-                                ],
-                              ),
-                            ),
-                          ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'What do you want to learn with?',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 14),
+                        sourceButton(
+                          key: const ValueKey('text-tutor-import-file'),
+                          icon: Icons.upload_file_outlined,
+                          label: 'Text file',
+                          onPressed: _importFile,
+                        ),
+                        const SizedBox(height: 10),
+                        sourceButton(
+                          key: const ValueKey('text-tutor-import-web'),
+                          icon: Icons.link_rounded,
+                          label: 'Web page',
+                          onPressed: _importLink,
+                        ),
+                        const SizedBox(height: 10),
+                        sourceButton(
+                          key: const ValueKey('text-tutor-import-youtube'),
+                          icon: Icons.smart_display_outlined,
+                          label: 'YouTube video',
+                          onPressed: _importYoutube,
+                        ),
+                        const SizedBox(height: 10),
+                        sourceButton(
+                          key: const ValueKey('text-tutor-import-paste'),
+                          icon: Icons.article_outlined,
+                          label: 'Paste text',
+                          onPressed: () {
+                            _newText.clear();
+                            setState(() {
+                              _status = null;
+                              _statusIsError = true;
+                            });
+                            _openPasteDialog();
+                          },
+                        ),
+                        if (_importing) ...[
+                          const SizedBox(height: 12),
+                          const LinearProgressIndicator(),
                         ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Paste a text, a few lines, or song lyrics — or import '
-                        'a text or ebook file. TextTutor splits it into whole '
-                        'sentences you can study one by one.',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      if (_status != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            _status!,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: _statusIsError ? cs.error : cs.primary,
+                        if (_status != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: Text(
+                              _status!,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: _statusIsError ? cs.error : cs.primary,
+                              ),
                             ),
                           ),
+                        const SizedBox(height: 16),
+                        _ChunkSizeSelector(
+                          selected: _chunkSize,
+                          onChanged: _setNewSessionChunkSize,
                         ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        key: const ValueKey('text-tutor-new-text'),
-                        controller: _newText,
-                        maxLines: 5,
-                        decoration: const InputDecoration(
-                          hintText: 'Paste your text here…',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      _ChunkSizeSelector(
-                        selected: _chunkSize,
-                        onChanged: _setNewSessionChunkSize,
-                      ),
-                      const SizedBox(height: 14),
-                      FilledButton.icon(
-                        key: const ValueKey('text-tutor-start-session'),
-                        onPressed: _createSession,
-                        icon: const Icon(Icons.play_arrow_rounded),
-                        label: const Text('Start learning'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: cs.primary,
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1710,10 +1766,8 @@ class _TextTutorPageState extends State<TextTutorPage> {
                       tooltip: _videoViewMode
                           ? 'View mode on: video plays without chunk pauses'
                           : 'View mode off: tap to watch continuously',
-                      icon: Icon(
-                        _videoViewMode
-                            ? Icons.tv_outlined
-                            : Icons.tv_off_outlined,
+                      icon: _PauseToggleIcon(
+                        crossed: _videoViewMode,
                         size: 20,
                         color: _videoViewMode ? cs.primary : null,
                       ),
@@ -1782,7 +1836,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
           _onVideoPositionMs,
         ) ??
         TextTutorVideoPlayer(
-          key: ValueKey('text-tutor-video-$sessionId-${video.videoId}'),
+          key: _videoPlayerKey,
           videoId: video.videoId,
           activeChunk: chunk,
           playNonce: _videoPlayNonce,
@@ -2074,6 +2128,37 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
 /// Four-preset chunk-size picker shared by the new-session form and the
 /// change-chunk-size dialog.
+class _PauseToggleIcon extends StatelessWidget {
+  const _PauseToggleIcon({required this.crossed, this.size = 20, this.color});
+
+  final bool crossed;
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final c =
+        color ??
+        IconTheme.of(context).color ??
+        Theme.of(context).colorScheme.onSurface;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Icon(Icons.pause_rounded, size: size, color: c),
+          if (crossed)
+            Transform.rotate(
+              angle: -0.78,
+              child: Container(width: size * 1.05, height: 1.8, color: c),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ChunkSizeSelector extends StatelessWidget {
   const _ChunkSizeSelector({required this.selected, required this.onChanged});
 
