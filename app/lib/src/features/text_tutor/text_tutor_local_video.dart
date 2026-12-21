@@ -14,9 +14,9 @@ import 'dart:typed_data';
 
 import 'package:charset/charset.dart';
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new_min/ffprobe_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_min/return_code.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/debug/debug_log.dart';
@@ -319,49 +319,48 @@ class TextTutorLocalVideoService {
         TextTutorLocalVideoFailure.missingFile,
       );
     }
-    final player = Player();
     try {
-      await player
-          .open(Media(Uri.file(path).toString()), play: false)
-          .timeout(const Duration(seconds: 30));
-      final tracks = player.state.tracks;
-      final audio = <TextTutorMediaTrack>[];
-      for (var i = 2; i < tracks.audio.length; i++) {
-        final t = tracks.audio[i];
-        audio.add(
-          TextTutorMediaTrack(
-            index: audio.length,
-            kind: TextTutorMediaTrackKind.audio,
-            title: t.title,
-            language: t.language,
-            codec: t.codec,
-            isDefault: t.isDefault ?? false,
-          ),
+      // FFprobe reads the container headers directly. A libmpv Player would
+      // only publish `track-list` asynchronously after open(), so reading
+      // player.state.tracks immediately can report zero audio tracks.
+      final session = await FFprobeKit.getMediaInformation(path, 30000);
+      final info = await session.getMediaInformation();
+      if (info == null) {
+        throw const TextTutorLocalVideoException(
+          TextTutorLocalVideoFailure.probeFailed,
         );
       }
+      final audio = <TextTutorMediaTrack>[];
       final subtitle = <TextTutorMediaTrack>[];
-      for (var i = 2; i < tracks.subtitle.length; i++) {
-        final t = tracks.subtitle[i];
-        subtitle.add(
-          TextTutorMediaTrack(
-            index: subtitle.length,
-            kind: TextTutorMediaTrackKind.subtitle,
-            title: t.title,
-            language: t.language,
-            codec: t.codec,
-            isDefault: t.isDefault ?? false,
-          ),
+      for (final stream in info.getStreams()) {
+        final type = stream.getType();
+        if (type != 'audio' && type != 'subtitle') continue;
+        final tags = stream.getTags() ?? const {};
+        final track = TextTutorMediaTrack(
+          index: type == 'audio' ? audio.length : subtitle.length,
+          kind: type == 'audio'
+              ? TextTutorMediaTrackKind.audio
+              : TextTutorMediaTrackKind.subtitle,
+          title: tags['title']?.toString(),
+          language: tags['language']?.toString(),
+          codec: stream.getCodec(),
+          isDefault: tags['default']?.toString().toLowerCase() == 'default',
         );
+        if (type == 'audio') {
+          audio.add(track);
+        } else {
+          subtitle.add(track);
+        }
       }
       DebugLog.log(
         'TT-LOCAL',
-        'probe ${p.basename(path)} audio=${audio.length} '
+        'ffprobe ${p.basename(path)} audio=${audio.length} '
             'subtitle=${subtitle.length}',
       );
       return TextTutorMediaTracks(
         audio: audio,
         subtitle: subtitle,
-        durationMs: player.state.duration.inMilliseconds,
+        durationMs: (int.tryParse(info.getDuration() ?? '') ?? 0) ~/ 1000,
       );
     } on TextTutorLocalVideoException {
       rethrow;
@@ -370,20 +369,18 @@ class TextTutorLocalVideoService {
         TextTutorLocalVideoFailure.probeFailed,
         e.toString(),
       );
-    } finally {
-      await player.dispose();
     }
   }
 
   /// Load cues from the chosen source: an embedded stream when [subtitleIndex]
   /// is set, otherwise a previously picked external subtitle file. [workDir]
   /// holds the short-lived intermediate files.
-  static Future<List<TextTutorCue>> loadCues({
-    required String videoPath,
-    required int? subtitleIndex,
-    required String externalSubtitlePath,
-    required String workDir,
-  }) async {
+  static Future<List<TextTutorCue>> loadCues(
+    String videoPath,
+    int? subtitleIndex,
+    String externalSubtitlePath,
+    String workDir,
+  ) async {
     if (subtitleIndex != null) {
       return extractEmbedded(videoPath, subtitleIndex, workDir);
     }

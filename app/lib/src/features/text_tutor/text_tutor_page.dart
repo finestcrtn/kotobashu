@@ -683,7 +683,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       setState(() {
         _importing = false;
         _statusIsError = true;
-        _status = 'Could not import video: $e';
+        _status = 'Could not import this video. Check the file and try again.';
       });
     }
   }
@@ -731,7 +731,9 @@ class _TextTutorPageState extends State<TextTutorPage> {
         update?.call(() {
           cues = const [];
           busy = false;
-          error = 'Could not read subtitles: $e';
+          error =
+              'Could not read subtitles from this file. '
+              'Try a different subtitle file.';
         });
       }
     }
@@ -752,7 +754,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         update?.call(() {
           error = e is TextTutorLocalVideoException
               ? e.message
-              : 'Could not read subtitle file: $e';
+              : 'Could not read that subtitle file. Try a different file.';
         });
       }
     }

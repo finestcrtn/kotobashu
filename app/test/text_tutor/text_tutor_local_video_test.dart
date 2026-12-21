@@ -6,6 +6,13 @@ import 'package:kotoba/src/features/text_tutor/text_tutor_local_video.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_session.dart';
 
 void main() {
+  test('production cue loader matches the page seam signature', () {
+    // Regression: the static method used named parameters while the page and
+    // its test seam call it positionally, which only failed at runtime.
+    TextTutorCueLoader loader = TextTutorLocalVideoService.loadCues;
+    expect(loader, isA<Function>());
+  });
+
   group('subtitle parsing', () {
     test('parses SubRip with BOM, multi-line cues and comma timestamps', () {
       final cues = TextTutorLocalVideoService.parseSrt(
