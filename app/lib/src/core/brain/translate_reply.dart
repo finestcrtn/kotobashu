@@ -83,9 +83,16 @@ Future<String?> translateToEnglish({
       cancelToken: cancelToken,
     );
     DebugLog.log('TRANSLATE-RAW', 'chars=${raw.length}\n$raw');
-    final out = _clean(raw,
-        original: message, targetLang: targetLang, nativeLang: nativeLang);
-    DebugLog.log('TRANSLATE-OUT', out == null ? 'null (keep original)' : '«$out»');
+    final out = _clean(
+      raw,
+      original: message,
+      targetLang: targetLang,
+      nativeLang: nativeLang,
+    );
+    DebugLog.log(
+      'TRANSLATE-OUT',
+      out == null ? 'null (keep original)' : '«$out»',
+    );
     return out;
   } on LlmCancelledException {
     DebugLog.log('TRANSLATE', 'cancelled');
@@ -130,19 +137,41 @@ bool _isDirty(String t, String targetLang, String nativeLang) {
     if (native == 0) return true; // nothing at all in the user's language
     if (source > native) return true; // still mostly the source language
   }
-  // Latin text wrapped in parentheses/brackets → "word (reading)" annotations.
-  final re = RegExp(r'[\(（\[［][A-Za-z]{2,}[\)）\]］]');
-  if (re.hasMatch(t)) return true;
+  // NOTE: parenthetical Latin text is NOT itself rejected. Subtitle lines
+  // legitimately translate to "(laughs) ..." or "(Taiki) ..."; rejecting every
+  // "(word)" silently discarded valid translations. Romaji annotation
+  // artifacts are still caught by the standalone-token check below, and
+  // leftover target script is already rejected above.
   // Known romaji transliterations as standalone words (arigatou, gozaimasu…).
   // Japanese artifacts, so only checked for a Japanese target: for a Russian
   // learner these words are not what a mistranslation looks like, and checking
   // them anyway would only ever produce false rejections.
   if (targetLang == 'ja') {
     const tokens = <String>[
-      'arigatou', 'gozaimasu', 'konnichiwa', 'konbanwa', 'onegaishimasu',
-      'sayounara', 'sayonara', 'majide', 'mazide', 'yabai', 'sugoi', 'kawaii',
-      'daijoubu', 'genki', 'sumimasen', 'gomen', 'oishii', 'tanoshii',
-      'omoshiroi', 'yoroshiku', 'doumo', 'hontouni', 'daijobu', 'tabemashou',
+      'arigatou',
+      'gozaimasu',
+      'konnichiwa',
+      'konbanwa',
+      'onegaishimasu',
+      'sayounara',
+      'sayonara',
+      'majide',
+      'mazide',
+      'yabai',
+      'sugoi',
+      'kawaii',
+      'daijoubu',
+      'genki',
+      'sumimasen',
+      'gomen',
+      'oishii',
+      'tanoshii',
+      'omoshiroi',
+      'yoroshiku',
+      'doumo',
+      'hontouni',
+      'daijobu',
+      'tabemashou',
     ];
     final lower = t.toLowerCase();
     for (final tk in tokens) {
@@ -155,21 +184,23 @@ bool _isDirty(String t, String targetLang, String nativeLang) {
 
 /// How many letters of [text] belong to [family] per [ScriptCheck.profileOf].
 int _lettersIn(ScriptProfile p, String? family) => switch (family) {
-      'cjk' => p.kana + p.kanji,
-      'cyrillic' => p.cyrillic,
-      'hangul' => p.hangul,
-      'latin' => p.latin,
-      _ => p.other,
-    };
+  'cjk' => p.kana + p.kanji,
+  'cyrillic' => p.cyrillic,
+  'hangul' => p.hangul,
+  'latin' => p.latin,
+  _ => p.other,
+};
 
 /// Light cleanup of a raw translate output: strip whitespace and any stray
 /// enclosing quote pair, then validate. Returns null when the output is
 /// unusable (empty, echoes the original, or is dirty — leftover Japanese or
 /// romaji artifacts).
-String? _clean(String raw,
-    {required String original,
-    required String targetLang,
-    required String nativeLang}) {
+String? _clean(
+  String raw, {
+  required String original,
+  required String targetLang,
+  required String nativeLang,
+}) {
   var t = raw.trim();
   if (t.isEmpty) return null;
   if (t.length >= 2 &&
@@ -179,8 +210,10 @@ String? _clean(String raw,
   }
   if (t.isEmpty || t == original) return null;
   if (_isDirty(t, targetLang, nativeLang)) {
-    DebugLog.log('TRANSLATE-CLEAN',
-        'rejected dirty output (leftover JP/romaji): «$t»');
+    DebugLog.log(
+      'TRANSLATE-CLEAN',
+      'rejected dirty output (leftover JP/romaji): «$t»',
+    );
     return null;
   }
   return t;

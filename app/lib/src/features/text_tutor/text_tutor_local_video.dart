@@ -162,7 +162,17 @@ class TextTutorLocalVideo {
     if (rawCues is List) {
       for (final item in rawCues) {
         if (item is Map) {
-          cues.add(TextTutorCue.fromJson(Map<String, dynamic>.from(item)));
+          final cue = TextTutorCue.fromJson(Map<String, dynamic>.from(item));
+          final cleaned = TextTutorLocalVideoService.cleanCueText(cue.text);
+          if (cleaned.isNotEmpty) {
+            cues.add(
+              TextTutorCue(
+                text: cleaned,
+                startMs: cue.startMs,
+                endMs: cue.endMs,
+              ),
+            );
+          }
         }
       }
     }
@@ -524,18 +534,29 @@ class TextTutorLocalVideoService {
       final start = _ms(match.group(1)!, match.group(2)!);
       final end = _ms(match.group(3)!, match.group(4)!);
       i++;
-      final buffer = StringBuffer();
+      final baseLines = <String>[];
+      final dialogueLines = <String>[];
       while (i < lines.length &&
           lines[i].trim().isNotEmpty &&
           matchFor(lines[i]) == null) {
         final line = lines[i].trim();
         if (!_isPositionSetting(line)) {
-          if (buffer.isNotEmpty) buffer.write('\n');
-          buffer.write(_cleanLine(line));
+          final base = _cleanLine(line);
+          if (base.isNotEmpty) {
+            baseLines.add(base);
+            final withoutLabel = _stripSpeakerLabels(base);
+            if (withoutLabel.isNotEmpty) dialogueLines.add(withoutLabel);
+          }
         }
         i++;
       }
-      final cueText = buffer.toString().trim();
+      // A cue that is ONLY a bracketed description (a sound effect, a smile)
+      // has no dialogue left after label stripping; keep it as-is. When real
+      // dialogue remains, use the label-free version so character names never
+      // reach the chunks.
+      final cueText = (dialogueLines.isNotEmpty ? dialogueLines : baseLines)
+          .join('\n')
+          .trim();
       if (cueText.isNotEmpty && !_isDrawing(cueText) && end > start) {
         cues.add(TextTutorCue(text: cueText, startMs: start, endMs: end));
       }
@@ -569,12 +590,88 @@ class TextTutorLocalVideoService {
     return RegExp(r'^[mlbspcMLBSPC0-9\s,.\-]+$').hasMatch(text.trim());
   }
 
+  /// Cleans one already-extracted subtitle cue. Used when loading sessions
+  /// saved by older versions so their stored cues also lose speaker labels and
+  /// readings without re-importing the video.
+  static String cleanCueText(String text) {
+    final baseLines = <String>[];
+    final dialogueLines = <String>[];
+    for (final raw in text.split('\n')) {
+      final base = _cleanLine(raw);
+      if (base.isEmpty) continue;
+      baseLines.add(base);
+      final without = _stripSpeakerLabels(base);
+      if (without.isNotEmpty) dialogueLines.add(without);
+    }
+    return (dialogueLines.isNotEmpty ? dialogueLines : baseLines)
+        .join('\n')
+        .trim();
+  }
+
   static String _cleanLine(String line) {
     var out = line.replaceAll(RegExp(r'\{[^}]*\}'), '');
     out = out.replaceAll(RegExp(r'<[^>]+>'), '');
     out = out.replaceAll('&nbsp;', ' ');
     out = out.replaceAll('&amp;', '&');
+    // Subtitle files often carry kana-only furigana readings in parentheses
+    // (栄明(えいめい), １on１(ワンオンワン)) and a speaker label at the start
+    // of each line (（大喜）..., -（千夏(ちなつ)）...). Never spoken, and a name
+    // left in the chunk makes translations echo "(Name)".
+    out = _stripReadingAnnotations(out);
     return out.trim();
+  }
+
+  static const _openBrackets = '（(［[【{｛';
+  static const _closeBrackets = '）)］]】}｝';
+
+  static bool _isOpenBracket(String c) => _openBrackets.contains(c);
+  static bool _isCloseBracket(String c) => _closeBrackets.contains(c);
+
+  /// Index of the closing bracket matching the one at position 0, honouring
+  /// nested pairs like （大喜(たいき)）.
+  static int? _matchingBracketEnd(String text) {
+    var depth = 0;
+    for (var i = 0; i < text.length; i++) {
+      final c = text[i];
+      if (_isOpenBracket(c)) {
+        depth++;
+      } else if (_isCloseBracket(c)) {
+        depth--;
+        if (depth == 0) return i;
+        if (depth < 0) return null;
+      }
+    }
+    return null;
+  }
+
+  /// Kana-only parenthetical readings: 栄明(えいめい), 千夏(ちなつ).
+  static String _stripReadingAnnotations(String text) =>
+      text.replaceAll(RegExp(r'[（(][\u3040-\u30ffー・\s]+[）)]'), '');
+
+  /// Removes speaker labels (and the leading dialogue dash some subs put
+  /// before them) from the start of a subtitle line. A line that consists
+  /// only of a label becomes empty and is dropped by the caller.
+  static String _stripSpeakerLabels(String line) {
+    var t = line.trim();
+    while (t.isNotEmpty) {
+      final first = t[0];
+      if (first == '-' || first == '－' || first == '—' || first == '–') {
+        final rest = t.substring(1).trimLeft();
+        if (rest.isNotEmpty && _isOpenBracket(rest[0])) {
+          t = rest;
+          continue;
+        }
+      }
+      if (_isOpenBracket(first)) {
+        final end = _matchingBracketEnd(t);
+        if (end != null) {
+          t = t.substring(end + 1).trimLeft();
+          continue;
+        }
+      }
+      break;
+    }
+    return t;
   }
 
   /// BOM-aware UTF-8/16/32, then strict UTF-8, then the Japanese legacy

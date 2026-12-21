@@ -75,6 +75,25 @@ void main() {
       expect(cues.single.startMs, 85940);
     });
 
+    test('strips speaker labels, furigana and standalone sound cues', () {
+      final cues = TextTutorLocalVideoService.parseSrt(
+        '1\n00:00:01,000 --> 00:00:03,000\n（大喜）会いたい人が\n\n'
+        '2\n00:00:04,000 --> 00:00:06,000\n（千夏）ごめんね\nエルボーパスの練習してて\n\n'
+        '3\n00:00:07,000 --> 00:00:09,000\n-（大喜）くううっ\n-（千夏(ちなつ)）大丈夫？\n\n'
+        '4\n00:00:10,000 --> 00:00:11,000\n（荒い息）\n\n'
+        '5\n00:00:12,000 --> 00:00:14,000\n我が栄明(えいめい)中学高等学校は\n\n'
+        '6\n00:00:15,000 --> 00:00:16,000\n（大喜）\nあっ！\n',
+      );
+      expect(cues.map((c) => c.text).toList(), [
+        '会いたい人が',
+        'ごめんね\nエルボーパスの練習してて',
+        'くううっ\n大丈夫？',
+        '（荒い息）',
+        '我が栄明中学高等学校は',
+        'あっ！',
+      ]);
+    });
+
     test('empty input yields no cues', () {
       expect(TextTutorLocalVideoService.parseSrt(''), isEmpty);
       expect(TextTutorLocalVideoService.parseSrt('no timings here'), isEmpty);
@@ -132,6 +151,18 @@ void main() {
     expect(round.selectedAudioIndex, 1);
     expect(round.subtitleLabel, 'jpn · ass');
     expect(round.usesExternalSubtitle, isFalse);
+  });
+
+  test('loading an old saved session cleans speaker names from cues', () {
+    final video = TextTutorLocalVideo.fromJson({
+      'filePath': '/videos/episode.mkv',
+      'title': 'episode',
+      'cues': [
+        {'text': '（大喜）会いたい人が', 'startMs': 0, 'endMs': 1000},
+        {'text': '（荒い息）', 'startMs': 1100, 'endMs': 2000},
+      ],
+    });
+    expect(video.cues.map((c) => c.text).toList(), ['会いたい人が', '（荒い息）']);
   });
 
   test('external subtitle path is preserved in JSON', () {
