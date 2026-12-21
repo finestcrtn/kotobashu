@@ -901,6 +901,28 @@ void main() {
     );
   });
 
+  testWidgets('reopens session on its last chunk and persists navigation', (
+    tester,
+  ) async {
+    final store = TextTutorStore(tmp.path);
+    final created = store.create(
+      'あああああ。いいいいい。ううううう。',
+      chunkSize: TextTutorChunkSize.small,
+    );
+    await store.save([created.copyWithLastChunk(2)]);
+
+    await pumpTextTutor(tester, client: FakeClient(), speech: FakeSpeech());
+    expect(find.text('3 / 3'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-prev-chunk')));
+    await settle(tester);
+    expect(find.text('2 / 3'), findsOneWidget);
+    final saved = jsonDecode(
+      File('${tmp.path}/text_tutor_sessions.json').readAsStringSync(),
+    ) as List;
+    expect((saved.first as Map)['lastChunk'], 1);
+  });
+
   testWidgets('TextTutor panel opens the shared Cards page', (tester) async {
     await pumpTextTutor(tester, client: FakeClient(), speech: FakeSpeech());
     await tester.tap(find.byKey(const ValueKey('text-tutor-sessions-button')));

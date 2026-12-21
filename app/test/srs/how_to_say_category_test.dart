@@ -44,7 +44,7 @@ void main() {
       glossesJson: translation,
       contextSentence: '',
       nowMs: DateTime.now().millisecondsSinceEpoch,
-      languageCode: 'en',
+      languageCode: 'ja',
       category: SrsCardCategory.howToSay,
     );
   }
@@ -114,5 +114,30 @@ void main() {
     await tester.tap(find.text('Reveal'));
     await tester.pumpAndSettle();
     expect(find.text('家に帰る'), findsOneWidget);
+  });
+
+  testWidgets('how-to-say speaker voices the target back with target lang', (
+    tester,
+  ) async {
+    addHowToSay('I go home', '家に帰る');
+    final said = <(String, String)>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StudyPage(
+          store: store,
+          category: SrsCardCategory.howToSay,
+          onSpeakWord: (word, lang) async => said.add((word, lang)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reveal'));
+    await tester.pumpAndSettle();
+    final speak = find.byIcon(Icons.volume_up_rounded);
+    expect(speak, findsOneWidget);
+    await tester.tap(speak);
+    await tester.pumpAndSettle();
+    expect(said.single.$1, '家に帰る');
+    expect(said.single.$2, 'ja');
   });
 }

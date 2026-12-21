@@ -318,7 +318,10 @@ class _StudyPageState extends State<StudyPage> {
                                       ),
                                       onPressed: () => unawaited(
                                         widget.onSpeakWord!(
-                                          card.expression,
+                                          card.category ==
+                                                  SrsCardCategory.howToSay
+                                              ? card.glossesJson
+                                              : card.expression,
                                           card.languageCode,
                                         ),
                                       ),

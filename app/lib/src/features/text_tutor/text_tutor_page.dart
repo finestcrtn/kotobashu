@@ -6,6 +6,7 @@
 // every media session keeps its own chunks. Nothing here changes Chat mode.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -270,7 +271,10 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
       _textTutorStore = TextTutorStore(_storage.path);
       _sessions = await _textTutorStore.load();
-      if (_sessions.isNotEmpty) _activeId = _sessions.first.id;
+      if (_sessions.isNotEmpty) {
+        _activeId = _sessions.first.id;
+        _chunkIndex = _resumeChunkIndex(_sessions.first);
+      }
       _lookup = TextTutorLookup(
         storageRoot: _storage.path,
         client: widget.client,
@@ -506,6 +510,24 @@ class _TextTutorPageState extends State<TextTutorPage> {
     } catch (e) {
       if (mounted) setState(() => _status = 'Could not save: $e');
     }
+  }
+
+  int _resumeChunkIndex(TextTutorSession? session) {
+    if (session == null) return 0;
+    final count = session.chunks.length;
+    if (count == 0) return 0;
+    return session.lastChunk.clamp(0, count - 1);
+  }
+
+  /// Stores the currently visible chunk on the active session so reopening the
+  /// session (even after restarting the app) lands on the same chunk.
+  void _rememberCurrentChunk() {
+    final session = _session;
+    if (session == null || session.lastChunk == _chunkIndex) return;
+    final updated = session.copyWithLastChunk(_chunkIndex);
+    final i = _sessions.indexWhere((s) => s.id == updated.id);
+    if (i >= 0) _sessions[i] = updated;
+    unawaited(_persist());
   }
 
   TextTutorChat _tutorFor(int index) {
@@ -1197,9 +1219,11 @@ class _TextTutorPageState extends State<TextTutorPage> {
     _stopVideoPlayback();
     _abortPendingWork();
     final targetHasMedia = _sessions.any((s) => s.id == id && s.hasMedia);
+    final targetIdx = _sessions.indexWhere((s) => s.id == id);
+    final target = targetIdx >= 0 ? _sessions[targetIdx] : null;
     setState(() {
       _activeId = id;
-      _chunkIndex = 0;
+      _chunkIndex = _resumeChunkIndex(target);
       _tutors.clear();
       _showTranslation = true;
       _showExplanation = true;
@@ -1219,7 +1243,9 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _sessions.removeWhere((s) => s.id == id);
       if (_activeId == id) {
         _activeId = _sessions.isNotEmpty ? _sessions.first.id : null;
-        _chunkIndex = 0;
+        _chunkIndex = _sessions.isNotEmpty
+            ? _resumeChunkIndex(_sessions.first)
+            : 0;
         _tutors.clear();
         _videoHidden = false;
         _videoViewMode = false;
@@ -1249,6 +1275,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         _videoPlayNonce++;
       }
     });
+    _rememberCurrentChunk();
     _autoRunForCurrentChunk();
   }
 
@@ -1276,6 +1303,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _showTranslation = true;
       _showExplanation = true;
     });
+    _rememberCurrentChunk();
   }
 
   void _replayVideoChunk() {

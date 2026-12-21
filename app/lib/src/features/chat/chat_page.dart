@@ -3335,7 +3335,9 @@ class _ChatPageState extends State<ChatPage>
       glossesJson: translation,
       contextSentence: '',
       nowMs: DateTime.now().millisecondsSinceEpoch,
-      languageCode: _configuredPair.native_,
+      // The back of the card is the target-language translation; the speaker
+      // button voices the back, so store the target language code.
+      languageCode: _configuredPair.target,
       category: SrsCardCategory.howToSay,
     );
     if (mounted) {

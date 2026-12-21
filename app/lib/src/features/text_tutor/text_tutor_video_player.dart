@@ -171,6 +171,8 @@ class TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
             } else {
               _playActiveChunk();
             }
+          } else if (!widget.obscured) {
+            _seekActiveChunk();
           }
         }
       case 'playing':
@@ -271,6 +273,17 @@ class TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
     );
     _controller.runJavaScript(
       'window.__ttPlayChunk && window.__ttPlayChunk($start);',
+    );
+  }
+
+  /// Moves the playhead to the active chunk's start without playing: used
+  /// when a restored session opens before the learner interacts with it.
+  void _seekActiveChunk() {
+    if (!widget.activeChunk.isTimed) return;
+    final range = videoPlaybackRange(widget.activeChunk);
+    final start = (range.startMs / 1000).toStringAsFixed(3);
+    _controller.runJavaScript(
+      'window.__ttSeekChunk && window.__ttSeekChunk($start);',
     );
   }
 
@@ -477,6 +490,12 @@ String _playerPage(String videoId) {
       post({type: 'playing', start: start});
     };
     window.__ttPause = function () {
+      try { player.pauseVideo(); } catch (e) {}
+    };
+    window.__ttSeekChunk = function (start) {
+      if (!ready || !player) return;
+      hideCaptions();
+      try { player.seekTo(start, true); } catch (e) {}
       try { player.pauseVideo(); } catch (e) {}
     };
     window.__ttResume = function () {

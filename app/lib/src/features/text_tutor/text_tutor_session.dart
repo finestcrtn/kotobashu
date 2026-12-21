@@ -36,6 +36,7 @@ class TextTutorSession {
     this.chunkSize = TextTutorChunkSize.small,
     this.video,
     this.localVideo,
+    this.lastChunk = 0,
     Map<String, List<TextTutorTurn>>? conversations,
     Map<String, String>? translations,
     Map<String, String>? explanations,
@@ -60,6 +61,10 @@ class TextTutorSession {
 
   /// True for either kind of media session (YouTube or local video).
   bool get hasMedia => video != null || localVideo != null;
+
+  /// The chunk the learner was last on. Restored when the session is reopened
+  /// (including after an app restart) so reading can continue where it stopped.
+  final int lastChunk;
 
   final Map<String, List<TextTutorTurn>> conversations;
   final Map<String, String> translations;
@@ -95,6 +100,22 @@ class TextTutorSession {
     chunkSize: chunkSize,
     video: video,
     localVideo: localVideo,
+    lastChunk: lastChunk,
+    conversations: conversations,
+    translations: translations,
+    explanations: explanations,
+  );
+
+  TextTutorSession copyWithLastChunk(int chunk) => TextTutorSession(
+    id: id,
+    title: title,
+    text: text,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+    chunkSize: chunkSize,
+    video: video,
+    localVideo: localVideo,
+    lastChunk: chunk < 0 ? 0 : chunk,
     conversations: conversations,
     translations: translations,
     explanations: explanations,
@@ -109,6 +130,7 @@ class TextTutorSession {
     'chunkSize': chunkSize.id,
     if (video != null) 'video': video!.toJson(),
     if (localVideo != null) 'localVideo': localVideo!.toJson(),
+    'lastChunk': lastChunk,
     'conversations': conversations.map(
       (k, v) => MapEntry(k, v.map((t) => t.toJson()).toList()),
     ),
@@ -158,6 +180,7 @@ class TextTutorSession {
               Map<String, dynamic>.from(json['localVideo'] as Map),
             )
           : null,
+      lastChunk: (json['lastChunk'] as num?)?.toInt() ?? 0,
       conversations: conversations,
       translations: translations,
       explanations: explanations,

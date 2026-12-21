@@ -101,6 +101,14 @@ class TextTutorLocalVideoPlayerState extends State<TextTutorLocalVideoPlayer> {
         } else {
           await _playActiveChunk();
         }
+      } else if (!widget.hidden &&
+          !widget.obscured &&
+          widget.activeChunk.isTimed) {
+        // Restored session before any interaction: show the right chunk's
+        // frame without starting playback (no surprise audio on app launch).
+        final range = videoPlaybackRange(widget.activeChunk);
+        await _player.seek(Duration(milliseconds: range.startMs));
+        await _player.pause();
       }
     } catch (e) {
       if (!mounted) return;
@@ -311,9 +319,11 @@ class TextTutorLocalVideoPlayerState extends State<TextTutorLocalVideoPlayer> {
   /// media_kit's default white control buttons vanish against the app's light
   /// theme in fullscreen; keep them legible in both brightness modes.
   Widget _themedControls(BuildContext context, Widget video) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final button = dark ? Colors.white : Colors.black87;
-    final backdrop = dark ? const Color(0x66000000) : const Color(0x99FFFFFF);
+    // Always dark controls on a light bar, regardless of app theme. Switching
+    // light <-> dark mid-run could leave the native player showing white-on-
+    // white; fixed colors make the controls legible in every theme.
+    const button = Colors.black87;
+    const backdrop = Color(0x99FFFFFF);
     return MaterialVideoControlsTheme(
       normal: MaterialVideoControlsThemeData(
         buttonBarButtonColor: button,
