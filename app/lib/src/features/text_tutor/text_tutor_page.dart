@@ -1920,6 +1920,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         builder: (_) => DeckPage(
           store: srs,
           languageCode: _pair.target,
+          lookupResolver: _lookup?.resolver,
           onSpeakWord: (word, languageCode) =>
               widget.speech.speak(word, lang: languageCode),
         ),
