@@ -83,12 +83,64 @@ Future<String?> translateToEnglish({
       cancelToken: cancelToken,
     );
     DebugLog.log('TRANSLATE-RAW', 'chars=${raw.length}\n$raw');
-    final out = _clean(
+    var out = _clean(
       raw,
       original: message,
       targetLang: targetLang,
       nativeLang: nativeLang,
     );
+    // Small/on-device models occasionally leave a single word or phrase in the
+    // target language (e.g. "On the バド, your grades..."). Try once more with
+    // the model's own answer as feedback; if that still isn't perfect, show the
+    // best non-empty translation anyway. An empty bubble is never better.
+    final cancelled = cancelToken?.isCancelled ?? false;
+    if (out == null && raw.trim().isNotEmpty && !cancelled) {
+      final targetName = LanguagePair.nameOf(targetLang);
+      final nativeName = LanguagePair.nameOf(nativeLang);
+      final retryMessages = <Map<String, dynamic>>[
+        {'role': 'system', 'content': filled},
+        {'role': 'user', 'content': message},
+        {'role': 'assistant', 'content': raw},
+        {
+          'role': 'user',
+          'content':
+              'Your previous answer still contains $targetName or pronunciation '
+              'helpers. Translate EVERY $targetName part into $nativeName. '
+              'The answer must contain ZERO $targetName characters, no readings '
+              'and no notes. Reply with only the complete $nativeName translation.',
+        },
+      ];
+      DebugLog.log('TRANSLATE-RETRY', 'previous answer needs a second pass');
+      final retryRaw = await client.chatCompletion(
+        messages: retryMessages,
+        stream: false,
+        temperature: temperature,
+        cancelToken: cancelToken,
+      );
+      DebugLog.log(
+        'TRANSLATE-RETRY-RAW',
+        'chars=${retryRaw.length}\n$retryRaw',
+      );
+      final retryClean = _clean(
+        retryRaw,
+        original: message,
+        targetLang: targetLang,
+        nativeLang: nativeLang,
+      );
+      final retryLoose = _looseClean(
+        retryRaw,
+        original: message,
+        nativeLang: nativeLang,
+      );
+      final firstLoose = _looseClean(
+        raw,
+        original: message,
+        nativeLang: nativeLang,
+      );
+      out = retryClean ?? retryLoose ?? firstLoose;
+    } else if (out == null) {
+      out = _looseClean(raw, original: message, nativeLang: nativeLang);
+    }
     DebugLog.log(
       'TRANSLATE-OUT',
       out == null ? 'null (keep original)' : '«$out»',
@@ -201,6 +253,27 @@ String? _clean(
   required String targetLang,
   required String nativeLang,
 }) {
+  final t = _looseClean(raw, original: original, nativeLang: nativeLang);
+  if (t == null) return null;
+  if (_isDirty(t, targetLang, nativeLang)) {
+    DebugLog.log(
+      'TRANSLATE-CLEAN',
+      'imperfect output (leftover target/romaji): «$t»',
+    );
+    return null;
+  }
+  return t;
+}
+
+/// Final fallback gate: accept ANY non-empty answer that is not just the
+/// original, as long as it contains at least some native-language text. Used
+/// when both the strict pass and the corrective retry still contain a leftover
+/// source word — something readable beats an empty bubble.
+String? _looseClean(
+  String raw, {
+  required String original,
+  required String nativeLang,
+}) {
   var t = raw.trim();
   if (t.isEmpty) return null;
   if (t.length >= 2 &&
@@ -209,12 +282,10 @@ String? _clean(
     t = t.substring(1, t.length - 1).trim();
   }
   if (t.isEmpty || t == original) return null;
-  if (_isDirty(t, targetLang, nativeLang)) {
-    DebugLog.log(
-      'TRANSLATE-CLEAN',
-      'rejected dirty output (leftover JP/romaji): «$t»',
-    );
-    return null;
+  final family = LanguagePair.scriptFamily[nativeLang];
+  if (family != null) {
+    final profile = ScriptCheck.profileOf(t);
+    if (_lettersIn(profile, family) == 0) return null;
   }
   return t;
 }

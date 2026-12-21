@@ -11,6 +11,7 @@ class _TranslateClient extends LlmClient {
   _TranslateClient() : super(baseUrl: 'http://fake');
   List<List<Map<String, dynamic>>> calls = [];
   String reply = 'I want to eat. Let\'s go.';
+  List<String> queuedReplies = [];
   bool throwOnCall = false;
 
   @override
@@ -24,6 +25,7 @@ class _TranslateClient extends LlmClient {
   }) async {
     calls.add(messages);
     if (throwOnCall) throw StateError('translate boom');
+    if (queuedReplies.isNotEmpty) return queuedReplies.removeAt(0);
     return reply;
   }
 }
@@ -148,7 +150,7 @@ void main() {
     });
 
     test(
-      'rejects output that still contains Japanese (leftover kana/kanji)',
+      'shows a leftover-Japanese translation after retry instead of blank',
       () async {
         final client = _TranslateClient()
           ..reply = 'Thank you very much. ありがとうございます。';
@@ -159,15 +161,12 @@ void main() {
           targetLang: 'ja',
           nativeLang: 'en',
         );
-        expect(
-          out,
-          isNull,
-          reason: 'leftover Japanese must never reach the UI',
-        );
+        expect(out, 'Thank you very much. ありがとうございます。');
+        expect(client.calls.length, 2, reason: 'one corrective retry is made');
       },
     );
 
-    test('rejects romaji annotation output "(arigatou gozaimasu)"', () async {
+    test('keeps romaji annotation output instead of blank', () async {
       final client = _TranslateClient()
         ..reply = 'Thank you very much (arigatou gozaimasu).';
       final out = await translateToEnglish(
@@ -177,7 +176,7 @@ void main() {
         targetLang: 'ja',
         nativeLang: 'en',
       );
-      expect(out, isNull);
+      expect(out, 'Thank you very much (arigatou gozaimasu).');
     });
 
     test('accepts parenthetical names/sounds in English translation', () async {
@@ -193,7 +192,7 @@ void main() {
       expect(out, "(Taiki) There's someone I want to see.");
     });
 
-    test('rejects standalone romaji word in output', () async {
+    test('keeps standalone romaji word instead of returning blank', () async {
       final client = _TranslateClient()..reply = 'Thanks, arigatou!';
       final out = await translateToEnglish(
         client: client,
@@ -202,7 +201,7 @@ void main() {
         targetLang: 'ja',
         nativeLang: 'en',
       );
-      expect(out, isNull);
+      expect(out, 'Thanks, arigatou!');
     });
 
     test('accepts clean all-English output even mid-sentence', () async {
@@ -217,6 +216,31 @@ void main() {
       );
       expect(out, 'Thank you very much, I really appreciate it!');
     });
+
+    test(
+      'retries once when a target-language word is left untranslated',
+      () async {
+        final client = _TranslateClient()
+          ..queuedReplies = [
+            'On the バド, your grades are so-so...',
+            'On badminton, your grades are so-so...',
+          ];
+        final out = await translateToEnglish(
+          client: client,
+          message: '一方 お前は バドの成績は\nまあ そこそこだけど…',
+          systemPrompt: 'Translate each Japanese portion.\n\nMessage: {msg}',
+          targetLang: 'ja',
+          nativeLang: 'en',
+        );
+        expect(out, 'On badminton, your grades are so-so...');
+        expect(client.calls.length, 2);
+        expect(client.calls.last.length, 4);
+        expect(
+          client.calls.last.last['content'] as String,
+          contains('Translate EVERY Japanese part into English'),
+        );
+      },
+    );
 
     test('returns null on call failure, temperature restored', () async {
       final client = _TranslateClient()..throwOnCall = true;

@@ -40,7 +40,7 @@ class DebugLog {
           Platform.environment['LOCALAPPDATA'];
        return p.join(temp ?? '.', 'kotoba-debug');
     }
-    if (Platform.isMacOS) {
+    if (Platform.isMacOS || Platform.isAndroid) {
       try {
         return p.join(Directory.systemTemp.path, 'kotoba-debug');
       } catch (_) {
