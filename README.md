@@ -2,17 +2,20 @@
   <img src="docs/assets/kotobashu-github.svg" alt="Kotobashu" width="200" height="80">
 </p>
 
-<p align="center"><b>Speak a new language with an AI partner you control.</b></p>
+<p align="center"><b>Learn a language from anything you love — with an AI partner you control.</b></p>
 
-<p align="center">Ultra-lightweight, local-first language practice — fast on-device AI chat, even on older budget Android phones. No cloud AI account or subscription required; online tools are optional.</p>
+<p align="center">Talk with a real AI speaking partner. Turn YouTube videos, your favourite books, web articles and your own anime or movie collection into guided lessons. Tap any word to look it up, get a chunk translated and explained, ask a tutor about it, and review it all with spaced repetition — local-first, private, and fast enough for a budget phone.</p>
+
+<p align="center">No cloud AI account or subscription required; online tools are optional.</p>
 
 <p align="center"><b>Learn Japanese, Korean, German, Spanish, French, Italian, Portuguese, Russian or English.</b><br>
 <i>Nine pairs built in. Add any of the 31 supported languages yourself — no code, no rebuild.</i></p>
 
 <p align="center">
   <a href="#download-and-quick-start">Download</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#texttutor-learn-from-any-text">TextTutor</a> ·
+  <a href="#what-you-get">Features</a> ·
+  <a href="#learn-from-anything">TextTutor</a> ·
+  <a href="#speak-for-real">Speak</a> ·
   <a href="#languages">Languages</a> ·
   <a href="#make-it-yours">Make it yours</a> ·
   <a href="#technical-details">Technical details</a>
@@ -22,19 +25,23 @@
   <img src="docs/assets/media/hero.webp" alt="Kotobashu in action: talk, get corrected, translate, and review" width="800">
 </p>
 
-Kotobashu is a speaking-first language app. You talk, it answers in the language you are learning, and it keeps the conversation going with corrections, explanations and suggested lines. Know what you want to say but not how to say it? **How to say** turns your own-language phrase into the target language and explains how the sentence works. Want to learn from your own content instead? **TextTutor** turns any text you paste into a guided reading lesson.
+**Kotobashu is a complete local-first language-learning app — not just a speaking practice tool.** It has two halves that share the same models, dictionary, voices and card deck:
 
-Everything about that partner can be changed: prompts, personas, languages and voice. It runs on your machine with no key or subscription, fast on a 2019 laptop with no GPU.
+- **Speak** — a real conversation partner that talks with you in the language you are learning, corrects your mistakes with explanations, suggests what to say next, puts you in roleplays, and turns “how do I say this?” into a natural target-language sentence you can study and save.
+- **TextTutor** — a guided reading and watching mode that turns *anything* into a lesson: a **YouTube video**, a **book or ebook**, a **web article**, or **your own anime and movie files** with embedded or external subtitles. You study one chunk at a time, look up any word in context, translate and explain each chunk, and ask a tutor about it in a saved per-chunk conversation.
+
+Everything runs on your machine: local AI, local speech recognition, local text-to-speech and a local dictionary. Your content never has to leave your device.
 
 ## What you get
 
-- **Real speaking practice** — local speech recognition, spoken replies, roleplay and suggestions when you are stuck.
-- **Corrections that explain** — see what you got wrong, why, and how to say it better.
-- **How to say** — type or speak what you mean in your language, get the natural target-language sentence, then a part-by-part explanation of why it works.
-- **TextTutor** — paste lyrics, articles, stories or dialogue, or import a text/ebook file, then study chunk by chunk, tap words to look them up, and ask a tutor about each chunk in its own saved conversation.
-- **Meaning at a tap** — tap a word in any reply for its meaning in context.
-- **Review what you learn** — Anki-style cards and a bank of your own repeated mistakes.
-- **Your AI, your way** — built-in offline model, your own online provider, or a model on `localhost`.
+- **Learn from anything you love** — YouTube videos, ebooks and documents, web articles, pasted lyrics or dialogue, and local MKV/MP4 anime and movies with timed subtitles.
+- **Watch and learn** — chunk-by-chunk video playback for YouTube and local files, with subtitle and audio track selection, replay, hide-video and view mode.
+- **Read anything** — EPUB, FB2, PDF (text layer), DOCX/ODT/RTF, Markdown, HTML, MOBI/AZW3 and plain text, plus a reader-mode web extractor that strips ads and menus.
+- **Never stuck on a word** — tap any word in a reply, chunk, translation, explanation or tutor answer for an instant context-aware lookup and one-tap **Add to deck**.
+- **Understand every chunk** — natural translation plus a clear grammar breakdown, on demand or automatic; when that is not enough, ask the tutor anything about the chunk in your native language.
+- **Speak for real** — local speech recognition, spoken replies, roleplay scenarios, suggested lines when you are stuck, and a **How to say** tool that translates your own phrase and explains how it is built.
+- **Remember it all** — Anki-style spaced-repetition cards shared across the whole app, a separate **Review how to say it** category for saved phrases, and a bank of your own repeated mistakes.
+- **Your AI, your way** — built-in offline model, your own online provider, or a model on `localhost`. No key or subscription needed for the built-in setup.
 - **Any language pair** — nine built in, or create your own from 31 languages.
 - **An app you can rewrite** — edit prompts in a folder and invent personas, without touching code.
 
@@ -66,49 +73,64 @@ Get them on the [Releases page](https://github.com/finestcrtn/kotobashu/releases
 - **macOS:** download the DMG for your chip, open it and drag `Kotobashu.app` into Applications, then launch it. If macOS blocks the first launch, go to **System Settings → Privacy & Security**, find the Kotobashu warning and click **Open Anyway**, then launch the app again.
 - **Android:** download and install `Kotobashu-android-arm64.apk`. Android 11 or newer is required.
 - **Windows:** unzip `Kotobashu-windows-x64.zip` and run `kotoba.exe`.
-- **Linux:** make `Kotobashu-x86_64.AppImage` executable (`chmod +x`) and run it.
+- **Linux:** make `Kotobashu-x86_64.AppImage` executable (`chmod +x`) and run it. Local-video playback additionally uses the system `libmpv` package (`sudo apt install libmpv2` / `libmpv`); everything else works without it.
 
 Then pick a language pair, model and voice. First launch downloads the models (~5.5 GB for the default setup); after that you are offline.
 
 ## Features
 
-### Talk, don't tap
+### Learn from anything
 
-Speak and get answered in the language you are learning. Roleplay puts you in a café, a train station or a job interview instead of a worksheet.
+**TextTutor** is the second half of Kotobashu: your content, turned into a guided lesson. Switch to it from the floating **Chat | TextTutor** control at the top of the app. Every source lands in the same chunk-by-chunk study flow — so once you know how to study one video, book or article, every other source works exactly the same way.
 
-### Corrections, explanations and suggestions
+#### Watch a YouTube video
 
-Mistakes are marked on what *you* said, with the fix and a short reason. Explanations break a reply into chunks with each chunk's meaning and role, so you build the sentence yourself. When you do not know what to say next, suggested replies put a line in your mouth — tap one and the conversation keeps going. Corrections run automatically or on a tap — your choice.
+Paste a link and the official YouTube player appears at the top of the session. Chunks come from the video’s timed subtitles — manual subtitles in your study language first, or auto-generated ones when the video has no created subtitles. Opening a chunk plays exactly that part of the video and pauses at its end; press **Replay chunk** to hear it again. The **hide/show video** button keeps the text in focus, and **view mode** plays the video continuously without chunk pauses — scrub the video and the visible chunk follows. YouTube’s own subtitles are hidden because the chunk bubble already shows them.
+
+#### Bring your own anime and movies
+
+Import a local **MKV, MP4, MOV, WebM or AVI** file. Kotobashu reads the real tracks inside it:
+
+- Pick which **embedded subtitle track** to study from — and when the video has more than one **audio track** (original Japanese, a dub, commentary…), pick the one you want to hear. A single track is selected for you.
+- Wrong embedded subtitles or none at all? Choose an external subtitle file instead: **SRT, WebVTT, ASS/SSA, TTML, MicroDVD** and other common text formats become the chunk source. Speaker labels, karaoke/furigana readings and stray formatting are cleaned out, so chunks contain the dialogue you actually hear.
+- Same study controls as YouTube: chunk playback, replay, hide/show video, **view mode**, per-chunk translate/explain and tutor chat. The video stays on your device — nothing is uploaded.
+
+#### Read a book, document or web article
+
+- **Paste text or import a file** — `.txt`, EPUB, FB2/FBZ, PDF (text layer only), DOCX/ODT/RTF, Markdown, HTML, MOBI/AZW3 and more. File import opens your system explorer and extracts clean text, including legacy Japanese encodings such as Shift_JIS. Scanned image-only PDFs are refused clearly instead of producing garbage — there is no fake OCR.
+- **Import a web page** by link — it loads in a real web view and extracts the main article like a browser’s reader mode, dropping navigation, ads and widgets.
+- **Choose a chunk size** — **Small** (one sentence or lyric line per chunk), **Normal** (up to 100 characters), **Big** (200) or **Huge** (400). Sentences are never cut in half, and lyric lines keep their line breaks. The size is remembered and can be changed for any session.
+
+#### What you can do with every chunk
+
+- **Tap any word** for an instant lookup with the sentence as context — and add it to your deck without leaving the lesson.
+- **Translate the chunk** for a natural translation. Failed or partial model answers are retried and never leave an empty bubble.
+- **Explain the chunk** for a clear, block-by-block grammar breakdown in your language.
+- **Ask the tutor** — if a nuance is still unclear, or you want an example, ask in chat and the local AI answers in your native language. Every chunk has its own saved conversation, so going back to it restores exactly what you asked.
+- **Study on your schedule** — turn on **Auto translate** / **Auto explain**, or work manually; the app remembers your last chunk in every session, including video code, so you continue exactly where you stopped. Switching chunks or sessions cancels unfinished AI work so old answers never leak into the wrong place.
+- **Open your cards from anywhere** — the sessions panel has a **Study cards** button that opens the same Cards page as the Speak miniapp. The gear menu opens **Global settings** (theme, AI, voice, models, language pair) next to TextTutor’s own switches (Speak answers, Auto translate, Auto explain).
+
+### Speak for real
+
+Real conversation practice, not worksheets. Speak and get answered in the language you are learning; **roleplay** puts you in a café, a train station or a job interview; **suggested replies** put a line in your mouth when you get stuck.
+
+### Corrections that explain
+
+Mistakes are marked on what *you* said, with the fix and a short reason. Explanations break a reply into chunks with each chunk’s meaning and role, so you build the sentence yourself. Corrections run automatically or on a tap — your choice.
 
 ### How to say that
 
-Know what you want to say but not how to say it? Tap **how to say** under the Speak button, type or dictate the phrase in your own language, and the app gives you the natural target-language sentence. Then it breaks that sentence down part by part so you understand why it is built that way. The microphone listens only to your native language, every word in the translation stays tappable for lookup, and one tap sends the translation into the conversation as your reply. Prefer to work it out yourself first? Turn off auto-explaining in settings and press **Explain translation** when you want it. Works for every built-in and custom language pair. Every translated phrase is also saved automatically as a **Review how to say it** card (front: your native phrase, back: the target translation) in its own category on the Cards page — it stays out of Study All and per-language card lists, and you can review the phrases separately to check what you can now say.
+Know what you want to say but not how to say it? Tap **how to say** under the Speak button, type or dictate the phrase in your own language, and the app gives you the natural target-language sentence, then breaks it down part by part. The microphone listens only to your native language, every word stays tappable for lookup, and one tap sends the translation into the conversation as your reply. Prefer to work it out yourself? Turn off auto-explaining and press **Explain translation**.
 
-
-### TextTutor — learn from any text
-
-**TextTutor** is a second mode inside Kotobashu for learning from content *you* choose. Switch to it from the floating **Chat | TextTutor** control at the top of the app.
-
-- **Paste or import anything** — song lyrics, a news article, a book excerpt, a dialogue, a few sentences — or a `.txt`, EPUB, FB2, PDF, DOCX/ODT/RTF, Markdown or HTML file from your device, or a **web page link**. File import opens your system file explorer and extracts clean text (including Japanese Shift_JIS files); page import reads the page in a real web view and pulls out the main article like a browser's reader mode (not navigation, ads or widgets). Either way the text lands in the paste box for review. PDFs need a real text layer — scanned image-only PDFs are refused because there is no OCR.
-- **Learn from a YouTube video** — paste a video link and the official YouTube player appears at the top of the session. Chunks come from the video's timed subtitles (manual subtitles in your study language first, or the auto-generated subtitles when the video has no created ones). Opening a chunk plays exactly that part of the video and pauses at its end; press **Replay chunk** to hear it again. The **hide/show video** button in the header lets you focus on the text, and the player keeps its 16:9 shape at any window size. YouTube's own subtitles are turned off because the chunk bubble already shows them. A **view mode** toggle plays the video continuously without pausing at chunk ends (scrubbing the video switches the visible chunk to match; Auto translate/Explain are temporarily paused without changing your settings). Chunk playback adds a short tail padding so words near subtitle edges are not cut off, and switching chunks quietly cancels any unfinished translate, explain or tutor work instead of pasting it onto the new chunk. TextTutor's new-session screen puts the sources up front — big **Text file / Web page / YouTube video / Video file / Paste text** buttons with the chunk size settings below; **Paste text** (and file/web imports) open an editable text window before you start.
-- **Learn from a local video file** — import an MKV/MP4/MOV/WebM/AVI file and pick which embedded **subtitle track** and which **audio track** to use (a single track is selected for you). If the video has no usable subtitles — or they are in the wrong language — choose a subtitle file (SRT, WebVTT, ASS/SSA, TTML, MicroDVD and other FFmpeg-supported text formats); it becomes the chunk source. Playback uses the same libmpv engine on Linux, Windows, macOS and Android, and local-video sessions get the same **hide/show video**, **view mode**, chunk replay and per-chunk study tools as YouTube sessions. Nothing is uploaded: the video and subtitles stay on your device. On Linux, local-video playback needs the system `libmpv` package installed (`sudo apt install libmpv2` / `libmpv`); the rest of TextTutor works without it.
-- **Chunk sizes that fit you** — choose **Small** (one sentence / lyric line per chunk), **Normal** (up to 100 characters), **Big** (up to 200) or **Huge** (up to 400). Sentences are never cut in half; lyric lines stay intact and are grouped cleanly with line breaks preserved. The size is remembered for your next session and can be changed for an existing session at any time.
-- **Read one piece at a time** — step through chunks with back/forward arrows, hear a chunk spoken, and tap any word for the same instant lookup and **Add to deck** you get in chat.
-- **Ask a tutor about the chunk** — questions are answered in your native language, with grammar forms unpacked and real-life examples when you ask how to use a phrase. Every chunk has its own conversation context: switch chunks and come back later and it is still there.
-- **Translate and explain on demand** — get a natural translation and a clear grammar breakdown below the chunk; turn on **Auto translate** / **Auto explain** in TextTutor settings if you want each new chunk handled automatically. The TextTutor sessions panel also has a **Study cards** button that opens the same Cards page as the Speak miniapp, and its gear menu includes **Global settings** (theme, AI, voice, models, language pair, about) alongside TextTutor's own switches — so you can change voices and other app-wide settings without switching back to Speak.
-- **Your sessions, your pace** — many media sessions are saved and switchable from a collapsible sessions panel, so one focus view is all you need. Translations, explanations and chat history stay attached to the chunk they belong to.
-- **Speak and listen** — voice input works like the main chat, and tutor replies can be read aloud with the same multilingual voice pipeline, so mixed native + target-language answers sound right.
-- **Works with every language pair** — TextTutor's prompts are universal and language-slot driven, so built-in and custom pairs work out of the box. It shares your existing models, voices, providers and lookup settings — no extra downloads or setup.
-
-> If you want to focus, minimize the sessions panel and just read. If you want a new text or a different chunk size, it is one tap away.
+Every translated phrase is saved automatically as a **Review how to say it** card — front is your native phrase, back is the target translation. These cards stay in their own category on the Cards page (never mixed into Study All or a language’s card list), and the reviewer speaks the **target-language back** so you practise saying what you actually wanted to say.
 
 ### Look up any word
 
-Tap a word in a reply for its meaning in context, then add it to your deck in one tap. Pairs with a dictionary answer offline; the others use online translation or your AI with the whole sentence for context.
+Tap a word in a reply for its meaning in context, then add it to your deck in one tap. Pairs with a dictionary answer offline; the others use online translation or your AI with the whole sentence for context. The same lookup works in TextTutor chunks, translations, explanations and tutor answers.
 
 ### Remember what trips you up
 
-Anki-style cards bring words back just before you forget them. A separate mistakes bank keeps the things you keep getting wrong. Both stay with the language pair they came from.
+Anki-style cards bring words back just before you forget them. The same deck is shared between Speak and TextTutor, and the Cards page lets you study everything, study one language, or review your saved **How to say** phrases. A separate mistakes bank keeps the things you keep getting wrong. Both stay with the language pair they came from.
 
 ### Your AI, your rules
 
@@ -124,7 +146,7 @@ Keep several providers configured, switch in a tap, rotate keys on one endpoint.
 
 ### Voices, local or online
 
-The offline voice runs on your computer. The optional online voice uses one multilingual persona across all languages, so a mixed reply still sounds like one person. Four personas, with previews generated on tap.
+The offline voice runs on your computer. The optional online voice uses one multilingual persona across all languages, so a mixed reply still sounds like one person. Four personas, with previews generated on tap. Change voice, speed, theme or model from **Global settings** in any miniapp — Speak and TextTutor share the same app-wide configuration.
 
 ### Languages
 
@@ -163,14 +185,18 @@ For contributors and anyone who wants to know what is under the hood. You do not
 | Part | What it uses |
 |---|---|
 | App | Flutter (Android, Windows, macOS, Linux) |
-| Local AI | `llama-server` (llama.cpp), Vulkan on Linux/Windows, Metal on macOS, CPU fallback |
+| Local AI | `llama-server` (llama.cpp), Vulkan on Linux/Windows, Metal on macOS, CPU fallback; Gemma 4 E2B through LiteRT-LM on Android |
 | Built-in models | Gemma 4 E4B (5.23 GB, default), Gemma 4 E2B (3.46 GB), LFM 2.5 1.2B (0.73 GB), from Hugging Face |
 | Online AI | Your provider: Chat Completions, Anthropic Messages or Responses API |
 | Speech recognition | Whisper small (191 MB) via `whisper-cli`, with voice-activity segmentation |
 | Local speech | Supertonic 3 (145 MB) |
 | Online speech | Microsoft Edge neural TTS, one multilingual persona across all languages |
-| Language labels | `lid.176.ftz` fastText, restricted to the active pair's two languages |
+| Language labels | `lid.176.ftz` fastText, restricted to the active pair’s two languages |
 | Word lookups | Yomitan v3 dictionaries where shipped; cached translation API or the active AI model otherwise |
+| Web pages | Real WebView reader mode via `webview_all` + `html_readability`, with a pure-Dart fallback |
+| Local video | `media_kit` (libmpv) playback, audio/subtitle track selection and external subtitles on Linux, Windows, macOS and Android |
+| Subtitles | `ffmpeg_kit_flutter_new_min` (FFmpeg) converts embedded tracks and SRT/VTT/ASS/SSA/TTML/MicroDVD files to timed cues |
+| Files | `unseal` + `charset` for ebook/document text extraction (no OCR) |
 | Docs | [BUILD.md](BUILD.md), [ENGINES.md](ENGINES.md), [ONLINE_TTS.md](docs/ONLINE_TTS.md), [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md) |
 
 ### Build from source
