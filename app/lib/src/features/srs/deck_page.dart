@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 
 import '../../core/stt/language_pair.dart';
 import '../../core/theme/app_theme.dart';
+import '../lookup/word_resolver.dart';
 import 'card_editor_page.dart';
+import 'kanji_cards.dart';
 import 'srs_card.dart';
 import 'srs_store.dart';
 import 'study_page.dart';
@@ -33,6 +35,7 @@ class DeckPage extends StatefulWidget {
     required this.store,
     this.languageCode = '',
     this.onSpeakWord,
+    this.lookupResolver,
   });
 
   final SrsStore store;
@@ -44,6 +47,11 @@ class DeckPage extends StatefulWidget {
   /// Wired to SpeechService by the chat page. Null in tests that do not care
   /// about speaking, in which case no speaker button is shown.
   final Future<void> Function(String word, String languageCode)? onSpeakWord;
+
+  /// The active pair's lookup backend. Passed to kanji review so both the
+  /// kanji's own dictionary entry and tapped deck words use the same Yomitan
+  /// lookup as the rest of the app.
+  final WordResolver? lookupResolver;
 
   @override
   State<DeckPage> createState() => _DeckPageState();
@@ -75,6 +83,7 @@ class _DeckPageState extends State<DeckPage> {
   Future<void> _startStudy({
     String? languageCode,
     SrsCardCategory? category,
+    bool kanjiMode = false,
   }) async {
     await Navigator.push(
       context,
@@ -83,6 +92,8 @@ class _DeckPageState extends State<DeckPage> {
           store: widget.store,
           languageCode: languageCode,
           category: category,
+          kanjiMode: kanjiMode,
+          lookupResolver: widget.lookupResolver,
           onSpeakWord: widget.onSpeakWord,
         ),
       ),
@@ -149,6 +160,8 @@ class _DeckPageState extends State<DeckPage> {
     final howToSayCount = widget.store
         .cardsByCategory(SrsCardCategory.howToSay)
         .length;
+    final showKanji = widget.languageCode == 'ja';
+    final kanjiCount = showKanji ? kanjiWordsInStore(widget.store).length : 0;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Cards'), centerTitle: true),
@@ -291,6 +304,31 @@ class _DeckPageState extends State<DeckPage> {
                     ),
                   ),
                 ),
+                if (showKanji) ...[
+                  const SizedBox(height: 8),
+                  WideAction(
+                    height: 44,
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('kanji-review-button'),
+                      onPressed: kanjiCount == 0
+                          ? null
+                          : () => _startStudy(kanjiMode: true),
+                      icon: const Icon(Icons.language_rounded, size: 20),
+                      label: Text(
+                        'Review kanji ($kanjiCount)',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 WideAction(
                   height: 44,

@@ -4208,6 +4208,7 @@ class _ChatPageState extends State<ChatPage>
           store: srs,
           languageCode: _configuredPair.target,
           onSpeakWord: _speakWordWithLanguage,
+          lookupResolver: _lookupResolver,
         ),
       ),
     );

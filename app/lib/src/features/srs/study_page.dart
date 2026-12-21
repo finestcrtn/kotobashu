@@ -6,9 +6,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../chat/app_toast.dart';
+import '../lookup/dictionary_data.dart';
+import '../lookup/lookup_engine.dart';
+import '../lookup/popup_placement.dart';
+import '../lookup/word_lookup_popup.dart';
+import '../lookup/word_resolver.dart';
 import '../../core/theme/app_theme.dart';
 
 import 'card_editor_page.dart';
+import 'kanji_cards.dart';
 import 'srs_card.dart';
 import 'srs_scheduler.dart';
 import 'srs_store.dart';
@@ -20,6 +26,8 @@ class StudyPage extends StatefulWidget {
     this.scheduler = const SrsScheduler(),
     this.languageCode,
     this.category,
+    this.kanjiMode = false,
+    this.lookupResolver,
     this.onSpeakWord,
   });
   final SrsStore store;
@@ -32,6 +40,15 @@ class StudyPage extends StatefulWidget {
   /// are never scheduled: they are shown front → Reveal → rating and removed
   /// from the queue like a normal review session.
   final SrsCardCategory? category;
+
+  /// Derive one review card per kanji from the Japanese vocabulary deck. Each
+  /// card's back is rebuilt from the deck (all words containing that kanji)
+  /// plus the kanji's normal dictionary lookup.
+  final bool kanjiMode;
+
+  /// Active-pair lookup backend used in kanji review for the kanji's own
+  /// dictionary entry and tapped deck words.
+  final WordResolver? lookupResolver;
 
   /// Optional callback for the speaker button on a revealed card. The card's
   /// own language code is passed, which may differ from the active pair.
@@ -48,14 +65,43 @@ class _StudyPageState extends State<StudyPage> {
   bool _isReviewMode = false;
   bool _revealPressed = false;
 
+  /// Lookup state for the current kanji card's own entry (shown inline on
+  /// the back). Reset whenever the reviewed card changes.
+  LookupResult? _kanjiLookup;
+  String? _kanjiLookupFor;
+  int _kanjiLookupGen = 0;
+
+  /// Word-lookup popup opened by tapping a word on a kanji card's back.
+  final GlobalKey _wordPopupKey = GlobalKey();
+  OverlayEntry? _wordLookupOverlay;
+  LookupResult? _wordLookupActive;
+  Rect? _wordLookupAnchor;
+  int _wordLookupGen = 0;
+
   @override
   void initState() {
     super.initState();
     _buildQueue();
   }
 
+  @override
+  void dispose() {
+    _kanjiLookupGen++;
+    _wordLookupGen++;
+    _wordLookupOverlay?.remove();
+    _wordLookupOverlay = null;
+    super.dispose();
+  }
+
   void _buildQueue() {
     final now = DateTime.now().millisecondsSinceEpoch;
+    if (widget.kanjiMode) {
+      _queue = buildKanjiCards(widget.store);
+      _idx = 0;
+      _revealed = false;
+      _isReviewMode = true;
+      return;
+    }
     if (widget.category != null) {
       _queue = widget.store.cardsByCategory(widget.category!).toList();
       _queue.shuffle();
@@ -98,7 +144,281 @@ class _StudyPageState extends State<StudyPage> {
     _revealed = false;
   }
 
+  void _resetLookupState() {
+    _kanjiLookupGen++;
+    _kanjiLookup = null;
+    _kanjiLookupFor = null;
+    _wordLookupGen++;
+    _wordLookupOverlay?.remove();
+    _wordLookupOverlay = null;
+    _wordLookupActive = null;
+    _wordLookupAnchor = null;
+  }
+
+  /// Reveal the current card. Kanji cards start their definition lookup at
+  /// the same moment so the normal dictionary card appears on the back.
+  void _reveal() {
+    if (_revealed) return;
+    final card = _queue[_idx];
+    setState(() {
+      _revealPressed = false;
+      _revealed = true;
+      if (widget.kanjiMode) {
+        _kanjiLookup = null;
+        _kanjiLookupFor = card.expression;
+      }
+    });
+    if (widget.kanjiMode) _resolveKanjiLookup(card.expression);
+  }
+
+  void _resolveKanjiLookup(String kanji) {
+    final resolver = widget.lookupResolver;
+    if (resolver == null) return;
+    final gen = ++_kanjiLookupGen;
+    final sync = resolver.resolveSync(kanji, 0);
+    if (sync != null) {
+      if (!mounted || gen != _kanjiLookupGen || _kanjiLookupFor != kanji) {
+        return;
+      }
+      setState(() => _kanjiLookup = sync);
+      return;
+    }
+    if (resolver.isKnownMiss(kanji, 0)) {
+      if (!mounted || gen != _kanjiLookupGen || _kanjiLookupFor != kanji) {
+        return;
+      }
+      setState(() {
+        _kanjiLookup = LookupResult.noDefinition(
+          kanji,
+          0,
+          kanji.length,
+          'Japanese',
+        );
+      });
+      return;
+    }
+    if (!mounted || gen != _kanjiLookupGen || _kanjiLookupFor != kanji) return;
+    setState(() {
+      _kanjiLookup = LookupResult.loading(kanji, 0, kanji.length);
+    });
+    unawaited(_resolveKanjiLookupAsync(kanji, gen));
+  }
+
+  Future<void> _resolveKanjiLookupAsync(String kanji, int gen) async {
+    LookupResult? result;
+    try {
+      result = await widget.lookupResolver!.resolveAsync(kanji, 0);
+    } catch (_) {
+      if (!mounted || gen != _kanjiLookupGen || _kanjiLookupFor != kanji) {
+        return;
+      }
+      setState(() {
+        _kanjiLookup = LookupResult.lookupError(
+          kanji,
+          0,
+          kanji.length,
+          'Could not reach the service',
+        );
+      });
+      return;
+    }
+    if (!mounted || gen != _kanjiLookupGen || _kanjiLookupFor != kanji) return;
+    setState(() {
+      _kanjiLookup =
+          result ??
+          LookupResult.noDefinition(kanji, 0, kanji.length, 'Japanese');
+    });
+  }
+
+  void _dismissWordLookup() {
+    _wordLookupGen++;
+    _wordLookupOverlay?.remove();
+    _wordLookupOverlay = null;
+    _wordLookupActive = null;
+    _wordLookupAnchor = null;
+  }
+
+  void _lookupKanjiWord(String word, Rect anchor) {
+    final resolver = widget.lookupResolver;
+    if (resolver == null) {
+      showAppToast(
+        context,
+        'Lookup is not ready yet',
+        icon: Icons.hourglass_empty_rounded,
+      );
+      return;
+    }
+    _dismissWordLookup();
+    final gen = _wordLookupGen;
+    final sync = resolver.resolveSync(word, 0);
+    if (sync != null) {
+      _showWordLookup(sync, anchor);
+      return;
+    }
+    if (resolver.isKnownMiss(word, 0)) {
+      showAppToast(
+        context,
+        'No definition for $word',
+        icon: Icons.info_outline_rounded,
+      );
+      return;
+    }
+    if (resolver.showsLoadingCard) {
+      _showWordLookup(LookupResult.loading(word, 0, word.length), anchor);
+    }
+    unawaited(_resolveWordLookupAsync(word, anchor, gen));
+  }
+
+  Future<void> _resolveWordLookupAsync(
+    String word,
+    Rect anchor,
+    int gen,
+  ) async {
+    LookupResult? result;
+    try {
+      result = await widget.lookupResolver!.resolveAsync(word, 0);
+    } catch (_) {
+      if (!mounted || gen != _wordLookupGen) return;
+      _showWordLookup(
+        LookupResult.lookupError(
+          word,
+          0,
+          word.length,
+          'Could not reach the service',
+        ),
+        anchor,
+      );
+      return;
+    }
+    if (!mounted || gen != _wordLookupGen) return;
+    if (result == null) {
+      _dismissWordLookup();
+      showAppToast(
+        context,
+        'No definition for $word',
+        icon: Icons.info_outline_rounded,
+      );
+      return;
+    }
+    _showWordLookup(result, anchor);
+  }
+
+  void _showWordLookup(LookupResult result, Rect anchor) {
+    _wordLookupActive = result;
+    _wordLookupAnchor = anchor;
+    _refreshWordLookupOverlay();
+  }
+
+  void _refreshWordLookupOverlay() {
+    _wordLookupOverlay?.remove();
+    _wordLookupOverlay = null;
+    final result = _wordLookupActive;
+    final anchor = _wordLookupAnchor;
+    if (result == null || anchor == null || !mounted) return;
+    final media = MediaQuery.of(context);
+    const natural = Size(kWordLookupPopupWidth, kWordLookupPopupHeight);
+    final scale = PopupPlacement.fitScale(
+      screen: media.size,
+      padding: media.padding,
+      naturalSize: natural,
+      scale: kWordLookupPopupScale,
+    );
+    final pos = PopupPlacement.place(
+      anchor: anchor,
+      screen: media.size,
+      padding: media.padding,
+      naturalSize: natural,
+      scale: scale,
+    );
+    final isDefinition =
+        result.presentation == LookupCardPresentation.definition &&
+        result.entries.isNotEmpty;
+    final alreadyInDeck =
+        isDefinition &&
+        widget.store.findByExpression(result.primary.expression) != null;
+    _wordLookupOverlay = OverlayEntry(
+      builder: (_) => Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _dismissWordLookup,
+              child: Container(color: Colors.transparent),
+            ),
+          ),
+          Positioned(
+            left: pos.dx,
+            top: pos.dy,
+            child: GestureDetector(
+              onTap: () {},
+              child: Transform.scale(
+                scale: scale,
+                alignment: Alignment.topLeft,
+                child: WordLookupPopup(
+                  key: _wordPopupKey,
+                  result: result,
+                  onClose: _dismissWordLookup,
+                  alreadyInDeck: alreadyInDeck,
+                  onAddToDeck: !isDefinition || alreadyInDeck
+                      ? null
+                      : () => _addLookupWordToDeck(result),
+                  onSpeak: isDefinition && widget.onSpeakWord != null
+                      ? () => unawaited(
+                          widget.onSpeakWord!(result.primary.expression, 'ja'),
+                        )
+                      : null,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    Overlay.of(context).insert(_wordLookupOverlay!);
+  }
+
+  Future<void> _addLookupWordToDeck(LookupResult result) async {
+    final primary = result.primary;
+    if (widget.store.findByExpression(primary.expression) != null) {
+      showAppToast(
+        context,
+        'Already in deck',
+        icon: Icons.info_outline_rounded,
+      );
+      return;
+    }
+    final groups = parseJitendexGroups(primary.glossary);
+    String glosses;
+    if (groups.isNotEmpty) {
+      final first = groups.first;
+      final gl = first.senses.isNotEmpty
+          ? first.senses.first.glosses.join(', ')
+          : '';
+      glosses = gl.isNotEmpty ? gl : primary.glossTexts.join(' | ');
+      if (first.senses.length > 1) {
+        glosses +=
+            ' | ${first.senses.skip(1).map((s) => s.glosses.join(', ')).join(' | ')}';
+      }
+    } else {
+      glosses = primary.glossTexts.join(' | ');
+    }
+    widget.store.insertCard(
+      expression: primary.expression,
+      reading: primary.reading,
+      glossesJson: glosses,
+      contextSentence: '',
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+      languageCode: 'ja',
+    );
+    if (!mounted) return;
+    showAppToast(context, 'Added ${primary.expression} to deck');
+    _refreshWordLookupOverlay();
+    // A newly added word may also belong to the current kanji's back list.
+    setState(() {});
+  }
+
   void _answer(SrsRating rating) {
+    _resetLookupState();
     if (_isReviewMode) {
       _idx++;
       if (_idx >= _queue.length) {
@@ -171,6 +491,87 @@ class _StudyPageState extends State<StudyPage> {
     return '${(deltaMs / (24 * 3600 * 1000)).round()}d';
   }
 
+  /// Back of a kanji review card: the deck's words containing this kanji
+  /// (rebuilt from the store on every build, so new words appear
+  /// automatically) plus the normal lookup card for the kanji itself.
+  Widget _buildKanjiBack(SrsCard card, ColorScheme cs) {
+    final kanji = card.expression;
+    final words = kanjiWordsInStore(widget.store)[kanji] ?? const <String>[];
+    final lookup = _kanjiLookupFor == kanji ? _kanjiLookup : null;
+    final hasResolver = widget.lookupResolver != null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.onSpeakWord != null)
+          IconButton(
+            key: ValueKey('speak-card-${card.id}'),
+            tooltip: 'Hear this kanji in Japanese',
+            color: cs.primary,
+            icon: const Icon(Icons.volume_up_rounded, size: 26),
+            onPressed: () => unawaited(widget.onSpeakWord!(kanji, 'ja')),
+          ),
+        const SizedBox(height: 4),
+        Container(height: 1, color: cs.outlineVariant),
+        const SizedBox(height: 12),
+        if (words.isNotEmpty) ...[
+          Text(
+            'Words in your deck',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: cs.onSurfaceVariant,
+              letterSpacing: 0.3,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final word in words)
+                _KanjiWordChip(
+                  key: ValueKey('kanji-word-$word'),
+                  word: word,
+                  onTap: (anchor) => _lookupKanjiWord(word, anchor),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (!hasResolver)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              'Lookup is not available for this pair.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
+            ),
+          )
+        else if (lookup == null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: cs.primary,
+              ),
+            ),
+          )
+        else
+          WordLookupPopup(
+            result: lookup,
+            width: double.infinity,
+            height: lookup.presentation == LookupCardPresentation.definition
+                ? 340
+                : 150,
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -219,12 +620,7 @@ class _StudyPageState extends State<StudyPage> {
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(16),
                     child: GestureDetector(
-                      onTap: _revealed
-                          ? null
-                          : () => setState(() {
-                              _revealPressed = false;
-                              _revealed = true;
-                            }),
+                      onTap: _revealed ? null : _reveal,
                       onTapDown:
                           _revealed || MediaQuery.of(context).disableAnimations
                           ? null
@@ -270,7 +666,7 @@ class _StudyPageState extends State<StudyPage> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                if (_revealed)
+                                if (_revealed && !widget.kanjiMode)
                                   Align(
                                     alignment: Alignment.topRight,
                                     child: IconButton(
@@ -295,71 +691,75 @@ class _StudyPageState extends State<StudyPage> {
                                 ),
                                 if (_revealed) ...[
                                   const SizedBox(height: 12),
-                                  Text(
-                                    card.reading,
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      color: cs.primary,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  if (_revealed &&
-                                      card.languageCode.isNotEmpty &&
-                                      widget.onSpeakWord != null)
-                                    IconButton(
-                                      key: ValueKey('speak-card-${card.id}'),
-                                      tooltip:
-                                          'Hear this word in ${card.languageCode}',
-                                      color: cs.primary,
-                                      icon: const Icon(
-                                        Icons.volume_up_rounded,
-                                        size: 26,
+                                  if (widget.kanjiMode)
+                                    _buildKanjiBack(card, cs)
+                                  else ...[
+                                    Text(
+                                      card.reading,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        color: cs.primary,
+                                        fontWeight: FontWeight.w600,
                                       ),
-                                      onPressed: () => unawaited(
-                                        widget.onSpeakWord!(
-                                          card.category ==
-                                                  SrsCardCategory.howToSay
-                                              ? card.glossesJson
-                                              : card.expression,
-                                          card.languageCode,
+                                    ),
+                                    if (_revealed &&
+                                        card.languageCode.isNotEmpty &&
+                                        widget.onSpeakWord != null)
+                                      IconButton(
+                                        key: ValueKey('speak-card-${card.id}'),
+                                        tooltip:
+                                            'Hear this word in ${card.languageCode}',
+                                        color: cs.primary,
+                                        icon: const Icon(
+                                          Icons.volume_up_rounded,
+                                          size: 26,
+                                        ),
+                                        onPressed: () => unawaited(
+                                          widget.onSpeakWord!(
+                                            card.category ==
+                                                    SrsCardCategory.howToSay
+                                                ? card.glossesJson
+                                                : card.expression,
+                                            card.languageCode,
+                                          ),
+                                        ),
+                                      ),
+                                    const SizedBox(height: 12),
+                                    Container(
+                                      height: 1,
+                                      color: cs.outlineVariant,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      card.glossesJson,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontSize: 24,
+                                        height: 1.5,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.all(16),
+                                      decoration: BoxDecoration(
+                                        color: cs.surfaceContainerLow,
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadii.control,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        '「${card.contextSentence}」',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: 20,
+                                          height: 1.4,
+                                          color: cs.onSurfaceVariant,
                                         ),
                                       ),
                                     ),
-                                  const SizedBox(height: 12),
-                                  Container(
-                                    height: 1,
-                                    color: cs.outlineVariant,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    card.glossesJson,
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      fontSize: 24,
-                                      height: 1.5,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Container(
-                                    width: double.infinity,
-                                    padding: const EdgeInsets.all(16),
-                                    decoration: BoxDecoration(
-                                      color: cs.surfaceContainerLow,
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadii.control,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      '「${card.contextSentence}」',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 20,
-                                        height: 1.4,
-                                        color: cs.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ),
+                                  ],
                                 ],
                               ],
                             ),
@@ -441,7 +841,7 @@ class _StudyPageState extends State<StudyPage> {
                     : WideAction(
                         height: 44,
                         child: FilledButton(
-                          onPressed: () => setState(() => _revealed = true),
+                          onPressed: _reveal,
                           style: FilledButton.styleFrom(
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
@@ -458,6 +858,55 @@ class _StudyPageState extends State<StudyPage> {
                       ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A tappable deck word on a kanji card's back. It reports its own global
+/// bounds so the shared word-lookup popup can anchor above/below it.
+class _KanjiWordChip extends StatefulWidget {
+  const _KanjiWordChip({super.key, required this.word, required this.onTap});
+
+  final String word;
+  final ValueChanged<Rect> onTap;
+
+  @override
+  State<_KanjiWordChip> createState() => _KanjiWordChipState();
+}
+
+class _KanjiWordChipState extends State<_KanjiWordChip> {
+  final GlobalKey _boxKey = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(AppRadii.control),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadii.control),
+        onTap: () {
+          final box = _boxKey.currentContext?.findRenderObject() as RenderBox?;
+          if (box == null || !box.hasSize) return;
+          widget.onTap(box.localToGlobal(Offset.zero) & box.size);
+        },
+        child: Container(
+          key: _boxKey,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadii.control),
+            border: Border.all(color: cs.outlineVariant),
+          ),
+          child: Text(
+            widget.word,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
+              color: cs.onSurface,
+            ),
           ),
         ),
       ),
