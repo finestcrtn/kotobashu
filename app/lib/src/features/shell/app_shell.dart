@@ -11,6 +11,7 @@ import '../../core/speech/speech_service.dart';
 import '../../core/brain/llm_client.dart';
 import '../../core/storage/app_paths.dart';
 import '../chat/chat_page.dart';
+import '../custom_drill/custom_drill_page.dart';
 import '../text_tutor/text_tutor_page.dart';
 
 class AppShell extends StatefulWidget {
@@ -45,12 +46,15 @@ class _AppShellState extends State<AppShell> {
   bool _selectorMinimized = false;
   bool _chatOverlayOpen = false;
   bool _tutorOverlayOpen = false;
+  bool _drillOverlayOpen = false;
   Future<void> Function()? _openGlobalSettings;
 
   @override
   void initState() {
     super.initState();
-    _tab = widget.initialTab == 1 ? 1 : 0;
+    _tab = widget.initialTab >= 0 && widget.initialTab <= 2
+        ? widget.initialTab
+        : 0;
   }
 
   void _servicesReady(LlmClient client, SpeechService speech) {
@@ -92,7 +96,7 @@ class _AppShellState extends State<AppShell> {
                   setState(() => _chatOverlayOpen = open);
                 },
               ),
-              if (client != null && speech != null)
+              if (client != null && speech != null) ...[
                 TextTutorPage(
                   storageRoot: widget.storageRoot,
                   paths: widget.paths,
@@ -106,15 +110,33 @@ class _AppShellState extends State<AppShell> {
                     if (!mounted || open == _tutorOverlayOpen) return;
                     setState(() => _tutorOverlayOpen = open);
                   },
-                )
-              else
+                ),
+                CustomDrillPage(
+                  storageRoot: widget.storageRoot,
+                  settingsEpoch: widget.settingsEpoch,
+                  client: client,
+                  onOpenGlobalSettings: () async {
+                    await _openGlobalSettings?.call();
+                  },
+                  onOverlayOpenChanged: (open) {
+                    if (!mounted || open == _drillOverlayOpen) return;
+                    setState(() => _drillOverlayOpen = open);
+                  },
+                ),
+              ] else ...[
                 const Center(child: CircularProgressIndicator()),
+                const Center(child: CircularProgressIndicator()),
+              ],
             ],
           ),
         ),
         // Floating over every page: no bar, no duplicated title. Hidden while a
         // side menu / settings popup is open so it never covers them.
-        if (!(_tab == 0 ? _chatOverlayOpen : _tutorOverlayOpen))
+        if (!(_tab == 0
+            ? _chatOverlayOpen
+            : _tab == 1
+            ? _tutorOverlayOpen
+            : _drillOverlayOpen))
           Positioned(
             top: top + 6,
             // Centre over the active main pane, not over dead space: in Chat
@@ -158,7 +180,12 @@ class _FloatingSwitcher extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    // Three labelled tabs plus the collapse cross need a little more room than
+    // two did. On a phone-width screen the third label shortens so the pill
+    // keeps clear margins for the per-page side buttons.
+    final compact = MediaQuery.sizeOf(context).width < 520;
     return Material(
+      key: const ValueKey('shell-switcher'),
       elevation: 6,
       shadowColor: cs.shadow.withValues(alpha: 0.28),
       color: cs.surface.withValues(alpha: 0.96),
@@ -166,7 +193,7 @@ class _FloatingSwitcher extends StatelessWidget {
         side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.8)),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -174,16 +201,27 @@ class _FloatingSwitcher extends StatelessWidget {
               label: 'Chat',
               icon: Icons.chat_bubble_outline_rounded,
               selected: selected == 0,
+              compact: compact,
               onTap: () => onSelect(0),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 3),
             _TabButton(
               label: 'TextTutor',
               icon: Icons.menu_book_rounded,
               selected: selected == 1,
+              compact: compact,
               onTap: () => onSelect(1),
             ),
-            const SizedBox(width: 2),
+            const SizedBox(width: 3),
+            _TabButton(
+              id: 'customdrill',
+              label: compact ? 'Drill' : 'CustomDrill',
+              icon: Icons.extension_rounded,
+              selected: selected == 2,
+              compact: compact,
+              onTap: () => onSelect(2),
+            ),
+            const SizedBox(width: 1),
             // Small cross at the right edge, part of the panel, collapses the
             // switcher to its single active-mode icon button.
             InkWell(
@@ -191,10 +229,10 @@ class _FloatingSwitcher extends StatelessWidget {
               onTap: onMinimize,
               customBorder: const CircleBorder(),
               child: Padding(
-                padding: const EdgeInsets.all(5),
+                padding: const EdgeInsets.all(4),
                 child: Icon(
                   Icons.close_rounded,
-                  size: 15,
+                  size: 14,
                   color: cs.onSurfaceVariant,
                 ),
               ),
@@ -218,7 +256,11 @@ class _MiniSwitcher extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final isChat = selected == 0;
+    final icon = switch (selected) {
+      0 => Icons.chat_bubble_outline_rounded,
+      1 => Icons.menu_book_rounded,
+      _ => Icons.extension_rounded,
+    };
     return Material(
       elevation: 6,
       shadowColor: cs.shadow.withValues(alpha: 0.28),
@@ -232,13 +274,7 @@ class _MiniSwitcher extends StatelessWidget {
         customBorder: const StadiumBorder(),
         child: Padding(
           padding: const EdgeInsets.all(9),
-          child: Icon(
-            isChat
-                ? Icons.chat_bubble_outline_rounded
-                : Icons.menu_book_rounded,
-            size: 17,
-            color: cs.primary,
-          ),
+          child: Icon(icon, size: 17, color: cs.primary),
         ),
       ),
     );
@@ -247,15 +283,20 @@ class _MiniSwitcher extends StatelessWidget {
 
 class _TabButton extends StatelessWidget {
   const _TabButton({
+    this.id,
     required this.label,
     required this.icon,
     required this.selected,
+    this.compact = false,
     required this.onTap,
   });
 
+  /// Stable key id when the visible label is shortened on narrow screens.
+  final String? id;
   final String label;
   final IconData icon;
   final bool selected;
+  final bool compact;
   final VoidCallback onTap;
 
   @override
@@ -265,24 +306,27 @@ class _TabButton extends StatelessWidget {
       color: selected ? cs.primaryContainer : Colors.transparent,
       borderRadius: BorderRadius.circular(18),
       child: InkWell(
-        key: ValueKey('shell-tab-${label.toLowerCase()}'),
+        key: ValueKey('shell-tab-${(id ?? label).toLowerCase()}'),
         onTap: onTap,
         borderRadius: BorderRadius.circular(18),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 4 : 6,
+            vertical: 6,
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 icon,
-                size: 15,
+                size: compact ? 13 : 14,
                 color: selected ? cs.onPrimaryContainer : cs.onSurfaceVariant,
               ),
-              const SizedBox(width: 5),
+              SizedBox(width: compact ? 2 : 3),
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: compact ? 10 : 11,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   color: selected ? cs.onPrimaryContainer : cs.onSurfaceVariant,
                 ),

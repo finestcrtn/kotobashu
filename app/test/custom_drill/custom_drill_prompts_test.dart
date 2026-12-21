@@ -1,0 +1,109 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kotoba/src/features/custom_drill/custom_drill_prompts.dart';
+
+void main() {
+  test('word prompt is universal and injects Japanese rules only for ja', () {
+    final jp = fillCustomDrillWordPrompt(
+      customDrillWordPrompt,
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+      nativeCode: 'en',
+      topic: 'sport',
+      level: 'easy',
+      count: 6,
+    );
+    expect(jp, contains('Japanese'));
+    expect(jp, contains('English'));
+    expect(jp, contains('sport'));
+    expect(jp, contains('kana and kanji only'));
+    expect(jp, contains('[["水","water","noun"]]'));
+    expect(jp, isNot(contains('{target}')));
+    expect(jp, isNot(contains('{native}')));
+    expect(jp, isNot(contains('{topic}')));
+    expect(jp, isNot(contains('{script_rules}')));
+
+    final es = fillCustomDrillWordPrompt(
+      customDrillWordPrompt,
+      nativeLanguage: 'English',
+      targetLanguage: 'Spanish',
+      targetCode: 'es',
+      nativeCode: 'en',
+      topic: 'sport',
+      level: 'easy',
+      count: 6,
+    );
+    expect(es, contains('Spanish'));
+    expect(es, isNot(contains('kana and kanji')));
+    expect(es, isNot(contains('水')));
+    expect(es, isNot(contains('{script_rules}')));
+    expect(es, isNot(contains('{example}')));
+  });
+
+  test('sentence prompt injects Japanese token rules only for ja', () {
+    final jp = fillCustomDrillSentencePrompt(
+      customDrillSentencePrompt,
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+      nativeCode: 'en',
+      topic: 'food',
+      level: 'normal',
+      words: '水、パン',
+      count: 4,
+    );
+    expect(jp, contains('水、パン'));
+    expect(jp, contains('particle'));
+    expect(jp, contains('polite です/ます forms'));
+    expect(jp, contains('私 / は / 水 / を / 飲みます / 。'));
+    expect(jp, isNot(contains('{words}')));
+    expect(jp, isNot(contains('{topic}')));
+
+    final fr = fillCustomDrillSentencePrompt(
+      customDrillSentencePrompt,
+      nativeLanguage: 'English',
+      targetLanguage: 'French',
+      targetCode: 'fr',
+      nativeCode: 'en',
+      topic: 'food',
+      level: 'normal',
+      words: 'eau, pain',
+      count: 4,
+    );
+    expect(fr, contains('French'));
+    expect(fr, contains('eau, pain'));
+    expect(fr, isNot(contains('particle')));
+    expect(fr, isNot(contains('です')));
+    expect(RegExp(r'[\u3040-\u30ff\u3400-\u9fff]').hasMatch(fr), isFalse);
+  });
+
+  test('a Japanese target without an English native gets rules but no English example', () {
+    final ru = fillCustomDrillSentencePrompt(
+      customDrillSentencePrompt,
+      nativeLanguage: 'Russian',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+      nativeCode: 'ru',
+      topic: 'travel',
+      level: 'easy',
+      words: '旅行',
+      count: 4,
+    );
+    expect(ru, contains('Rules for Japanese tokens'));
+    expect(ru, isNot(contains('I drink water')));
+  });
+
+  test('weird topic braces are inserted last and stay verbatim', () {
+    final out = fillCustomDrillWordPrompt(
+      customDrillWordPrompt,
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+      nativeCode: 'en',
+      topic: 'sport {weird}',
+      level: 'easy',
+      count: 6,
+    );
+    expect(out, contains('sport {weird}'));
+  });
+}
