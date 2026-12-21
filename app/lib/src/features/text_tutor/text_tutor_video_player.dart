@@ -30,6 +30,7 @@ class TextTutorVideoPlayer extends StatefulWidget {
     this.hidden = false,
     this.obscured = false,
     this.viewMode = false,
+    this.autoPlay = false,
     this.onEnded,
     this.onEvent,
     this.onPositionMs,
@@ -56,6 +57,10 @@ class TextTutorVideoPlayer extends StatefulWidget {
   /// playback position drives the active chunk. Auto study tools are handled
   /// by the page (which disables its auto actions while this is true).
   final bool viewMode;
+
+  /// False at app startup: a restored session must not play before the user
+  /// interacts with TextTutor.
+  final bool autoPlay;
 
   final VoidCallback? onEnded;
 
@@ -160,7 +165,7 @@ class TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
         _videoReady = true;
         if (!widget.hidden) {
           _startPolling();
-          if (!widget.obscured) {
+          if (!widget.obscured && widget.autoPlay) {
             if (widget.viewMode) {
               _resumeVideo();
             } else {
@@ -280,6 +285,16 @@ class TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
       );
       return;
     }
+    if (!oldWidget.autoPlay && widget.autoPlay && _videoReady) {
+      if (!widget.hidden && !widget.obscured) {
+        if (widget.viewMode) {
+          _resumeVideo();
+        } else {
+          _playActiveChunk();
+        }
+      }
+      return;
+    }
     if (oldWidget.obscured != widget.obscured && widget.obscured) {
       _controller.runJavaScript('window.__ttPause && window.__ttPause();');
       DebugLog.log('TT-VIDEO', 'obscured by overlay — paused');
@@ -291,6 +306,7 @@ class TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
         DebugLog.log('TT-VIDEO', 'hidden — paused');
       } else if (_videoReady && !widget.obscured) {
         _startPolling();
+        if (!widget.autoPlay) return;
         if (widget.viewMode) {
           _resumeVideo();
         } else {
@@ -311,20 +327,18 @@ class TextTutorVideoPlayerState extends State<TextTutorVideoPlayer> {
           !(_pollTimer?.isActive ?? false)) {
         _startPolling();
       }
-      if (widget.viewMode) {
-        // Continue watching uninterrupted from the current position.
-        if (_videoReady && !widget.hidden && !widget.obscured) {
-          _resumeVideo();
-        }
-      } else {
-        // Back to chunk study mode: play/pause at the active chunk's range.
-        if (_videoReady && !widget.hidden && !widget.obscured) {
+      if (widget.autoPlay) {
+        if (widget.viewMode) {
+          if (_videoReady && !widget.hidden && !widget.obscured) {
+            _resumeVideo();
+          }
+        } else if (_videoReady && !widget.hidden && !widget.obscured) {
           _playActiveChunk();
         }
       }
       return;
     }
-    if (_videoReady && !widget.hidden && !widget.obscured) {
+    if (_videoReady && !widget.hidden && !widget.obscured && widget.autoPlay) {
       if (widget.viewMode) {
         // In view mode, activeChunk changes come FROM the video position, so
         // they must not seek. Only explicit triggers (Replay / manual chunk

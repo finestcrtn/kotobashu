@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:media_kit_video/media_kit_video_controls/media_kit_video_controls.dart';
 
 import '../../core/debug/debug_log.dart';
 import 'text_tutor_chunk.dart';
@@ -24,6 +25,7 @@ class TextTutorLocalVideoPlayer extends StatefulWidget {
     this.hidden = false,
     this.obscured = false,
     this.viewMode = false,
+    this.autoPlay = false,
     this.onEnded,
     this.onEvent,
     this.onPositionMs,
@@ -35,6 +37,10 @@ class TextTutorLocalVideoPlayer extends StatefulWidget {
   final bool hidden;
   final bool obscured;
   final bool viewMode;
+
+  /// False at app startup: a restored video session must not play before
+  /// the learner interacts with TextTutor.
+  final bool autoPlay;
   final VoidCallback? onEnded;
   final ValueChanged<int>? onPositionMs;
   final ValueChanged<String>? onEvent;
@@ -89,7 +95,7 @@ class TextTutorLocalVideoPlayerState extends State<TextTutorLocalVideoPlayer> {
       _ready = true;
       if (_message != null) setState(() => _message = null);
       widget.onEvent?.call('videoReady');
-      if (!widget.hidden && !widget.obscured) {
+      if (widget.autoPlay && !widget.hidden && !widget.obscured) {
         if (widget.viewMode) {
           await _player.play();
         } else {
@@ -242,6 +248,16 @@ class TextTutorLocalVideoPlayerState extends State<TextTutorLocalVideoPlayer> {
         }
       }
     }
+    if (!oldWidget.autoPlay && widget.autoPlay && _ready) {
+      if (!widget.hidden && !widget.obscured) {
+        if (widget.viewMode) {
+          _resume();
+        } else {
+          _playActiveChunk();
+        }
+      }
+      return;
+    }
     final trackChanged =
         oldWidget.video.selectedAudioIndex != widget.video.selectedAudioIndex ||
         oldWidget.video.selectedSubtitleIndex !=
@@ -292,6 +308,33 @@ class TextTutorLocalVideoPlayerState extends State<TextTutorLocalVideoPlayer> {
     super.dispose();
   }
 
+  /// media_kit's default white control buttons vanish against the app's light
+  /// theme in fullscreen; keep them legible in both brightness modes.
+  Widget _themedControls(BuildContext context, Widget video) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final button = dark ? Colors.white : Colors.black87;
+    final backdrop = dark ? const Color(0x66000000) : const Color(0x99FFFFFF);
+    return MaterialVideoControlsTheme(
+      normal: MaterialVideoControlsThemeData(
+        buttonBarButtonColor: button,
+        backdropColor: backdrop,
+      ),
+      fullscreen: MaterialVideoControlsThemeData(
+        buttonBarButtonColor: button,
+        backdropColor: backdrop,
+      ),
+      child: MaterialDesktopVideoControlsTheme(
+        normal: MaterialDesktopVideoControlsThemeData(
+          buttonBarButtonColor: button,
+        ),
+        fullscreen: MaterialDesktopVideoControlsThemeData(
+          buttonBarButtonColor: button,
+        ),
+        child: video,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
@@ -300,7 +343,7 @@ class TextTutorLocalVideoPlayerState extends State<TextTutorLocalVideoPlayer> {
         children: [
           Offstage(
             offstage: widget.obscured,
-            child: Video(controller: _controller),
+            child: _themedControls(context, Video(controller: _controller)),
           ),
           if (_message != null)
             Positioned.fill(

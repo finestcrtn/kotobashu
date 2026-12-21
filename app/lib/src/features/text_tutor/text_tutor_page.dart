@@ -99,6 +99,7 @@ class TextTutorPage extends StatefulWidget {
     TextTutorChunk chunk,
     int playNonce,
     bool viewMode,
+    bool autoPlay,
     ValueChanged<int>? onPositionMs,
   )?
   videoPlayerBuilder;
@@ -116,6 +117,7 @@ class TextTutorPage extends StatefulWidget {
     TextTutorChunk chunk,
     int playNonce,
     bool viewMode,
+    bool autoPlay,
     ValueChanged<int>? onPositionMs,
   )?
   localVideoPlayerBuilder;
@@ -137,6 +139,11 @@ class _TextTutorPageState extends State<TextTutorPage> {
   /// Bumped by the Replay chunk button; the player starts the active chunk's
   /// range whenever a new chunk opens or this counter changes.
   int _videoPlayNonce = 0;
+
+  /// False until the learner actually interacts with TextTutor. A restored
+  /// video session must not start playing on app launch while the app is still
+  /// showing the main Speak mode.
+  bool _videoAutoPlayAllowed = false;
 
   /// User hid the video section to focus on the text (video sessions only).
   bool _videoHidden = false;
@@ -388,6 +395,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   }
 
   void _recreateSessionWithChunkSize(TextTutorChunkSize size) {
+    _allowVideoAutoPlay();
     final old = _session;
     if (old == null) return;
     _dismissLookup();
@@ -426,6 +434,8 @@ class _TextTutorPageState extends State<TextTutorPage> {
   /// Interrupts pending translate/explain/tutor work (chunk or session switch).
   /// Cancels network requests where possible and invalidates any late result
   /// so it can never be applied to the chunk now on screen.
+  void _allowVideoAutoPlay() => _videoAutoPlayAllowed = true;
+
   void _stopVideoPlayback() {
     _videoPlayerKey.currentState?.stopPlayback();
     _localVideoPlayerKey.currentState?.stopPlayback();
@@ -534,6 +544,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   }
 
   Future<void> _createSession() async {
+    _allowVideoAutoPlay();
     final text = _newText.text.trim();
     if (text.isEmpty) return;
     final session = _textTutorStore.create(text, chunkSize: _chunkSize);
@@ -561,6 +572,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   /// Imported text always lands in the paste dialog: the user reviews/edits it
   /// and presses Start learning, exactly as for pasted text.
   Future<void> _applyImportedText(String text, String label) async {
+    _allowVideoAutoPlay();
     final clean = TextTutorFileImport.normalise(text);
     if (clean.isEmpty) {
       throw const TextTutorImportException(
@@ -627,6 +639,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   /// the learner to pick from (a single track is preselected); an external
   /// subtitle file can always be chosen instead and becomes the chunk source.
   Future<void> _importLocalVideo() async {
+    _allowVideoAutoPlay();
     if (_importing) return;
     setState(() {
       _importing = true;
@@ -1063,6 +1076,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   /// session. The embedded player lives at the top of the session and plays
   /// each chunk's time range automatically or via the Replay chunk button.
   Future<void> _importYoutube() async {
+    _allowVideoAutoPlay();
     final address = TextEditingController();
     String? inputError;
     final videoId = await showDialog<String>(
@@ -1170,6 +1184,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   }
 
   void _selectSession(String id) {
+    _allowVideoAutoPlay();
     if (_activeId == id) return;
     _dismissLookup();
     _stopVideoPlayback();
@@ -1209,6 +1224,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   }
 
   void _goChunk(int delta) {
+    _allowVideoAutoPlay();
     final chunks = _chunks;
     if (chunks.isEmpty) return;
     final next = (_chunkIndex + delta).clamp(0, chunks.length - 1);
@@ -1230,6 +1246,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   }
 
   void _toggleVideoViewMode() {
+    _allowVideoAutoPlay();
     setState(() {
       _videoViewMode = !_videoViewMode;
       if (_videoViewMode) _autoRunGen++;
@@ -1255,6 +1272,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   }
 
   void _replayVideoChunk() {
+    _allowVideoAutoPlay();
     final chunk = _chunk;
     if (chunk == null || !chunk.isTimed) return;
     setState(() => _videoPlayNonce++);
@@ -2177,6 +2195,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
                 chunk,
                 _videoPlayNonce,
                 _videoViewMode,
+                _videoAutoPlayAllowed,
                 _onVideoPositionMs,
               ) ??
               TextTutorLocalVideoPlayer(
@@ -2187,6 +2206,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
                 hidden: _videoHidden,
                 obscured: _lookupActive != null,
                 viewMode: _videoViewMode,
+                autoPlay: _videoAutoPlayAllowed,
                 onPositionMs: _onVideoPositionMs,
               )
         : youtube != null
@@ -2195,6 +2215,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
                 chunk,
                 _videoPlayNonce,
                 _videoViewMode,
+                _videoAutoPlayAllowed,
                 _onVideoPositionMs,
               ) ??
               TextTutorVideoPlayer(
@@ -2205,6 +2226,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
                 hidden: _videoHidden,
                 obscured: _lookupActive != null,
                 viewMode: _videoViewMode,
+                autoPlay: _videoAutoPlayAllowed,
                 onPositionMs: _onVideoPositionMs,
               )
         : const SizedBox.shrink();

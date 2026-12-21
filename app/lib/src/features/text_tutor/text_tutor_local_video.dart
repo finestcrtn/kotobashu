@@ -14,9 +14,9 @@ import 'dart:typed_data';
 
 import 'package:charset/charset.dart';
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
-import 'package:ffmpeg_kit_flutter_new_min/ffprobe_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_min/return_code.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/debug/debug_log.dart';
@@ -319,67 +319,60 @@ class TextTutorLocalVideoService {
         TextTutorLocalVideoFailure.missingFile,
       );
     }
+    // Once libmpv has been used by a video session, FFprobeKit's output/log
+    // capture in the same process goes empty (native symbol collision), so
+    // tracks must come from libmpv itself. mpv publishes `track-list`
+    // asynchronously after open(), so wait for the real entries instead of
+    // reading the immediate state, which only holds `auto`/`no`.
+    final player = Player();
     try {
-      // Direct ffprobe JSON: the callback-based getMediaInformation wrapper
-      // could fail on repeated calls in one process (re-import after delete).
-      final session = await FFprobeKit.executeWithArguments([
-        '-v',
-        'error',
-        '-hide_banner',
-        '-of',
-        'json',
-        '-show_streams',
-        '-show_format',
-        '-i',
-        path,
-      ]);
-      final code = await session.getReturnCode();
-      if (!ReturnCode.isSuccess(code)) {
-        throw TextTutorLocalVideoException(
-          TextTutorLocalVideoFailure.probeFailed,
-          await session.getLogsAsString(),
-        );
-      }
-      final output = await session.getOutput();
-      final decoded = jsonDecode(output ?? '{}') as Map<String, dynamic>;
-      final streams = decoded['streams'] as List? ?? const [];
+      await player
+          .open(Media(Uri.file(path).toString()), play: false)
+          .timeout(const Duration(seconds: 30));
+      await player.stream.tracks
+          .firstWhere((t) => t.audio.length > 2 || t.subtitle.length > 2)
+          .timeout(
+            const Duration(seconds: 5),
+            onTimeout: () => player.state.tracks,
+          );
+      final tracks = player.state.tracks;
       final audio = <TextTutorMediaTrack>[];
-      final subtitle = <TextTutorMediaTrack>[];
-      for (final item in streams) {
-        if (item is! Map) continue;
-        final type = item['codec_type']?.toString();
-        if (type != 'audio' && type != 'subtitle') continue;
-        final tags = item['tags'];
-        Map<dynamic, dynamic> tagMap = tags is Map ? tags : const {};
-        final track = TextTutorMediaTrack(
-          index: type == 'audio' ? audio.length : subtitle.length,
-          kind: type == 'audio'
-              ? TextTutorMediaTrackKind.audio
-              : TextTutorMediaTrackKind.subtitle,
-          title: tagMap['title']?.toString(),
-          language: tagMap['language']?.toString(),
-          codec: item['codec_name']?.toString(),
-          isDefault: tagMap['default']?.toString().toLowerCase() == 'default',
+      for (var i = 2; i < tracks.audio.length; i++) {
+        final t = tracks.audio[i];
+        audio.add(
+          TextTutorMediaTrack(
+            index: audio.length,
+            kind: TextTutorMediaTrackKind.audio,
+            title: t.title,
+            language: t.language,
+            codec: t.codec,
+            isDefault: t.isDefault ?? false,
+          ),
         );
-        if (type == 'audio') {
-          audio.add(track);
-        } else {
-          subtitle.add(track);
-        }
       }
-      final format = decoded['format'];
-      final durationSeconds = format is Map
-          ? double.tryParse(format['duration']?.toString() ?? '') ?? 0
-          : 0;
+      final subtitle = <TextTutorMediaTrack>[];
+      for (var i = 2; i < tracks.subtitle.length; i++) {
+        final t = tracks.subtitle[i];
+        subtitle.add(
+          TextTutorMediaTrack(
+            index: subtitle.length,
+            kind: TextTutorMediaTrackKind.subtitle,
+            title: t.title,
+            language: t.language,
+            codec: t.codec,
+            isDefault: t.isDefault ?? false,
+          ),
+        );
+      }
       DebugLog.log(
         'TT-LOCAL',
-        'ffprobe ${p.basename(path)} audio=${audio.length} '
+        'probe ${p.basename(path)} audio=${audio.length} '
             'subtitle=${subtitle.length}',
       );
       return TextTutorMediaTracks(
         audio: audio,
         subtitle: subtitle,
-        durationMs: (durationSeconds * 1000).round(),
+        durationMs: player.state.duration.inMilliseconds,
       );
     } on TextTutorLocalVideoException {
       rethrow;
@@ -389,6 +382,8 @@ class TextTutorLocalVideoService {
         TextTutorLocalVideoFailure.probeFailed,
         e.toString(),
       );
+    } finally {
+      await player.dispose();
     }
   }
 
