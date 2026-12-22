@@ -806,6 +806,27 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
         speak: speak,
         onChecked: _onChecked,
       ),
+      WordInSentenceExercise e => _WordInSentenceView(
+        key: ValueKey('word-sentence-${e.hashCode}-$_index'),
+        exercise: e,
+        lookup: lookup,
+        speak: speak,
+        onChecked: _onChecked,
+      ),
+      GrammarChoiceExercise e => _GrammarChoiceView(
+        key: ValueKey('grammar-${e.hashCode}-$_index'),
+        exercise: e,
+        lookup: lookup,
+        speak: speak,
+        nativeLang: nativeLang,
+        onChecked: _onChecked,
+      ),
+      ListenTapExercise e => _ListenTapView(
+        key: ValueKey('listen-tap-${e.hashCode}-$_index'),
+        exercise: e,
+        speak: speak,
+        onChecked: _onChecked,
+      ),
     };
   }
 
@@ -3293,6 +3314,438 @@ class _TypedSentenceViewState extends State<_TypedSentenceView> {
             child: FilledButton(
               key: const ValueKey('typed-sentence-check'),
               onPressed: _controller.text.trim().isEmpty ? null : _check,
+              style: FilledButton.styleFrom(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                ),
+              ),
+              child: const Text(
+                'Check',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------- Word in sentence
+
+class _WordInSentenceView extends StatefulWidget {
+  const _WordInSentenceView({
+    super.key,
+    required this.exercise,
+    required this.lookup,
+    required this.speak,
+    required this.onChecked,
+  });
+  final WordInSentenceExercise exercise;
+  final DrillLookupHost? lookup;
+  final DrillSpeak? speak;
+  final void Function(
+    bool correct, {
+    String? correction,
+    String? speakText,
+    String? speakLang,
+  })
+  onChecked;
+
+  @override
+  State<_WordInSentenceView> createState() => _WordInSentenceViewState();
+}
+
+class _WordInSentenceViewState extends State<_WordInSentenceView> {
+  int? _selected;
+
+  void _pick(int index) {
+    if (_selected != null) return;
+    final exercise = widget.exercise;
+    final correct = index == exercise.correctIndex;
+    setState(() => _selected = index);
+    widget.onChecked(
+      correct,
+      correction: correct
+          ? exercise.native
+          : 'Answer: ${exercise.options[exercise.correctIndex]}',
+      speakText: exercise.options[exercise.correctIndex],
+      speakLang: exercise.targetLang,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final exercise = widget.exercise;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _PromptTitle('Which sentence uses this word?'),
+        _PromptCard(
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  children: [
+                    _drillText(
+                      exercise.word.word,
+                      textAlign: TextAlign.center,
+                      lookup: widget.lookup,
+                      style: TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w800,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      exercise.word.meaning,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 15,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              _speakButton(
+                key: const ValueKey('drill-speak-prompt'),
+                speak: widget.speak,
+                text: exercise.word.word,
+                lang: exercise.targetLang,
+                size: 22,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        for (var i = 0; i < exercise.options.length; i++) ...[
+          _OptionTile(
+            key: ValueKey('word-sentence-option-$i'),
+            text: exercise.options[i],
+            state: _optionState(i, exercise.correctIndex),
+            onTap: _selected == null ? () => _pick(i) : null,
+          ),
+          if (i != exercise.options.length - 1) const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+
+  _OptionState _optionState(int index, int correctIndex) {
+    if (_selected == null) return _OptionState.idle;
+    if (index == correctIndex) return _OptionState.correct;
+    if (index == _selected) return _OptionState.wrong;
+    return _OptionState.dimmed;
+  }
+}
+
+// ------------------------------------------------------- Grammar choice
+
+class _GrammarChoiceView extends StatefulWidget {
+  const _GrammarChoiceView({
+    super.key,
+    required this.exercise,
+    required this.lookup,
+    required this.speak,
+    required this.nativeLang,
+    required this.onChecked,
+  });
+  final GrammarChoiceExercise exercise;
+  final DrillLookupHost? lookup;
+  final DrillSpeak? speak;
+  final String nativeLang;
+  final void Function(
+    bool correct, {
+    String? correction,
+    String? speakText,
+    String? speakLang,
+  })
+  onChecked;
+
+  @override
+  State<_GrammarChoiceView> createState() => _GrammarChoiceViewState();
+}
+
+class _GrammarChoiceViewState extends State<_GrammarChoiceView> {
+  int? _selected;
+
+  void _pick(int index) {
+    if (_selected != null) return;
+    final exercise = widget.exercise;
+    final correct = index == exercise.correctIndex;
+    setState(() => _selected = index);
+    widget.onChecked(
+      correct,
+      correction: correct
+          ? exercise.options[exercise.correctIndex]
+          : 'Answer: ${exercise.options[exercise.correctIndex]}',
+      speakText: exercise.options[exercise.correctIndex],
+      speakLang: exercise.targetLang,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final exercise = widget.exercise;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _PromptTitle('Which sentence is correct?'),
+        _PromptCard(
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  exercise.prompt,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    height: 1.35,
+                    color: cs.onSurface,
+                  ),
+                ),
+              ),
+              _speakButton(
+                key: const ValueKey('drill-speak-native-prompt'),
+                speak: widget.speak,
+                text: exercise.prompt,
+                lang: widget.nativeLang,
+                size: 22,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        for (var i = 0; i < exercise.options.length; i++) ...[
+          _OptionTile(
+            key: ValueKey('grammar-option-$i'),
+            text: exercise.options[i],
+            state: _optionState(i, exercise.correctIndex),
+            onTap: _selected == null ? () => _pick(i) : null,
+          ),
+          if (i != exercise.options.length - 1) const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+
+  _OptionState _optionState(int index, int correctIndex) {
+    if (_selected == null) return _OptionState.idle;
+    if (index == correctIndex) return _OptionState.correct;
+    if (index == _selected) return _OptionState.wrong;
+    return _OptionState.dimmed;
+  }
+}
+
+// -------------------------------------------------------- Listen and tap
+
+class _ListenTapView extends StatefulWidget {
+  const _ListenTapView({
+    super.key,
+    required this.exercise,
+    required this.speak,
+    required this.onChecked,
+  });
+  final ListenTapExercise exercise;
+  final DrillSpeak? speak;
+  final void Function(
+    bool correct, {
+    String? correction,
+    String? speakText,
+    String? speakLang,
+  })
+  onChecked;
+
+  @override
+  State<_ListenTapView> createState() => _ListenTapViewState();
+}
+
+class _ListenTapViewState extends State<_ListenTapView> {
+  final List<int> _selected = [];
+  bool _checked = false;
+  bool _correct = false;
+
+  void _add(int bankIndex) {
+    if (_checked || _selected.contains(bankIndex)) return;
+    setState(() => _selected.add(bankIndex));
+  }
+
+  void _removeAt(int answerIndex) {
+    if (_checked || answerIndex < 0 || answerIndex >= _selected.length) return;
+    setState(() => _selected.removeAt(answerIndex));
+  }
+
+  List<String> get _answerTokens => [
+    for (final i in _selected) widget.exercise.bank[i],
+  ];
+
+  void _check() {
+    if (_checked || _selected.isEmpty) return;
+    final chosen = _answerTokens;
+    final expected = widget.exercise.tokens;
+    var same = chosen.length == expected.length;
+    if (same) {
+      for (var i = 0; i < expected.length; i++) {
+        if (chosen[i] != expected[i]) {
+          same = false;
+          break;
+        }
+      }
+    }
+    setState(() {
+      _checked = true;
+      _correct = same;
+    });
+    widget.onChecked(
+      same,
+      correction: same
+          ? widget.exercise.target
+          : 'Answer: ${widget.exercise.target}',
+      speakText: widget.exercise.target,
+      speakLang: widget.exercise.targetLang,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final success = _successColor(context);
+    final exercise = widget.exercise;
+    final borderColor = !_checked
+        ? cs.outlineVariant
+        : _correct
+        ? success
+        : cs.error;
+    final answerBg = !_checked
+        ? cs.surfaceContainerLow
+        : _correct
+        ? success.withValues(alpha: 0.12)
+        : _mistakeSoft(context, cs);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _PromptTitle('Tap what you hear'),
+        _PromptCard(
+          child: Column(
+            children: [
+              IconButton(
+                key: const ValueKey('listen-tap-play'),
+                iconSize: 46,
+                color: cs.primary,
+                tooltip: 'Play audio',
+                onPressed: widget.speak == null
+                    ? null
+                    : () => unawaited(
+                        widget.speak!(exercise.target, exercise.targetLang),
+                      ),
+                icon: const Icon(Icons.volume_up_rounded),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _checked ? exercise.target : 'Tap the words in order',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: _checked ? 19 : 13,
+                  fontWeight: _checked ? FontWeight.w700 : FontWeight.w500,
+                  color: _checked ? cs.onSurface : cs.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        DragTarget<int>(
+          onWillAcceptWithDetails: (details) =>
+              !_checked && !_selected.contains(details.data),
+          onAcceptWithDetails: (details) => _add(details.data),
+          builder: (context, candidateData, rejectedData) {
+            final dragging = candidateData.isNotEmpty;
+            return AnimatedContainer(
+              duration: AppMotion.durationFor(context, AppMotion.quick),
+              width: double.infinity,
+              constraints: const BoxConstraints(minHeight: 74),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: answerBg,
+                borderRadius: BorderRadius.circular(AppRadii.card),
+                border: Border.all(
+                  color: dragging ? cs.primary : borderColor,
+                  width: dragging ? 2 : 1.5,
+                ),
+              ),
+              child: _selected.isEmpty
+                  ? Center(
+                      child: Text(
+                        'Tap the words in order',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    )
+                  : Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (var i = 0; i < _selected.length; i++)
+                          _WordChip(
+                            key: ValueKey('listen-answer-$i'),
+                            text: exercise.bank[_selected[i]],
+                            onTap: _checked ? null : () => _removeAt(i),
+                            backgroundColor: _checked
+                                ? (_correct
+                                      ? success.withValues(alpha: 0.18)
+                                      : cs.error.withValues(alpha: 0.16))
+                                : cs.surface,
+                            borderColor: _checked
+                                ? (_correct ? success : cs.error)
+                                : cs.outlineVariant,
+                          ),
+                      ],
+                    ),
+            );
+          },
+        ),
+        const SizedBox(height: 18),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          alignment: WrapAlignment.center,
+          children: [
+            for (var i = 0; i < exercise.bank.length; i++)
+              if (!_selected.contains(i))
+                Draggable<int>(
+                  data: i,
+                  maxSimultaneousDrags: _checked ? 0 : 1,
+                  feedback: Material(
+                    color: Colors.transparent,
+                    child: _WordChip(text: exercise.bank[i]),
+                  ),
+                  childWhenDragging: Opacity(
+                    opacity: 0.25,
+                    child: _WordChip(text: exercise.bank[i]),
+                  ),
+                  child: _WordChip(
+                    key: ValueKey('listen-bank-$i'),
+                    text: exercise.bank[i],
+                    onTap: _checked ? null : () => _add(i),
+                    backgroundColor: cs.surface,
+                  ),
+                ),
+          ],
+        ),
+        if (!_checked) ...[
+          const SizedBox(height: 22),
+          SizedBox(
+            height: 48,
+            child: FilledButton(
+              key: const ValueKey('custom-drill-check'),
+              onPressed: _selected.isEmpty ? null : _check,
               style: FilledButton.styleFrom(
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(AppRadii.control),

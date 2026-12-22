@@ -577,7 +577,7 @@ void main() {
         tester,
         find.byKey(const ValueKey('custom-drill-intro-continue')),
       );
-      expect(find.text('1 / 22'), findsOneWidget);
+      expect(find.text('1 / 25'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('custom-drill-close')));
       await tester.pumpAndSettle();

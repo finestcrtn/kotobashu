@@ -73,6 +73,21 @@ enum DrillKind {
     'listening',
     'Listening',
     'Hear a word or sentence and pick its meaning.',
+  ),
+  wordInSentence(
+    'wordInSentence',
+    'Word in sentence',
+    'Choose the sentence that uses a word you just learned.',
+  ),
+  grammarChoice(
+    'grammarChoice',
+    'Which sentence is correct?',
+    'Pick the correctly built sentence for a translation.',
+  ),
+  listenTap(
+    'listenTap',
+    'Tap what you hear',
+    'Hear a sentence and tap its words in order.',
   );
 
   const DrillKind(this.id, this.label, this.description);
@@ -430,6 +445,67 @@ class ListeningExercise extends DrillExercise {
   DrillKind get kind => DrillKind.listening;
 }
 
+class WordInSentenceExercise extends DrillExercise {
+  const WordInSentenceExercise({
+    required this.word,
+    required this.options,
+    required this.correctIndex,
+    required this.native,
+    required this.targetLang,
+  });
+
+  final DrillWord word;
+
+  /// Target-language sentences; exactly one uses [word].
+  final List<String> options;
+  final int correctIndex;
+  final String native;
+  final String targetLang;
+
+  @override
+  String get focusWord => word.word;
+
+  @override
+  DrillKind get kind => DrillKind.wordInSentence;
+}
+
+class GrammarChoiceExercise extends DrillExercise {
+  const GrammarChoiceExercise({
+    required this.prompt,
+    required this.options,
+    required this.correctIndex,
+    required this.targetLang,
+  });
+
+  /// Native translation to express.
+  final String prompt;
+  final List<String> options;
+  final int correctIndex;
+  final String targetLang;
+
+  @override
+  DrillKind get kind => DrillKind.grammarChoice;
+}
+
+class ListenTapExercise extends DrillExercise {
+  const ListenTapExercise({
+    required this.tokens,
+    required this.bank,
+    required this.target,
+    required this.native,
+    required this.targetLang,
+  });
+
+  final List<String> tokens;
+  final List<String> bank;
+  final String target;
+  final String native;
+  final String targetLang;
+
+  @override
+  DrillKind get kind => DrillKind.listenTap;
+}
+
 class DrillSession {
   const DrillSession({
     required this.resource,
@@ -649,6 +725,41 @@ DrillSession buildDrillSession(
     if (exercise != null) exercises.add(exercise);
   }
 
+  // ---- Word in sentence (word → sentence bridge) --------------------
+  if (enabled.contains(DrillKind.wordInSentence)) {
+    final exercise = _buildWordInSentence(
+      sentences,
+      words,
+      resource.targetLang,
+      rng,
+    );
+    if (exercise != null) exercises.add(exercise);
+  }
+
+  // ---- Which sentence is correct? (grammar recognition) -------------
+  if (enabled.contains(DrillKind.grammarChoice)) {
+    final exercise = _buildGrammarChoice(
+      sentences,
+      words,
+      resource.targetLang,
+      rng,
+    );
+    if (exercise != null) exercises.add(exercise);
+  }
+
+  // ---- Listen and tap what you hear ---------------------------------
+  if (enabled.contains(DrillKind.listenTap) && sentenceCount > 0) {
+    final sentence = sentencePool.next();
+    final exercise = _buildListenTap(
+      sentence,
+      sentences,
+      words,
+      resource.targetLang,
+      rng,
+    );
+    if (exercise != null) exercises.add(exercise);
+  }
+
   // ---- Typed sentence translation -----------------------------------
   if (enabled.contains(DrillKind.typedSentence) && sentenceCount > 0) {
     final sentence = sentencePool.next();
@@ -752,18 +863,22 @@ DrillSession buildDrillSession(
     if (sentenceExercise != null) exercises.add(sentenceExercise);
   }
 
-  // Easy recognition first, harder production/error-fixing last.
+  // Smooth path: word recognition → sentence-with-blank bridge → sentence
+  // recognition/building → production/typing → error fixing.
   int difficulty(DrillExercise e) => switch (e) {
     MatchPairsExercise() => 0,
-    MultipleChoiceExercise e => e.isSentence ? 2 : 1,
-    ListeningExercise e => e.isSentence ? 2 : 1,
-    ConjugationExercise() => 2,
-    StoryComprehensionExercise() => 2,
-    WordOrderExercise e => e.hasDistractors ? 4 : 2,
-    ClozeExercise() => 3,
+    MultipleChoiceExercise e => e.isSentence ? 3 : 1,
+    ListeningExercise e => e.isSentence ? 3 : 1,
+    ClozeExercise() => 2,
+    WordInSentenceExercise() => 2,
+    ConjugationExercise() => 3,
+    GrammarChoiceExercise() => 3,
+    StoryComprehensionExercise() => 3,
+    WordOrderExercise e => e.hasDistractors ? 4 : 3,
     ParticleExercise() => 3,
     DialogueExercise() => 3,
     StoryFillExercise() => 3,
+    ListenTapExercise() => 4,
     TypedTranslationExercise() => 5,
     TypedSentenceExercise() => 5,
     ErrorCorrectionExercise() => 6,
@@ -1112,6 +1227,150 @@ StoryComprehensionExercise? _buildStoryComprehension(
     answer: target.target,
     options: options,
     correctIndex: options.indexOf(target.target),
+    targetLang: targetLang,
+  );
+}
+
+WordInSentenceExercise? _buildWordInSentence(
+  List<_SentenceData> sentences,
+  List<DrillWord> words,
+  String targetLang,
+  Random rng,
+) {
+  if (sentences.length < 2 || words.isEmpty) return null;
+  final minPrefix = targetLang.trim().toLowerCase() == 'ja' ? 1 : 3;
+  final candidates =
+      <({DrillWord word, _SentenceData correct, List<_SentenceData> others})>[];
+  for (final word in words) {
+    final matching = <_SentenceData>[];
+    final others = <_SentenceData>[];
+    for (final sentence in sentences) {
+      final contains = sentence.wordTokens.any(
+        (t) =>
+            _key(t) == _key(word.word) ||
+            _commonPrefix(t, word.word) >= minPrefix,
+      );
+      if (contains) {
+        matching.add(sentence);
+      } else {
+        others.add(sentence);
+      }
+    }
+    if (matching.isNotEmpty && others.isNotEmpty) {
+      candidates.add((
+        word: word,
+        correct: matching[rng.nextInt(matching.length)],
+        others: others,
+      ));
+    }
+  }
+  if (candidates.isEmpty) return null;
+  final pick = candidates[rng.nextInt(candidates.length)];
+  final options = <String>[pick.correct.target];
+  final seen = <String>{_key(pick.correct.target)};
+  final pool = [...pick.others]..shuffle(rng);
+  for (final sentence in pool) {
+    if (options.length >= 4) break;
+    final target = sentence.target.trim();
+    if (target.isNotEmpty && seen.add(_key(target))) options.add(target);
+  }
+  if (options.length < 2) return null;
+  options.shuffle(rng);
+  return WordInSentenceExercise(
+    word: pick.word,
+    options: options,
+    correctIndex: options.indexOf(pick.correct.target),
+    native: pick.correct.native,
+    targetLang: targetLang,
+  );
+}
+
+GrammarChoiceExercise? _buildGrammarChoice(
+  List<_SentenceData> sentences,
+  List<DrillWord> words,
+  String targetLang,
+  Random rng,
+) {
+  if (sentences.isEmpty) return null;
+  final target = sentences[rng.nextInt(sentences.length)];
+  final options = <String>[target.target];
+  final seen = <String>{_key(target.target)};
+  final nonPunct = <int>[
+    for (var i = 0; i < target.displayTokens.length; i++)
+      if (!isDrillPunctuation(target.displayTokens[i])) i,
+  ];
+  String joined(List<String> tokens) => joinDrillTokens(tokens, targetLang);
+
+  // Wrong word order: swap two adjacent content words.
+  if (nonPunct.length >= 3) {
+    final at = rng.nextInt(nonPunct.length - 1);
+    final a = nonPunct[at];
+    final b = nonPunct[at + 1];
+    final mutated = [...target.displayTokens];
+    final tmp = mutated[a];
+    mutated[a] = mutated[b];
+    mutated[b] = tmp;
+    final text = joined(mutated);
+    if (seen.add(_key(text))) options.add(text);
+  }
+  // Wrong word: replace one token with another lesson word.
+  if (nonPunct.isNotEmpty && words.length > 1) {
+    final at = nonPunct[rng.nextInt(nonPunct.length)];
+    final current = target.displayTokens[at];
+    final candidates =
+        words
+            .where(
+              (w) =>
+                  _key(w.word) != _key(current) &&
+                  _key(w.word) != _key(target.target),
+            )
+            .toList()
+          ..shuffle(rng);
+    for (final w in candidates.take(4)) {
+      final mutated = [...target.displayTokens];
+      mutated[at] = w.word;
+      final text = joined(mutated);
+      if (seen.add(_key(text))) {
+        options.add(text);
+        break;
+      }
+    }
+  }
+  // Missing word: drop one content word.
+  if (nonPunct.length >= 3 && options.length < 4) {
+    final at = nonPunct[rng.nextInt(nonPunct.length)];
+    final mutated = [...target.displayTokens]..removeAt(at);
+    final text = joined(mutated);
+    if (seen.add(_key(text))) options.add(text);
+  }
+  if (options.length < 2) return null;
+  options.shuffle(rng);
+  return GrammarChoiceExercise(
+    prompt: target.native,
+    options: options,
+    correctIndex: options.indexOf(target.target),
+    targetLang: targetLang,
+  );
+}
+
+ListenTapExercise? _buildListenTap(
+  _SentenceData target,
+  List<_SentenceData> all,
+  List<DrillWord> words,
+  String targetLang,
+  Random rng,
+) {
+  final tokens = [...target.wordTokens];
+  if (tokens.length < 2) return null;
+  final extras = _wordBankDistractors(target, all, words, targetLang, rng);
+  if (extras.isEmpty) return null;
+  final bank = [...tokens, ...extras]..shuffle(rng);
+  if (_sameTokens(bank, tokens)) bank.shuffle(rng);
+  return ListenTapExercise(
+    tokens: tokens,
+    bank: bank,
+    target: target.target,
+    native: target.native,
     targetLang: targetLang,
   );
 }

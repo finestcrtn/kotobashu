@@ -747,6 +747,62 @@ void main() {
     },
   );
 
+  testWidgets('word-in-sentence, grammar choice and listen-tap drills work', (
+    tester,
+  ) async {
+    const wordExercise = WordInSentenceExercise(
+      word: DrillWord(word: '水', meaning: 'water', pos: 'noun'),
+      options: ['私は水を飲みます。', '私はパンを食べます。'],
+      correctIndex: 0,
+      native: 'I drink water.',
+      targetLang: 'ja',
+    );
+    await _pumpPlayer(tester, [wordExercise]);
+    expect(find.text('Which sentence uses this word?'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('word-sentence-option-0')));
+    await tester.pumpAndSettle();
+    expect(find.text('Correct!'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+
+    const grammar = GrammarChoiceExercise(
+      prompt: 'I drink water.',
+      options: ['私は水を飲みます。', '水を私は飲みます。', '私は水を食べます。'],
+      correctIndex: 0,
+      targetLang: 'ja',
+    );
+    await _pumpPlayer(tester, [grammar]);
+    expect(find.text('Which sentence is correct?'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('grammar-option-0')));
+    await tester.pumpAndSettle();
+    expect(find.text('Correct!'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+
+    final spoken = <String>[];
+    const listenTap = ListenTapExercise(
+      tokens: ['I', 'drink', 'water'],
+      bank: ['water', 'I', 'drink', 'bread'],
+      target: 'I drink water.',
+      native: 'Я пью воду.',
+      targetLang: 'en',
+    );
+    await _pumpPlayer(tester, [
+      listenTap,
+    ], speak: (text, lang) async => spoken.add('$lang:$text'));
+    expect(find.text('Tap what you hear'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('listen-tap-play')));
+    await tester.pump();
+    expect(spoken, ['en:I drink water.']);
+    for (final i in [1, 2, 0]) {
+      await tester.tap(find.byKey(ValueKey('listen-bank-$i')));
+      await tester.pump();
+    }
+    await tester.tap(find.byKey(const ValueKey('custom-drill-check')));
+    await tester.pumpAndSettle();
+    expect(find.text('Correct!'), findsOneWidget);
+  });
+
   testWidgets('listening drill plays audio and shows text after answer', (
     tester,
   ) async {

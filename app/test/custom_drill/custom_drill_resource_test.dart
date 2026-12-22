@@ -197,19 +197,26 @@ void main() {
     expect(kinds.where((k) => k == DrillKind.particle).length, 1);
     expect(kinds.where((k) => k == DrillKind.conjugation).length, 1);
     expect(kinds.where((k) => k == DrillKind.listening).length, 2);
-    expect(session.exercises.length, 22);
-    // Easy recognition first, harder production/error drills last.
+    expect(kinds.where((k) => k == DrillKind.wordInSentence).length, 1);
+    expect(kinds.where((k) => k == DrillKind.grammarChoice).length, 1);
+    expect(kinds.where((k) => k == DrillKind.listenTap).length, 1);
+    expect(session.exercises.length, 25);
+    // Smooth path: word recognition, sentence-with-blank bridge, then
+    // sentence building and production.
     int difficulty(DrillExercise e) => switch (e) {
       MatchPairsExercise() => 0,
-      MultipleChoiceExercise e => e.isSentence ? 2 : 1,
-      ListeningExercise e => e.isSentence ? 2 : 1,
-      ConjugationExercise() => 2,
-      StoryComprehensionExercise() => 2,
-      WordOrderExercise e => e.hasDistractors ? 4 : 2,
-      ClozeExercise() => 3,
+      MultipleChoiceExercise e => e.isSentence ? 3 : 1,
+      ListeningExercise e => e.isSentence ? 3 : 1,
+      ClozeExercise() => 2,
+      WordInSentenceExercise() => 2,
+      ConjugationExercise() => 3,
+      GrammarChoiceExercise() => 3,
+      StoryComprehensionExercise() => 3,
+      WordOrderExercise e => e.hasDistractors ? 4 : 3,
       ParticleExercise() => 3,
       DialogueExercise() => 3,
       StoryFillExercise() => 3,
+      ListenTapExercise() => 4,
       TypedTranslationExercise() => 5,
       TypedSentenceExercise() => 5,
       ErrorCorrectionExercise() => 6,
@@ -307,6 +314,23 @@ void main() {
           expect(e.options[e.correctIndex], isNotEmpty);
           expect(e.options.length, inInclusiveRange(2, 4));
           expect(e.options.toSet().length, e.options.length);
+        case WordInSentenceExercise e:
+          expect(e.word.word, isNotEmpty);
+          expect(e.options[e.correctIndex], isNotEmpty);
+          expect(e.options.length, inInclusiveRange(2, 4));
+          expect(e.options.toSet().length, e.options.length);
+        case GrammarChoiceExercise e:
+          expect(e.prompt, isNotEmpty);
+          expect(e.options[e.correctIndex], isNotEmpty);
+          expect(e.options.length, inInclusiveRange(2, 4));
+          expect(e.options.toSet().length, e.options.length);
+        case ListenTapExercise e:
+          expect(e.tokens.length, greaterThanOrEqualTo(2));
+          expect(e.bank, containsAll(e.tokens));
+          expect(e.bank.length, greaterThan(e.tokens.length));
+          expect(e.bank.any(isDrillPunctuation), isFalse);
+          expect(e.target, isNotEmpty);
+          expect(e.native, isNotEmpty);
       }
     }
   });
