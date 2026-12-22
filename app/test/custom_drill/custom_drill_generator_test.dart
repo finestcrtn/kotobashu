@@ -290,6 +290,61 @@ void main() {
       expect(dialogue.lines.last.native, 'Моя мама всегда улыбается.');
     });
 
+    test('plain-text word lines parse and reject mixed-script meanings', () {
+      final jp = parseCustomDrillWords(
+        '試合 | しあい | match (noun)\n選手 | せんしゅ | player',
+        targetLang: 'ja',
+        nativeLang: 'en',
+      );
+      expect(jp.map((w) => w.word), ['試合', '選手']);
+      expect(jp.first.meaning, 'match');
+      expect(jp.first.pos, 'noun');
+      expect(jp.first.reading, 'しあい');
+      expect(jp.last.meaning, 'player');
+
+      final en = parseCustomDrillWords(
+        'Athlete | спортсмен | noun\n'
+        'Coach | тренер (noun)\n'
+        'Winning team | побе winning команда | noun',
+        targetLang: 'en',
+        nativeLang: 'ru',
+      );
+      expect(en.map((w) => w.word), ['Athlete', 'Coach']);
+      expect(en.first.meaning, 'спортсмен');
+      expect(en.last.meaning, 'тренер');
+      expect(en.last.pos, 'noun');
+    });
+
+    test('separator pipes never leak into parsed sentences or words', () {
+      final sentences = parseCustomDrillSentences(
+        '私 / は / 水 / を / 飲みます / 。 ||| I drink water. ||\n'
+        'I / drink / water. || I drink water.',
+        targetLang: 'ja',
+        nativeLang: 'en',
+      );
+      expect(sentences, isNotEmpty);
+      expect(sentences.first.native, 'I drink water.');
+      expect(sentences.first.target.contains('|'), isFalse);
+      expect(sentences.first.tokens.any((t) => t.contains('|')), isFalse);
+      final enSentence = parseCustomDrillSentences(
+        'I / drink / water. || Я пью воду. ||',
+        targetLang: 'en',
+        nativeLang: 'ru',
+      );
+      expect(enSentence, isNotEmpty);
+      expect(enSentence.single.target, 'I drink water.');
+      expect(enSentence.single.native, 'Я пью воду.');
+      expect(enSentence.single.native.contains('|'), isFalse);
+
+      final enWords = parseCustomDrillWords(
+        'Athlete | спортсмен | noun ||\n',
+        targetLang: 'en',
+        nativeLang: 'ru',
+      );
+      expect(enWords.single.meaning, 'спортсмен');
+      expect(enWords.single.meaning.contains('|'), isFalse);
+    });
+
     test('conjugation parses bracket rows with unquoted fields', () {
       const verbs = [
         DrillWord(word: 'leggere', meaning: 'to read', pos: 'verb'),

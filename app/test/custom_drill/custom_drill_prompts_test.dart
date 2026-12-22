@@ -17,11 +17,19 @@ void main() {
     expect(jp, contains('English'));
     expect(jp, contains('sport'));
     expect(jp, contains('kana and kanji only'));
-    expect(jp, contains('[["水","みず","water","noun"]]'));
+    expect(
+      jp,
+      contains(
+        'Japanese word | reading in kana | English translation | part of speech',
+      ),
+    );
+    expect(jp, contains('simple plain text'));
+    expect(jp, isNot(contains('Output ONLY a JSON array')));
     expect(jp, isNot(contains('{target}')));
     expect(jp, isNot(contains('{native}')));
     expect(jp, isNot(contains('{topic}')));
     expect(jp, isNot(contains('{script_rules}')));
+    expect(jp, isNot(contains('{word_line_format}')));
 
     final es = fillCustomDrillWordPrompt(
       customDrillWordPrompt,
@@ -34,10 +42,13 @@ void main() {
       count: 6,
     );
     expect(es, contains('Spanish'));
+    expect(es, contains('Spanish word | English translation | part of speech'));
+    expect(es, isNot(contains('reading in kana')));
     expect(es, isNot(contains('kana and kanji')));
     expect(es, isNot(contains('水')));
     expect(es, isNot(contains('{script_rules}')));
     expect(es, isNot(contains('{example}')));
+    expect(es, isNot(contains('{word_line_format}')));
   });
 
   test('sentence prompt injects Japanese token rules only for ja', () {

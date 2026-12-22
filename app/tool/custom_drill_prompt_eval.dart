@@ -193,6 +193,40 @@ The reading field is a pronunciation or reading guide (it may repeat the word).
 No duplicates, no extra text, no markdown fences.
 {example}''';
 
+const String kWordPlainPipe = '''You are a native {target} speaker helping a learner who speaks {native} prepare for a real conversation about "{topic}".
+Choose {count} useful {target} words or short phrases for that conversation. Include specific people, objects, actions and opinions — not generic filler — and never use the topic word itself.
+Include a mix of parts of speech: 2–3 nouns, at least 1 verb and 1–2 adjectives/adverbs/expressions.
+{avoid_block}
+Write one entry per line as simple plain text — no JSON, no quotes, no markdown:
+{target} word | reading | {native} translation | part of speech
+Part of speech: noun, verb, adjective, adverb, or expression.
+The translation must be the real, accurate {native} meaning of that exact {target} word or phrase — never a different word, never a reading, never a transliteration.
+The reading is a pronunciation guide in {target} script (it may repeat the word).
+{script_rules}
+Write only the lines, no numbering, no extra text.''';
+
+const String kWordPlainPipe3 = '''You are a native {target} speaker helping a learner who speaks {native} prepare for a real conversation about "{topic}".
+Choose {count} useful {target} words or short phrases for that conversation. Include specific people, objects, actions and opinions — not generic filler — and never use the topic word itself.
+Include a mix of parts of speech: 2–3 nouns, at least 1 verb and 1–2 adjectives/adverbs/expressions.
+{avoid_block}
+Write one entry per line as simple plain text — no JSON, no quotes, no markdown:
+{target} word | {native} translation | part of speech
+Part of speech: noun, verb, adjective, adverb, or expression.
+The translation must be the real, accurate {native} meaning of that exact {target} word or phrase — never a different word, never a reading, never a transliteration.
+{script_rules}
+Write only the lines, no numbering, no extra text.''';
+
+const String kWordPlainEquals = '''You are a native {target} speaker helping a learner who speaks {native} prepare for a real conversation about "{topic}".
+Choose {count} useful {target} words or short phrases for that conversation. Include specific people, objects, actions and opinions — not generic filler — and never use the topic word itself.
+Include a mix of parts of speech: 2–3 nouns, at least 1 verb and 1–2 adjectives/adverbs/expressions.
+{avoid_block}
+Write one entry per line as simple plain text — no JSON, no quotes, no markdown:
+{target} word = {native} translation (part of speech)
+Part of speech: noun, verb, adjective, adverb, or expression.
+The translation must be the real, accurate {native} meaning of that exact {target} word or phrase — never a different word, never a reading, never a transliteration.
+{script_rules}
+Write only the lines, no numbering, no extra text.''';
+
 const String kSentenceV1 = '''Imagine a {target}-speaking friend is texting a learner who speaks {native} about "{topic}" ({level} level). Write exactly {count} short {target} messages they might send in that conversation:
 - one sharing a specific detail or experience
 - one asking the learner's opinion or a question
@@ -286,14 +320,17 @@ Future<void> main(List<String> args) async {
     'v3': switch (kind) {
       'dialogue' => kDialogueV3,
       'story' => kStoryV3,
+      'word' => kWordPlainPipe,
       _ => '',
     },
     'v4': switch (kind) {
       'dialogue' => kDialogueV4,
+      'word' => kWordPlainPipe3,
       _ => '',
     },
     'v5': switch (kind) {
       'dialogue' => kDialogueV5,
+      'word' => kWordPlainEquals,
       _ => '',
     },
     'v6': switch (kind) {

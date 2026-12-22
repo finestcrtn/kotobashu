@@ -14,7 +14,8 @@ library;
 /// Japanese-only rules for the word-list tool (injected only for target=ja).
 const String customDrillJapaneseWordRules =
     '- Japanese word: kana and kanji only, never romaji.\n'
-    '- Reading: kana only (hiragana or katakana), never romaji.';
+    '- Reading: kana only (hiragana or katakana), never romaji.\n'
+    '- Use exactly four fields per line: word | reading in kana | translation | part of speech.';
 
 /// Japanese-only rules for the sentence tool: script, politeness, and one
 /// token per word/particle so word-order drills have clean word tiles.
@@ -41,20 +42,20 @@ const String customDrillJapaneseConjugationRules =
 const String customDrillJapaneseConjugationExample =
     'Example: [["食べる","食べます","polite present","to eat"]]';
 
-/// Tool 1 — small word-list generator. Four fields (word, reading,
-/// translation, part of speech) so the meaning is a genuine translation and
-/// not the reading/romaji, and so intro cards can show the reading.
+/// Tool 1 — small word-list generator. Plain text lines (no JSON) so the
+/// small model spends its effort on accurate translations instead of syntax.
+/// The Japanese-only rules add the kana reading field.
 const String customDrillWordPrompt = '''You are a native {target} speaker helping a learner who speaks {native} prepare for a real conversation about "{topic}".
-Choose {count} {target} words or short phrases for that conversation. Include specific people, objects, actions and opinions — not generic words that fit any topic — and never use the topic word itself.
+Choose {count} useful {target} words or short phrases for that conversation. Include specific people, objects, actions and opinions — not generic filler — and never use the topic word itself.
+Prefer single words or very short phrases (1–3 words). Never write full sentences or clauses. For verbs, give the dictionary/base form (infinitive), not a conjugated sentence.
 Include a mix of parts of speech: 2–3 nouns, at least 1 verb and 1–2 adjectives/adverbs/expressions.
 {avoid_block}
-Output ONLY a JSON array. Each item has 4 strings: [{target} word, reading, {native} translation, part of speech].
+Write one entry per line as simple plain text — no JSON, no quotes, no markdown:
+{word_line_format}
 Part of speech: noun, verb, adjective, adverb, or expression.
-Write the word in {target} and the translation in {native} only. The translation must be a real {native} meaning — never the word itself, its reading, or a transliteration.
-The reading field is a pronunciation or reading guide (it may repeat the word).
+The translation must be the real, accurate {native} meaning of that exact {target} word or phrase — never a different word, never a reading, never a transliteration, and never mixed with {target} words.
 {script_rules}
-No duplicates, no extra text, no markdown fences.
-{example}''';
+No duplicates. Write only the lines, no numbering, no extra text.''';
 
 /// Tool 2 — sentence generator. Takes the word list from tool 1 and writes
 /// short conversational sentences with pre-tokenized target words.
@@ -175,7 +176,11 @@ String fillCustomDrillWordPrompt(
   final avoidBlock = avoided.isEmpty
       ? ''
       : 'Do not repeat these words or phrases: ${avoided.join('、')}.';
+  final lineFormat = japanese
+      ? '{target} word | reading in kana | {native} translation | part of speech'
+      : '{target} word | {native} translation | part of speech';
   final filled = template
+      .replaceAll('{word_line_format}', lineFormat)
       .replaceAll('{native}', nativeLanguage)
       .replaceAll('{target}', targetLanguage)
       .replaceAll('{level}', level)

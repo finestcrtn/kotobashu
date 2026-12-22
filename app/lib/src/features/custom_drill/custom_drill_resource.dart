@@ -478,5 +478,9 @@ class DrillResource {
   }
 }
 
-String _clean(String? value) =>
-    (value ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+String _clean(String? value) => (value ?? '')
+    // Stray separator pipes from model output must never leak into the UI
+    // (including when loading older cached lessons).
+    .replaceAll(RegExp(r'[|｜]+'), ' ')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();

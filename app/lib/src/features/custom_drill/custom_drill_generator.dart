@@ -1536,11 +1536,28 @@ bool _validPairText(
   if (nl.isNotEmpty) {
     final tf = _scriptFamilyOf(tl);
     final nf = _scriptFamilyOf(nl);
-    if (tf != null && nf != null && tf != nf && !_hasScript(native, nl)) {
-      return false;
+    if (tf != null && nf != null && tf != nf) {
+      if (!_hasScript(native, nl)) return false;
+      // Reject mixed-script leaks like "побе winning команда".
+      if (_hasScript(native, tl)) return false;
+      if (_hasScript(target, nl)) return false;
     }
   }
   return true;
+}
+
+({String text, String? pos}) _stripTrailingPos(String input) {
+  final s = input.trim();
+  final match = RegExp(
+    r'^(.*?)\s*[\(（\[]\s*([A-Za-z][A-Za-z /-]*)\s*[\)）\]]\s*$',
+  ).firstMatch(s);
+  if (match != null && _looksLikePos(match.group(2))) {
+    final text = match.group(1)!.trim();
+    if (text.isNotEmpty) {
+      return (text: text, pos: match.group(2)!.trim());
+    }
+  }
+  return (text: s, pos: null);
 }
 
 ({String left, String right})? _splitByNativeScript(
@@ -1566,9 +1583,36 @@ bool _validPairText(
   return null;
 }
 
+({String left, String right})? _splitLinePair(
+  String line,
+  String targetLang,
+  String nativeLang,
+) {
+  final triple = line.indexOf('|||');
+  if (triple >= 0) {
+    final left = line.substring(0, triple).trim();
+    final right = line.substring(triple + 3).trim();
+    if (left.isNotEmpty && right.isNotEmpty) {
+      return (left: left, right: right);
+    }
+  }
+  for (final pattern in [RegExp(r'\s+\|\s+'), RegExp(r'\s*\|\|\s*')]) {
+    final match = pattern.firstMatch(line);
+    if (match == null) continue;
+    final left = line.substring(0, match.start).trim();
+    final right = line.substring(match.end).trim();
+    if (left.isNotEmpty && right.isNotEmpty) {
+      return (left: left, right: right);
+    }
+  }
+  return _splitByNativeScript(line, targetLang, nativeLang);
+}
+
 String _normalizeNativeText(String raw, String targetLang) {
   var text = _stripQuotes(raw.replaceAll(RegExp(r'[{}]'), '').trim());
-  // Models sometimes mirror the target token slashes on the native side.
+  // Models sometimes mirror the target token slashes on the native side or
+  // leak a trailing "||" separator.
+  text = text.replaceAll(RegExp(r'[|｜]+'), ' ');
   if (text.contains(RegExp(r'[/／]'))) {
     text = text.replaceAll(RegExp(r'\s*[/／]\s*'), ' ');
   }
@@ -1577,8 +1621,9 @@ String _normalizeNativeText(String raw, String targetLang) {
 
 List<String> _splitTargetTokens(String left, String targetLang) {
   final isJa = targetLang.trim().toLowerCase() == 'ja';
+  final cleaned = left.replaceAll(RegExp(r'[|｜]+'), ' ');
   if (isJa) {
-    return left
+    return cleaned
         .split(RegExp(r'\s*[/／]\s*'))
         .map((t) => _stripQuotes(t.trim()).replaceAll(RegExp(r'\s+'), ''))
         .where((t) => t.isNotEmpty)
@@ -1586,7 +1631,7 @@ List<String> _splitTargetTokens(String left, String targetLang) {
   }
   // Spaced languages: slash-separated tokens and plain sentences both reduce
   // to ordinary word tokens (some models group phrases with slashes).
-  return left
+  return cleaned
       .replaceAll(RegExp(r'[/／]'), ' ')
       .split(RegExp(r'\s+'))
       .map((t) => _stripQuotes(t.trim()))
@@ -1610,12 +1655,17 @@ List<DrillWord> parseCustomDrillWords(
     Object? rawPos, [
     Object? rawReading,
   ]) {
-    final word = _stripQuotes(_cleanCell(rawWord?.toString()));
-    final meaning = _stripQuotes(_cleanCell(rawMeaning?.toString()));
+    String cleanField(Object? v) =>
+        _stripQuotes(_cleanCell(v?.toString()))
+            .replaceAll(RegExp(r'[|｜]+'), ' ')
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .trim();
+    final word = cleanField(rawWord);
+    final meaning = cleanField(rawMeaning);
     if (word.isEmpty || meaning.isEmpty) return;
     if (word.length > 60 || meaning.length > 200) return;
     if (word.toLowerCase() == meaning.toLowerCase()) return;
-    var reading = _stripQuotes(_cleanCell(rawReading?.toString()));
+    var reading = cleanField(rawReading);
     if (!isJa) reading = '';
     if (!_validPairText(word, meaning, targetLang, nativeLang)) return;
     if (isJa) {
@@ -1731,16 +1781,50 @@ List<DrillWord> parseCustomDrillWords(
     }
   }
   if (out.isEmpty) {
-    // Fallback for a model that ignored JSON and wrote "word | meaning | pos"
-    // lines.
+    // Plain-text fallback (also the primary format of the word prompt):
+    //   Japanese: word | reading | translation (pos)
+    //   others:   word | translation | pos
+    // Accepts 2-4 fields and trailing "(pos)" on the translation.
+    final jaTarget = targetLang.trim().toLowerCase() == 'ja';
     for (final rawLine in raw.split('\n')) {
-      final line = _stripBullet(rawLine.trim()).replaceAll('｜', '|');
-      if (!line.contains('|')) continue;
-      final fields = line.split('|').map((f) => f.trim()).toList();
+      var line = _stripBullet(rawLine.trim()).replaceAll('｜', '|');
+      if (line.isEmpty || !line.contains('|')) continue;
+      final fields = line
+          .split('|')
+          .map((f) => _stripQuotes(_cleanCell(f)))
+          .toList();
+      while (fields.isNotEmpty && fields.last.isEmpty) {
+        fields.removeLast();
+      }
+      if (fields.isEmpty || fields.first.isEmpty) continue;
       if (fields.length >= 4) {
-        add(fields[0], fields[2], fields[3], fields[1]);
+        if (_looksLikePos(fields[3])) {
+          add(fields[0], fields[2], fields[3], fields[1]);
+        } else if (_looksLikePos(fields[2]) && !_looksLikePos(fields[3])) {
+          add(fields[0], fields[3], fields[2], fields[1]);
+        } else {
+          final parsed = _stripTrailingPos(fields[2]);
+          add(fields[0], parsed.text, parsed.pos ?? fields[3], fields[1]);
+        }
       } else if (fields.length == 3) {
-        add(fields[0], fields[1], fields[2]);
+        final parsedLast = _stripTrailingPos(fields[2]);
+        if (jaTarget &&
+            (_isKanaOnly(fields[1]) || containsJapanese(fields[1]))) {
+          add(fields[0], parsedLast.text, parsedLast.pos ?? 'other', fields[1]);
+        } else if (_looksLikePos(fields[2]) || parsedLast.pos != null) {
+          add(fields[0], fields[1], fields[2], '');
+        } else {
+          final parsedSecond = _stripTrailingPos(fields[1]);
+          add(
+            fields[0],
+            parsedSecond.pos != null ? parsedSecond.text : fields[1],
+            parsedSecond.pos ?? fields[2],
+            '',
+          );
+        }
+      } else if (fields.length == 2) {
+        final parsedSecond = _stripTrailingPos(fields[1]);
+        add(fields[0], parsedSecond.text, parsedSecond.pos ?? 'other');
       }
     }
   }
@@ -1770,25 +1854,10 @@ List<DrillSentence> parseCustomDrillSentences(
     if (line.isEmpty) continue;
     if (line.contains('<') && line.contains('>')) continue;
 
-    String left;
-    String right;
-    final triple = line.indexOf('|||');
-    if (triple >= 0) {
-      left = line.substring(0, triple).trim();
-      right = line.substring(triple + 3).trim();
-    } else {
-      final match = RegExp(r'\s+\|\s+').firstMatch(line);
-      if (match != null) {
-        left = line.substring(0, match.start).trim();
-        right = line.substring(match.end).trim();
-      } else {
-        final parts = _splitByNativeScript(line, targetLang, nativeLang);
-        if (parts == null) continue;
-        left = parts.left;
-        right = parts.right;
-      }
-    }
-    if (left.isEmpty || right.isEmpty) continue;
+    final parts = _splitLinePair(line, targetLang, nativeLang);
+    if (parts == null) continue;
+    final left = parts.left;
+    final right = parts.right;
 
     final tokens = _splitTargetTokens(left, targetLang);
     final wordCount = tokens.where((t) => !isDrillPunctuation(t)).length;
@@ -1864,25 +1933,10 @@ DrillSentence? _parseDialogueLine(
   String targetLang,
   String nativeLang,
 ) {
-  String left;
-  String right;
-  final triple = line.indexOf('|||');
-  if (triple >= 0) {
-    left = line.substring(0, triple).trim();
-    right = line.substring(triple + 3).trim();
-  } else {
-    final match = RegExp(r'\s+\|\s+').firstMatch(line);
-    if (match != null) {
-      left = line.substring(0, match.start).trim();
-      right = line.substring(match.end).trim();
-    } else {
-      final parts = _splitByNativeScript(line, targetLang, nativeLang);
-      if (parts == null) return null;
-      left = parts.left;
-      right = parts.right;
-    }
-  }
-  if (left.isEmpty || right.isEmpty) return null;
+  final parts = _splitLinePair(line, targetLang, nativeLang);
+  if (parts == null) return null;
+  final left = parts.left;
+  final right = parts.right;
   final tokens = _splitTargetTokens(left, targetLang);
   final wordCount = tokens.where((t) => !isDrillPunctuation(t)).length;
   if (wordCount < 1 || tokens.length > 30) return null;
