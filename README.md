@@ -2,189 +2,259 @@
   <img src="docs/assets/kotobashu-github.svg" alt="Kotobashu" width="200" height="80">
 </p>
 
-<p align="center"><b>Learn a language from anything you love — with an AI partner you control.</b></p>
+<p align="center"><b>Three language-learning apps in one — speak with an AI partner, learn from real content, and drill with exercises generated locally from any topic.</b></p>
 
-<p align="center">Talk with a real AI speaking partner. Turn YouTube videos, your favourite books, web articles and your own anime or movie collection into guided lessons. Tap any word to look it up, get a chunk translated and explained, ask a tutor about it, and review it all with spaced repetition — local-first, private, and fast enough for a budget phone.</p>
+<p align="center">Kotobashu is a free, local-first language-learning suite that runs on your own machine. It combines a real conversation partner, a guided reader/watcher for videos, books, articles and your own anime or movies, and a Duolingo-style exercise builder that can create whole lessons and courses from a topic you type. One shared deck, one dictionary, one voice setup and one model stack power all three — with no subscription and no cloud account required.</p>
 
-<p align="center">No cloud AI account or subscription required; online tools are optional.</p>
-
-<p align="center"><b>Learn Japanese, Korean, German, Spanish, French, Italian, Portuguese, Russian or English.</b><br>
-<i>Nine pairs built in. Add any of the 31 supported languages yourself — no code, no rebuild.</i></p>
+<p align="center"><b>9 language pairs built in · 31 supported languages · 16 drill types · local AI · offline after first setup · no subscriptions</b></p>
 
 <p align="center">
-  <a href="#download-and-quick-start">Download</a> ·
-  <a href="#what-you-get">Features</a> ·
-  <a href="#learn-from-anything">TextTutor</a> ·
-  <a href="#speak-for-real">Speak</a> ·
+  <a href="#why-kotobashu">Why Kotobashu</a> ·
+  <a href="#speak">Speak</a> ·
+  <a href="#texttutor">TextTutor</a> ·
+  <a href="#customdrill">CustomDrill</a> ·
+  <a href="#shared-features">Shared features</a> ·
+  <a href="#how-it-compares">How it compares</a> ·
   <a href="#languages">Languages</a> ·
-  <a href="#make-it-yours">Make it yours</a> ·
+  <a href="#download-and-quick-start">Download</a> ·
+  <a href="#make-it-yours">Customize</a> ·
   <a href="#technical-details">Technical details</a>
 </p>
 
 <p align="center">
-  <img src="docs/assets/media/hero.webp" alt="Kotobashu in action: talk, get corrected, translate, and review" width="800">
+  <img src="docs/assets/media/hero.webp" alt="Kotobashu: speak, learn from content, and drill" width="800">
 </p>
 
-**Kotobashu is a complete local-first language-learning app — not just a speaking practice tool.** It has two halves that share the same models, dictionary, voices and card deck:
+## Why Kotobashu
 
-- **Speak** — a real conversation partner that talks with you in the language you are learning, corrects your mistakes with explanations, suggests what to say next, puts you in roleplays, and turns “how do I say this?” into a natural target-language sentence you can study and save.
-- **TextTutor** — a guided reading and watching mode that turns *anything* into a lesson: a **YouTube video**, a **book or ebook**, a **web article**, or **your own anime and movie files** with embedded or external subtitles. You study one chunk at a time, look up any word in context, translate and explain each chunk, and ask a tutor about it in a saved per-chunk conversation.
+Most language tools solve one slice of the problem. A chat partner talks with you but usually has no lesson path. A dictionary extension helps you read but does not teach you to speak. A media reader lets you watch or read native material but leaves you to build your own review system. A gamified course app gives you exercises but locks the content behind a subscription and cannot generate a lesson about *your* topic.
 
-Everything runs on your machine: local AI, local speech recognition, local text-to-speech and a local dictionary. Your content never has to leave your device.
+**Kotobashu puts those pieces in one local app and connects them.**
 
-## What you get
+- **Three miniapps, one shared brain** — **Speak**, **TextTutor** and **CustomDrill** share the same language pair, card deck, lookup stack, voices and local models. Add a word while reading, review it later, meet it in a generated drill, and use it in conversation.
+- **No subscriptions, no hearts, no energy, no paywall** — the app is free to use, and the local AI setup needs no account, API key or recurring payment. Online AI and online voices are optional add-ons you configure yourself.
+- **Works offline after setup** — download the local model and engines once, and the core experience runs on your device: conversation, speech, lookup, reading lessons, generated drills and review. Your content does not have to leave your computer or phone.
+- **Working out of the box** — a guided first launch selects a language pair, model and voice. No server to host, no Docker, no Python environment, no prompt engineering, no subscription checkout. The built-in local setup is ready to use.
+- **Unusually customizable** — edit the prompts and personas in plain text, choose which of the 16 drill types appear in lessons, pick chunk sizes, swap local/online models, create custom language pairs from 31 languages and share individual lessons or courses as JSON files.
+- **Designed for real learning, not just chatting** — corrections with explanations, “how to say” cards, dictionary lookup in context, spaced repetition, mistake tracking, listening drills, typed production, grammar choices, reading comprehension and course progress are all built in.
 
-- **Learn from anything you love** — YouTube videos, ebooks and documents, web articles, pasted lyrics or dialogue, and local MKV/MP4 anime and movies with timed subtitles.
-- **Watch and learn** — chunk-by-chunk video playback for YouTube and local files, with subtitle and audio track selection, replay, hide-video and view mode.
-- **Read anything** — EPUB, FB2, PDF (text layer), DOCX/ODT/RTF, Markdown, HTML, MOBI/AZW3 and plain text, plus a reader-mode web extractor that strips ads and menus.
-- **Never stuck on a word** — tap any word in a reply, chunk, translation, explanation or tutor answer for an instant context-aware lookup and one-tap **Add to deck**.
-- **Understand every chunk** — natural translation plus a clear grammar breakdown, on demand or automatic; when that is not enough, ask the tutor anything about the chunk in your native language.
-- **Speak for real** — local speech recognition, spoken replies, roleplay scenarios, suggested lines when you are stuck, and a **How to say** tool that translates your own phrase and explains how it is built.
-- **Remember it all** — Anki-style spaced-repetition cards shared across the whole app, a separate **Review how to say it** category for saved phrases, and a bank of your own repeated mistakes.
-- **Your AI, your way** — built-in offline model, your own online provider, or a model on `localhost`. No key or subscription needed for the built-in setup.
-- **Any language pair** — nine built in, or create your own from 31 languages.
-- **An app you can rewrite** — edit prompts in a folder and invent personas, without touching code.
+## Three apps in one
 
-## See it in action
+| Miniapp | What it is for | What you can do |
+|---|---|---|
+| **Speak** | Real conversation practice | Talk or type in your target language, get corrected with explanations, use roleplay scenarios, suggested replies and the **How to say** tool. |
+| **TextTutor** | Learning with native content | Turn a YouTube video, local anime/movie, book, document, web article or pasted text into a chunk-by-chunk lesson with lookup, translation, grammar explanation and tutor chat. |
+| **CustomDrill** | Active practice and review | Generate a lesson or whole course from any topic with the local AI, then play a mixed set of Duolingo-style drills — or build a lesson from words already in your deck. |
 
-<table>
-<tr>
-<td align="center" width="50%"><img src="docs/assets/media/chat.webp" alt="Conversation with corrections and suggestions" width="420"><br><b>Conversation</b></td>
-<td align="center" width="50%"><img src="docs/assets/media/correct.webp" alt="A mistake with its fix and explanation" width="420"><br><b>Corrections</b></td>
-</tr>
-<tr>
-<td align="center" width="50%"><img src="docs/assets/media/cards.webp" alt="Review cards with spaced repetition" width="420"><br><b>Review cards</b></td>
-<td align="center" width="50%"><img src="docs/assets/media/lookup.webp" alt="A tapped word with its meaning in context" width="420"><br><b>Word lookup</b></td>
-</tr>
-</table>
+Switch between them from the floating **Chat | TextTutor | CustomDrill** selector (**Chat** is the Speak miniapp). Each app keeps its own workspace, but they all read and write the same card deck, language pair and settings.
 
-## Download and quick start
+## Speak
 
-| Platform | File |
-|---|---|
-| Android (arm64, Android 11+) | `Kotobashu-android-arm64.apk` |
-| Linux | `Kotobashu-x86_64.AppImage` |
-| Windows | `Kotobashu-windows-x64.zip` |
-| macOS — Intel | `Kotobashu-macos-x64.dmg` |
-| macOS — Apple Silicon | `Kotobashu-macos-arm64.dmg` |
+A real speaking partner that also explains what went wrong.
 
-Get them on the [Releases page](https://github.com/finestcrtn/kotobashu/releases).
+- **Conversation in your target language** — speak with the microphone or type; replies are shown as text and spoken aloud. The app uses the active language pair for both understanding and speech.
+- **Corrections that explain** — mistakes are marked on what you said, with a fix and a short reason. Explanations break a reply into chunks with each chunk’s meaning and role, so you build the sentence yourself instead of memorizing a canned answer.
+- **Roleplay scenarios** — practise a café order, a train station, a job interview and other situations from the active pair’s scenario pack.
+- **Suggested replies** — when you are stuck, get a natural line you can use next without breaking the conversation flow.
+- **How to say that** — type or dictate a phrase in your native language and get a natural target-language sentence, a part-by-part breakdown, and an optional explanation. The result can be sent into the chat as your reply.
+- **Review how to say it cards** — translated phrases are saved automatically in their own review-only category, with the target-language back spoken by the reviewer. They stay separate from Study All and normal vocabulary lists.
+- **Tap any word for lookup** — every word in a reply, correction, translation or explanation can open the shared lookup popup, with one-tap **Add to deck**.
 
-- **macOS:** download the DMG for your chip, open it and drag `Kotobashu.app` into Applications, then launch it. If macOS blocks the first launch, go to **System Settings → Privacy & Security**, find the Kotobashu warning and click **Open Anyway**, then launch the app again.
-- **Android:** download and install `Kotobashu-android-arm64.apk`. Android 11 or newer is required.
-- **Windows:** unzip `Kotobashu-windows-x64.zip` and run `kotoba.exe`.
-- **Linux:** make `Kotobashu-x86_64.AppImage` executable (`chmod +x`) and run it. Local-video playback additionally uses the system `libmpv` package (`sudo apt install libmpv2` / `libmpv`); everything else works without it.
+## TextTutor
 
-Then pick a language pair, model and voice. First launch downloads the models (~5.5 GB for the default setup); after that you are offline.
+Turn anything you love into a guided lesson. TextTutor keeps the same chunk-by-chunk flow for every source, so once you learn one source type, every other source works the same way.
 
-## Features
+### Watch a YouTube video
 
-### Learn from anything
+- Paste a link and use the embedded YouTube player at the top of the lesson.
+- Chunks come from the video’s timed subtitles — manual subtitles in your study language first, auto-generated subtitles when needed.
+- Opening a chunk plays that exact part of the video and pauses at its end. **Replay chunk** repeats it.
+- **Hide/show video** keeps the text in focus; **view mode** plays the video continuously without chunk pauses and keeps the visible chunk in sync.
+- YouTube’s own subtitles are hidden because the lesson chunk already shows them.
 
-**TextTutor** is the second half of Kotobashu: your content, turned into a guided lesson. Switch to it from the floating **Chat | TextTutor** control at the top of the app. Every source lands in the same chunk-by-chunk study flow — so once you know how to study one video, book or article, every other source works exactly the same way.
+### Bring your own anime and movies
 
-#### Watch a YouTube video
+- Import local **MKV, MP4, MOV, WebM or AVI** files.
+- Choose from the real **embedded subtitle tracks** and pick the **audio track** when a file has more than one (original, dub, commentary…). A single track is selected automatically.
+- Wrong embedded subtitles or none? Load an external subtitle file: **SRT, WebVTT, ASS/SSA, TTML, MicroDVD** and other common text formats. Speaker labels, karaoke/furigana formatting and stray tags are cleaned out.
+- Same controls as YouTube: chunk playback, replay, hide video, view mode, per-chunk translate/explain and tutor chat. The video never leaves your device.
 
-Paste a link and the official YouTube player appears at the top of the session. Chunks come from the video’s timed subtitles — manual subtitles in your study language first, or auto-generated ones when the video has no created subtitles. Opening a chunk plays exactly that part of the video and pauses at its end; press **Replay chunk** to hear it again. The **hide/show video** button keeps the text in focus, and **view mode** plays the video continuously without chunk pauses — scrub the video and the visible chunk follows. YouTube’s own subtitles are hidden because the chunk bubble already shows them.
+### Read a book, document or web article
 
-#### Bring your own anime and movies
+- **Paste text or import a file** — `.txt`, EPUB, FB2/FBZ, PDF (text layer only), DOCX/ODT/RTF, Markdown, HTML, MOBI/AZW3 and more. File import opens your system explorer and extracts clean text, including legacy Japanese encodings such as Shift_JIS.
+- **Scanned image-only PDFs are refused clearly** instead of producing garbage — there is no fake OCR.
+- **Import a web page by link** — it loads in a real web view and extracts the main article like a browser reader mode, stripping navigation, ads and widgets.
+- **Chunk sizes** — **Small** (one sentence or lyric line), **Normal** (up to 100 characters), **Big** (200) or **Huge** (400). Sentences are never split in half, and lyric line breaks are preserved. Your choice is remembered.
 
-Import a local **MKV, MP4, MOV, WebM or AVI** file. Kotobashu reads the real tracks inside it:
+### Inside every chunk
 
-- Pick which **embedded subtitle track** to study from — and when the video has more than one **audio track** (original Japanese, a dub, commentary…), pick the one you want to hear. A single track is selected for you.
-- Wrong embedded subtitles or none at all? Choose an external subtitle file instead: **SRT, WebVTT, ASS/SSA, TTML, MicroDVD** and other common text formats become the chunk source. Speaker labels, karaoke/furigana readings and stray formatting are cleaned out, so chunks contain the dialogue you actually hear.
-- Same study controls as YouTube: chunk playback, replay, hide/show video, **view mode**, per-chunk translate/explain and tutor chat. The video stays on your device — nothing is uploaded.
+- **Tap any word** for an instant context-aware lookup and one-tap **Add to deck**.
+- **Translate** the chunk for a natural translation. Failed or partial model replies are retried and never leave an empty bubble.
+- **Explain** the chunk for a clear block-by-block grammar breakdown in your language.
+- **Ask the tutor** — every chunk has its own saved conversation, so you can ask about nuance, get examples, and return later to exactly what you discussed.
+- **Auto translate / Auto explain** can run on demand or automatically; manual mode is always available.
+- **Resume exactly** — the app remembers your last chunk in every session, including video code.
+- **Study cards** from the sessions panel opens the shared Cards page; the gear menu opens **Global settings** next to TextTutor’s own switches.
 
-#### Read a book, document or web article
+## CustomDrill
 
-- **Paste text or import a file** — `.txt`, EPUB, FB2/FBZ, PDF (text layer only), DOCX/ODT/RTF, Markdown, HTML, MOBI/AZW3 and more. File import opens your system explorer and extracts clean text, including legacy Japanese encodings such as Shift_JIS. Scanned image-only PDFs are refused clearly instead of producing garbage — there is no fake OCR.
-- **Import a web page** by link — it loads in a real web view and extracts the main article like a browser’s reader mode, dropping navigation, ads and widgets.
-- **Choose a chunk size** — **Small** (one sentence or lyric line per chunk), **Normal** (up to 100 characters), **Big** (200) or **Huge** (400). Sentences are never cut in half, and lyric lines keep their line breaks. The size is remembered and can be changed for any session.
+A locally generated exercise app for any topic you type.
 
-#### What you can do with every chunk
+### Generate a lesson from any topic
 
-- **Tap any word** for an instant lookup with the sentence as context — and add it to your deck without leaving the lesson.
-- **Translate the chunk** for a natural translation. Failed or partial model answers are retried and never leave an empty bubble.
-- **Explain the chunk** for a clear, block-by-block grammar breakdown in your language.
-- **Ask the tutor** — if a nuance is still unclear, or you want an example, ask in chat and the local AI answers in your native language. Every chunk has its own saved conversation, so going back to it restores exactly what you asked.
-- **Study on your schedule** — turn on **Auto translate** / **Auto explain**, or work manually; the app remembers your last chunk in every session, including video code, so you continue exactly where you stopped. Switching chunks or sessions cancels unfinished AI work so old answers never leak into the wrong place.
-- **Open your cards from anywhere** — the sessions panel has a **Study cards** button that opens the same Cards page as the Speak miniapp. The gear menu opens **Global settings** (theme, AI, voice, models, language pair) next to TextTutor’s own switches (Speak answers, Auto translate, Auto explain).
+Type a topic and choose a level; the local model builds the lesson in checked stages instead of asking for one giant fragile output:
 
-### Speak for real
+- **Word bank** — a mix of topic-specific nouns, verbs, adjectives/adverbs and expressions, with real translations in your native language. Topic word itself is filtered out, and translations are checked for script and accuracy.
+- **Sentences** — short, specific sentences about the topic using the new words, with exact native translations.
+- **Dialogue** — a connected short conversation about the topic.
+- **Story** — a short first-person story that reuses words from the bank.
+- **Conjugations** — verb forms for the lesson’s verbs where the model can supply them.
+- **Graceful optional parts** — if a dialogue, story or conjugation step cannot be generated, that part is simply skipped and the rest of the lesson is still created. Failures are shown clearly instead of breaking the lesson.
 
-Real conversation practice, not worksheets. Speak and get answered in the language you are learning; **roleplay** puts you in a café, a train station or a job interview; **suggested replies** put a line in your mouth when you get stuck.
+Everything is generated locally with the chosen model and cached on your device. Prompts are universal across language pairs, with Japanese-specific token/script rules injected only for Japanese targets.
 
-### Corrections that explain
+### 16 drill types, ordered for smooth learning
 
-Mistakes are marked on what *you* said, with the fix and a short reason. Explanations break a reply into chunks with each chunk’s meaning and role, so you build the sentence yourself. Corrections run automatically or on a tap — your choice.
+Drills are ordered from word recognition toward full sentence production and error fixing:
 
-### How to say that
+1. **Match pairs** — tap a word and its meaning to pair them.
+2. **Multiple choice** — choose the correct meaning of a word or the correct translation of a sentence.
+3. **Fill in the blank** — read the sentence and translation, then choose the missing word you just learned.
+4. **Word in sentence** — see a learned word and pick the sentence that uses it.
+5. **Which sentence is correct?** — pick the correctly built sentence for a translation, with wrong-word, swapped-order and dropped-word distractors.
+6. **Word order** — arrange shuffled words into a sentence.
+7. **Word bank** — build a sentence from a bank that includes decoy words.
+8. **Listening** — hear a word or sentence and choose its meaning.
+9. **Tap what you hear** — hear a sentence and tap its words in order from a word bank.
+10. **Dialogue** — choose the missing line in a short conversation.
+11. **Story** — fill a gap in a short story and answer a comprehension question.
+12. **Particle / article** — choose the missing particle, article or preposition.
+13. **Conjugation** — pick the correct conjugated verb form.
+14. **Type the translation** — type the meaning of a word.
+15. **Write the sentence** — type a full sentence translation.
+16. **Fix the mistake** — tap the wrong word, then pick the correction.
 
-Know what you want to say but not how to say it? Tap **how to say** under the Speak button, type or dictate the phrase in your own language, and the app gives you the natural target-language sentence, then breaks it down part by part. The microphone listens only to your native language, every word stays tappable for lookup, and one tap sends the translation into the conversation as your reply. Prefer to work it out yourself? Turn off auto-explaining and press **Explain translation**.
+Choose which drill types are enabled from the **Choose drills** menu; all are on by default and your selection is remembered. Each lesson starts with a short **New words** intro (up to 5 cards), includes lookup on tappable target text and text-to-speech buttons, plays correct/wrong feedback chimes, and has a thin **Skip** link to move on without counting a mistake.
 
-Every translated phrase is saved automatically as a **Review how to say it** card — front is your native phrase, back is the target translation. These cards stay in their own category on the Cards page (never mixed into Study All or a language’s card list), and the reviewer speaks the **target-language back** so you practise saying what you actually wanted to say.
+### Mistakes, rounds, courses and resume
+
+- **Mistakes retry** — failed drills come back once in a **Mistakes** pass after the original lesson; the finish screen shows both your first-try score and **Mistakes fixed**.
+- **Learn deeper** — after finishing a generated lesson, the finish screen offers **Learn deeper** immediately. It creates a fresh round on the same topic with roughly half old words and half new words, plus fresh sentences/dialogue/story. Completed topics open a centered drill-round selector with **Learn it again**, scrollable **Drill 1 / Drill 2 / …** rows and **Learn deeper**.
+- **Courses** — create a whole course from a course topic and level. The local AI plans fitting lesson subtopics (for example a family course can become *Family members → Home life → Family roles → Family events*), then builds every lesson with roughly half of the previous lesson’s words carried forward and the rest new. Lessons unlock one at a time; completing lesson N unlocks N+1. Course progress is saved permanently and survives restarts.
+- **Next lesson** — when finishing a lesson that belongs to a course, the finish screen shows **Next lesson** to jump straight into the next unlocked lesson instead of **Learn deeper**.
+- **Resume** — if you quit mid-way, only the single most recent unfinished lesson remembers your task and mistake-retry state. Starting another lesson replaces that snapshot; older, never-touched or completed lessons start from task 1.
+- **From the end, no lost work** — finish screen offers **Practice again**, **Learn deeper** or **Next lesson** as appropriate, and **Back to lessons**.
+
+### Learn from cards and shared deck
+
+- **Learn from cards** builds a drills lesson from words already in your deck (4–8 words per run), using saved context sentences as hints. It rotates through deck words, remembers used/missed words and resurfaces missed ones first.
+- **Cards added elsewhere only** — cards that CustomDrill itself auto-added are excluded from the picker, because those words already have their dedicated lesson drills.
+- **Lesson words become cards** — completing a lesson automatically adds its words to the shared SRS deck under the **CustomDrill** category (existing words are skipped). They count in Study All, and the Cards page has a **Study CustomDrill cards (N)** button to isolate them with normal SRS scheduling.
+- **Import / export** — share one lesson or one course as a portable JSON file from the share button next to the card-deck button. A course file includes its own lessons and progress. Importing merges courses without reducing saved progress. Whole-pair dumps are never exported.
+- **Settings and pair switching** — changing the language pair in global settings updates CustomDrill immediately, with no restart needed.
+
+## Shared features
+
+### One card deck and review system
+
+- Anki-style spaced repetition cards shared by Speak, TextTutor and CustomDrill.
+- Study everything, study one language, isolate **CustomDrill** cards or review saved **How to say** phrases.
+- **Kanji review for Japanese** — dynamically derived kanji cards from the words already in your deck: one card per distinct kanji, backs list every deck word containing it and the kanji’s full lookup entry. Adding/removing deck words updates the kanji cards automatically; they never change your vocabulary schedule.
+- A separate **mistakes bank** keeps the errors you repeat.
 
 ### Look up any word
 
-Tap a word in a reply for its meaning in context, then add it to your deck in one tap. Pairs with a dictionary answer offline; the others use online translation or your AI with the whole sentence for context. The same lookup works in TextTutor chunks, translations, explanations and tutor answers.
+Tap a word in a reply, TextTutor chunk, translation, explanation, tutor answer or drill sentence to open the shared lookup popup. Pairs with a shipped dictionary answer offline; other pairs use cached online translation or the active AI model with full sentence context. One tap adds the word to your deck.
 
-### Remember what trips you up
-
-Anki-style cards bring words back just before you forget them. The same deck is shared between Speak and TextTutor, and the Cards page lets you study everything, study one language, or review your saved **How to say** phrases. A separate mistakes bank keeps the things you keep getting wrong. Both stay with the language pair they came from.
-
-### Your AI, your rules
+### AI that fits your setup
 
 | Option | What it means |
 |---|---|
-| **Built-in** | Offline chat with Gemma 4 E2B on Android and a local llama.cpp model on desktop. Download the model once; no cloud AI account is needed. |
-| **Online** | Add your own provider and key (OpenAI, OpenRouter, DeepSeek, Anthropic, others) and pick any model. Chat Completions, Anthropic Messages and Responses APIs are supported. |
-| **Localhost / custom** | Point it at an OpenAI-compatible server you run yourself, on your machine or elsewhere. |
+| **Built-in** | Offline chat with Gemma 4 E2B on Android and a local llama.cpp model on desktop. Download the model once; no cloud account is needed. |
+| **Online** | Add your own provider and key (OpenAI, OpenRouter, DeepSeek, Anthropic, others) and choose a model. Chat Completions, Anthropic Messages and Responses APIs are supported. |
+| **Localhost / custom** | Point at any OpenAI-compatible server you run yourself, locally or elsewhere. |
 
-Keep several providers configured, switch in a tap, rotate keys on one endpoint. Your keys stay in your config; none are shipped with the app.
+Keep multiple providers configured, switch in a tap and rotate keys on one endpoint. Your keys stay in your config; none are shipped with the app.
 
-<p align="center"><img src="docs/assets/media/settings.webp" alt="Kotobashu settings: personas, voices, languages and online providers" width="640"></p>
+### Voices
 
-### Voices, local or online
+- **Offline voice** runs on your device with Supertonic 3.
+- Optional **Microsoft Edge neural TTS** uses one multilingual persona across all languages, so a mixed reply still sounds like one person.
+- Choose voice, speed, theme, model and language pair from **Global settings** in any miniapp; all three miniapps share the same configuration.
 
-The offline voice runs on your computer. The optional online voice uses one multilingual persona across all languages, so a mixed reply still sounds like one person. Four personas, with previews generated on tap. Change voice, speed, theme or model from **Global settings** in any miniapp — Speak and TextTutor share the same app-wide configuration.
+## How it compares
 
-### Languages
+Kotobashu is not trying to be a clone of any single app. It is built for learners who want several kinds of practice in one private, local tool.
 
-Nine pairs ship ready to use, each with its own prompts, levels, topics and roleplay scenarios. Need another one? Create it in settings from any two of the 31 supported languages — no code edits, no rebuild.
-
-### Personas
-
-Write your own in plain text: a patient tutor, a sarcastic friend, a strict examiner, or something strange that only makes sense to you. Scope a persona to one pair or use it everywhere.
+| Tool category | What they do well | What Kotobashu adds |
+|---|---|---|
+| **Gamified course apps (Duolingo-style)** | Large polished courses, streaks, social features, mobile-first practice. | Generate exercises from **any topic you type**, build whole courses locally, choose drill types, share lessons as files, and practise offline without subscriptions, hearts or energy. It is not a replacement for a huge professionally authored curriculum, but it fills the gap for custom, personal practice. |
+| **Dictionary / reader extensions (Yomitan-style)** | Fast browser lookups and Anki integration while reading the web. | A standalone, multi-miniapp app that brings lookup into conversation, video, books, articles and generated drills, with its own SRS deck, mistake tracking and local AI — while still using Yomitan-style dictionaries where shipped. |
+| **AI speaking partners** | Cloud conversation practice with strong voices and models. | Local-first conversation with local speech recognition, offline TTS, corrections that explain, roleplay, suggested replies and **How to say** cards — plus reading lessons and drills that reuse the same deck. Optional online providers are supported when you want them. |
+| **Media readers / subtitle tools** | Watch or read native material with lookup support. | The same native content becomes chunk-by-chunk lessons with translation, grammar explanation, saved per-chunk tutor chat, playback controls, shared cards and generated drills for the words you meet. |
+| **Custom drill / flashcard builders** | Flexible study decks and exercise templates. | Built-in local model generation of topic word lists, sentences, dialogue, stories and conjugations; 16 exercise formats; multi-round topics; sequential courses; automatic deck integration; and per-lesson/course JSON sharing. |
 
 ## Languages
 
-English → Japanese, Russian → English, English → German, Russian → Japanese, English → Spanish, English → French, English → Korean, English → Italian and English → Portuguese (Brazilian).
+Nine pairs ship ready to use, each with its own prompts, levels, topics and roleplay scenarios:
 
-Custom pairs work from any two of the 31 languages shared by the speech and translation engines. A pair belongs to its chat, so switching conversations never brings the wrong language along.
+- English → Japanese
+- Russian → English
+- English → German
+- Russian → Japanese
+- English → Spanish
+- English → French
+- English → Korean
+- English → Italian
+- English → Portuguese (Brazilian)
+
+Need another pair? Create it in settings from any two of the **31 supported languages** (Arabic, Bulgarian, Czech, Danish, German, Greek, English, Spanish, Estonian, Finnish, French, Hindi, Croatian, Hungarian, Indonesian, Italian, Japanese, Korean, Lithuanian, Latvian, Dutch, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Swedish, Turkish, Ukrainian, Vietnamese) — no code edits or rebuild.
+
+## Download and quick start
+
+Get the latest builds on the [Releases page](https://github.com/finestcrtn/kotobashu/releases).
+
+| Platform | Package | Notes |
+|---|---|---|
+| **Android** | `Kotobashu-android-arm64.apk` | Android 11 or newer, arm64. Install the APK directly. |
+| **Linux** | `Kotobashu-x86_64.AppImage` | Make executable (`chmod +x`) and run. Local-video playback additionally uses the system `libmpv` package (`sudo apt install libmpv2` or your distro equivalent); everything else works without it. |
+| **Windows / macOS** | Build from source with [BUILD.md](BUILD.md) | Desktop sources are included in the repository. |
+
+**First launch:** pick your language pair, model and voice. The default local setup downloads models (~5.5 GB) once; after that the core app works offline. You can also configure an online or localhost provider instead of the built-in model.
+
+**Android note:** Android’s package installer may ask you to allow installs from your browser/file manager the first time. No Google Play account is required.
 
 ## Make it yours
 
-Everything the app says to the AI lives in a `references/` folder in the app's data directory, one subfolder per pair. Open it with any text editor:
+Everything the app says to the AI lives in a `references/` folder in the app’s data directory, one subfolder per pair. Open it with any text editor:
 
-- `master.md` — who your partner is and how it replies
+- `master.md` — who your conversation partner is and how it replies
 - `correct.md` — how mistakes are explained
-- `explain.md` — how a reply is broken down for you
-- `translate.md`, `suggest.md` — translation and reply chips
-- `topics.jsonl`, `scenarios.jsonl`, `levels.json` — starters, roleplays and level rules
+- `explain.md` — how a reply is broken into chunks for you
+- `translate.md`, `suggest.md` — translation and suggested-line prompts
+- `topics.jsonl`, `scenarios.jsonl`, `levels.json` — starter topics, roleplay scenarios and level rules
 
-Edit, save, and the app uses your version on the next launch. Change the tone, difficulty or behaviour of any tool without rebuilding. Drop a dictionary zip into a pair's folder and lookups switch to it automatically.
+Edit, save, and the app uses your version next time. Change the tone, difficulty or behavior of any tool without rebuilding. Drop a dictionary zip into a pair’s folder and lookups switch to it automatically.
+
+Other customization points:
+
+- Choose which of the 16 drill types appear.
+- Create custom language pairs from 31 languages.
+- Switch between built-in local AI, your own online provider or a localhost server.
+- Choose local or online voices, voice, speed and theme.
+- Export and import individual lessons and courses as JSON.
 
 ---
 
 ## Technical details
 
-For contributors and anyone who wants to know what is under the hood. You do not need any of this to use the app.
+For contributors and anyone who wants to know what runs under the hood. You do not need any of this to use the app.
 
 ### What runs each part
 
 | Part | What it uses |
 |---|---|
-| App | Flutter (Android, Windows, macOS, Linux) |
+| App | Flutter (Android, Linux, Windows, macOS) |
 | Local AI | `llama-server` (llama.cpp), Vulkan on Linux/Windows, Metal on macOS, CPU fallback; Gemma 4 E2B through LiteRT-LM on Android |
 | Built-in models | Gemma 4 E4B (5.23 GB, default), Gemma 4 E2B (3.46 GB), LFM 2.5 1.2B (0.73 GB), from Hugging Face |
 | Online AI | Your provider: Chat Completions, Anthropic Messages or Responses API |
@@ -216,7 +286,7 @@ cp -a /path/to/llama-bin  build/linux/x64/release/bundle/engines/llama-bin
 
 ### Language packs and prompts
 
-[ADDING_A_LANGUAGE_PAIR.md](docs/ADDING_A_LANGUAGE_PAIR.md) covers the contributor workflow; [CUSTOM_LANGUAGE_PAIRS.md](docs/CUSTOM_LANGUAGE_PAIRS.md) covers custom pairs in an installed app. Instructions are always in English, user-facing text in the learner's language, lesson text in the target language.
+[ADDING_A_LANGUAGE_PAIR.md](docs/ADDING_A_LANGUAGE_PAIR.md) covers the contributor workflow; [CUSTOM_LANGUAGE_PAIRS.md](docs/CUSTOM_LANGUAGE_PAIRS.md) covers custom pairs in an installed app. Instructions are always in English, user-facing text in the learner’s language, lesson text in the target language.
 
 ### Model files
 

@@ -78,6 +78,14 @@ flutter:
     # fastText lid.176 compact language model for per-segment TTS language
     # labels. 916 KB; CC BY-SA 3.0 (see docs/THIRD_PARTY_NOTICES.md).
     - assets/lid.176.ftz
+    # CustomDrill premade resource sheets. Each JSON file in this folder is a
+    # complete lesson source; dropping a new file here adds another lesson.
+    - assets/custom_drill/premade/
+    # CustomDrill feedback chimes (WAV for Android/Windows/macOS, OGG for Linux).
+    - assets/sounds/custom_drill_correct.wav
+    - assets/sounds/custom_drill_correct.ogg
+    - assets/sounds/custom_drill_wrong.wav
+    - assets/sounds/custom_drill_wrong.ogg
     # Shipped language packs whose content is bundled FILES rather than Dart
     # consts. `ru-en` is the first: 16 KB of newly written prompts, kept in one
     # place instead of duplicated into Dart where it would drift from the folder

@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "topic": "Everyday life",
+  "level": "easy",
+  "targetLang": "ja",
+  "nativeLang": "en",
+  "source": "premade",
+  "words": [
+    {"word": "毎日", "reading": "まいにち", "meaning": "every day", "pos": "adverb"},
+    {"word": "朝", "reading": "あさ", "meaning": "morning", "pos": "noun"},
+    {"word": "起きる", "reading": "おきる", "meaning": "to get up", "pos": "verb"},
+    {"word": "朝ごはん", "reading": "あさごはん", "meaning": "breakfast", "pos": "noun"},
+    {"word": "電車", "reading": "でんしゃ", "meaning": "train", "pos": "noun"},
+    {"word": "会社", "reading": "かいしゃ", "meaning": "company", "pos": "noun"},
+    {"word": "仕事", "reading": "しごと", "meaning": "work", "pos": "noun"},
+    {"word": "忙しい", "reading": "いそがしい", "meaning": "busy", "pos": "adjective"},
+    {"word": "家", "reading": "いえ", "meaning": "home", "pos": "noun"},
+    {"word": "帰る", "reading": "かえる", "meaning": "to go home", "pos": "verb"},
+    {"word": "寝る", "reading": "ねる", "meaning": "to sleep", "pos": "verb"},
+    {"word": "楽しい", "reading": "たのしい", "meaning": "fun", "pos": "adjective"}
+  ],
+  "sentences": [
+    {
+      "target": "私は毎日朝起きます。",
+      "tokens": ["私", "は", "毎日", "朝", "起きます", "。"],
+      "native": "I get up in the morning every day.",
+      "topicWords": ["毎日", "朝"]
+    },
+    {
+      "target": "朝ごはんを食べます。",
+      "tokens": ["朝ごはん", "を", "食べます", "。"],
+      "native": "I eat breakfast.",
+      "topicWords": ["朝ごはん"]
+    },
+    {
+      "target": "電車で会社に行きます。",
+      "tokens": ["電車", "で", "会社", "に", "行きます", "。"],
+      "native": "I go to the company by train.",
+      "topicWords": ["電車", "会社"]
+    },
+    {
+      "target": "会社で仕事をします。",
+      "tokens": ["会社", "で", "仕事", "を", "します", "。"],
+      "native": "I work at the company.",
+      "topicWords": ["会社", "仕事"]
+    },
+    {
+      "target": "仕事は忙しいです。",
+      "tokens": ["仕事", "は", "忙しい", "です", "。"],
+      "native": "Work is busy.",
+      "topicWords": ["仕事", "忙しい"]
+    },
+    {
+      "target": "家に帰ります。",
+      "tokens": ["家", "に", "帰ります", "。"],
+      "native": "I go home.",
+      "topicWords": ["家"]
+    },
+    {
+      "target": "夜は早く寝ます。",
+      "tokens": ["夜", "は", "早く", "寝ます", "。"],
+      "native": "I go to bed early at night.",
+      "topicWords": ["寝る"]
+    },
+    {
+      "target": "仕事は楽しいです。",
+      "tokens": ["仕事", "は", "楽しい", "です", "。"],
+      "native": "Work is fun.",
+      "topicWords": ["仕事", "楽しい"]
+    }
+  ],
+  "dialogues": [
+    {
+      "lines": [
+        {
+          "speaker": "A",
+          "target": "毎日、何時に起きますか。",
+          "tokens": ["毎日", "、", "何時", "に", "起きます", "か", "。"],
+          "native": "What time do you get up every day?"
+        },
+        {
+          "speaker": "B",
+          "target": "毎日、六時に起きます。",
+          "tokens": ["毎日", "、", "六時", "に", "起きます", "。"],
+          "native": "I get up at six every day."
+        },
+        {
+          "speaker": "A",
+          "target": "朝ごはんは何を食べますか。",
+          "tokens": ["朝ごはん", "は", "何", "を", "食べます", "か", "。"],
+          "native": "What do you eat for breakfast?"
+        },
+        {
+          "speaker": "B",
+          "target": "朝ごはんはパンを食べます。",
+          "tokens": ["朝ごはん", "は", "パン", "を", "食べます", "。"],
+          "native": "I eat bread for breakfast."
+        }
+      ]
+    }
+  ],
+  "stories": [
+    {
+      "lines": [
+        {
+          "target": "今朝、私は早く起きました。",
+          "tokens": ["今朝", "、", "私", "は", "早く", "起きました", "。"],
+          "native": "This morning, I got up early."
+        },
+        {
+          "target": "朝ごはんを食べてから、電車で会社に行きました。",
+          "tokens": ["朝ごはん", "を", "食べて", "から", "、", "電車", "で", "会社", "に", "行きました", "。"],
+          "native": "After eating breakfast, I went to the company by train."
+        },
+        {
+          "target": "仕事は忙しかったです。でも、楽しかったです。",
+          "tokens": ["仕事", "は", "忙しかった", "です", "。", "でも", "、", "楽しかった", "です", "。"],
+          "native": "Work was busy. But it was fun."
+        }
+      ]
+    }
+  ],
+  "conjugations": [
+    {"word": "起きる", "form": "起きます", "label": "polite present", "reading": "おきる", "meaning": "to get up"},
+    {"word": "帰る", "form": "帰ります", "label": "polite present", "reading": "かえる", "meaning": "to go home"},
+    {"word": "寝る", "form": "寝ます", "label": "polite present", "reading": "ねる", "meaning": "to sleep"}
+  ]
+}

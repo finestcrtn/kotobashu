@@ -1,0 +1,486 @@
+// CustomDrill content resource — one clean, expandable JSON sheet that powers
+// every drill type.
+//
+// Everything in the lesson is derived from this one resource:
+//   words      → match pairs, multiple choice, cloze distractors, lookup later
+//   sentences  → word order, cloze, sentence multiple choice, story later
+// Extra fields can be added over time without breaking older resources; the
+// parser ignores unknown keys and supplies sensible defaults.
+library;
+
+import '../../core/stt/language_pair.dart';
+
+enum DrillLevel {
+  easy('easy', 'Easy'),
+  normal('normal', 'Normal'),
+  advanced('advanced', 'Advanced');
+
+  const DrillLevel(this.id, this.label);
+  final String id;
+  final String label;
+
+  static DrillLevel fromId(Object? raw) {
+    final value = raw is String ? raw.trim().toLowerCase() : '';
+    for (final level in values) {
+      if (level.id == value || level.label.toLowerCase() == value) return level;
+    }
+    return DrillLevel.easy;
+  }
+}
+
+enum DrillResourceSource {
+  premade('premade'),
+  generated('generated'),
+  cards('cards');
+
+  const DrillResourceSource(this.id);
+  final String id;
+
+  static DrillResourceSource fromId(Object? raw) {
+    final value = raw is String ? raw.trim().toLowerCase() : '';
+    for (final source in values) {
+      if (source.id == value) return source;
+    }
+    return DrillResourceSource.generated;
+  }
+}
+
+const List<String> kDrillPosValues = [
+  'noun',
+  'verb',
+  'adjective',
+  'adverb',
+  'expression',
+  'other',
+];
+
+/// Maps loose model labels (and translations) to the small POS vocabulary used
+/// to choose plausible distractors.
+String normalizeDrillPos(Object? raw) {
+  final value = raw is String ? raw.trim().toLowerCase() : '';
+  if (value.isEmpty) return 'other';
+  if (value.contains('adverb')) return 'adverb';
+  if (value.contains('adjective')) return 'adjective';
+  if (value.contains('verb')) return 'verb';
+  if (value.contains('noun') || value.contains('pronoun')) return 'noun';
+  if (value.contains('expression') ||
+      value.contains('phrase') ||
+      value.contains('interjection') ||
+      value.contains('greeting') ||
+      value.contains('particle')) {
+    return 'expression';
+  }
+  return 'other';
+}
+
+/// Joins tokens into the natural target sentence. Japanese has no spaces
+/// between words; other languages use single spaces and no space before
+/// punctuation.
+String joinDrillTokens(List<String> tokens, String targetLang) {
+  if (targetLang.trim().toLowerCase() == 'ja') return tokens.join();
+  return tokens
+      .join(' ')
+      .replaceAllMapped(RegExp(r'\s+([,.!?;:、。])'), (m) => m[1]!)
+      .replaceAll(RegExp(r'\s{2,}'), ' ')
+      .trim();
+}
+
+class DrillWord {
+  const DrillWord({
+    required this.word,
+    required this.meaning,
+    required this.pos,
+    this.reading = '',
+  });
+
+  final String word;
+  final String meaning;
+  final String pos;
+  final String reading;
+
+  Map<String, dynamic> toJson() => {
+    'word': word,
+    'meaning': meaning,
+    'pos': pos,
+    if (reading.isNotEmpty) 'reading': reading,
+  };
+
+  static DrillWord? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final word = _clean(
+      (raw['word'] ?? raw['expression'] ?? raw['term'] ?? raw['target'])
+          ?.toString(),
+    );
+    final meaning = _clean(
+      (raw['meaning'] ?? raw['translation'] ?? raw['native'])?.toString(),
+    );
+    if (word.isEmpty || meaning.isEmpty) return null;
+    return DrillWord(
+      word: word,
+      meaning: meaning,
+      pos: normalizeDrillPos(raw['pos'] ?? raw['part_of_speech']),
+      reading: _clean((raw['reading'] ?? raw['pronunciation'])?.toString()),
+    );
+  }
+}
+
+class DrillSentence {
+  const DrillSentence({
+    required this.target,
+    required this.native,
+    required this.tokens,
+    this.topicWords = const [],
+    this.speaker = '',
+  });
+
+  final String target;
+  final String native;
+  final List<String> tokens;
+
+  /// Topic words from the word list that appear in this sentence. When empty
+  /// in the file, [DrillResource.topicWordsFor] computes it from the sentence
+  /// and the word list; words not listed there are glue words.
+  final List<String> topicWords;
+
+  /// Optional speaker label for dialogue lines (e.g. "A"/"B").
+  final String speaker;
+
+  Map<String, dynamic> toJson() => {
+    'target': target,
+    'native': native,
+    'tokens': tokens,
+    if (topicWords.isNotEmpty) 'topicWords': topicWords,
+    if (speaker.isNotEmpty) 'speaker': speaker,
+  };
+
+  static DrillSentence? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final target = _clean(raw['target']?.toString());
+    final native = _clean(
+      raw['native']?.toString() ?? raw['translation']?.toString(),
+    );
+    if (native.isEmpty) return null;
+    final rawTokens = raw['tokens'] ?? raw['words'];
+    var tokens = <String>[];
+    if (rawTokens is List) {
+      tokens = rawTokens
+          .whereType<Object>()
+          .map((t) => _clean(t.toString()))
+          .where((t) => t.isNotEmpty)
+          .toList();
+    }
+    if (tokens.isEmpty && target.isNotEmpty) {
+      tokens = target.contains(RegExp(r'\s'))
+          ? target.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList()
+          : [target];
+    }
+    if (tokens.isEmpty) return null;
+    final resolvedTarget = target.isNotEmpty ? target : tokens.join();
+    final topicWords = raw['topicWords'] is List
+        ? (raw['topicWords'] as List)
+              .whereType<Object>()
+              .map((t) => _clean(t.toString()))
+              .where((t) => t.isNotEmpty)
+              .toList()
+        : const <String>[];
+    return DrillSentence(
+      target: resolvedTarget,
+      native: native,
+      tokens: tokens,
+      topicWords: topicWords,
+      speaker: _clean(raw['speaker']?.toString()).toUpperCase(),
+    );
+  }
+}
+
+class DrillDialogue {
+  const DrillDialogue({required this.lines});
+  final List<DrillSentence> lines;
+
+  Map<String, dynamic> toJson() => {
+    'lines': [for (final l in lines) l.toJson()],
+  };
+
+  static DrillDialogue? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final rawLines = raw['lines'];
+    if (rawLines is! List) return null;
+    final lines = <DrillSentence>[];
+    for (final item in rawLines) {
+      final line = DrillSentence.tryParse(item);
+      if (line != null) lines.add(line);
+    }
+    if (lines.length < 2) return null;
+    return DrillDialogue(lines: lines);
+  }
+}
+
+class DrillStory {
+  const DrillStory({required this.lines});
+  final List<DrillSentence> lines;
+
+  Map<String, dynamic> toJson() => {
+    'lines': [for (final l in lines) l.toJson()],
+  };
+
+  static DrillStory? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final rawLines = raw['lines'];
+    if (rawLines is! List) return null;
+    final lines = <DrillSentence>[];
+    for (final item in rawLines) {
+      final line = DrillSentence.tryParse(item);
+      if (line != null) lines.add(line);
+    }
+    if (lines.length < 2) return null;
+    return DrillStory(lines: lines);
+  }
+}
+
+class DrillConjugation {
+  const DrillConjugation({
+    required this.word,
+    required this.form,
+    required this.label,
+    this.reading = '',
+    this.meaning = '',
+  });
+
+  /// Dictionary form of the verb.
+  final String word;
+
+  /// One common conjugated form (e.g. 食べます).
+  final String form;
+
+  /// Grammar label in the native language (e.g. "polite present").
+  final String label;
+  final String reading;
+  final String meaning;
+
+  Map<String, dynamic> toJson() => {
+    'word': word,
+    'form': form,
+    'label': label,
+    if (reading.isNotEmpty) 'reading': reading,
+    if (meaning.isNotEmpty) 'meaning': meaning,
+  };
+
+  static DrillConjugation? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final word = _clean(raw['word']?.toString());
+    final form = _clean(
+      (raw['form'] ?? raw['conjugated'] ?? raw['conjugation'])?.toString(),
+    );
+    final label = _clean(
+      (raw['label'] ?? raw['formLabel'] ?? raw['name'])?.toString(),
+    );
+    if (word.isEmpty || form.isEmpty || label.isEmpty) return null;
+    return DrillConjugation(
+      word: word,
+      form: form,
+      label: label,
+      reading: _clean(raw['reading']?.toString()),
+      meaning: _clean(
+        (raw['meaning'] ?? raw['translation'] ?? raw['native'])?.toString(),
+      ),
+    );
+  }
+}
+
+class DrillResource {
+  const DrillResource({
+    this.version = 1,
+    required this.topic,
+    required this.level,
+    required this.targetLang,
+    required this.nativeLang,
+    required this.source,
+    required this.words,
+    required this.sentences,
+    this.dialogues = const [],
+    this.stories = const [],
+    this.conjugations = const [],
+    this.courseId = '',
+    this.round = 1,
+    this.completed = false,
+  });
+
+  final int version;
+  final String topic;
+  final DrillLevel level;
+  final String targetLang;
+  final String nativeLang;
+  final DrillResourceSource source;
+  final List<DrillWord> words;
+  final List<DrillSentence> sentences;
+  final List<DrillDialogue> dialogues;
+  final List<DrillStory> stories;
+  final List<DrillConjugation> conjugations;
+
+  /// Course this lesson belongs to, empty for standalone lessons. Course
+  /// lessons are shown only inside their course folder, not in the flat list.
+  final String courseId;
+
+  /// Drill round for this topic (1, 2, 3…). All rounds stay under the same
+  /// topic in the UI; the round number only appears in the topic's drill list.
+  final int round;
+  final bool completed;
+
+  DrillResource copyWith({
+    int? version,
+    String? topic,
+    DrillLevel? level,
+    String? targetLang,
+    String? nativeLang,
+    DrillResourceSource? source,
+    List<DrillWord>? words,
+    List<DrillSentence>? sentences,
+    List<DrillDialogue>? dialogues,
+    List<DrillStory>? stories,
+    List<DrillConjugation>? conjugations,
+    String? courseId,
+    int? round,
+    bool? completed,
+  }) => DrillResource(
+    version: version ?? this.version,
+    topic: topic ?? this.topic,
+    level: level ?? this.level,
+    targetLang: targetLang ?? this.targetLang,
+    nativeLang: nativeLang ?? this.nativeLang,
+    source: source ?? this.source,
+    words: words ?? this.words,
+    sentences: sentences ?? this.sentences,
+    dialogues: dialogues ?? this.dialogues,
+    stories: stories ?? this.stories,
+    conjugations: conjugations ?? this.conjugations,
+    courseId: courseId ?? this.courseId,
+    round: round ?? this.round,
+    completed: completed ?? this.completed,
+  );
+
+  bool matchesPair(LanguagePair pair) =>
+      targetLang == pair.target && nativeLang == pair.native_;
+
+  /// Topic words in [sentence] according to the resource's word list. A
+  /// sentence may declare them explicitly; otherwise exact word occurrences
+  /// are used. Everything else in the sentence is glue.
+  List<String> topicWordsFor(DrillSentence sentence) {
+    if (sentence.topicWords.isNotEmpty) return sentence.topicWords;
+    final out = <String>[];
+    for (final word in words) {
+      if (word.word.isNotEmpty && sentence.target.contains(word.word)) {
+        out.add(word.word);
+      }
+    }
+    return out;
+  }
+
+  Map<String, dynamic> toJson() => {
+    'version': version,
+    'topic': topic,
+    'level': level.id,
+    'targetLang': targetLang,
+    'nativeLang': nativeLang,
+    'source': source.id,
+    if (courseId.isNotEmpty) 'courseId': courseId,
+    'round': round,
+    'completed': completed,
+    'words': [for (final w in words) w.toJson()],
+    'sentences': [for (final s in sentences) s.toJson()],
+    if (dialogues.isNotEmpty)
+      'dialogues': [for (final d in dialogues) d.toJson()],
+    if (stories.isNotEmpty) 'stories': [for (final s in stories) s.toJson()],
+    if (conjugations.isNotEmpty)
+      'conjugations': [for (final c in conjugations) c.toJson()],
+  };
+
+  /// Parses a resource defensively. Returns null when the file does not carry
+  /// at least a topic, a language pair and a usable word list.
+  static DrillResource? tryParse(Object? decoded) {
+    if (decoded is! Map) return null;
+    final topic = _clean(decoded['topic']?.toString());
+    final targetLang = _clean(
+      (decoded['targetLang'] ?? decoded['target'] ?? decoded['language'])
+          ?.toString(),
+    ).toLowerCase();
+    final nativeLang = _clean(
+      (decoded['nativeLang'] ?? decoded['native'])?.toString(),
+    ).toLowerCase();
+    if (topic.isEmpty || targetLang.isEmpty || nativeLang.isEmpty) return null;
+
+    final words = <DrillWord>[];
+    final seenWords = <String>{};
+    final rawWords = decoded['words'];
+    if (rawWords is List) {
+      for (final raw in rawWords) {
+        final word = DrillWord.tryParse(raw);
+        if (word == null) continue;
+        final key = word.word.toLowerCase();
+        if (!seenWords.add(key)) continue;
+        words.add(word);
+      }
+    }
+    if (words.isEmpty) return null;
+
+    final sentences = <DrillSentence>[];
+    final seenSentences = <String>{};
+    final rawSentences = decoded['sentences'];
+    if (rawSentences is List) {
+      for (final raw in rawSentences) {
+        final sentence = DrillSentence.tryParse(raw);
+        if (sentence == null) continue;
+        if (!seenSentences.add(sentence.target)) continue;
+        sentences.add(sentence);
+      }
+    }
+    final dialogues = <DrillDialogue>[];
+    final rawDialogues = decoded['dialogues'];
+    if (rawDialogues is List) {
+      for (final raw in rawDialogues) {
+        final d = DrillDialogue.tryParse(raw);
+        if (d != null) dialogues.add(d);
+      }
+    }
+    final stories = <DrillStory>[];
+    final rawStories = decoded['stories'];
+    if (rawStories is List) {
+      for (final raw in rawStories) {
+        final s = DrillStory.tryParse(raw);
+        if (s != null) stories.add(s);
+      }
+    }
+    final conjugations = <DrillConjugation>[];
+    final rawConjs = decoded['conjugations'];
+    if (rawConjs is List) {
+      for (final raw in rawConjs) {
+        final c = DrillConjugation.tryParse(raw);
+        if (c != null) conjugations.add(c);
+      }
+    }
+    return DrillResource(
+      version: decoded['version'] is int ? decoded['version'] as int : 1,
+      topic: topic,
+      level: DrillLevel.fromId(decoded['level']),
+      targetLang: targetLang,
+      nativeLang: nativeLang,
+      source: DrillResourceSource.fromId(decoded['source']),
+      words: words,
+      sentences: sentences,
+      dialogues: dialogues,
+      stories: stories,
+      conjugations: conjugations,
+      courseId: _clean(decoded['courseId']?.toString()),
+      round: decoded['round'] is int && (decoded['round'] as int) > 0
+          ? decoded['round'] as int
+          : 1,
+      completed: decoded['completed'] == true,
+    );
+  }
+}
+
+String _clean(String? value) => (value ?? '')
+    // Stray separator pipes from model output must never leak into the UI
+    // (including when loading older cached lessons).
+    .replaceAll(RegExp(r'[|｜]+'), ' ')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();

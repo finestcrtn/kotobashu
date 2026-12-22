@@ -17,6 +17,7 @@ class SrsStore {
     _createSchema(db);
     _ensureLanguageColumn(db);
     _ensureCategoryColumn(db);
+    _ensureLastRatingColumn(db);
     return SrsStore._(db);
   }
 
@@ -40,6 +41,14 @@ class SrsStore {
     db.execute(
       "ALTER TABLE cards ADD COLUMN category TEXT NOT NULL DEFAULT 'vocabulary'",
     );
+  }
+
+  /// Last chosen SRS rating (0..3) or NULL when never rated. Needed by
+  /// CustomDrill's "Learn from cards" filters (Again/Hard/Good/Easy).
+  static void _ensureLastRatingColumn(Database db) {
+    final columns = db.select('PRAGMA table_info(cards)');
+    if (columns.any((c) => c['name'] == 'last_rating')) return;
+    db.execute('ALTER TABLE cards ADD COLUMN last_rating INTEGER');
   }
 
   static void _createSchema(Database db) {
@@ -82,7 +91,8 @@ class SrsStore {
         deck_id INTEGER NOT NULL DEFAULT 1,
         language_code TEXT NOT NULL DEFAULT '',
         custom_data TEXT NOT NULL DEFAULT '',
-        category TEXT NOT NULL DEFAULT 'vocabulary'
+        category TEXT NOT NULL DEFAULT 'vocabulary',
+        last_rating INTEGER
       );
       CREATE INDEX IF NOT EXISTS idx_cards_due ON cards(due);
       CREATE INDEX IF NOT EXISTS idx_cards_state ON cards(state);
@@ -175,15 +185,6 @@ class SrsStore {
     return rs.isEmpty ? null : SrsCard.fromRow(rs.first);
   }
 
-  /// Cards in a special review-only category, newest first.
-  List<SrsCard> cardsByCategory(SrsCardCategory category) {
-    final rs = _db.select(
-      'SELECT * FROM cards WHERE category = ? ORDER BY created_at DESC',
-      [category.id],
-    );
-    return rs.map((r) => SrsCard.fromRow(r)).toList();
-  }
-
   /// Fetch one card by id — used by the editor after an insert to show the
   /// freshly created card in the UI without guessing its schedule fields.
   SrsCard? cardById(int id) {
@@ -199,44 +200,106 @@ class SrsStore {
     return rs.map((r) => SrsCard.fromRow(r)).toList();
   }
 
+  /// Cards in one category, optionally only one target language. Unlike the
+  /// general queries this also works for review-only categories like howToSay.
+  List<SrsCard> cardsByCategory(
+    SrsCardCategory category, {
+    String? languageCode,
+  }) {
+    final args = <Object?>[category.id];
+    var where = 'category = ?';
+    if (languageCode != null && languageCode.isNotEmpty) {
+      where += ' AND language_code = ?';
+      args.add(languageCode);
+    }
+    final rs = _db.select(
+      'SELECT * FROM cards WHERE $where ORDER BY created_at DESC',
+      args,
+    );
+    return rs.map((r) => SrsCard.fromRow(r)).toList();
+  }
+
   /// Cards due for review/learn (due <= now) — excludes new? new also due==now, so they appear too.
   /// Caller splits by state.
-  List<SrsCard> dueCards(int nowMs, {int limit = 200}) {
+  List<SrsCard> dueCards(
+    int nowMs, {
+    int limit = 200,
+    SrsCardCategory? category,
+  }) {
+    final args = <Object?>[nowMs, SrsCardState.newCard.index];
+    var where =
+        'due <= ? AND state != ? '
+        "AND category <> '${SrsCardCategory.howToSay.id}'";
+    if (category != null) {
+      where += ' AND category = ?';
+      args.add(category.id);
+    }
+    args.add(limit);
     final rs = _db.select(
-      "SELECT * FROM cards WHERE due <= ? AND state != ? "
-      "AND category <> '${SrsCardCategory.howToSay.id}' "
+      'SELECT * FROM cards WHERE $where '
       'ORDER BY due ASC, id ASC LIMIT ?',
-      [nowMs, SrsCardState.newCard.index, limit],
+      args,
     );
     return rs.map((r) => SrsCard.fromRow(r)).toList();
   }
 
-  List<SrsCard> dueReviewCards(int nowMs, {int limit = 200}) {
+  List<SrsCard> dueReviewCards(
+    int nowMs, {
+    int limit = 200,
+    SrsCardCategory? category,
+  }) {
+    final args = <Object?>[nowMs, SrsCardState.review.index];
+    var where =
+        'due <= ? AND state = ? '
+        "AND category <> '${SrsCardCategory.howToSay.id}'";
+    if (category != null) {
+      where += ' AND category = ?';
+      args.add(category.id);
+    }
+    args.add(limit);
     final rs = _db.select(
-      "SELECT * FROM cards WHERE due <= ? AND state = ? "
-      "AND category <> '${SrsCardCategory.howToSay.id}' "
+      'SELECT * FROM cards WHERE $where '
       'ORDER BY due ASC, id ASC LIMIT ?',
-      [nowMs, SrsCardState.review.index, limit],
+      args,
     );
     return rs.map((r) => SrsCard.fromRow(r)).toList();
   }
 
-  List<SrsCard> learnCards({int limit = 200}) {
+  List<SrsCard> learnCards({int limit = 200, SrsCardCategory? category}) {
+    final args = <Object?>[
+      SrsCardState.learning.index,
+      SrsCardState.relearning.index,
+    ];
+    var where =
+        'state IN (?,?) '
+        "AND category <> '${SrsCardCategory.howToSay.id}'";
+    if (category != null) {
+      where += ' AND category = ?';
+      args.add(category.id);
+    }
+    args.add(limit);
     final rs = _db.select(
-      "SELECT * FROM cards WHERE state IN (?,?) "
-      "AND category <> '${SrsCardCategory.howToSay.id}' "
+      'SELECT * FROM cards WHERE $where '
       'ORDER BY due ASC, id ASC LIMIT ?',
-      [SrsCardState.learning.index, SrsCardState.relearning.index, limit],
+      args,
     );
     return rs.map((r) => SrsCard.fromRow(r)).toList();
   }
 
-  List<SrsCard> newCards({int limit = 20}) {
+  List<SrsCard> newCards({int limit = 20, SrsCardCategory? category}) {
+    final args = <Object?>[SrsCardState.newCard.index];
+    var where =
+        'state = ? '
+        "AND category <> '${SrsCardCategory.howToSay.id}'";
+    if (category != null) {
+      where += ' AND category = ?';
+      args.add(category.id);
+    }
+    args.add(limit);
     final rs = _db.select(
-      "SELECT * FROM cards WHERE state = ? "
-      "AND category <> '${SrsCardCategory.howToSay.id}' "
+      'SELECT * FROM cards WHERE $where '
       'ORDER BY created_at ASC, id ASC LIMIT ?',
-      [SrsCardState.newCard.index, limit],
+      args,
     );
     return rs.map((r) => SrsCard.fromRow(r)).toList();
   }
@@ -273,7 +336,7 @@ class SrsStore {
   /// `SrsScheduler.answer` preserves content through `copyWith`.
   void updateCard(SrsCard card) {
     _db.execute(
-      'UPDATE cards SET expression=?, reading=?, glosses_json=?, context_sentence=?, custom_data=?, language_code=?, due=?, state=?, interval_days=?, ease=?, reps=?, lapses=?, remaining_steps=? WHERE id=?',
+      'UPDATE cards SET expression=?, reading=?, glosses_json=?, context_sentence=?, custom_data=?, language_code=?, due=?, state=?, interval_days=?, ease=?, reps=?, lapses=?, remaining_steps=?, last_rating=? WHERE id=?',
       [
         card.expression,
         card.reading,
@@ -288,6 +351,7 @@ class SrsStore {
         card.reps,
         card.lapses,
         card.remainingSteps,
+        card.lastRating?.index,
         card.id,
       ],
     );

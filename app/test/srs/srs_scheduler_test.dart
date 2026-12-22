@@ -3,20 +3,20 @@ import 'package:kotoba/src/features/srs/srs_card.dart';
 import 'package:kotoba/src/features/srs/srs_scheduler.dart';
 
 SrsCard newCard({int now = 1000000}) => SrsCard(
-      id: 1,
-      expression: '古い',
-      reading: 'ふるい',
-      glossesJson: 'old',
-      contextSentence: '机は古い。',
-      createdAt: now,
-      due: now,
-      state: SrsCardState.newCard,
-      interval: 0,
-      ease: 2.5,
-      reps: 0,
-      lapses: 0,
-      remainingSteps: 2,
-    );
+  id: 1,
+  expression: '古い',
+  reading: 'ふるい',
+  glossesJson: 'old',
+  contextSentence: '机は古い。',
+  createdAt: now,
+  due: now,
+  state: SrsCardState.newCard,
+  interval: 0,
+  ease: 2.5,
+  reps: 0,
+  lapses: 0,
+  remainingSteps: 2,
+);
 
 void main() {
   group('SrsScheduler SM-2', () {

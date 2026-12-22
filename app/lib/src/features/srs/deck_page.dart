@@ -83,6 +83,7 @@ class _DeckPageState extends State<DeckPage> {
   Future<void> _startStudy({
     String? languageCode,
     SrsCardCategory? category,
+    bool scheduledCategory = false,
     bool kanjiMode = false,
   }) async {
     await Navigator.push(
@@ -92,6 +93,7 @@ class _DeckPageState extends State<DeckPage> {
           store: widget.store,
           languageCode: languageCode,
           category: category,
+          scheduledCategory: scheduledCategory,
           kanjiMode: kanjiMode,
           lookupResolver: widget.lookupResolver,
           onSpeakWord: widget.onSpeakWord,
@@ -159,6 +161,12 @@ class _DeckPageState extends State<DeckPage> {
     final languageCodes = widget.store.distinctLanguageCodes();
     final howToSayCount = widget.store
         .cardsByCategory(SrsCardCategory.howToSay)
+        .length;
+    final customDrillCount = widget.store
+        .cardsByCategory(
+          SrsCardCategory.customDrill,
+          languageCode: widget.languageCode,
+        )
         .length;
     final showKanji = widget.languageCode == 'ja';
     final kanjiCount = showKanji ? kanjiWordsInStore(widget.store).length : 0;
@@ -304,6 +312,35 @@ class _DeckPageState extends State<DeckPage> {
                     ),
                   ),
                 ),
+                if (customDrillCount > 0) ...[
+                  const SizedBox(height: 8),
+                  WideAction(
+                    height: 44,
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('custom-drill-cards-study-button'),
+                      onPressed: () => _startStudy(
+                        category: SrsCardCategory.customDrill,
+                        scheduledCategory: true,
+                        languageCode: widget.languageCode.isEmpty
+                            ? null
+                            : widget.languageCode,
+                      ),
+                      icon: const Icon(Icons.extension_rounded, size: 20),
+                      label: Text(
+                        'Study CustomDrill cards ($customDrillCount)',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
                 if (showKanji) ...[
                   const SizedBox(height: 8),
                   WideAction(

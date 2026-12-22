@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/features/chat/chat_page.dart';
+import 'package:kotoba/src/features/custom_drill/custom_drill_page.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_page.dart';
 import 'package:kotoba/src/features/shell/app_shell.dart';
 import 'package:kotoba/src/features/chat/settings_entries_page.dart';
@@ -140,5 +141,58 @@ void main() {
     expect(find.text('Online translations'), findsOneWidget);
     // Speak-only rows must not appear in the global page.
     expect(find.textContaining('Personality:'), findsNothing);
+  });
+
+  testWidgets(
+    'top selector switches to CustomDrill and keeps all miniapps alive',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(home: AppShell(storageRoot: tmp.path, chatBootLlm: false)),
+      );
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(
+        find.byKey(const ValueKey('shell-tab-customdrill')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('shell-tab-customdrill')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(CustomDrillPage), findsOneWidget);
+      expect(find.byType(ChatPage, skipOffstage: false), findsOneWidget);
+      expect(find.byType(TextTutorPage, skipOffstage: false), findsOneWidget);
+
+      // The floating switcher also has the third tab and stays functional.
+      await tester.tap(find.byKey(const ValueKey('shell-tab-chat')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(ChatPage), findsOneWidget);
+    },
+  );
+
+  testWidgets('three-tab switcher fits a phone-width screen with side margins', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(home: AppShell(storageRoot: tmp.path, chatBootLlm: false)),
+    );
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    final switcher = find.byKey(const ValueKey('shell-switcher'));
+    expect(switcher, findsOneWidget);
+    final width = tester.getSize(switcher).width;
+    final screenWidth =
+        tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    // Enough space on each side for the side-top buttons (settings / sessions).
+    expect(width, lessThanOrEqualTo(screenWidth - 96));
+    expect(find.byKey(const ValueKey('shell-tab-customdrill')), findsOneWidget);
   });
 }
