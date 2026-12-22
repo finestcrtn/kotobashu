@@ -63,6 +63,63 @@ void main() {
     expect(parsed.sentences.single.native, 'I drink water.');
   });
 
+  test('dialogues, stories and conjugations round-trip', () {
+    const resource = DrillResource(
+      topic: 'daily life',
+      level: DrillLevel.easy,
+      targetLang: 'ja',
+      nativeLang: 'en',
+      source: DrillResourceSource.generated,
+      words: [DrillWord(word: '起きる', meaning: 'to get up', pos: 'verb')],
+      sentences: [],
+      dialogues: [
+        DrillDialogue(
+          lines: [
+            DrillSentence(
+              target: 'おはよう。',
+              native: 'Good morning.',
+              tokens: ['おはよう', '。'],
+              speaker: 'A',
+            ),
+            DrillSentence(
+              target: 'おはよう。',
+              native: 'Good morning.',
+              tokens: ['おはよう', '。'],
+              speaker: 'B',
+            ),
+          ],
+        ),
+      ],
+      stories: [
+        DrillStory(
+          lines: [
+            DrillSentence(
+              target: '朝起きます。',
+              native: 'I get up in the morning.',
+              tokens: ['朝', '起きます', '。'],
+            ),
+            DrillSentence(
+              target: '水を飲みます。',
+              native: 'I drink water.',
+              tokens: ['水', 'を', '飲みます', '。'],
+            ),
+          ],
+        ),
+      ],
+      conjugations: [
+        DrillConjugation(word: '起きる', form: '起きます', label: 'polite present'),
+      ],
+    );
+    final parsed = DrillResource.tryParse(
+      jsonDecode(jsonEncode(resource.toJson())),
+    );
+    expect(parsed, isNotNull);
+    expect(parsed!.dialogues.single.lines.last.speaker, 'B');
+    expect(parsed.stories.single.lines.length, 2);
+    expect(parsed.conjugations.single.form, '起きます');
+    expect(parsed.conjugations.single.label, 'polite present');
+  });
+
   test('cards source round-trips', () {
     const resource = DrillResource(
       topic: 'Your cards',
@@ -134,14 +191,27 @@ void main() {
     expect(kinds.where((k) => k == DrillKind.cloze).length, 2);
     expect(kinds.where((k) => k == DrillKind.errorCorrection).length, 1);
     expect(kinds.where((k) => k == DrillKind.typedTranslation).length, 1);
-    expect(session.exercises.length, 14);
+    expect(kinds.where((k) => k == DrillKind.typedSentence).length, 1);
+    expect(kinds.where((k) => k == DrillKind.dialogue).length, 1);
+    expect(kinds.where((k) => k == DrillKind.story).length, 2);
+    expect(kinds.where((k) => k == DrillKind.particle).length, 1);
+    expect(kinds.where((k) => k == DrillKind.conjugation).length, 1);
+    expect(kinds.where((k) => k == DrillKind.listening).length, 2);
+    expect(session.exercises.length, 22);
     // Easy recognition first, harder production/error drills last.
     int difficulty(DrillExercise e) => switch (e) {
       MatchPairsExercise() => 0,
       MultipleChoiceExercise e => e.isSentence ? 2 : 1,
+      ListeningExercise e => e.isSentence ? 2 : 1,
+      ConjugationExercise() => 2,
+      StoryComprehensionExercise() => 2,
       WordOrderExercise e => e.hasDistractors ? 4 : 2,
       ClozeExercise() => 3,
+      ParticleExercise() => 3,
+      DialogueExercise() => 3,
+      StoryFillExercise() => 3,
       TypedTranslationExercise() => 5,
+      TypedSentenceExercise() => 5,
       ErrorCorrectionExercise() => 6,
     };
     final difficulties = session.exercises.map(difficulty).toList();
@@ -195,6 +265,48 @@ void main() {
         case TypedTranslationExercise e:
           expect(e.isCorrect(e.meaning), isTrue);
           expect(e.isCorrect('definitely wrong'), isFalse);
+        case TypedSentenceExercise e:
+          expect(e.isCorrect(e.target), isTrue);
+          expect(e.isCorrect('definitely wrong'), isFalse);
+          expect(e.prompt, isNotEmpty);
+        case DialogueExercise e:
+          expect(e.lines.length, greaterThanOrEqualTo(2));
+          expect(e.blankIndex, inInclusiveRange(0, e.lines.length - 1));
+          expect(e.options[e.correctIndex], e.answer);
+          expect(e.options.length, inInclusiveRange(2, 4));
+          expect(e.options.toSet().length, e.options.length);
+          expect(e.answer, isNotEmpty);
+        case StoryFillExercise e:
+          expect(e.lineTokens[e.blankTokenIndex], e.answer);
+          expect(isDrillPunctuation(e.answer), isFalse);
+          expect(e.options[e.correctIndex], e.answer);
+          expect(e.options.length, inInclusiveRange(2, 4));
+          expect(e.options.toSet().length, e.options.length);
+          expect(e.native, isNotEmpty);
+        case StoryComprehensionExercise e:
+          expect(e.options[e.correctIndex], e.answer);
+          expect(e.options.length, inInclusiveRange(2, 4));
+          expect(e.options.toSet().length, e.options.length);
+          expect(e.question, isNotEmpty);
+        case ParticleExercise e:
+          expect(e.tokens[e.blankIndex], e.answer);
+          expect(isDrillPunctuation(e.answer), isFalse);
+          expect(e.options[e.correctIndex], e.answer);
+          expect(e.options.length, inInclusiveRange(2, 4));
+          expect(e.options.toSet().length, e.options.length);
+          expect(e.target, joinDrillTokens(e.tokens, 'ja'));
+        case ConjugationExercise e:
+          expect(e.form, isNotEmpty);
+          expect(e.form, isNot(e.word.word));
+          expect(e.label, isNotEmpty);
+          expect(e.options[e.correctIndex], e.form);
+          expect(e.options.length, inInclusiveRange(2, 4));
+          expect(e.options.toSet().length, e.options.length);
+        case ListeningExercise e:
+          expect(e.prompt, isNotEmpty);
+          expect(e.options[e.correctIndex], isNotEmpty);
+          expect(e.options.length, inInclusiveRange(2, 4));
+          expect(e.options.toSet().length, e.options.length);
       }
     }
   });
@@ -324,7 +436,8 @@ void main() {
         (e) =>
             e.kind == DrillKind.matchPairs ||
             e.kind == DrillKind.multipleChoice ||
-            e.kind == DrillKind.typedTranslation,
+            e.kind == DrillKind.typedTranslation ||
+            e.kind == DrillKind.listening,
       ),
       isTrue,
     );
@@ -332,6 +445,26 @@ void main() {
       session.exercises.where((e) => e.kind == DrillKind.wordOrder),
       isEmpty,
     );
+  });
+
+  test('typed sentence ignores punctuation and spacing', () {
+    const jp = TypedSentenceExercise(
+      prompt: 'I drink water.',
+      target: '私は水を飲みます。',
+      targetLang: 'ja',
+    );
+    expect(jp.isCorrect('私は水を飲みます'), isTrue);
+    expect(jp.isCorrect(' 私は 水を 飲みます '), isTrue);
+    expect(jp.isCorrect('私は水を食べます'), isFalse);
+
+    const es = TypedSentenceExercise(
+      prompt: 'I drink water.',
+      target: 'Yo bebo agua.',
+      targetLang: 'es',
+    );
+    expect(es.isCorrect('yo bebo agua'), isTrue);
+    expect(es.isCorrect('Yo bebo agua!'), isTrue);
+    expect(es.isCorrect('Yo bebo leche'), isFalse);
   });
 
   test('typed translation accepts flexible meanings', () {

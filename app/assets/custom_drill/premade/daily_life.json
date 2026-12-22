@@ -68,5 +68,61 @@
       "native": "Work is fun.",
       "topicWords": ["仕事", "楽しい"]
     }
+  ],
+  "dialogues": [
+    {
+      "lines": [
+        {
+          "speaker": "A",
+          "target": "毎日、何時に起きますか。",
+          "tokens": ["毎日", "、", "何時", "に", "起きます", "か", "。"],
+          "native": "What time do you get up every day?"
+        },
+        {
+          "speaker": "B",
+          "target": "毎日、六時に起きます。",
+          "tokens": ["毎日", "、", "六時", "に", "起きます", "。"],
+          "native": "I get up at six every day."
+        },
+        {
+          "speaker": "A",
+          "target": "朝ごはんは何を食べますか。",
+          "tokens": ["朝ごはん", "は", "何", "を", "食べます", "か", "。"],
+          "native": "What do you eat for breakfast?"
+        },
+        {
+          "speaker": "B",
+          "target": "朝ごはんはパンを食べます。",
+          "tokens": ["朝ごはん", "は", "パン", "を", "食べます", "。"],
+          "native": "I eat bread for breakfast."
+        }
+      ]
+    }
+  ],
+  "stories": [
+    {
+      "lines": [
+        {
+          "target": "今朝、私は早く起きました。",
+          "tokens": ["今朝", "、", "私", "は", "早く", "起きました", "。"],
+          "native": "This morning, I got up early."
+        },
+        {
+          "target": "朝ごはんを食べてから、電車で会社に行きました。",
+          "tokens": ["朝ごはん", "を", "食べて", "から", "、", "電車", "で", "会社", "に", "行きました", "。"],
+          "native": "After eating breakfast, I went to the company by train."
+        },
+        {
+          "target": "仕事は忙しかったです。でも、楽しかったです。",
+          "tokens": ["仕事", "は", "忙しかった", "です", "。", "でも", "、", "楽しかった", "です", "。"],
+          "native": "Work was busy. But it was fun."
+        }
+      ]
+    }
+  ],
+  "conjugations": [
+    {"word": "起きる", "form": "起きます", "label": "polite present", "reading": "おきる", "meaning": "to get up"},
+    {"word": "帰る", "form": "帰ります", "label": "polite present", "reading": "かえる", "meaning": "to go home"},
+    {"word": "寝る", "form": "寝ます", "label": "polite present", "reading": "ねる", "meaning": "to sleep"}
   ]
 }

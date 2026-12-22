@@ -1147,8 +1147,8 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
           ),
           const SizedBox(height: 4),
           Text(
-            'The local AI builds a word list, then sentences. Each step is '
-            'generated and checked separately.',
+            'The local AI builds a word list, sentences, a dialogue, a short '
+            'story and verb forms. Each step is generated and checked separately.',
             style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
           ),
           const SizedBox(height: 14),
@@ -1895,12 +1895,41 @@ class _TopicRoundsSheet extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             SizedBox(
-              height: 46,
-              child: OutlinedButton.icon(
+              height: 58,
+              child: OutlinedButton(
                 key: const ValueKey('topic-learn-more'),
                 onPressed: onLearnMore,
-                icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
-                label: const Text('Learn more about this topic'),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.add_circle_outline_rounded, size: 22),
+                    const SizedBox(width: 10),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Learn deeper',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          'create new tasks for this topic',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ],

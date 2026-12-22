@@ -116,6 +116,7 @@ Future<void> main(List<String> args) async {
       for (final s in outcome.resource.sentences) {
         stdout.writeln('   s: ${s.tokens.join(" / ")} ||| ${s.native}');
       }
+      _printExtras(outcome.resource);
       await service?.stop();
       stdout.writeln('SUMMARY clean=$clean/$total');
       if (clean < total) exitCode = 1;
@@ -149,6 +150,7 @@ Future<void> main(List<String> args) async {
       for (final s in outcome.resource.sentences) {
         stdout.writeln('   s: ${s.tokens.join(" / ")} ||| ${s.native}');
       }
+      _printExtras(outcome.resource);
       await service?.stop();
       stdout.writeln('SUMMARY clean=$clean/$total');
       if (clean < total) exitCode = 1;
@@ -180,6 +182,7 @@ Future<void> main(List<String> args) async {
           for (final s in outcome.resource.sentences) {
             stdout.writeln('   s: ${s.tokens.join(" / ")} ||| ${s.native}');
           }
+          _printExtras(outcome.resource);
         } catch (e) {
           stdout.writeln('FAIL topic="$topic" ${sw.elapsedMilliseconds}ms $e');
         }
@@ -190,6 +193,24 @@ Future<void> main(List<String> args) async {
   }
   stdout.writeln('SUMMARY clean=$clean/$total');
   if (clean < total) exitCode = 1;
+}
+
+void _printExtras(DrillResource r) {
+  for (final d in r.dialogues) {
+    for (final l in d.lines) {
+      stdout.writeln(
+        '   d ${l.speaker}: ${l.tokens.join(" / ")} ||| ${l.native}',
+      );
+    }
+  }
+  for (final st in r.stories) {
+    for (final l in st.lines) {
+      stdout.writeln('   story: ${l.tokens.join(" / ")} ||| ${l.native}');
+    }
+  }
+  for (final c in r.conjugations) {
+    stdout.writeln('   conj: ${c.word} → ${c.form} (${c.label})');
+  }
 }
 
 void _usage() {

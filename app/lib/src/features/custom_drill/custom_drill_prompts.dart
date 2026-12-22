@@ -22,13 +22,22 @@ const String customDrillJapaneseSentenceRules = '''Rules for Japanese tokens:
 - Use kana and kanji only, never romaji.
 - Use simple polite forms. Never put a dictionary-form verb directly before です; use its ます form (感動します, not 感動するです).
 - Write each word as its own token. Write each particle (は, が, を, に, で, と, も, の, へ, や) as a separate token. Do not glue a particle to the word before it.
-- Joining the tokens without spaces equals the Japanese sentence.''';
+- Joining the tokens without spaces equals the Japanese sentence.
+- End every sentence with a punctuation token (。 or ？).''';
 
 const String customDrillJapaneseWordExample =
     'Example: [["水","みず","water","noun"]]';
 
 const String customDrillJapaneseSentenceExample = '''Example:
 私 / は / 水 / を / 飲みます / 。 ||| I drink water.''';
+
+/// Japanese-only rules for the conjugation tool.
+const String customDrillJapaneseConjugationRules =
+    '- Write the conjugated form in kana and kanji only, never romaji.\n'
+    '- Use a common polite form a beginner can use in conversation.';
+
+const String customDrillJapaneseConjugationExample =
+    'Example: [["食べる","食べます","polite present","to eat"]]';
 
 /// Tool 1 — small word-list generator. Four fields (word, reading,
 /// translation, part of speech) so the meaning is a genuine translation and
@@ -61,6 +70,45 @@ Write each message on ONE line with two parts separated by " ||| ":
 Write the {native} translation in {native} only. Join the word tokens to form the {target} sentence.
 {script_rules}
 No numbering, no extra text, no explanation.
+{example}''';
+
+/// Tool 3 — short dialogue for dialogue-completion drills.
+const String customDrillDialoguePrompt = '''You are writing a natural {target} conversation for a learner who speaks {native}, about "{topic}" ({level} level).
+Two {target}-speaking friends, A and B, are talking about "{topic}". Write exactly {count} lines, alternating A and B, starting with A.
+Each line must respond directly to the line before it (question → answer, opinion → reaction, suggestion → response). Use real details, opinions or plans specific to "{topic}". Make it a real back-and-forth, not a list of separate example sentences.
+Use these {target} words as much as possible: {words}
+{avoid_block}
+Keep every line short and natural with simple beginner grammar. End each line with normal punctuation.
+Write each line on ONE line:
+A: <{target} words separated by " / "> ||| <exact {native} translation>
+B: ...
+Write the {native} translation in {native} only. Join the tokens to form the {target} line.
+{script_rules}
+No numbering, no extra text, no explanation.
+{example}''';
+
+/// Tool 4 — very short story for story reading/fill drills.
+const String customDrillStoryPrompt = '''You are writing a very short {target} story for a learner who speaks {native}, about "{topic}" ({level} level).
+Write exactly {count} connected lines that tell one tiny story with a beginning, middle and end. The lines must connect to each other — not separate example sentences.
+Use these {target} words as much as possible: {words}
+{avoid_block}
+Make it specific to "{topic}" with simple beginner grammar and one verb per line. End each line with normal punctuation.
+Write each line on ONE line as {target} words separated by " / " ||| exact {native} translation.
+Write the {native} translation in {native} only. Join the tokens to form the {target} line.
+{script_rules}
+No numbering, no extra text, no explanation.
+{example}''';
+
+/// Tool 5 — conjugated forms for the conjugation drill.
+const String customDrillConjugationPrompt =
+    '''You are a {target} teacher helping a learner who speaks {native}.
+For each {target} verb below, give one common conjugated form a beginner would use in conversation, plus a short grammar label.
+Verbs: {words}
+{avoid_block}
+Output ONLY a JSON array. Each item has 4 strings: [dictionary verb, conjugated form, grammar label in {native}, {native} meaning].
+The conjugated form must be different from the dictionary form. Write both forms in {target} script only, never a transliteration.
+{script_rules}
+No extra text, no markdown fences.
 {example}''';
 
 /// Fills the word-list prompt. [topic] is inserted last so braces in a weird
@@ -131,6 +179,138 @@ String fillCustomDrillSentencePrompt(
       : 'The learner saved these $targetLanguage sentences from their cards '
             '(reuse or adapt one when natural):\n'
             '${contexts.map((s) => '- $s').join('\n')}';
+  return _fillLinePrompt(
+    template,
+    nativeLanguage: nativeLanguage,
+    targetLanguage: targetLanguage,
+    topic: topic,
+    level: level,
+    words: words,
+    count: count,
+    rules: rules,
+    example: example,
+    contextBlock: contextBlock,
+    avoidSentences: avoidSentences,
+  );
+}
+
+/// Fills the dialogue prompt (same placeholders as the sentence tool, with
+/// card context removed and the lesson's avoid list kept).
+String fillCustomDrillDialoguePrompt(
+  String template, {
+  required String nativeLanguage,
+  required String targetLanguage,
+  required String targetCode,
+  required String nativeCode,
+  required String topic,
+  required String level,
+  required String words,
+  required int count,
+  List<String> avoidSentences = const [],
+}) {
+  final japanese = targetCode.trim().toLowerCase() == 'ja';
+  final englishNative = nativeCode.trim().toLowerCase() == 'en';
+  return _fillLinePrompt(
+    template,
+    nativeLanguage: nativeLanguage,
+    targetLanguage: targetLanguage,
+    topic: topic,
+    level: level,
+    words: words,
+    count: count,
+    rules: japanese ? customDrillJapaneseSentenceRules : '',
+    example: japanese && englishNative
+        ? customDrillJapaneseSentenceExample
+        : '',
+    contextBlock: '',
+    avoidSentences: avoidSentences,
+  );
+}
+
+/// Fills the story prompt.
+String fillCustomDrillStoryPrompt(
+  String template, {
+  required String nativeLanguage,
+  required String targetLanguage,
+  required String targetCode,
+  required String nativeCode,
+  required String topic,
+  required String level,
+  required String words,
+  required int count,
+  List<String> avoidSentences = const [],
+}) {
+  final japanese = targetCode.trim().toLowerCase() == 'ja';
+  final englishNative = nativeCode.trim().toLowerCase() == 'en';
+  return _fillLinePrompt(
+    template,
+    nativeLanguage: nativeLanguage,
+    targetLanguage: targetLanguage,
+    topic: topic,
+    level: level,
+    words: words,
+    count: count,
+    rules: japanese ? customDrillJapaneseSentenceRules : '',
+    example: japanese && englishNative
+        ? customDrillJapaneseSentenceExample
+        : '',
+    contextBlock: '',
+    avoidSentences: avoidSentences,
+  );
+}
+
+/// Fills the conjugation prompt. Japanese script rules/example are injected
+/// only for the Japanese target (example only for Japanese→English).
+String fillCustomDrillConjugationPrompt(
+  String template, {
+  required String nativeLanguage,
+  required String targetLanguage,
+  required String targetCode,
+  required String nativeCode,
+  required String topic,
+  required String level,
+  required String words,
+  required int count,
+  List<String> avoidWords = const [],
+}) {
+  final japanese = targetCode.trim().toLowerCase() == 'ja';
+  final englishNative = nativeCode.trim().toLowerCase() == 'en';
+  final rules = japanese ? customDrillJapaneseConjugationRules : '';
+  final example = japanese && englishNative
+      ? customDrillJapaneseConjugationExample
+      : '';
+  final avoided = avoidWords
+      .map((w) => w.trim())
+      .where((w) => w.isNotEmpty)
+      .toList();
+  final avoidBlock = avoided.isEmpty
+      ? ''
+      : 'Do not repeat these words or phrases: ${avoided.join('、')}.';
+  final filled = template
+      .replaceAll('{native}', nativeLanguage)
+      .replaceAll('{target}', targetLanguage)
+      .replaceAll('{level}', level)
+      .replaceAll('{count}', '$count')
+      .replaceAll('{script_rules}', rules)
+      .replaceAll('{example}', example)
+      .replaceAll('{avoid_block}', avoidBlock)
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n');
+  return filled.replaceAll('{words}', words).replaceAll('{topic}', topic);
+}
+
+String _fillLinePrompt(
+  String template, {
+  required String nativeLanguage,
+  required String targetLanguage,
+  required String topic,
+  required String level,
+  required String words,
+  required int count,
+  required String rules,
+  required String example,
+  required String contextBlock,
+  required List<String> avoidSentences,
+}) {
   final avoided = avoidSentences
       .map((s) => s.trim())
       .where((s) => s.isNotEmpty)

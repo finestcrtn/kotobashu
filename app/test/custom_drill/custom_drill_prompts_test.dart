@@ -141,6 +141,78 @@ void main() {
     expect(withContext, contains('Rules for Japanese tokens'));
   });
 
+  test('dialogue and story prompts stay universal and gate Japanese rules', () {
+    final jpDialogue = fillCustomDrillDialoguePrompt(
+      customDrillDialoguePrompt,
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+      nativeCode: 'en',
+      topic: 'cooking',
+      level: 'easy',
+      words: '包丁、レシピ',
+      count: 4,
+      avoidSentences: const ['包丁を使います。'],
+    );
+    expect(jpDialogue, contains('Japanese'));
+    expect(jpDialogue, contains('包丁、レシピ'));
+    expect(jpDialogue, contains('A:'));
+    expect(jpDialogue, contains('Rules for Japanese tokens'));
+    expect(jpDialogue, contains('Do not reuse these earlier sentences'));
+    expect(jpDialogue, isNot(contains('{words}')));
+    expect(jpDialogue, isNot(contains('{topic}')));
+
+    final esStory = fillCustomDrillStoryPrompt(
+      customDrillStoryPrompt,
+      nativeLanguage: 'English',
+      targetLanguage: 'Spanish',
+      targetCode: 'es',
+      nativeCode: 'en',
+      topic: 'cooking',
+      level: 'easy',
+      words: 'cuchillo, receta',
+      count: 3,
+    );
+    expect(esStory, contains('Spanish'));
+    expect(esStory, contains('cuchillo, receta'));
+    expect(esStory, isNot(contains('Rules for Japanese tokens')));
+    expect(esStory, isNot(contains('私')));
+    expect(RegExp(r'[\u3040-\u30ff\u3400-\u9fff]').hasMatch(esStory), isFalse);
+  });
+
+  test('conjugation prompt gates Japanese rules and example by pair', () {
+    final jp = fillCustomDrillConjugationPrompt(
+      customDrillConjugationPrompt,
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+      nativeCode: 'en',
+      topic: 'food',
+      level: 'easy',
+      words: '食べる、飲む',
+      count: 2,
+    );
+    expect(jp, contains('食べる、飲む'));
+    expect(jp, contains('kana and kanji only'));
+    expect(jp, contains('食べます'));
+
+    final fr = fillCustomDrillConjugationPrompt(
+      customDrillConjugationPrompt,
+      nativeLanguage: 'English',
+      targetLanguage: 'French',
+      targetCode: 'fr',
+      nativeCode: 'en',
+      topic: 'food',
+      level: 'easy',
+      words: 'manger, boire',
+      count: 2,
+    );
+    expect(fr, contains('manger, boire'));
+    expect(fr, isNot(contains('kana and kanji')));
+    expect(fr, isNot(contains('食べます')));
+    expect(RegExp(r'[\u3040-\u30ff\u3400-\u9fff]').hasMatch(fr), isFalse);
+  });
+
   test('avoid blocks appear only when provided', () {
     final word = fillCustomDrillWordPrompt(
       customDrillWordPrompt,

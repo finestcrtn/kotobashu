@@ -568,4 +568,176 @@ void main() {
     await tester.pumpAndSettle();
     expect(missed, ['水']);
   });
+
+  testWidgets('dialogue completion shows lines and checks the missing line', (
+    tester,
+  ) async {
+    const exercise = DialogueExercise(
+      lines: [
+        DrillSentence(
+          target: 'おはよう。',
+          native: 'Good morning.',
+          tokens: ['おはよう', '。'],
+          speaker: 'A',
+        ),
+        DrillSentence(
+          target: 'おはよう。',
+          native: 'Good morning.',
+          tokens: ['おはよう', '。'],
+          speaker: 'B',
+        ),
+      ],
+      blankIndex: 1,
+      answer: 'おはよう。',
+      options: ['おはよう。', 'さようなら。'],
+      correctIndex: 0,
+      native: 'Good morning.',
+      targetLang: 'ja',
+    );
+    await _pumpPlayer(tester, [exercise]);
+    expect(find.text('Complete the dialogue'), findsOneWidget);
+    expect(find.text('Choose the missing line'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('dialogue-option-0')));
+    await tester.pumpAndSettle();
+    expect(find.text('Correct!'), findsOneWidget);
+  });
+
+  testWidgets('story fill and comprehension check their options', (
+    tester,
+  ) async {
+    const lines = [
+      DrillSentence(
+        target: '朝、水を飲みます。',
+        native: 'In the morning, I drink water.',
+        tokens: ['朝', '、', '水', 'を', '飲みます', '。'],
+      ),
+      DrillSentence(
+        target: 'パンを食べます。',
+        native: 'I eat bread.',
+        tokens: ['パン', 'を', '食べます', '。'],
+      ),
+    ];
+    const fill = StoryFillExercise(
+      lines: lines,
+      blankLineIndex: 0,
+      lineTokens: ['朝', '、', '水', 'を', '飲みます', '。'],
+      blankTokenIndex: 2,
+      answer: '水',
+      options: ['水', '火'],
+      correctIndex: 0,
+      native: 'In the morning, I drink water.',
+      targetLang: 'ja',
+    );
+    await _pumpPlayer(tester, [fill]);
+    expect(find.text('Story — fill in the missing word'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('story-fill-option-0')));
+    await tester.pumpAndSettle();
+    expect(find.text('Correct!'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+
+    const comprehension = StoryComprehensionExercise(
+      lines: lines,
+      question: 'I eat bread.',
+      answer: 'パンを食べます。',
+      options: ['パンを食べます。', '朝、水を飲みます。'],
+      correctIndex: 0,
+      targetLang: 'ja',
+    );
+    await _pumpPlayer(tester, [comprehension]);
+    expect(find.text('Story — choose the matching line'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('story-mc-option-0')));
+    await tester.pumpAndSettle();
+    expect(find.text('Correct!'), findsOneWidget);
+  });
+
+  testWidgets('particle and conjugation drills check the right answer', (
+    tester,
+  ) async {
+    const particle = ParticleExercise(
+      tokens: ['私', 'は', '水', 'を', '飲みます', '。'],
+      blankIndex: 3,
+      answer: 'を',
+      options: ['を', 'は', 'に'],
+      correctIndex: 0,
+      native: 'I drink water.',
+      target: '私は水を飲みます。',
+      targetLang: 'ja',
+    );
+    await _pumpPlayer(tester, [particle]);
+    expect(find.text('Choose the missing particle / article'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('particle-option-0')));
+    await tester.pumpAndSettle();
+    expect(find.text('Correct!'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+
+    const conjugation = ConjugationExercise(
+      word: DrillWord(
+        word: '食べる',
+        meaning: 'to eat',
+        pos: 'verb',
+        reading: 'たべる',
+      ),
+      form: '食べます',
+      label: 'polite present',
+      meaning: 'to eat',
+      options: ['食べます', '食べる'],
+      correctIndex: 0,
+      targetLang: 'ja',
+    );
+    await _pumpPlayer(tester, [conjugation]);
+    expect(find.text('Choose the correct form'), findsOneWidget);
+    expect(find.text('Form: polite present'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('conj-option-0')));
+    await tester.pumpAndSettle();
+    expect(find.text('Correct!'), findsOneWidget);
+  });
+
+  testWidgets(
+    'typed sentence accepts the translation and reports a wrong one',
+    (tester) async {
+      const exercise = TypedSentenceExercise(
+        prompt: 'I drink water.',
+        target: '私は水を飲みます。',
+        targetLang: 'ja',
+      );
+      await _pumpPlayer(tester, [exercise]);
+      expect(find.text('Write the sentence'), findsOneWidget);
+      expect(find.text('I drink water.'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('typed-sentence-input')),
+        '私は水を飲みます',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('typed-sentence-check')));
+      await tester.pumpAndSettle();
+      expect(find.text('Correct!'), findsOneWidget);
+      expect(find.text('私は水を飲みます。'), findsOneWidget);
+    },
+  );
+
+  testWidgets('listening drill plays audio and shows text after answer', (
+    tester,
+  ) async {
+    final spoken = <String>[];
+    const exercise = ListeningExercise(
+      prompt: '私は水を飲みます。',
+      isSentence: true,
+      options: ['I drink water.', 'I eat bread.'],
+      correctIndex: 0,
+      targetLang: 'ja',
+    );
+    await _pumpPlayer(tester, [
+      exercise,
+    ], speak: (text, lang) async => spoken.add('$lang:$text'));
+    expect(find.text('Listen and choose the translation'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('listening-play')));
+    await tester.pump();
+    expect(spoken, ['ja:私は水を飲みます。']);
+    await tester.tap(find.byKey(const ValueKey('listening-option-0')));
+    await tester.pumpAndSettle();
+    expect(find.text('Correct!'), findsOneWidget);
+    expect(find.text('私は水を飲みます。'), findsWidgets);
+  });
 }

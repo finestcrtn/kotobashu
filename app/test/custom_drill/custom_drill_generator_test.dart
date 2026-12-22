@@ -19,7 +19,9 @@ class _FakeClient extends LlmClient {
     CancelToken? cancelToken,
   }) async {
     calls.add(messages);
-    final next = replies[calls.length - 1];
+    final index = calls.length - 1;
+    if (index >= replies.length) return '';
+    final next = replies[index];
     if (next is Exception) throw next;
     return next as String;
   }
@@ -141,12 +143,82 @@ void main() {
     });
   });
 
+  group('parseCustomDrillDialogue / story / conjugations', () {
+    test('parses speaker-labelled dialogue and alternates missing labels', () {
+      final dialogue = parseCustomDrillDialogue(
+        'A: 毎日 / 、 / 何時に / 起きます / か / 。 ||| What time do you get up every day?\n'
+        'B: 六時 / に / 起きます / 。 ||| I get up at six.\n'
+        '水 / を / 飲みます / 。 ||| I drink water.\n'
+        'broken line\n'
+        'a / b ||| water / romaji?',
+        targetLang: 'ja',
+      );
+      expect(dialogue, isNotNull);
+      expect(dialogue!.lines.length, 3);
+      expect(dialogue.lines[0].speaker, 'A');
+      expect(dialogue.lines[1].speaker, 'B');
+      expect(dialogue.lines[2].speaker, 'A');
+      expect(dialogue.lines[1].target, '六時に起きます。');
+      expect(dialogue.lines[1].native, 'I get up at six.');
+      expect(
+        parseCustomDrillDialogue('A: 水 ||| water', targetLang: 'ja'),
+        isNull,
+      );
+    });
+
+    test('parses story lines and needs at least two', () {
+      final story = parseCustomDrillStory(
+        '今朝 / 、 / 水 / を / 飲みました / 。 ||| This morning, I drank water.\n'
+        'パン / を / 食べました / 。 ||| I ate bread.\n',
+        targetLang: 'ja',
+      );
+      expect(story, isNotNull);
+      expect(story!.lines.length, 2);
+      expect(
+        parseCustomDrillStory(
+          '水 / を / 飲みます / 。 ||| I drink water.',
+          targetLang: 'ja',
+        ),
+        isNull,
+      );
+    });
+
+    test('parses verb conjugations and drops invalid entries', () {
+      const verbs = [
+        DrillWord(word: '食べる', meaning: 'to eat', pos: 'verb'),
+        DrillWord(word: '起きる', meaning: 'to get up', pos: 'verb'),
+      ];
+      final items = parseCustomDrillConjugations(
+        '```json\n[\n'
+        '["食べる","食べます","polite present","to eat"],\n'
+        '["起きる","起きる","polite present","to get up"],\n'
+        '["走る","走ります","polite present","to run"],\n'
+        '["食べる","tabemasu","polite present","to eat"],\n'
+        '["食べる","食べる","polite present","to eat"]\n'
+        ']\n```',
+        verbs: verbs,
+        targetLang: 'ja',
+        nativeLang: 'en',
+      );
+      expect(items.length, 1);
+      expect(items.single.word, '食べる');
+      expect(items.single.form, '食べます');
+      expect(items.single.label, 'polite present');
+      expect(items.single.reading, '');
+    });
+  });
+
   group('LlmDrillGenerator', () {
     test('runs both tools and returns ok steps + resource', () async {
       final client = _FakeClient([
         '[["水","water","noun"],["火","fire","noun"],["パン","bread","noun"],["走る","to run","verb"]]',
         '私 / は / 水 / を / 飲みます / 。 ||| I drink water.\n'
             'パン / を / 食べます / 。 ||| I eat bread.\n',
+        'A: 水 / を / 飲みます / か / 。 ||| Do you drink water?\n'
+            'B: はい / 、 / 水 / を / 飲みます / 。 ||| Yes, I drink water.\n',
+        '朝 / 、 / 水 / を / 飲みます / 。 ||| In the morning, I drink water.\n'
+            '火 / を / 見ます / 。 ||| I look at the fire.\n',
+        '[["走る","走ります","polite present","to run"]]',
       ]);
       final updates = <DrillStepUpdate>[];
       final generator = LlmDrillGenerator(client: client);
@@ -160,22 +232,49 @@ void main() {
       expect(outcome.sentencesFailed, isFalse);
       expect(outcome.resource.words.length, 4);
       expect(outcome.resource.sentences.length, 2);
+      expect(outcome.resource.dialogues.single.lines.length, 2);
+      expect(outcome.resource.dialogues.single.lines.first.speaker, 'A');
+      expect(outcome.resource.dialogues.single.lines.last.speaker, 'B');
+      expect(outcome.resource.stories.single.lines.length, 2);
+      expect(outcome.resource.conjugations.single.form, '走ります');
       expect(outcome.resource.source, DrillResourceSource.generated);
-      expect(outcome.steps.map((s) => s.id), ['words', 'sentences']);
+      expect(outcome.steps.map((s) => s.id), [
+        'words',
+        'sentences',
+        'dialogue',
+        'story',
+        'conjugations',
+      ]);
       expect(updates.map((u) => u.state), [
         DrillGenStepState.running,
         DrillGenStepState.ok,
         DrillGenStepState.running,
         DrillGenStepState.ok,
+        DrillGenStepState.running,
+        DrillGenStepState.ok,
+        DrillGenStepState.running,
+        DrillGenStepState.ok,
+        DrillGenStepState.running,
+        DrillGenStepState.ok,
       ]);
-      expect(client.calls.length, 2);
+      expect(client.calls.length, 5);
       final wordSystem = client.calls[0].first['content'] as String;
       final sentenceSystem = client.calls[1].first['content'] as String;
+      final dialogueSystem = client.calls[2].first['content'] as String;
+      final storySystem = client.calls[3].first['content'] as String;
+      final conjSystem = client.calls[4].first['content'] as String;
       expect(wordSystem, contains('Japanese'));
       expect(wordSystem, contains('food'));
       expect(wordSystem, contains('kana and kanji only'));
       expect(sentenceSystem, contains('水、火、パン、走る'));
       expect(sentenceSystem, contains('Rules for Japanese tokens'));
+      expect(dialogueSystem, contains('conversation'));
+      expect(dialogueSystem, contains('Rules for Japanese tokens'));
+      expect(storySystem, contains('story'));
+      expect(storySystem, contains('Rules for Japanese tokens'));
+      expect(conjSystem, contains('走る'));
+      expect(conjSystem, contains('kana and kanji only'));
+      expect(conjSystem, contains('食べます'));
     });
 
     test('retries only the failed word tool', () async {
@@ -184,6 +283,11 @@ void main() {
         '[["水","water","noun"],["火","fire","noun"],["パン","bread","noun"],["走る","to run","verb"]]',
         '私 / は / 水 / を / 飲みます / 。 ||| I drink water.\n'
             'パン / を / 食べます / 。 ||| I eat bread.\n',
+        'A: 水 / を / 飲みます / か / 。 ||| Do you drink water?\n'
+            'B: はい / 、 / 水 / を / 飲みます / 。 ||| Yes, I drink water.\n',
+        '朝 / 、 / 水 / を / 飲みます / 。 ||| In the morning, I drink water.\n'
+            '火 / を / 見ます / 。 ||| I look at the fire.\n',
+        '[["走る","走ります","polite present","to run"]]',
       ]);
       final outcome = await LlmDrillGenerator(client: client).generate(
         topic: 'food',
@@ -191,7 +295,7 @@ void main() {
         pair: const LanguagePair(target: 'ja', native_: 'en'),
       );
       expect(outcome.allOk, isTrue);
-      expect(client.calls.length, 3);
+      expect(client.calls.length, 6);
     });
 
     test(
@@ -238,11 +342,17 @@ void main() {
     });
 
     test(
-      'generateFromWords uses only the sentence tool with card contexts',
+      'generateFromWords uses sentence + extra tools with card contexts',
       () async {
         final client = _FakeClient([
           '私 / は / 水 / を / 飲みます / 。 ||| I drink water.\n'
               'パン / を / 食べます / 。 ||| I eat bread.\n',
+          'A: 水 / を / 飲みます / か / 。 ||| Do you drink water?\n'
+              'B: はい / 、 / 水 / を / 飲みます / 。 ||| Yes, I drink water.\n',
+          '朝 / 、 / 水 / を / 飲みます / 。 ||| In the morning, I drink water.\n'
+              '火 / を / 見ます / 。 ||| I look at the fire.\n',
+          '[["食べる","食べます","polite present","to eat"],'
+              '["飲む","飲みます","polite present","to drink"]]',
         ]);
         final words = const [
           DrillWord(word: '水', meaning: 'water', pos: 'noun'),
@@ -258,14 +368,17 @@ void main() {
               words: words,
               contextSentences: const ['今日は水を飲みました。'],
             );
-        expect(client.calls.length, 1);
-        final system = client.calls.single.first['content'] as String;
+        expect(client.calls.length, 4);
+        final system = client.calls.first.first['content'] as String;
         expect(system, contains('今日は水を飲みました。'));
         expect(system, contains('水、パン、食べる、飲む'));
         expect(outcome.allOk, isTrue);
         expect(outcome.resource.source, DrillResourceSource.cards);
         expect(outcome.resource.words.length, 4);
         expect(outcome.resource.sentences.length, 2);
+        expect(outcome.resource.dialogues, isNotEmpty);
+        expect(outcome.resource.stories, isNotEmpty);
+        expect(outcome.resource.conjugations.length, 2);
       },
     );
 
@@ -301,6 +414,11 @@ void main() {
               'この / 作画 / は / きれい / です / 。 ||| This animation drawing is beautiful.\n'
               'アニメ / を / 見ます / 。 ||| I watch anime.\n'
               '考察 / を / 読みます / 。 ||| I read the analysis.\n',
+          'A: 新 / 声優 / は / 有名 / です / か / 。 ||| Is the new voice actor famous?\n'
+              'B: はい / 、 / とても / 有名 / です / 。 ||| Yes, very famous.\n',
+          '昨日 / 、 / 新 / 声優 / の / 話 / を / 読みました / 。 ||| Yesterday, I read a story about the new voice actor.\n'
+              'この / 作画 / は / とても / きれい / でした / 。 ||| This animation drawing was very beautiful.\n',
+          '[["見る","見ます","polite present","to watch"]]',
         ]);
         final previous = const [
           DrillWord(word: 'アニメ', meaning: 'anime', pos: 'noun'),
@@ -320,7 +438,7 @@ void main() {
           avoidSentences: const ['アニメを見ます。'],
           round: 2,
         );
-        expect(client.calls.length, 2);
+        expect(client.calls.length, inInclusiveRange(4, 5));
         final wordPrompt = client.calls[0].first['content'] as String;
         expect(wordPrompt, contains('Do not repeat these words'));
         expect(wordPrompt, contains('アニメ'));
@@ -332,6 +450,8 @@ void main() {
         expect(outcome.allOk, isTrue);
         expect(outcome.resource.round, 2);
         expect(outcome.resource.completed, isFalse);
+        expect(outcome.resource.dialogues, isNotEmpty);
+        expect(outcome.resource.stories, isNotEmpty);
         expect(outcome.resource.words.length, 6);
         final words = outcome.resource.words.map((w) => w.word).toSet();
         expect(words, containsAll(['声優', '作画', '考察']));

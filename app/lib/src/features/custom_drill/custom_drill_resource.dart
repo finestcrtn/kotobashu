@@ -130,6 +130,7 @@ class DrillSentence {
     required this.native,
     required this.tokens,
     this.topicWords = const [],
+    this.speaker = '',
   });
 
   final String target;
@@ -141,11 +142,15 @@ class DrillSentence {
   /// and the word list; words not listed there are glue words.
   final List<String> topicWords;
 
+  /// Optional speaker label for dialogue lines (e.g. "A"/"B").
+  final String speaker;
+
   Map<String, dynamic> toJson() => {
     'target': target,
     'native': native,
     'tokens': tokens,
     if (topicWords.isNotEmpty) 'topicWords': topicWords,
+    if (speaker.isNotEmpty) 'speaker': speaker,
   };
 
   static DrillSentence? tryParse(Object? raw) {
@@ -183,6 +188,101 @@ class DrillSentence {
       native: native,
       tokens: tokens,
       topicWords: topicWords,
+      speaker: _clean(raw['speaker']?.toString()).toUpperCase(),
+    );
+  }
+}
+
+class DrillDialogue {
+  const DrillDialogue({required this.lines});
+  final List<DrillSentence> lines;
+
+  Map<String, dynamic> toJson() => {
+    'lines': [for (final l in lines) l.toJson()],
+  };
+
+  static DrillDialogue? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final rawLines = raw['lines'];
+    if (rawLines is! List) return null;
+    final lines = <DrillSentence>[];
+    for (final item in rawLines) {
+      final line = DrillSentence.tryParse(item);
+      if (line != null) lines.add(line);
+    }
+    if (lines.length < 2) return null;
+    return DrillDialogue(lines: lines);
+  }
+}
+
+class DrillStory {
+  const DrillStory({required this.lines});
+  final List<DrillSentence> lines;
+
+  Map<String, dynamic> toJson() => {
+    'lines': [for (final l in lines) l.toJson()],
+  };
+
+  static DrillStory? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final rawLines = raw['lines'];
+    if (rawLines is! List) return null;
+    final lines = <DrillSentence>[];
+    for (final item in rawLines) {
+      final line = DrillSentence.tryParse(item);
+      if (line != null) lines.add(line);
+    }
+    if (lines.length < 2) return null;
+    return DrillStory(lines: lines);
+  }
+}
+
+class DrillConjugation {
+  const DrillConjugation({
+    required this.word,
+    required this.form,
+    required this.label,
+    this.reading = '',
+    this.meaning = '',
+  });
+
+  /// Dictionary form of the verb.
+  final String word;
+
+  /// One common conjugated form (e.g. 食べます).
+  final String form;
+
+  /// Grammar label in the native language (e.g. "polite present").
+  final String label;
+  final String reading;
+  final String meaning;
+
+  Map<String, dynamic> toJson() => {
+    'word': word,
+    'form': form,
+    'label': label,
+    if (reading.isNotEmpty) 'reading': reading,
+    if (meaning.isNotEmpty) 'meaning': meaning,
+  };
+
+  static DrillConjugation? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final word = _clean(raw['word']?.toString());
+    final form = _clean(
+      (raw['form'] ?? raw['conjugated'] ?? raw['conjugation'])?.toString(),
+    );
+    final label = _clean(
+      (raw['label'] ?? raw['formLabel'] ?? raw['name'])?.toString(),
+    );
+    if (word.isEmpty || form.isEmpty || label.isEmpty) return null;
+    return DrillConjugation(
+      word: word,
+      form: form,
+      label: label,
+      reading: _clean(raw['reading']?.toString()),
+      meaning: _clean(
+        (raw['meaning'] ?? raw['translation'] ?? raw['native'])?.toString(),
+      ),
     );
   }
 }
@@ -197,6 +297,9 @@ class DrillResource {
     required this.source,
     required this.words,
     required this.sentences,
+    this.dialogues = const [],
+    this.stories = const [],
+    this.conjugations = const [],
     this.round = 1,
     this.completed = false,
   });
@@ -209,6 +312,9 @@ class DrillResource {
   final DrillResourceSource source;
   final List<DrillWord> words;
   final List<DrillSentence> sentences;
+  final List<DrillDialogue> dialogues;
+  final List<DrillStory> stories;
+  final List<DrillConjugation> conjugations;
 
   /// Drill round for this topic (1, 2, 3…). All rounds stay under the same
   /// topic in the UI; the round number only appears in the topic's drill list.
@@ -224,6 +330,9 @@ class DrillResource {
     DrillResourceSource? source,
     List<DrillWord>? words,
     List<DrillSentence>? sentences,
+    List<DrillDialogue>? dialogues,
+    List<DrillStory>? stories,
+    List<DrillConjugation>? conjugations,
     int? round,
     bool? completed,
   }) => DrillResource(
@@ -235,6 +344,9 @@ class DrillResource {
     source: source ?? this.source,
     words: words ?? this.words,
     sentences: sentences ?? this.sentences,
+    dialogues: dialogues ?? this.dialogues,
+    stories: stories ?? this.stories,
+    conjugations: conjugations ?? this.conjugations,
     round: round ?? this.round,
     completed: completed ?? this.completed,
   );
@@ -267,6 +379,11 @@ class DrillResource {
     'completed': completed,
     'words': [for (final w in words) w.toJson()],
     'sentences': [for (final s in sentences) s.toJson()],
+    if (dialogues.isNotEmpty)
+      'dialogues': [for (final d in dialogues) d.toJson()],
+    if (stories.isNotEmpty) 'stories': [for (final s in stories) s.toJson()],
+    if (conjugations.isNotEmpty)
+      'conjugations': [for (final c in conjugations) c.toJson()],
   };
 
   /// Parses a resource defensively. Returns null when the file does not carry
@@ -308,6 +425,30 @@ class DrillResource {
         sentences.add(sentence);
       }
     }
+    final dialogues = <DrillDialogue>[];
+    final rawDialogues = decoded['dialogues'];
+    if (rawDialogues is List) {
+      for (final raw in rawDialogues) {
+        final d = DrillDialogue.tryParse(raw);
+        if (d != null) dialogues.add(d);
+      }
+    }
+    final stories = <DrillStory>[];
+    final rawStories = decoded['stories'];
+    if (rawStories is List) {
+      for (final raw in rawStories) {
+        final s = DrillStory.tryParse(raw);
+        if (s != null) stories.add(s);
+      }
+    }
+    final conjugations = <DrillConjugation>[];
+    final rawConjs = decoded['conjugations'];
+    if (rawConjs is List) {
+      for (final raw in rawConjs) {
+        final c = DrillConjugation.tryParse(raw);
+        if (c != null) conjugations.add(c);
+      }
+    }
     return DrillResource(
       version: decoded['version'] is int ? decoded['version'] as int : 1,
       topic: topic,
@@ -317,6 +458,9 @@ class DrillResource {
       source: DrillResourceSource.fromId(decoded['source']),
       words: words,
       sentences: sentences,
+      dialogues: dialogues,
+      stories: stories,
+      conjugations: conjugations,
       round: decoded['round'] is int && (decoded['round'] as int) > 0
           ? decoded['round'] as int
           : 1,

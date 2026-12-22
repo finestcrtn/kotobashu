@@ -43,6 +43,36 @@ enum DrillKind {
     'typedTranslation',
     'Type the translation',
     'Type the meaning of a word.',
+  ),
+  typedSentence(
+    'typedSentence',
+    'Write the sentence',
+    'Type the target-language translation of a sentence.',
+  ),
+  dialogue(
+    'dialogue',
+    'Dialogue',
+    'Pick the missing line in a short conversation.',
+  ),
+  story(
+    'story',
+    'Story',
+    'Read a short story, then fill a gap or answer a question.',
+  ),
+  particle(
+    'particle',
+    'Particle / article',
+    'Choose the missing particle, article or preposition.',
+  ),
+  conjugation(
+    'conjugation',
+    'Conjugation',
+    'Pick the correctly conjugated form of the verb.',
+  ),
+  listening(
+    'listening',
+    'Listening',
+    'Hear a word or sentence and pick its meaning.',
   );
 
   const DrillKind(this.id, this.label, this.description);
@@ -214,6 +244,190 @@ class TypedTranslationExercise extends DrillExercise {
 
   @override
   DrillKind get kind => DrillKind.typedTranslation;
+}
+
+class TypedSentenceExercise extends DrillExercise {
+  const TypedSentenceExercise({
+    required this.prompt,
+    required this.target,
+    required this.targetLang,
+  });
+
+  /// Native-language sentence to translate.
+  final String prompt;
+
+  /// Expected target-language sentence.
+  final String target;
+  final String targetLang;
+
+  bool isCorrect(String input) =>
+      normalizeSentenceTyped(input, targetLang) ==
+      normalizeSentenceTyped(target, targetLang);
+
+  @override
+  DrillKind get kind => DrillKind.typedSentence;
+}
+
+class DialogueExercise extends DrillExercise {
+  const DialogueExercise({
+    required this.lines,
+    required this.blankIndex,
+    required this.answer,
+    required this.options,
+    required this.correctIndex,
+    required this.native,
+    required this.targetLang,
+  });
+
+  /// Full dialogue; the line at [blankIndex] is the one to choose.
+  final List<DrillSentence> lines;
+  final int blankIndex;
+  final String answer;
+  final List<String> options;
+  final int correctIndex;
+  final String native;
+  final String targetLang;
+
+  @override
+  DrillKind get kind => DrillKind.dialogue;
+}
+
+class StoryFillExercise extends DrillExercise {
+  const StoryFillExercise({
+    required this.lines,
+    required this.blankLineIndex,
+    required this.lineTokens,
+    required this.blankTokenIndex,
+    required this.answer,
+    required this.options,
+    required this.correctIndex,
+    required this.native,
+    required this.targetLang,
+    this.focusWord,
+  });
+
+  final List<DrillSentence> lines;
+  final int blankLineIndex;
+
+  /// Display tokens of the line with the blank.
+  final List<String> lineTokens;
+  final int blankTokenIndex;
+  final String answer;
+  final List<String> options;
+  final int correctIndex;
+  final String native;
+  final String targetLang;
+
+  @override
+  final String? focusWord;
+
+  @override
+  DrillKind get kind => DrillKind.story;
+}
+
+class StoryComprehensionExercise extends DrillExercise {
+  const StoryComprehensionExercise({
+    required this.lines,
+    required this.question,
+    required this.answer,
+    required this.options,
+    required this.correctIndex,
+    required this.targetLang,
+  });
+
+  final List<DrillSentence> lines;
+
+  /// Native line whose target-language match must be chosen.
+  final String question;
+  final String answer;
+  final List<String> options;
+  final int correctIndex;
+  final String targetLang;
+
+  @override
+  DrillKind get kind => DrillKind.story;
+}
+
+class ParticleExercise extends DrillExercise {
+  const ParticleExercise({
+    required this.tokens,
+    required this.blankIndex,
+    required this.answer,
+    required this.options,
+    required this.correctIndex,
+    required this.native,
+    required this.target,
+    required this.targetLang,
+    this.focusWord,
+  });
+
+  final List<String> tokens;
+  final int blankIndex;
+  final String answer;
+  final List<String> options;
+  final int correctIndex;
+  final String native;
+  final String target;
+  final String targetLang;
+
+  @override
+  final String? focusWord;
+
+  @override
+  DrillKind get kind => DrillKind.particle;
+}
+
+class ConjugationExercise extends DrillExercise {
+  const ConjugationExercise({
+    required this.word,
+    required this.form,
+    required this.label,
+    required this.meaning,
+    required this.options,
+    required this.correctIndex,
+    required this.targetLang,
+  });
+
+  /// Dictionary form of the verb.
+  final DrillWord word;
+  final String form;
+  final String label;
+  final String meaning;
+  final List<String> options;
+  final int correctIndex;
+  final String targetLang;
+
+  @override
+  String get focusWord => word.word;
+
+  @override
+  DrillKind get kind => DrillKind.conjugation;
+}
+
+class ListeningExercise extends DrillExercise {
+  const ListeningExercise({
+    required this.prompt,
+    required this.isSentence,
+    required this.options,
+    required this.correctIndex,
+    required this.targetLang,
+    this.focusWord,
+  });
+
+  /// Target-language text that is played by TTS (hidden until answered).
+  final String prompt;
+  final bool isSentence;
+
+  /// Native-language meanings/translations to choose from.
+  final List<String> options;
+  final int correctIndex;
+  final String targetLang;
+
+  @override
+  final String? focusWord;
+
+  @override
+  DrillKind get kind => DrillKind.listening;
 }
 
 class DrillSession {
@@ -435,13 +649,123 @@ DrillSession buildDrillSession(
     if (exercise != null) exercises.add(exercise);
   }
 
+  // ---- Typed sentence translation -----------------------------------
+  if (enabled.contains(DrillKind.typedSentence) && sentenceCount > 0) {
+    final sentence = sentencePool.next();
+    if (sentence.target.trim().isNotEmpty &&
+        sentence.native.trim().isNotEmpty) {
+      exercises.add(
+        TypedSentenceExercise(
+          prompt: sentence.native,
+          target: sentence.target,
+          targetLang: resource.targetLang,
+        ),
+      );
+    }
+  }
+
+  // ---- Dialogue completion -----------------------------------------
+  if (enabled.contains(DrillKind.dialogue)) {
+    final extraLines = <DrillSentence>[
+      for (final d in resource.dialogues)
+        for (final l in d.lines) l,
+      ...resource.sentences,
+    ];
+    for (final dialogue in resource.dialogues.take(2)) {
+      final exercise = _buildDialogueExercise(
+        dialogue,
+        extraLines,
+        resource.targetLang,
+        rng,
+      );
+      if (exercise != null) exercises.add(exercise);
+    }
+  }
+
+  // ---- Story fill + comprehension ----------------------------------
+  if (enabled.contains(DrillKind.story) && resource.stories.isNotEmpty) {
+    final story = resource.stories.first;
+    final data = story.lines
+        .map((s) => _SentenceData.from(s, resource.targetLang))
+        .where((s) => s.wordTokens.isNotEmpty)
+        .toList();
+    if (data.length >= 2) {
+      final fill = _buildStoryFill(data, words, resource.targetLang, rng);
+      if (fill != null) exercises.add(fill);
+      final comprehension = _buildStoryComprehension(
+        data,
+        resource.targetLang,
+        rng,
+      );
+      if (comprehension != null) exercises.add(comprehension);
+    }
+  }
+
+  // ---- Particle / article choice -----------------------------------
+  if (enabled.contains(DrillKind.particle)) {
+    final exercise = _buildParticleExercise(
+      sentences,
+      resource.targetLang,
+      rng,
+    );
+    if (exercise != null) exercises.add(exercise);
+  }
+
+  // ---- Conjugation -------------------------------------------------
+  if (enabled.contains(DrillKind.conjugation)) {
+    final items =
+        resource.conjugations
+            .where(
+              (c) =>
+                  c.word.trim().isNotEmpty &&
+                  c.form.trim().isNotEmpty &&
+                  _key(c.word) != _key(c.form),
+            )
+            .toList()
+          ..shuffle(rng);
+    if (items.isNotEmpty) {
+      final exercise = _buildConjugationExercise(
+        items.first,
+        items,
+        words,
+        resource.targetLang,
+        rng,
+      );
+      if (exercise != null) exercises.add(exercise);
+    }
+  }
+
+  // ---- Listening ---------------------------------------------------
+  if (enabled.contains(DrillKind.listening)) {
+    final wordExercise = _buildListeningWord(
+      shuffledWords,
+      words,
+      resource.targetLang,
+      rng,
+    );
+    if (wordExercise != null) exercises.add(wordExercise);
+    final sentenceExercise = _buildListeningSentence(
+      sentences,
+      resource.targetLang,
+      rng,
+    );
+    if (sentenceExercise != null) exercises.add(sentenceExercise);
+  }
+
   // Easy recognition first, harder production/error-fixing last.
   int difficulty(DrillExercise e) => switch (e) {
     MatchPairsExercise() => 0,
     MultipleChoiceExercise e => e.isSentence ? 2 : 1,
+    ListeningExercise e => e.isSentence ? 2 : 1,
+    ConjugationExercise() => 2,
+    StoryComprehensionExercise() => 2,
     WordOrderExercise e => e.hasDistractors ? 4 : 2,
     ClozeExercise() => 3,
+    ParticleExercise() => 3,
+    DialogueExercise() => 3,
+    StoryFillExercise() => 3,
     TypedTranslationExercise() => 5,
+    TypedSentenceExercise() => 5,
     ErrorCorrectionExercise() => 6,
   };
   final ordered = <DrillExercise>[];
@@ -669,7 +993,468 @@ String _key(String s) => s.trim().toLowerCase();
 
 // -------------------------------------------------------------- exercises
 
-MultipleChoiceExercise? _wordMultipleChoice(
+DialogueExercise? _buildDialogueExercise(
+  DrillDialogue dialogue,
+  List<DrillSentence> extraLines,
+  String targetLang,
+  Random rng,
+) {
+  final lines = dialogue.lines
+      .where((l) => l.target.trim().isNotEmpty && l.tokens.isNotEmpty)
+      .toList();
+  if (lines.length < 2) return null;
+  final blankIndex = lines.length - 1;
+  final answer = lines[blankIndex].target.trim();
+  if (answer.isEmpty) return null;
+  final seen = <String>{_key(answer)};
+  final pool = <String>[];
+  for (final l in extraLines) {
+    final t = l.target.trim();
+    if (t.isNotEmpty && seen.add(_key(t))) pool.add(t);
+  }
+  for (final l in lines) {
+    final t = l.target.trim();
+    if (t.isNotEmpty && seen.add(_key(t))) pool.add(t);
+  }
+  if (pool.isEmpty) return null;
+  pool.shuffle(rng);
+  final options = <String>[answer, ...pool.take(3)]..shuffle(rng);
+  return DialogueExercise(
+    lines: lines,
+    blankIndex: blankIndex,
+    answer: answer,
+    options: options,
+    correctIndex: options.indexOf(answer),
+    native: lines[blankIndex].native,
+    targetLang: targetLang,
+  );
+}
+
+StoryFillExercise? _buildStoryFill(
+  List<_SentenceData> data,
+  List<DrillWord> words,
+  String targetLang,
+  Random rng,
+) {
+  final topicKeys = {for (final w in words) _key(w.word)};
+  final preferred = <({int line, int token})>[];
+  final fallback = <({int line, int token})>[];
+  for (var i = 0; i < data.length; i++) {
+    final tokens = data[i].displayTokens;
+    for (var j = 0; j < tokens.length; j++) {
+      if (isDrillPunctuation(tokens[j])) continue;
+      final spot = (line: i, token: j);
+      if (topicKeys.contains(_key(tokens[j]))) {
+        preferred.add(spot);
+      } else {
+        fallback.add(spot);
+      }
+    }
+  }
+  final choices = preferred.isNotEmpty ? preferred : fallback;
+  if (choices.isEmpty) return null;
+  final pick = choices[rng.nextInt(choices.length)];
+  final line = data[pick.line];
+  final answer = line.displayTokens[pick.token];
+  final seen = <String>{_key(answer)};
+  final distractorPool = <String>[];
+  for (final d in data) {
+    for (final t in d.wordTokens) {
+      if (seen.add(_key(t))) distractorPool.add(t);
+    }
+  }
+  for (final w in words) {
+    final t = w.word.trim();
+    if (t.isEmpty || isDrillPunctuation(t)) continue;
+    if (seen.add(_key(t))) distractorPool.add(t);
+  }
+  if (distractorPool.isEmpty) return null;
+  distractorPool.shuffle(rng);
+  final options = <String>[answer, ...distractorPool.take(3)]..shuffle(rng);
+  if (options.length < 2) return null;
+  final matched = words.where((w) => _key(w.word) == _key(answer)).toList();
+  return StoryFillExercise(
+    lines: [for (final d in data) d.sentence],
+    blankLineIndex: pick.line,
+    lineTokens: [...line.displayTokens],
+    blankTokenIndex: pick.token,
+    answer: answer,
+    options: options,
+    correctIndex: options.indexOf(answer),
+    native: line.native,
+    targetLang: targetLang,
+    focusWord: matched.isEmpty ? null : matched.first.word,
+  );
+}
+
+StoryComprehensionExercise? _buildStoryComprehension(
+  List<_SentenceData> data,
+  String targetLang,
+  Random rng,
+) {
+  if (data.length < 2) return null;
+  final target = data[rng.nextInt(data.length)];
+  if (target.native.trim().isEmpty || target.target.trim().isEmpty) {
+    return null;
+  }
+  final options = <String>[target.target];
+  final seen = {_key(target.target)};
+  for (final d in [...data]..shuffle(rng)) {
+    if (options.length >= 4) break;
+    final t = d.target.trim();
+    if (t.isNotEmpty && seen.add(_key(t))) options.add(t);
+  }
+  if (options.length < 2) return null;
+  options.shuffle(rng);
+  return StoryComprehensionExercise(
+    lines: [for (final d in data) d.sentence],
+    question: target.native,
+    answer: target.target,
+    options: options,
+    correctIndex: options.indexOf(target.target),
+    targetLang: targetLang,
+  );
+}
+
+const Map<String, List<String>> _kFunctionWordsByLang = {
+  'ja': [
+    'は',
+    'が',
+    'を',
+    'に',
+    'で',
+    'と',
+    'も',
+    'の',
+    'へ',
+    'や',
+    'か',
+    'から',
+    'まで',
+    'より',
+    'ね',
+    'よ',
+  ],
+  'en': [
+    'a',
+    'an',
+    'the',
+    'to',
+    'of',
+    'in',
+    'on',
+    'at',
+    'for',
+    'with',
+    'from',
+    'by',
+    'and',
+    'or',
+    'but',
+  ],
+  'es': [
+    'el',
+    'la',
+    'los',
+    'las',
+    'un',
+    'una',
+    'de',
+    'a',
+    'en',
+    'con',
+    'por',
+    'para',
+    'y',
+    'o',
+    'del',
+    'al',
+  ],
+  'fr': [
+    'le',
+    'la',
+    'les',
+    'un',
+    'une',
+    'des',
+    'de',
+    'à',
+    'en',
+    'avec',
+    'pour',
+    'et',
+    'ou',
+    'du',
+    'au',
+    'aux',
+  ],
+  'de': [
+    'der',
+    'die',
+    'das',
+    'den',
+    'dem',
+    'ein',
+    'eine',
+    'einen',
+    'in',
+    'im',
+    'am',
+    'zu',
+    'zum',
+    'mit',
+    'von',
+    'für',
+    'und',
+    'oder',
+  ],
+  'it': [
+    'il',
+    'lo',
+    'la',
+    'i',
+    'gli',
+    'le',
+    'un',
+    'uno',
+    'una',
+    'di',
+    'a',
+    'in',
+    'con',
+    'per',
+    'da',
+    'e',
+    'o',
+  ],
+  'pt': [
+    'o',
+    'a',
+    'os',
+    'as',
+    'um',
+    'uma',
+    'de',
+    'do',
+    'da',
+    'em',
+    'no',
+    'na',
+    'com',
+    'para',
+    'por',
+    'e',
+    'ou',
+  ],
+  'ko': [
+    '은',
+    '는',
+    '이',
+    '가',
+    '을',
+    '를',
+    '에',
+    '에서',
+    '와',
+    '과',
+    '도',
+    '로',
+    '으로',
+    '의',
+  ],
+  'zh': ['的', '了', '在', '是', '和', '也', '就', '都', '很', '吗', '呢'],
+  'ru': [
+    'в',
+    'на',
+    'с',
+    'к',
+    'о',
+    'об',
+    'от',
+    'до',
+    'по',
+    'за',
+    'из',
+    'у',
+    'и',
+    'а',
+    'но',
+  ],
+};
+
+List<String> _functionWordPool(
+  String targetLang,
+  List<_SentenceData> sentences,
+) {
+  final lang = targetLang.trim().toLowerCase();
+  final known = _kFunctionWordsByLang[lang];
+  if (known != null) return known;
+  // Fallback for languages without a table: short tokens that repeat.
+  final counts = <String, int>{};
+  final original = <String, String>{};
+  for (final s in sentences) {
+    final seen = <String>{};
+    for (final t in s.wordTokens) {
+      final k = _key(t);
+      if (k.isEmpty || !seen.add(k)) continue;
+      counts[k] = (counts[k] ?? 0) + 1;
+      original.putIfAbsent(k, () => t);
+    }
+  }
+  final repeated = [
+    for (final e in counts.entries)
+      if (e.value >= 2 && e.key.length <= 3) original[e.key]!,
+  ];
+  if (repeated.length >= 2) return repeated;
+  return [
+    for (final e in counts.entries)
+      if (e.key.length <= 2) original[e.key]!,
+  ];
+}
+
+ParticleExercise? _buildParticleExercise(
+  List<_SentenceData> sentences,
+  String targetLang,
+  Random rng,
+) {
+  if (sentences.isEmpty) return null;
+  final pool = _functionWordPool(targetLang, sentences);
+  if (pool.length < 2) return null;
+  final poolKeys = {for (final p in pool) _key(p)};
+  final candidates = <({int sentence, int token})>[];
+  for (var i = 0; i < sentences.length; i++) {
+    final tokens = sentences[i].displayTokens;
+    for (var j = 0; j < tokens.length; j++) {
+      if (isDrillPunctuation(tokens[j])) continue;
+      if (poolKeys.contains(_key(tokens[j]))) {
+        candidates.add((sentence: i, token: j));
+      }
+    }
+  }
+  if (candidates.isEmpty) return null;
+  final pick = candidates[rng.nextInt(candidates.length)];
+  final sentence = sentences[pick.sentence];
+  final answer = sentence.displayTokens[pick.token];
+  if (answer.trim().isEmpty) return null;
+  final seen = <String>{_key(answer)};
+  final distractors = <String>[];
+  for (final p in [...pool]..shuffle(rng)) {
+    if (distractors.length >= 3) break;
+    final t = p.trim();
+    if (t.isNotEmpty && seen.add(_key(t))) distractors.add(t);
+  }
+  if (distractors.isEmpty) return null;
+  final options = <String>[answer, ...distractors]..shuffle(rng);
+  return ParticleExercise(
+    tokens: [...sentence.displayTokens],
+    blankIndex: pick.token,
+    answer: answer,
+    options: options,
+    correctIndex: options.indexOf(answer),
+    native: sentence.native,
+    target: sentence.target,
+    targetLang: targetLang,
+  );
+}
+
+ConjugationExercise? _buildConjugationExercise(
+  DrillConjugation item,
+  List<DrillConjugation> all,
+  List<DrillWord> words,
+  String targetLang,
+  Random rng,
+) {
+  final answer = item.form.trim();
+  if (answer.isEmpty) return null;
+  final matched = words.where((w) => _key(w.word) == _key(item.word)).toList();
+  final word = matched.isNotEmpty
+      ? matched.first
+      : DrillWord(
+          word: item.word,
+          meaning: item.meaning.trim().isEmpty ? item.word : item.meaning,
+          pos: 'verb',
+          reading: item.reading,
+        );
+  final options = <String>[answer];
+  final seen = <String>{_key(answer)};
+  void add(String raw) {
+    if (options.length >= 4) return;
+    final t = raw.trim();
+    if (t.isEmpty) return;
+    if (seen.add(_key(t))) options.add(t);
+  }
+
+  for (final other in all) {
+    if (_key(other.word) == _key(item.word)) continue;
+    add(other.form);
+  }
+  add(word.word);
+  for (final w in words) {
+    if (w.pos == 'verb' && _key(w.word) != _key(item.word)) add(w.word);
+  }
+  if (options.length < 2) return null;
+  options.shuffle(rng);
+  return ConjugationExercise(
+    word: word,
+    form: answer,
+    label: item.label.trim().isEmpty ? 'correct form' : item.label.trim(),
+    meaning: item.meaning.trim().isNotEmpty
+        ? item.meaning.trim()
+        : word.meaning,
+    options: options,
+    correctIndex: options.indexOf(answer),
+    targetLang: targetLang,
+  );
+}
+
+ListeningExercise? _buildListeningWord(
+  List<DrillWord> shuffledWords,
+  List<DrillWord> allWords,
+  String targetLang,
+  Random rng,
+) {
+  if (allWords.length < 2 || shuffledWords.isEmpty) return null;
+  final target = shuffledWords.first;
+  final built = _wordMeaningOptions(target, allWords, rng);
+  if (built == null) return null;
+  return ListeningExercise(
+    prompt: target.word,
+    isSentence: false,
+    options: built.options,
+    correctIndex: built.correctIndex,
+    targetLang: targetLang,
+    focusWord: target.word,
+  );
+}
+
+ListeningExercise? _buildListeningSentence(
+  List<_SentenceData> sentences,
+  String targetLang,
+  Random rng,
+) {
+  if (sentences.length < 2) return null;
+  final pool = [...sentences]..shuffle(rng);
+  final target = pool.first;
+  if (target.native.trim().isEmpty || target.target.trim().isEmpty) return null;
+  final options = <String>[target.native];
+  final seen = {_key(target.native)};
+  for (final candidate in pool.skip(1)) {
+    if (options.length >= 4) break;
+    final native = candidate.native.trim();
+    if (native.isNotEmpty && seen.add(_key(native))) options.add(native);
+  }
+  if (options.length < 2) return null;
+  options.shuffle(rng);
+  return ListeningExercise(
+    prompt: target.target,
+    isSentence: true,
+    options: options,
+    correctIndex: options.indexOf(target.native),
+    targetLang: targetLang,
+  );
+}
+
+({List<String> options, int correctIndex})? _wordMeaningOptions(
   DrillWord target,
   List<DrillWord> all,
   Random rng,
@@ -691,10 +1476,20 @@ MultipleChoiceExercise? _wordMultipleChoice(
   if (options.length < 2) return null;
   final correctMeaning = target.meaning;
   options.shuffle(rng);
+  return (options: options, correctIndex: options.indexOf(correctMeaning));
+}
+
+MultipleChoiceExercise? _wordMultipleChoice(
+  DrillWord target,
+  List<DrillWord> all,
+  Random rng,
+) {
+  final built = _wordMeaningOptions(target, all, rng);
+  if (built == null) return null;
   return MultipleChoiceExercise(
     prompt: target.word,
-    options: options,
-    correctIndex: options.indexOf(correctMeaning),
+    options: built.options,
+    correctIndex: built.correctIndex,
     focusWord: target.word,
   );
 }
@@ -933,6 +1728,20 @@ String normalizeTypedAnswer(String input) {
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
   if (cleaned.startsWith('to ')) return cleaned.substring(3).trim();
+  return cleaned;
+}
+
+/// Normalizes a typed sentence for comparison: ignores case, punctuation and
+/// spacing (Japanese typing often has no spaces).
+String normalizeSentenceTyped(String input, String targetLang) {
+  final cleaned = input
+      .toLowerCase()
+      .replaceAll(RegExp(r'''[。、．，！？!?.,;:：…‥・「」『』（）()\[\]{}"“”'‘’—–-]'''), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  if (targetLang.trim().toLowerCase() == 'ja') {
+    return cleaned.replaceAll(' ', '');
+  }
   return cleaned;
 }
 

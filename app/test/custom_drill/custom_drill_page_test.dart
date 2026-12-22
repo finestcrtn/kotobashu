@@ -471,7 +471,7 @@ void main() {
         tester,
         find.byKey(const ValueKey('custom-drill-intro-continue')),
       );
-      expect(find.text('1 / 14'), findsOneWidget);
+      expect(find.text('1 / 22'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('custom-drill-close')));
       await tester.pumpAndSettle();
@@ -600,8 +600,8 @@ void main() {
       tester,
       find.byKey(const ValueKey('custom-drill-intro-continue')),
     );
-    // Word-only resource: one match-pairs drill + word MC + typed translation.
-    expect(find.text('1 / 5'), findsOneWidget);
+    // Word-only resource: match-pairs + word MC + typed translation + listening.
+    expect(find.text('1 / 6'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
   });
 
@@ -1079,6 +1079,8 @@ void main() {
       expect(find.byKey(const ValueKey('topic-learn-again')), findsOneWidget);
       expect(find.byKey(const ValueKey('topic-round-1')), findsOneWidget);
       expect(find.byKey(const ValueKey('topic-learn-more')), findsOneWidget);
+      expect(find.text('Learn deeper'), findsOneWidget);
+      expect(find.text('create new tasks for this topic'), findsOneWidget);
 
       await _tapVisible(tester, find.byKey(const ValueKey('topic-learn-more')));
       await tester.pumpAndSettle();
