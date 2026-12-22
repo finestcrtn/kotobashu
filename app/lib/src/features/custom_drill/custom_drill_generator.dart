@@ -18,6 +18,7 @@ import '../../core/brain/llm_client.dart';
 import '../../core/debug/debug_log.dart';
 import '../../core/stt/language_pair.dart';
 import '../lookup/japanese_text.dart';
+import 'custom_drill_course.dart';
 import 'custom_drill_engine.dart' show isDrillPunctuation;
 import 'custom_drill_prompts.dart';
 import 'custom_drill_resource.dart';
@@ -73,6 +74,19 @@ class DrillGenerationOutcome {
   }
 }
 
+class DrillCourseOutcome {
+  const DrillCourseOutcome({
+    required this.course,
+    required this.lessons,
+    required this.steps,
+  });
+
+  final DrillCourse course;
+  final List<DrillResource> lessons;
+  final List<DrillGenerationStep> steps;
+  bool get allOk => lessons.length == course.lessonTopics.length;
+}
+
 class DrillGenerationException implements Exception {
   const DrillGenerationException({required this.part, required this.message});
   final String part;
@@ -118,6 +132,18 @@ abstract class DrillGenerator {
     void Function(DrillStepUpdate update)? onUpdate,
     CancelToken? cancelToken,
   });
+
+  /// Whole course: plan fitting subtopics, then generate one lesson per
+  /// subtopic with ~50% of the previous lesson's words mixed in.
+  Future<DrillCourseOutcome> generateCourse({
+    required String topic,
+    required DrillLevel level,
+    required LanguagePair pair,
+    required String courseId,
+    int? lessonCount,
+    void Function(DrillStepUpdate update)? onUpdate,
+    CancelToken? cancelToken,
+  });
 }
 
 class LlmDrillGenerator implements DrillGenerator {
@@ -125,6 +151,7 @@ class LlmDrillGenerator implements DrillGenerator {
     required this.client,
     this.wordCount = 6,
     this.sentenceCount = 4,
+    this.courseLessonCount = 4,
     this.maxAttempts = 3,
     Random? random,
   }) : _random = random ?? Random();
@@ -132,6 +159,7 @@ class LlmDrillGenerator implements DrillGenerator {
   final LlmClient client;
   final int wordCount;
   final int sentenceCount;
+  final int courseLessonCount;
   final int maxAttempts;
   final Random _random;
 
@@ -391,6 +419,266 @@ class LlmDrillGenerator implements DrillGenerator {
       round: round,
     );
     return DrillGenerationOutcome(resource: resource, steps: steps);
+  }
+
+  @override
+  Future<DrillCourseOutcome> generateCourse({
+    required String topic,
+    required DrillLevel level,
+    required LanguagePair pair,
+    required String courseId,
+    int? lessonCount,
+    void Function(DrillStepUpdate update)? onUpdate,
+    CancelToken? cancelToken,
+  }) async {
+    final cleanTopic = topic.trim();
+    final count = lessonCount ?? courseLessonCount;
+    final plan = await _runCoursePlanStep(
+      topic: cleanTopic,
+      level: level,
+      pair: pair,
+      count: count,
+      onUpdate: onUpdate,
+      cancelToken: cancelToken,
+    );
+    final subtopics = plan.topics;
+    final course = DrillCourse(
+      id: courseId,
+      topic: cleanTopic,
+      level: level,
+      targetLang: pair.target,
+      nativeLang: pair.native_,
+      lessonTopics: subtopics,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    final lessons = <DrillResource>[];
+    final steps = <DrillGenerationStep>[
+      DrillGenerationStep(
+        id: 'course-plan',
+        label: 'Planning lessons',
+        ok: true,
+        detail: '${subtopics.length} subtopics',
+      ),
+    ];
+    final allUsedWords = <String>{};
+
+    for (var i = 0; i < subtopics.length; i++) {
+      final subtopic = subtopics[i];
+      final lessonNumber = i + 1;
+      void lessonUpdate(DrillStepUpdate u) => onUpdate?.call(
+        DrillStepUpdate(
+          id: 'lesson-$lessonNumber-${u.id}',
+          label: 'Lesson $lessonNumber · ${u.label}',
+          state: u.state,
+          detail: u.detail,
+        ),
+      );
+      _throwIfCancelled(cancelToken);
+
+      // ~50% of the previous lesson's words return here; the rest are new
+      // words that avoid every word already used earlier in the course.
+      final previousWords = lessons.isEmpty
+          ? <DrillWord>[]
+          : lessons.last.words;
+      final oldPool = [...previousWords]..shuffle(_random);
+      final reused = oldPool
+          .take(min(previousWords.length, wordCount ~/ 2))
+          .toList();
+      final newCount = wordCount - reused.length;
+      final avoidLower = {for (final w in allUsedWords) w.trim().toLowerCase()};
+      var newWords = <DrillWord>[];
+      if (newCount > 0) {
+        final wordResult = await _runWordStep(
+          topic: subtopic,
+          level: level,
+          pair: pair,
+          count: newCount,
+          minWords: newCount,
+          avoidWords: allUsedWords.toList(),
+          onUpdate: lessonUpdate,
+          cancelToken: cancelToken,
+          label: 'Finding words',
+          stepId: 'words',
+        );
+        newWords = wordResult.words
+            .where((w) => !avoidLower.contains(w.word.trim().toLowerCase()))
+            .take(newCount)
+            .toList();
+        if (newWords.length < newCount) {
+          const detail = 'Not enough new words for this lesson';
+          lessonUpdate(
+            const DrillStepUpdate(
+              id: 'words',
+              label: 'Finding words',
+              state: DrillGenStepState.failed,
+              detail: detail,
+            ),
+          );
+          throw DrillGenerationException(
+            part: 'words',
+            message: 'Lesson $lessonNumber: $detail',
+          );
+        }
+      }
+      final mixed = [...reused, ...newWords]..shuffle(_random);
+      lessonUpdate(
+        DrillStepUpdate(
+          id: 'words',
+          label: 'Finding words',
+          state: DrillGenStepState.ok,
+          detail: '${reused.length} review + ${newWords.length} new',
+        ),
+      );
+      final avoidSentences = <String>[
+        for (final l in lessons)
+          for (final s in l.sentences) s.target,
+      ];
+      final sentenceResult = await _runSentenceStep(
+        topic: subtopic,
+        level: level,
+        pair: pair,
+        words: mixed,
+        contextSentences: const [],
+        avoidSentences: avoidSentences,
+        onUpdate: lessonUpdate,
+        cancelToken: cancelToken,
+      );
+      final extras = await _runExtrasSteps(
+        topic: subtopic,
+        level: level,
+        pair: pair,
+        words: mixed,
+        avoidSentences: [
+          ...avoidSentences,
+          ...sentenceResult.sentences.map((s) => s.target),
+        ],
+        onUpdate: lessonUpdate,
+        cancelToken: cancelToken,
+      );
+      final resource = DrillResource(
+        topic: subtopic,
+        level: level,
+        targetLang: pair.target,
+        nativeLang: pair.native_,
+        source: DrillResourceSource.generated,
+        words: mixed,
+        sentences: sentenceResult.sentences,
+        dialogues: extras.dialogues,
+        stories: extras.stories,
+        conjugations: extras.conjugations,
+        courseId: courseId,
+        round: lessonNumber,
+      );
+      lessons.add(resource);
+      allUsedWords.addAll(mixed.map((w) => w.word.trim()));
+      steps.add(
+        DrillGenerationStep(
+          id: 'lesson-$lessonNumber',
+          label: 'Lesson $lessonNumber: $subtopic',
+          ok: true,
+          detail: '${reused.length} review + ${newWords.length} new words',
+        ),
+      );
+      onUpdate?.call(
+        DrillStepUpdate(
+          id: 'lesson-$lessonNumber',
+          label: 'Lesson $lessonNumber: $subtopic',
+          state: DrillGenStepState.ok,
+          detail: '${reused.length} review + ${newWords.length} new words',
+        ),
+      );
+    }
+    return DrillCourseOutcome(course: course, lessons: lessons, steps: steps);
+  }
+
+  Future<({List<String> topics, DrillGenerationStep step})> _runCoursePlanStep({
+    required String topic,
+    required DrillLevel level,
+    required LanguagePair pair,
+    required int count,
+    void Function(DrillStepUpdate update)? onUpdate,
+    CancelToken? cancelToken,
+  }) async {
+    const id = 'course-plan';
+    const label = 'Planning lessons';
+    onUpdate?.call(
+      const DrillStepUpdate(
+        id: id,
+        label: label,
+        state: DrillGenStepState.running,
+      ),
+    );
+    List<String> best = [];
+    String? error;
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      _throwIfCancelled(cancelToken);
+      try {
+        final system = fillCustomDrillCoursePrompt(
+          customDrillCoursePrompt,
+          nativeLanguage: LanguagePair.nameOf(pair.native_),
+          targetLanguage: LanguagePair.nameOf(pair.target),
+          topic: topic,
+          level: level.id,
+          count: count,
+        );
+        final raw = await client.chatCompletion(
+          messages: [
+            {'role': 'system', 'content': system},
+            {'role': 'user', 'content': topic},
+          ],
+          stream: false,
+          temperature: 0.45,
+          maxTokens: 260,
+          cancelToken: cancelToken,
+        );
+        final parsed = parseCustomDrillCourseTopics(
+          raw,
+          topic: topic,
+          limit: count,
+        );
+        DebugLog.log(
+          'DRILL-COURSE',
+          'attempt=$attempt topics=${parsed.length}',
+        );
+        if (parsed.length > best.length) best = parsed;
+        if (best.length >= 2) break;
+        error = 'No usable subtopics in the reply';
+      } on LlmCancelledException {
+        rethrow;
+      } catch (e) {
+        error = _shortError(e);
+        DebugLog.log('DRILL-COURSE', 'attempt=$attempt failed: $e');
+      }
+    }
+    if (best.length < 2) {
+      final detail = error ?? 'Could not plan lessons for this course';
+      onUpdate?.call(
+        DrillStepUpdate(
+          id: id,
+          label: label,
+          state: DrillGenStepState.failed,
+          detail: detail,
+        ),
+      );
+      throw DrillGenerationException(part: 'course', message: detail);
+    }
+    onUpdate?.call(
+      DrillStepUpdate(
+        id: id,
+        label: label,
+        state: DrillGenStepState.ok,
+        detail: '${best.length} subtopics',
+      ),
+    );
+    return (
+      topics: best,
+      step: DrillGenerationStep(
+        id: id,
+        label: label,
+        ok: true,
+        detail: '${best.length} subtopics',
+      ),
+    );
   }
 
   Future<({List<DrillWord> words})> _runWordStep({
@@ -1050,6 +1338,44 @@ class LlmDrillGenerator implements DrillGenerator {
 
 String _normalizeSentenceKey(String text) =>
     text.toLowerCase().replaceAll(RegExp(r'[\s。、．，！？!?.,「」『』]'), '');
+
+/// Parses the course-outline tool's JSON array of native-language subtopic
+/// names, dropping duplicates and the course topic itself.
+List<String> parseCustomDrillCourseTopics(
+  String raw, {
+  required String topic,
+  int limit = 8,
+}) {
+  final decoded = _decodeJsonLoose(raw);
+  Object? items = decoded;
+  if (decoded is Map) {
+    items = decoded['topics'] ?? decoded['subtopics'] ?? decoded['lessons'];
+  }
+  if (items is! List) {
+    // Fallback for bullet/numbered lists only; ignore free-form prose.
+    final lines = <String>[];
+    for (final line in raw.split('\n')) {
+      final trimmed = line.trim();
+      if (RegExp(r'^(?:[-*•]|\d+[.)])\s+').hasMatch(trimmed)) {
+        lines.add(_stripQuotes(_stripBullet(trimmed)));
+      }
+    }
+    items = lines;
+  }
+  final out = <String>[];
+  final seen = <String>{};
+  final topicKey = _normalizeSentenceKey(topic);
+  for (final item in items) {
+    final text = _stripQuotes(_cleanCell(item?.toString()));
+    if (text.isEmpty || text.length > 60) continue;
+    final key = text.toLowerCase();
+    if (key == topicKey || _meaningIsTopic(text, topic)) continue;
+    if (!seen.add(key)) continue;
+    out.add(text);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
 
 /// A translation with slashes or pipes is almost always the small model
 /// translating word-by-word ("Anime / animation / latest episode / is.")

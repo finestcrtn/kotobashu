@@ -27,6 +27,7 @@ Future<void> main(List<String> args) async {
   var level = DrillLevel.easy;
   var cardsMode = false;
   var nextRoundMode = false;
+  var courseMode = false;
   for (var i = 0; i < args.length; i++) {
     switch (args[i]) {
       case '--url':
@@ -52,6 +53,8 @@ Future<void> main(List<String> args) async {
         cardsMode = true;
       case '--next-round':
         nextRoundMode = true;
+      case '--course':
+        courseMode = true;
       default:
         _usage();
     }
@@ -120,6 +123,41 @@ Future<void> main(List<String> args) async {
       await service?.stop();
       stdout.writeln('SUMMARY clean=$clean/$total');
       if (clean < total) exitCode = 1;
+      return;
+    }
+    if (courseMode) {
+      for (final topic in topics) {
+        final sw = Stopwatch()..start();
+        final outcome = await generator.generateCourse(
+          topic: topic,
+          level: level,
+          pair: pair,
+          courseId: 'probe_${topic.toLowerCase()}',
+        );
+        stdout.writeln(
+          '${outcome.allOk ? "PASS" : "PARTIAL"} course="$topic" '
+          '${sw.elapsedMilliseconds}ms steps=${outcome.steps.map((s) => '${s.id}:${s.ok ? "ok" : "FAIL"}').join(", ")}',
+        );
+        stdout.writeln(
+          '   subtopics: ${outcome.course.lessonTopics.join(" | ")}',
+        );
+        for (var i = 0; i < outcome.lessons.length; i++) {
+          final lesson = outcome.lessons[i];
+          final overlap = i == 0
+              ? <String>{}
+              : lesson.words
+                    .map((w) => w.word)
+                    .toSet()
+                    .intersection(
+                      outcome.lessons[i - 1].words.map((w) => w.word).toSet(),
+                    );
+          stdout.writeln(
+            '   L${i + 1} "${lesson.topic}": ${lesson.words.map((w) => w.word).join(", ")} '
+            '(from prev: ${overlap.join(", ")})',
+          );
+        }
+      }
+      await service?.stop();
       return;
     }
     if (cardsMode) {
@@ -218,7 +256,7 @@ void _usage() {
     'Usage: dart run tool/custom_drill_probe.dart '
     '[--model gemma-4-e2b] [--url http://127.0.0.1:PORT/v1] '
     '[--topics sport,food,travel] [--runs 1] [--level easy|normal|advanced] '
-    '[--cards] [--next-round]',
+    '[--cards] [--next-round] [--course]',
   );
   exit(2);
 }

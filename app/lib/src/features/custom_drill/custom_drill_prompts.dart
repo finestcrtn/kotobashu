@@ -115,6 +115,35 @@ The conjugated form must be different from the dictionary form. Write both forms
 No extra text, no markdown fences.
 {example}''';
 
+/// Tool 0 — course outline: concrete, ordered lesson subtopics for one course.
+const String customDrillCoursePrompt = '''You are designing a sequential {target} course for a learner who speaks {native}.
+Course topic: "{topic}" ({level} level).
+Suggest {count} distinct lesson subtopics that belong in this course, ordered from concrete basics to richer conversation situations.
+Rules:
+- Each subtopic is a short NOUN PHRASE in {native} (1-4 words) naming an area of the topic, such as people, places, objects, activities or situations.
+- Never write full sentences, commands or opinions like "I like...", "Watch...", "Good story".
+- Cover different aspects of "{topic}", not four near-identical examples; never use "{topic}" itself or generic filler like "Introduction" or "Review".
+Output ONLY a JSON array of {count} strings.
+No numbering, no extra text, no markdown fences.''';
+
+/// Fills the course-outline prompt.
+String fillCustomDrillCoursePrompt(
+  String template, {
+  required String nativeLanguage,
+  required String targetLanguage,
+  required String topic,
+  required String level,
+  required int count,
+}) {
+  final filled = template
+      .replaceAll('{native}', nativeLanguage)
+      .replaceAll('{target}', targetLanguage)
+      .replaceAll('{level}', level)
+      .replaceAll('{count}', '$count')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n');
+  return filled.replaceAll('{topic}', topic);
+}
+
 /// Fills the word-list prompt. [topic] is inserted last so braces in a weird
 /// user topic cannot collide with a placeholder.
 String fillCustomDrillWordPrompt(

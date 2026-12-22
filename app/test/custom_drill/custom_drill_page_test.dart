@@ -1,15 +1,18 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/brain/llm_client.dart';
 import 'package:kotoba/src/core/stt/language_pair.dart';
+import 'package:kotoba/src/features/custom_drill/custom_drill_course.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_engine.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_generator.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_page.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_player.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_resource.dart';
+import 'package:kotoba/src/features/custom_drill/custom_drill_share.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_store.dart';
 import 'package:kotoba/src/features/srs/deck_page.dart';
 import 'package:kotoba/src/features/srs/srs_card.dart';
@@ -317,6 +320,72 @@ class _FakeGenerator implements DrillGenerator {
       ],
     );
   }
+
+  @override
+  Future<DrillCourseOutcome> generateCourse({
+    required String topic,
+    required DrillLevel level,
+    required LanguagePair pair,
+    required String courseId,
+    int? lessonCount,
+    void Function(DrillStepUpdate update)? onUpdate,
+    CancelToken? cancelToken,
+  }) async {
+    calls.add((topic: topic, level: level, pair: pair));
+    final topics = ['$topic basics', '$topic practice'];
+    final course = DrillCourse(
+      id: courseId,
+      topic: topic,
+      level: level,
+      targetLang: pair.target,
+      nativeLang: pair.native_,
+      lessonTopics: topics,
+      createdAt: 1000,
+    );
+    onUpdate?.call(
+      const DrillStepUpdate(
+        id: 'course-plan',
+        label: 'Planning lessons',
+        state: DrillGenStepState.ok,
+        detail: '2 subtopics',
+      ),
+    );
+    final lessons = [
+      for (var i = 0; i < topics.length; i++)
+        DrillResource(
+          topic: topics[i],
+          level: level,
+          targetLang: pair.target,
+          nativeLang: pair.native_,
+          source: DrillResourceSource.generated,
+          words: const [
+            DrillWord(word: '水', meaning: 'water', pos: 'noun'),
+            DrillWord(word: '火', meaning: 'fire', pos: 'noun'),
+          ],
+          sentences: const [],
+          courseId: courseId,
+          round: i + 1,
+        ),
+    ];
+    return DrillCourseOutcome(
+      course: course,
+      lessons: lessons,
+      steps: [
+        const DrillGenerationStep(
+          id: 'course-plan',
+          label: 'Planning lessons',
+          ok: true,
+          detail: '2 subtopics',
+        ),
+        for (var i = 0; i < lessons.length; i++)
+          DrillGenerationStep(
+            id: 'lesson-${i + 1}',
+            label: 'Lesson ${i + 1}',
+            ok: true,
+          ),
+      ],
+    );
+  }
 }
 
 DrillResource _resource({
@@ -445,7 +514,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('CustomDrill'), findsOneWidget);
-    expect(find.text('Premade lessons (1)'), findsOneWidget);
+    expect(find.text('Lessons (1)'), findsOneWidget);
     expect(find.text('Everyday life'), findsOneWidget);
     expect(find.text('12 words · 8 sentences · Easy'), findsOneWidget);
     expect(
@@ -460,7 +529,11 @@ void main() {
       find.byKey(const ValueKey('custom-drill-topic-input')),
       findsNothing,
     );
-    expect(find.textContaining('Your generated lessons'), findsOneWidget);
+    expect(find.textContaining('Courses (0)'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('custom-drill-share-button')),
+      findsOneWidget,
+    );
     expect(find.text('Paired with English → Japanese'), findsOneWidget);
 
     await _openCreateSheet(tester);
@@ -576,7 +649,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('custom-drill-close')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Your generated lessons'), findsOneWidget);
+      expect(find.text('Lessons (1)'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('custom-drill-generated-sport-normal')),
         findsOneWidget,
@@ -689,7 +762,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('Your generated lessons'), findsOneWidget);
+    expect(find.text('Lessons (1)'), findsOneWidget);
     expect(find.text('anime'), findsOneWidget);
     expect(find.text('4 words · 4 sentences · Easy'), findsOneWidget);
   });
@@ -1274,6 +1347,243 @@ void main() {
       find.byType(CustomDrillPlayer),
     );
     expect(player.session.resource.round, 2);
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('quitting mid-way resumes only the latest unfinished run', (
+    tester,
+  ) async {
+    File('${tmp.path}/config.json').writeAsStringSync(
+      jsonEncode({
+        kCustomDrillKindsConfigKey: [DrillKind.multipleChoice.id],
+      }),
+    );
+    await store.saveGenerated(_resource(topic: 'anime'));
+    await store.saveGenerated(_resource(topic: 'sport'));
+    Widget buildPage() => _app(
+      CustomDrillPage(
+        storageRoot: tmp.path,
+        client: _FakeClient(),
+        pair: const LanguagePair(target: 'ja', native_: 'en'),
+        premadeLoader: () async => const [],
+        store: store,
+      ),
+    );
+    Future<void> openLesson(String topic) async {
+      await _tapVisible(
+        tester,
+        find.byKey(ValueKey('custom-drill-generated-$topic-easy')),
+      );
+      final intro = find.byKey(const ValueKey('custom-drill-intro-continue'));
+      if (intro.evaluate().isNotEmpty) {
+        await _tapVisible(tester, intro);
+      }
+    }
+
+    Future<void> answerFirstCorrectly() async {
+      final player = tester.widget<CustomDrillPlayer>(
+        find.byType(CustomDrillPlayer),
+      );
+      final exercise = player.session.exercises.first as MultipleChoiceExercise;
+      await tester.tap(find.text(exercise.options[exercise.correctIndex]));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('custom-drill-continue')));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(buildPage());
+    await tester.pumpAndSettle();
+    await openLesson('anime');
+    expect(find.text('1 / 5'), findsOneWidget);
+    await answerFirstCorrectly();
+    expect(find.text('2 / 5'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('custom-drill-close')));
+    await tester.pumpAndSettle();
+
+    // Restarting the page (app restart) still resumes the latest run.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(buildPage());
+    await tester.pumpAndSettle();
+    await openLesson('anime');
+    expect(find.text('2 / 5'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('custom-drill-close')));
+    await tester.pumpAndSettle();
+
+    // Starting a different lesson overwrites the single resume snapshot.
+    await openLesson('sport');
+    expect(find.text('1 / 5'), findsOneWidget);
+    await answerFirstCorrectly();
+    expect(find.text('2 / 5'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('custom-drill-close')));
+    await tester.pumpAndSettle();
+
+    await openLesson('anime');
+    expect(find.text('1 / 5'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('courses unlock lessons sequentially and persist progress', (
+    tester,
+  ) async {
+    File('${tmp.path}/config.json').writeAsStringSync(
+      jsonEncode({
+        kCustomDrillKindsConfigKey: [DrillKind.matchPairs.id],
+      }),
+    );
+    final generator = _FakeGenerator();
+    await tester.pumpWidget(
+      _app(
+        CustomDrillPage(
+          storageRoot: tmp.path,
+          client: _FakeClient(),
+          pair: const LanguagePair(target: 'ja', native_: 'en'),
+          premadeLoader: () async => const [],
+          generator: generator,
+          store: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openCreateSheet(tester);
+    await tester.tap(find.text('Course'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('custom-drill-topic-input')),
+      'family',
+    );
+    await _tapNow(tester, find.byKey(const ValueKey('custom-drill-generate')));
+    await tester.pumpAndSettle();
+
+    expect(generator.calls.single.topic, 'family');
+    // Lesson 1 of the course starts immediately.
+    expect(find.byType(CustomDrillPlayer), findsOneWidget);
+    await completeMatchPairsLesson(tester);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('custom-drill-back')));
+    await tester.pumpAndSettle();
+    expect(find.text('Lessons (0)'), findsOneWidget);
+    expect(find.text('Courses (1)'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('custom-drill-course-family-easy')),
+      findsOneWidget,
+    );
+    expect(find.text('1 / 2 lessons completed · Easy'), findsOneWidget);
+
+    // Course progress survives a fresh page/app start.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(
+      _app(
+        CustomDrillPage(
+          storageRoot: tmp.path,
+          client: _FakeClient(),
+          pair: const LanguagePair(target: 'ja', native_: 'en'),
+          premadeLoader: () async => const [],
+          generator: generator,
+          store: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 2 lessons completed · Easy'), findsOneWidget);
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-course-family-easy')),
+    );
+    expect(find.text('2. family practice'), findsOneWidget);
+    expect(find.text('2 words · 0 sentences'), findsOneWidget);
+    await tester.tap(find.text('2. family practice'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CustomDrillPlayer), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('export and import share lessons and course progress', (
+    tester,
+  ) async {
+    final course = DrillCourse(
+      id: 'shared1',
+      topic: 'family',
+      level: DrillLevel.easy,
+      targetLang: 'ja',
+      nativeLang: 'en',
+      lessonTopics: const ['Relatives', 'Holidays'],
+      completedLessons: const [1],
+      createdAt: 1000,
+    );
+    await store.saveCourse(course);
+    await store.saveGenerated(
+      _resource(topic: 'Relatives')
+          .copyWith(courseId: 'shared1', round: 1, completed: true),
+    );
+    await store.saveGenerated(
+      _resource(topic: 'Holidays').copyWith(courseId: 'shared1', round: 2),
+    );
+    await store.saveGenerated(_resource(topic: 'anime'));
+
+    Uint8List? exported;
+    await tester.pumpWidget(
+      _app(
+        CustomDrillPage(
+          storageRoot: tmp.path,
+          client: _FakeClient(),
+          pair: const LanguagePair(target: 'ja', native_: 'en'),
+          premadeLoader: () async => const [],
+          store: store,
+          exportFile: (name, bytes) async {
+            exported = bytes;
+            return Uri.file('/tmp/$name');
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-share-button')),
+    );
+    expect(find.text('Share lessons & courses'), findsOneWidget);
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-export')),
+    );
+    expect(exported, isNotNull);
+    final bundle = DrillShareBundle.decode(utf8.decode(exported!));
+    expect(bundle, isNotNull);
+    expect(bundle!.lessons.length, 3);
+    expect(bundle.courses.single.completedLessons, [1]);
+    await tester.pump(const Duration(seconds: 4));
+
+    // A fresh install imports the same file.
+    final freshRoot = Directory('${tmp.path}/fresh')..createSync();
+    final freshStore = CustomDrillStore(freshRoot.path);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(
+      _app(
+        CustomDrillPage(
+          storageRoot: freshRoot.path,
+          client: _FakeClient(),
+          pair: const LanguagePair(target: 'ja', native_: 'en'),
+          premadeLoader: () async => const [],
+          store: freshStore,
+          importFile: () async => exported,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-share-button')),
+    );
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-import')),
+    );
+    expect(find.text('Lessons (1)'), findsOneWidget);
+    expect(find.text('Courses (1)'), findsOneWidget);
+    expect(find.text('1 / 2 lessons completed · Easy'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
   });
 }

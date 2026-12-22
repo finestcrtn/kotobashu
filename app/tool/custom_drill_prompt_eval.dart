@@ -24,6 +24,16 @@ const Map<String, String> kBanks = {
   'anime': '主人公、作画、考察、声優、展開、感動',
 };
 
+const String kCourseV1 = '''You are designing a sequential {target} course for a learner who speaks {native}.
+Course topic: "{topic}" ({level} level).
+Suggest {count} distinct lesson subtopics that belong in this course, ordered from concrete basics to richer conversation situations.
+Rules:
+- Each subtopic is a short NOUN PHRASE in {native} (1-4 words) naming an area of the topic, such as people, places, objects, activities or situations.
+- Never write full sentences, commands or opinions like "I like...", "Watch...", "Good story".
+- Cover different aspects of "{topic}", not four near-identical examples; never use "{topic}" itself or generic filler like "Introduction" or "Review".
+Output ONLY a JSON array of {count} strings.
+No numbering, no extra text, no markdown fences.''';
+
 const String kDialogueV1 = '''You are writing a natural {target} conversation for a {level}-level learner who speaks {native}. Topic: "{topic}".
 Write exactly 4 short lines between two {target}-speaking friends, A and B, in one specific moment related to "{topic}".
 Plan the 4 turns so each line clearly reacts to the previous one:
@@ -245,9 +255,11 @@ Future<void> main(List<String> args) async {
       'story' => customDrillStoryPrompt,
       'word' => customDrillWordPrompt,
       'sentence' => customDrillSentencePrompt,
+      'course' => customDrillCoursePrompt,
       _ => '',
     },
     'v1': switch (kind) {
+      'course' => kCourseV1,
       'dialogue' => kDialogueV1,
       'story' => kStoryV1,
       'word' => kWordV1,
@@ -294,7 +306,16 @@ Future<void> main(List<String> args) async {
       final words = kBanks[topic] ?? '';
       String system;
       String user = topic;
-      if (kind == 'word') {
+      if (kind == 'course') {
+        system = fillCustomDrillCoursePrompt(
+          template,
+          nativeLanguage: pairLanguageNative,
+          targetLanguage: pairLanguageTarget,
+          topic: topic,
+          level: 'easy',
+          count: 4,
+        );
+      } else if (kind == 'word') {
         system = fillCustomDrillWordPrompt(
           template,
           nativeLanguage: pairLanguageNative,
@@ -377,6 +398,13 @@ Future<void> main(List<String> args) async {
           case 'story':
             final parsed = parseCustomDrillStory(raw, targetLang: 'ja');
             stdout.writeln('PARSED ${parsed?.lines.length ?? 0} story lines');
+          case 'course':
+            final parsed = parseCustomDrillCourseTopics(
+              raw,
+              topic: topic,
+              limit: 4,
+            );
+            stdout.writeln('PARSED ${parsed.length}: ${parsed.join(' | ')}');
         }
         stdout.writeln('');
       } catch (e) {

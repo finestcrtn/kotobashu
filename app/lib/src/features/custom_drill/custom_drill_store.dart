@@ -10,7 +10,9 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/stt/language_pair.dart';
+import 'custom_drill_course.dart';
 import 'custom_drill_resource.dart';
+import 'custom_drill_resume.dart';
 
 /// Per-word drill history for "Learn from cards": which deck words were used
 /// in past runs and which were missed in a drills lesson.
@@ -124,9 +126,20 @@ class CustomDrillStore {
   bool _cardStatsLoaded = false;
 
   File get _cardStatsFile => File(p.join(_dir.parent.path, 'card_stats.json'));
+  Directory get _coursesDir => Directory(p.join(_dir.parent.path, 'courses'));
+  File get _resumeFile => File(p.join(_dir.parent.path, 'resume.json'));
 
   void _ensureDir() {
     if (!_dir.existsSync()) _dir.createSync(recursive: true);
+  }
+
+  void _writeAtomic(File dest, String content) {
+    final parent = dest.parent;
+    if (!parent.existsSync()) parent.createSync(recursive: true);
+    final tmp = File('${dest.path}.tmp');
+    tmp.writeAsStringSync(content, flush: true);
+    if (dest.existsSync()) dest.deleteSync();
+    tmp.renameSync(dest.path);
   }
 
   String filePathFor(DrillResource resource) {
@@ -135,11 +148,22 @@ class CustomDrillStore {
         .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
         .replaceAll(RegExp(r'^_+|_+$'), '');
     final shortSlug = slug.length > 32 ? slug.substring(0, 32) : slug;
-    final hash = sha256.convert(utf8.encode(topic)).toString().substring(0, 8);
+    // Standalone lessons keep the legacy hash so existing caches are reused.
+    final identity = resource.courseId.isEmpty
+        ? topic
+        : '${resource.courseId}|$topic';
+    final hash = sha256
+        .convert(utf8.encode(identity))
+        .toString()
+        .substring(0, 8);
+    final coursePrefix = resource.courseId.isEmpty
+        ? ''
+        : '${resource.courseId}_';
     final roundSuffix = resource.round > 1 ? '_r${resource.round}' : '';
     final name =
         '${resource.targetLang}-${resource.nativeLang}_'
-        '${resource.level.id}_${shortSlug.isEmpty ? 'topic' : shortSlug}_'
+        '${resource.level.id}_$coursePrefix'
+        '${shortSlug.isEmpty ? 'topic' : shortSlug}_'
         '$hash$roundSuffix.json';
     return p.join(_dir.path, name);
   }
@@ -148,11 +172,7 @@ class CustomDrillStore {
   /// (fake async) and the app both complete without runAsync.
   Future<void> saveGenerated(DrillResource resource) async {
     _ensureDir();
-    final dest = File(filePathFor(resource));
-    final tmp = File('${dest.path}.tmp');
-    tmp.writeAsStringSync(jsonEncode(resource.toJson()), flush: true);
-    if (dest.existsSync()) dest.deleteSync();
-    tmp.renameSync(dest.path);
+    _writeAtomic(File(filePathFor(resource)), jsonEncode(resource.toJson()));
   }
 
   /// Every cached generated resource, newest-saved first. Malformed files are
@@ -280,5 +300,72 @@ class CustomDrillStore {
       needsReview: true,
     );
     _saveCardStats();
+  }
+
+  // --------------------------------------------------------------- courses
+
+  Future<List<DrillCourse>> loadCourses({LanguagePair? pair}) async {
+    if (!_coursesDir.existsSync()) return [];
+    final out = <DrillCourse>[];
+    for (final entity in _coursesDir.listSync()) {
+      if (entity is! File || !entity.path.endsWith('.json')) continue;
+      try {
+        final course = DrillCourse.tryParse(
+          jsonDecode(entity.readAsStringSync()),
+        );
+        if (course == null) continue;
+        if (pair != null && !course.matchesPair(pair)) continue;
+        out.add(course);
+      } catch (_) {}
+    }
+    out.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return out;
+  }
+
+  Future<void> saveCourse(DrillCourse course) async {
+    _writeAtomic(
+      File(p.join(_coursesDir.path, '${course.id}.json')),
+      jsonEncode(course.toJson()),
+    );
+  }
+
+  Future<List<DrillResource>> loadCourseLessons(String courseId) async {
+    final all = await loadGenerated();
+    final lessons = all.where((r) => r.courseId == courseId).toList()
+      ..sort((a, b) => a.round.compareTo(b.round));
+    return lessons;
+  }
+
+  Future<void> deleteCourse(String courseId) async {
+    final meta = File(p.join(_coursesDir.path, '$courseId.json'));
+    if (meta.existsSync()) meta.deleteSync();
+    final lessons = await loadCourseLessons(courseId);
+    for (final lesson in lessons) {
+      final file = File(filePathFor(lesson));
+      if (file.existsSync()) file.deleteSync();
+    }
+  }
+
+  // --------------------------------------------------------------- resume
+
+  Future<DrillResumeState?> loadResume() async {
+    try {
+      if (!_resumeFile.existsSync()) return null;
+      return DrillResumeState.tryParse(
+        jsonDecode(_resumeFile.readAsStringSync()),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveResume(DrillResumeState state) async {
+    _writeAtomic(_resumeFile, jsonEncode(state.toJson()));
+  }
+
+  Future<void> clearResume() async {
+    try {
+      if (_resumeFile.existsSync()) _resumeFile.deleteSync();
+    } catch (_) {}
   }
 }

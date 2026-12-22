@@ -300,6 +300,7 @@ class DrillResource {
     this.dialogues = const [],
     this.stories = const [],
     this.conjugations = const [],
+    this.courseId = '',
     this.round = 1,
     this.completed = false,
   });
@@ -315,6 +316,10 @@ class DrillResource {
   final List<DrillDialogue> dialogues;
   final List<DrillStory> stories;
   final List<DrillConjugation> conjugations;
+
+  /// Course this lesson belongs to, empty for standalone lessons. Course
+  /// lessons are shown only inside their course folder, not in the flat list.
+  final String courseId;
 
   /// Drill round for this topic (1, 2, 3…). All rounds stay under the same
   /// topic in the UI; the round number only appears in the topic's drill list.
@@ -333,6 +338,7 @@ class DrillResource {
     List<DrillDialogue>? dialogues,
     List<DrillStory>? stories,
     List<DrillConjugation>? conjugations,
+    String? courseId,
     int? round,
     bool? completed,
   }) => DrillResource(
@@ -347,6 +353,7 @@ class DrillResource {
     dialogues: dialogues ?? this.dialogues,
     stories: stories ?? this.stories,
     conjugations: conjugations ?? this.conjugations,
+    courseId: courseId ?? this.courseId,
     round: round ?? this.round,
     completed: completed ?? this.completed,
   );
@@ -375,6 +382,7 @@ class DrillResource {
     'targetLang': targetLang,
     'nativeLang': nativeLang,
     'source': source.id,
+    if (courseId.isNotEmpty) 'courseId': courseId,
     'round': round,
     'completed': completed,
     'words': [for (final w in words) w.toJson()],
@@ -461,6 +469,7 @@ class DrillResource {
       dialogues: dialogues,
       stories: stories,
       conjugations: conjugations,
+      courseId: _clean(decoded['courseId']?.toString()),
       round: decoded['round'] is int && (decoded['round'] as int) > 0
           ? decoded['round'] as int
           : 1,

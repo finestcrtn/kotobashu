@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/brain/llm_client.dart';
 import 'package:kotoba/src/core/stt/language_pair.dart';
@@ -466,5 +468,78 @@ void main() {
         expect(outcome.resource.sentences.length, 3);
       },
     );
+  });
+
+  group('Course generation', () {
+    test('parses course subtopics and drops duplicates/topic', () {
+      final parsed = parseCustomDrillCourseTopics(
+        '["Family members", "family", "Home life", "Family members", ""]',
+        topic: 'family',
+        limit: 4,
+      );
+      expect(parsed, ['Family members', 'Home life']);
+      expect(parseCustomDrillCourseTopics('garbage', topic: 'family'), isEmpty);
+    });
+
+    test('plans subtopics and mixes ~50% of previous lesson words', () async {
+      final client = _FakeClient([
+        '["Relatives", "Holidays"]',
+        '[["母","はは","mother","noun"],["兄","あに","older brother","noun"],'
+            '["笑う","わらう","to laugh","verb"],["庭","にわ","garden","noun"]]',
+        '母 / は / 庭 / で / 笑います / 。 ||| Mother laughs in the garden.\n'
+            '兄 / も / 笑います / 。 ||| Brother laughs too.\n',
+        'A: 母 / は / 元気 / です / か / 。 ||| Is mother well?\n'
+            'B: はい / 、 / 庭 / に / います / 。 ||| Yes, she is in the garden.\n',
+        '朝 / 、 / 母 / が / 笑います / 。 ||| In the morning, mother laughs.\n'
+            '兄 / と / 庭 / に / います / 。 ||| I am in the garden with my brother.\n',
+        '[["笑う","笑います","polite present","to laugh"]]',
+        '[["弟","おとうと","younger brother","noun"],'
+            '["手伝う","てつだう","to help","verb"]]',
+        '弟 / が / 手伝います / 。 ||| Younger brother helps.\n'
+            '母 / と / 兄 / が / 笑います / 。 ||| Mother and older brother laugh.\n',
+        'A: 弟 / は / 手伝います / か / 。 ||| Does younger brother help?\n'
+            'B: はい / 、 / 母 / を / 手伝います / 。 ||| Yes, he helps mother.\n',
+        '夕方 / 、 / 弟 / が / 手伝います / 。 ||| In the evening, younger brother helps.\n'
+            'みんな / で / 笑います / 。 ||| Everyone laughs.\n',
+        '[["手伝う","手伝います","polite present","to help"]]',
+      ]);
+      final generator = LlmDrillGenerator(
+        client: client,
+        wordCount: 4,
+        sentenceCount: 2,
+        courseLessonCount: 2,
+        maxAttempts: 2,
+        random: Random(7),
+      );
+      final updates = <DrillStepUpdate>[];
+      final outcome = await generator.generateCourse(
+        topic: 'family',
+        level: DrillLevel.easy,
+        pair: const LanguagePair(target: 'ja', native_: 'en'),
+        courseId: 'course123',
+        lessonCount: 2,
+        onUpdate: updates.add,
+      );
+      expect(outcome.allOk, isTrue);
+      expect(outcome.course.lessonTopics, ['Relatives', 'Holidays']);
+      expect(outcome.course.id, 'course123');
+      expect(outcome.lessons.length, 2);
+      expect(outcome.lessons.map((l) => l.round), [1, 2]);
+      expect(outcome.lessons.every((l) => l.courseId == 'course123'), isTrue);
+      expect(outcome.lessons[0].words.length, 4);
+      expect(outcome.lessons[1].words.length, 4);
+      final firstWords = outcome.lessons[0].words.map((w) => w.word).toSet();
+      final secondWords = outcome.lessons[1].words.map((w) => w.word).toSet();
+      expect(firstWords.intersection(secondWords).length, 2);
+      expect(secondWords.difference(firstWords), {'弟', '手伝う'});
+      expect(outcome.lessons[0].dialogues, isNotEmpty);
+      expect(outcome.lessons[1].stories, isNotEmpty);
+      expect(
+        updates.any(
+          (u) => u.id == 'lesson-2-words' && u.state == DrillGenStepState.ok,
+        ),
+        isTrue,
+      );
+    });
   });
 }

@@ -20,6 +20,7 @@ import '../lookup/word_resolver.dart';
 import '../srs/srs_store.dart';
 import 'custom_drill_engine.dart';
 import 'custom_drill_resource.dart';
+import 'custom_drill_resume.dart';
 
 typedef DrillSpeak = Future<void> Function(String text, String lang);
 
@@ -65,6 +66,11 @@ class CustomDrillPlayer extends StatefulWidget {
     this.onLearnDeeper,
     this.learnDeeperBusy = false,
     this.srsStore,
+    this.resumeKey = '',
+    this.sessionSeed = 0,
+    this.enabledKindIds = const [],
+    this.initialResume,
+    this.onProgress,
   });
 
   final DrillSession session;
@@ -96,6 +102,13 @@ class CustomDrillPlayer extends StatefulWidget {
 
   /// Shared deck store for the lookup popup's Add to deck button.
   final SrsStore? srsStore;
+
+  /// Resume snapshot support: only the latest unfinished run is remembered.
+  final String resumeKey;
+  final int sessionSeed;
+  final List<String> enabledKindIds;
+  final DrillResumeState? initialResume;
+  final void Function(DrillResumeState state)? onProgress;
 
   @override
   State<CustomDrillPlayer> createState() => _CustomDrillPlayerState();
@@ -130,7 +143,41 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
     _queue = [...widget.session.exercises];
     _originalCount = _queue.length;
     _showIntro = widget.session.introWords.isNotEmpty;
+    final saved = widget.initialResume;
+    if (saved != null &&
+        saved.resourceKey.isNotEmpty &&
+        saved.resourceKey == widget.resumeKey) {
+      final failed = <DrillExercise>[];
+      for (final idx in saved.failedOriginalIndices) {
+        if (idx >= 0 && idx < _exercises.length) failed.add(_exercises[idx]);
+      }
+      _failedOriginals.addAll(failed);
+      _correctCount = saved.correctCount;
+      _retryFixed = saved.retryFixed;
+      _retryPhase = saved.retryPhase && failed.isNotEmpty;
+      _queue = _retryPhase
+          ? [..._exercises, ..._failedOriginals]
+          : [..._exercises];
+      _originalCount = _exercises.length;
+      _index = saved.index.clamp(0, _queue.length - 1);
+      _showIntro = _index == 0 && widget.session.introWords.isNotEmpty;
+    }
   }
+
+  DrillResumeState _currentResume() => DrillResumeState(
+    resourceKey: widget.resumeKey,
+    seed: widget.sessionSeed,
+    enabledKinds: widget.enabledKindIds,
+    index: _index,
+    retryPhase: _retryPhase,
+    failedOriginalIndices: [
+      for (final e in _failedOriginals) _exercises.indexOf(e),
+    ]..removeWhere((i) => i < 0),
+    correctCount: _correctCount,
+    retryFixed: _retryFixed,
+  );
+
+  void _notifyProgress() => widget.onProgress?.call(_currentResume());
 
   @override
   void dispose() {
@@ -162,6 +209,7 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
         _failedOriginals.add(_queue[_index]);
       }
     });
+    _notifyProgress();
     widget.onFeedbackSound?.call(correct);
     if (!correct) {
       final focus = _queue[_index].focusWord;
@@ -186,6 +234,7 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
         _feedbackSpeakText = null;
         _feedbackSpeakLang = null;
       });
+      _notifyProgress();
       return;
     }
     if (!_retryPhase && _failedOriginals.isNotEmpty) {
@@ -198,6 +247,7 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
         _feedbackSpeakText = null;
         _feedbackSpeakLang = null;
       });
+      _notifyProgress();
       return;
     }
     setState(() {
@@ -220,6 +270,7 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
         _feedbackSpeakText = null;
         _feedbackSpeakLang = null;
       });
+      _notifyProgress();
       return;
     }
     _continue();
@@ -243,6 +294,7 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
       _retryFixed = 0;
       _completedNotified = false;
     });
+    _notifyProgress();
   }
 
   // ------------------------------------------------------------- lookup
@@ -661,7 +713,7 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
         speak: speak,
         onChecked: _onChecked,
         onWrongPair: _playWrongSound,
-        random: widget.random,
+        random: widget.random ?? Random(widget.sessionSeed + _index * 997),
       ),
       WordOrderExercise e => _WordOrderView(
         key: ValueKey('order-${e.hashCode}-$_index'),

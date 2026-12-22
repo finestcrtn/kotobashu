@@ -7,7 +7,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/brain/llm_client.dart';
@@ -20,11 +23,13 @@ import '../lookup/word_resolver.dart';
 import '../srs/deck_page.dart';
 import '../srs/srs_card.dart';
 import '../srs/srs_store.dart';
+import 'custom_drill_course.dart';
 import 'custom_drill_engine.dart';
 import 'custom_drill_generator.dart';
 import 'custom_drill_player.dart';
-import 'custom_drill_premade.dart';
 import 'custom_drill_resource.dart';
+import 'custom_drill_resume.dart';
+import 'custom_drill_share.dart';
 import 'custom_drill_sounds.dart';
 import 'custom_drill_store.dart';
 
@@ -48,6 +53,8 @@ class CustomDrillPage extends StatefulWidget {
     this.premadeLoader,
     this.store,
     this.srsStore,
+    this.exportFile,
+    this.importFile,
   });
 
   final String? storageRoot;
@@ -85,6 +92,10 @@ class CustomDrillPage extends StatefulWidget {
   /// Test seam for the shared deck database.
   final SrsStore? srsStore;
 
+  /// Test seams for share-file export/import (production uses file_picker).
+  final Future<Uri?> Function(String fileName, Uint8List bytes)? exportFile;
+  final Future<Uint8List?> Function()? importFile;
+
   @override
   State<CustomDrillPage> createState() => _CustomDrillPageState();
 }
@@ -100,11 +111,17 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
 
   List<DrillResource> _premade = const [];
   List<DrillResource> _generatedAll = const [];
+  List<DrillCourse> _courses = const [];
   DrillSession? _activeSession;
   int _sessionKey = 0;
+  int _activeSeed = 0;
+  String _activeResumeKey = '';
+  List<String> _activeEnabledKindIds = const [];
+  DrillResumeState? _activeResumeState;
   Set<String> _cardLessonWords = {};
 
   Set<DrillKind> _enabledKinds = kAllDrillKinds.toSet();
+  bool _createCourseMode = false;
   final ValueNotifier<int> _createSheetTick = ValueNotifier<int>(0);
   final ValueNotifier<bool> _cardsProgressOpen = ValueNotifier<bool>(false);
 
@@ -183,8 +200,9 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
       final pair = widget.pair ?? configuredPair(cfg);
       final store = widget.store ?? CustomDrillStore(_storage!.path);
       final premade =
-          await (widget.premadeLoader ?? loadPremadeDrillResources)();
+          await (widget.premadeLoader ?? () async => const <DrillResource>[])();
       final generated = await store.loadGenerated();
+      final courses = await store.loadCourses();
       final kinds = _readEnabledKinds(cfg);
       if (widget.srsStore != null) {
         _srs = widget.srsStore;
@@ -205,6 +223,7 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
         _store = store;
         _premade = premade;
         _generatedAll = generated;
+        _courses = courses;
         _enabledKinds = kinds;
         _ready = true;
         _bootError = null;
@@ -250,16 +269,21 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
     } catch (_) {}
   }
 
-  List<DrillResource> get _premadeForPair =>
-      _premade.where((r) => r.matchesPair(_pair)).toList();
-  List<DrillResource> get _generatedForPair =>
-      _generatedAll.where((r) => r.matchesPair(_pair)).toList();
+  /// Standalone lessons (injected preset lessons + generated/imported ones),
+  /// excluding lessons that belong to a course.
+  List<DrillResource> get _standaloneForPair => [
+    ..._premade,
+    ..._generatedAll,
+  ].where((r) => r.matchesPair(_pair) && r.courseId.isEmpty).toList();
 
-  /// Generated rounds grouped by topic+level: the UI shows one topic card,
-  /// never "anime2"; the rounds live inside that topic.
+  List<DrillCourse> get _coursesForPair =>
+      _courses.where((c) => c.matchesPair(_pair)).toList();
+
+  /// Lessons grouped by topic+level: the UI shows one topic card, never
+  /// "anime2"; the rounds live inside that topic.
   List<_GeneratedTopic> get _generatedTopics {
     final groups = <String, _GeneratedTopic>{};
-    for (final r in _generatedForPair) {
+    for (final r in _standaloneForPair) {
       final key = '${r.level.id}|${r.topic.toLowerCase()}';
       groups
           .putIfAbsent(key, () => _GeneratedTopic(r.topic, r.level))
@@ -311,6 +335,27 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
     );
   }
 
+  Future<void> _openCourse(DrillCourse course) async {
+    final lessons = _generatedAll.where((r) => r.courseId == course.id).toList()
+      ..sort((a, b) => a.round.compareTo(b.round));
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (sheetContext) => _centeredDialog(
+        sheetContext,
+        _CourseLessonsDialog(
+          course: course,
+          lessons: lessons,
+          onClose: () => Navigator.pop(sheetContext),
+          onPlay: (lesson) {
+            Navigator.pop(sheetContext);
+            if (mounted) _startResource(lesson);
+          },
+        ),
+      ),
+    );
+  }
+
   /// Cards added elsewhere (lookup, file import, etc.). CustomDrill's own
   /// auto-added cards live in `custom_drill` and must not appear in "Learn
   /// from cards" — they already have their dedicated lesson drills.
@@ -350,9 +395,145 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
     );
   }
 
-  bool _startResource(DrillResource resource, {List<String>? cardWords}) {
-    final session = buildDrillSession(resource, enabledKinds: _enabledKinds);
+  String _resourceKey(DrillResource resource, List<String>? cardWords) {
+    final bytes = utf8.encode(
+      jsonEncode([
+        _pair.target,
+        _pair.native_,
+        resource.targetLang,
+        resource.nativeLang,
+        resource.source.id,
+        resource.level.id,
+        resource.courseId,
+        resource.round,
+        resource.topic,
+        resource.words.map((w) => w.word).toList(),
+        cardWords,
+      ]),
+    );
+    return sha256.convert(bytes).toString().substring(0, 16);
+  }
+
+  Future<void> _onPlayerProgress(DrillResumeState state) async {
+    _activeResumeState = state;
+    await _store?.saveResume(state);
+  }
+
+  Future<void> _openShareDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => _centeredDialog(
+        ctx,
+        _ShareDialog(
+          onExport: _exportLessons,
+          onImport: _importLessons,
+          onClose: () => Navigator.pop(ctx),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _exportLessons() async {
+    final store = _store;
+    if (store == null) return;
+    final bundle = await exportForPair(store, _pair);
+    if (bundle.lessons.isEmpty && bundle.courses.isEmpty) {
+      if (!mounted) return;
+      showAppToast(
+        context,
+        'Nothing to export yet — create a lesson or course first',
+        icon: Icons.info_outline_rounded,
+      );
+      return;
+    }
+    final bytes = utf8.encode(bundle.encode());
+    final fileName = 'kotobashu_${_pair.target}_drills.json';
+    final Uri? saved = widget.exportFile != null
+        ? await widget.exportFile!(fileName, bytes)
+        : await FilePicker.saveFile(
+            fileName: fileName,
+            bytes: bytes,
+            mimeType: 'application/json',
+            dialogTitle: 'Export CustomDrill lessons',
+          );
+    if (saved != null && mounted) {
+      showAppToast(
+        context,
+        'Exported ${bundle.lessons.length} lessons and '
+        '${bundle.courses.length} courses',
+        icon: Icons.ios_share_rounded,
+      );
+    }
+  }
+
+  Future<void> _importLessons() async {
+    final store = _store;
+    if (store == null) return;
+    Uint8List? bytes;
+    if (widget.importFile != null) {
+      bytes = await widget.importFile!();
+    } else {
+      final files = Platform.isAndroid
+          ? await FilePicker.pickFiles(type: FileType.any)
+          : await FilePicker.pickFiles(
+              type: FileType.custom,
+              allowedExtensions: ['json'],
+            );
+      if (files.isNotEmpty) bytes = await files.first.readAsBytes();
+    }
+    if (bytes == null || bytes.isEmpty) return;
+    DrillShareBundle? bundle;
+    try {
+      bundle = DrillShareBundle.decode(utf8.decode(bytes));
+    } catch (_) {}
+    if (bundle == null) {
+      if (!mounted) return;
+      showAppToast(
+        context,
+        'This file does not contain CustomDrill lessons',
+        icon: Icons.error_outline_rounded,
+      );
+      return;
+    }
+    final result = await importIntoStore(store, bundle);
+    final generated = await store.loadGenerated();
+    final courses = await store.loadCourses();
+    if (!mounted) return;
+    setState(() {
+      _generatedAll = generated;
+      _courses = courses;
+    });
+    showAppToast(
+      context,
+      'Imported ${result.lessons} lessons and ${result.courses} courses',
+      icon: Icons.download_rounded,
+    );
+  }
+
+  Future<bool> _startResource(
+    DrillResource resource, {
+    List<String>? cardWords,
+  }) async {
+    final key = _resourceKey(resource, cardWords);
+    final enabledIds = [
+      for (final k in kAllDrillKinds)
+        if (_enabledKinds.contains(k)) k.id,
+    ];
+    final saved = await _store?.loadResume();
+    final canResume =
+        saved != null &&
+        saved.resourceKey == key &&
+        saved.enabledKinds.join(',') == enabledIds.join(',');
+    final seed = (saved != null && canResume)
+        ? saved.seed
+        : DateTime.now().millisecondsSinceEpoch;
+    final session = buildDrillSession(
+      resource,
+      random: Random(seed),
+      enabledKinds: _enabledKinds,
+    );
     if (session.exercises.isEmpty) {
+      if (!mounted) return false;
       showAppToast(
         context,
         'No drills of the selected types could be built for this lesson',
@@ -360,10 +541,25 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
       );
       return false;
     }
+    final resume =
+        saved != null && canResume && (saved.index > 0 || saved.retryPhase)
+        ? saved
+        : DrillResumeState(
+            resourceKey: key,
+            seed: seed,
+            enabledKinds: enabledIds,
+            index: 0,
+          );
+    await _store?.saveResume(resume);
+    if (!mounted) return false;
     FocusScope.of(context).unfocus();
     setState(() {
       _sessionKey++;
       _activeSession = session;
+      _activeSeed = seed;
+      _activeResumeKey = key;
+      _activeEnabledKindIds = enabledIds;
+      _activeResumeState = resume;
       _cardLessonWords = {
         if (cardWords != null)
           for (final w in cardWords) w.trim().toLowerCase(),
@@ -382,6 +578,19 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
       _generationError = null;
     });
     widget.onOverlayOpenChanged?.call(false);
+  }
+
+  Future<void> _deleteCourse(DrillCourse course) async {
+    final store = _store;
+    if (store == null) return;
+    await store.deleteCourse(course.id);
+    final generated = await store.loadGenerated();
+    final courses = await store.loadCourses();
+    if (!mounted) return;
+    setState(() {
+      _generatedAll = generated;
+      _courses = courses;
+    });
   }
 
   Future<void> _deleteGenerated(DrillResource resource) async {
@@ -413,15 +622,23 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
               child: _CreateLessonSheet(
                 topicController: _topicController,
                 level: _level,
+                courseMode: _createCourseMode,
                 generating: _generating,
                 steps: _stepUpdates.values.toList(),
                 error: _generationError,
                 lastOutcome: _lastOutcome,
                 onLevelChanged: (level) => setState(() => _level = level),
-                onGenerate: (topic) => _generate(
-                  topic,
-                  onStartLesson: () => _popSheet(sheetContext),
-                ),
+                onModeChanged: (course) =>
+                    setState(() => _createCourseMode = course),
+                onGenerate: (topic) => _createCourseMode
+                    ? _generateCourse(
+                        topic,
+                        onStartLesson: () => _popSheet(sheetContext),
+                      )
+                    : _generate(
+                        topic,
+                        onStartLesson: () => _popSheet(sheetContext),
+                      ),
                 onCancel: _cancelGeneration,
                 onPlayPartial: () {
                   final partial = _lastOutcome;
@@ -457,6 +674,98 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
       child: child,
     ),
   );
+
+  Future<void> _generateCourse(
+    String topic, {
+    VoidCallback? onStartLesson,
+  }) async {
+    if (_generating) return;
+    final clean = topic.trim();
+    if (clean.isEmpty) {
+      showAppToast(
+        context,
+        'Type a course topic first',
+        icon: Icons.edit_outlined,
+      );
+      return;
+    }
+    if (_enabledKinds.isEmpty) {
+      showAppToast(
+        context,
+        'Choose at least one drill type',
+        icon: Icons.info_outline_rounded,
+      );
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    final token = CancelToken();
+    setState(() {
+      _generating = true;
+      _generationError = null;
+      _lastOutcome = null;
+      _stepUpdates.clear();
+      _genCancel = token;
+    });
+    final generator =
+        widget.generator ?? LlmDrillGenerator(client: widget.client);
+    final courseId = courseIdFor(clean, _level, _pair.target, _pair.native_);
+    try {
+      final outcome = await generator.generateCourse(
+        topic: clean,
+        level: _level,
+        pair: _pair,
+        courseId: courseId,
+        onUpdate: _onStep,
+        cancelToken: token,
+      );
+      if (!mounted || token.isCancelled) return;
+      final store = _store;
+      if (store != null) {
+        await store.saveCourse(outcome.course);
+        for (final lesson in outcome.lessons) {
+          await store.saveGenerated(lesson);
+        }
+      }
+      final generated = store == null
+          ? _generatedAll
+          : await store.loadGenerated();
+      final courses = store == null ? _courses : await store.loadCourses();
+      if (!mounted) return;
+      setState(() {
+        _generating = false;
+        _genCancel = null;
+        _generatedAll = generated;
+        _courses = courses;
+      });
+      onStartLesson?.call();
+      if (outcome.lessons.isNotEmpty && mounted) {
+        _startResource(outcome.lessons.first);
+      }
+    } on LlmCancelledException {
+      if (!mounted) return;
+      setState(() {
+        _generating = false;
+        _genCancel = null;
+        _stepUpdates.clear();
+        _generationError = null;
+        _lastOutcome = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _generating = false;
+        _genCancel = null;
+        _generationError = e is DrillGenerationException
+            ? '${_capitalize(e.part)} failed: ${e.message}'
+            : 'Could not create this course: $e';
+      });
+      showAppToast(
+        context,
+        'Course creation failed',
+        icon: Icons.error_outline_rounded,
+      );
+    }
+  }
 
   Future<void> _generate(String topic, {VoidCallback? onStartLesson}) async {
     if (_generating) return;
@@ -803,7 +1112,7 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
         _lastOutcome = outcome;
       });
       _cardsProgressOpen.value = false;
-      final started = _startResource(
+      final started = await _startResource(
         outcome.resource,
         cardWords: chosenExpressions,
       );
@@ -983,6 +1292,9 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
   }
 
   Future<void> _onLessonCompleted(DrillResource resource) async {
+    // A completed lesson always starts from task 1 next time.
+    await _store?.clearResume();
+    if (mounted) _activeResumeState = null;
     // Add this lesson's words to the shared SRS deck under the CustomDrill
     // category (skipping words already in the deck).
     final srs = _srs;
@@ -1015,15 +1327,31 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
       } catch (_) {}
     }
 
-    if (resource.source == DrillResourceSource.generated) {
-      final store = _store;
-      if (store != null) {
-        await store.markCompleted(resource);
-        final list = await store.loadGenerated();
-        if (mounted) setState(() => _generatedAll = list);
+    final store = _store;
+    if (resource.source == DrillResourceSource.generated && store != null) {
+      await store.markCompleted(resource);
+      final list = await store.loadGenerated();
+      if (mounted) setState(() => _generatedAll = list);
+    }
+    var courseUnlocked = false;
+    if (resource.courseId.isNotEmpty && store != null) {
+      final courses = await store.loadCourses();
+      final idx = courses.indexWhere((c) => c.id == resource.courseId);
+      if (idx >= 0) {
+        final updated = courses[idx].withCompleted(resource.round);
+        await store.saveCourse(updated);
+        courses[idx] = updated;
+        if (mounted) setState(() => _courses = courses);
+        courseUnlocked = true;
       }
     }
-    if (added > 0 && mounted) {
+    if (courseUnlocked && mounted) {
+      showAppToast(
+        context,
+        'Lesson ${resource.round} complete — next lesson unlocked',
+        icon: Icons.check_circle_outline_rounded,
+      );
+    } else if (added > 0 && mounted) {
       showAppToast(
         context,
         'Added $added ${added == 1 ? 'word' : 'words'} to your cards',
@@ -1083,6 +1411,11 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
                 },
                 learnDeeperBusy: _generating,
                 srsStore: _srs,
+                resumeKey: _activeResumeKey,
+                sessionSeed: _activeSeed,
+                enabledKindIds: _activeEnabledKindIds,
+                initialResume: _activeResumeState,
+                onProgress: _onPlayerProgress,
               )
             : _buildStartScreen(context, cs),
       ),
@@ -1090,8 +1423,8 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
   }
 
   Widget _buildStartScreen(BuildContext context, ColorScheme cs) {
-    final premade = _premadeForPair;
-    final generated = _generatedTopics;
+    final lessons = _generatedTopics;
+    final courses = _coursesForPair;
     return SafeArea(
       child: Column(
         children: [
@@ -1104,6 +1437,12 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
                   tooltip: 'Card decks',
                   icon: const Icon(Icons.style_rounded, size: 20),
                   onPressed: _openStudyCards,
+                ),
+                IconButton(
+                  key: const ValueKey('custom-drill-share-button'),
+                  tooltip: 'Import / export lessons',
+                  icon: const Icon(Icons.import_export_rounded, size: 20),
+                  onPressed: _openShareDialog,
                 ),
                 const Spacer(),
                 IconButton(
@@ -1148,11 +1487,8 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
                         onTap: _openCardsPicker,
                       ),
                       const SizedBox(height: 22),
-                      _sectionTitle(
-                        cs,
-                        'Your generated lessons (${generated.length})',
-                      ),
-                      if (generated.isEmpty)
+                      _sectionTitle(cs, 'Lessons (${lessons.length})'),
+                      if (lessons.isEmpty)
                         Container(
                           padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
                           decoration: BoxDecoration(
@@ -1161,8 +1497,8 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
                             border: Border.all(color: cs.outlineVariant),
                           ),
                           child: Text(
-                            'No generated lessons yet. Tap “Create a lesson” '
-                            'to make one from any topic.',
+                            'No lessons yet. Tap “Create a lesson” to make one '
+                            'from any topic, or import a shared file.',
                             style: TextStyle(
                               fontSize: 13,
                               color: cs.onSurfaceVariant,
@@ -1170,10 +1506,12 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
                           ),
                         )
                       else
-                        for (final topic in generated) ...[
+                        for (final topic in lessons) ...[
                           _ResourceCard(
                             key: ValueKey(
-                              'custom-drill-generated-${topic.topic}-${topic.level.id}',
+                              topic.latest.source == DrillResourceSource.premade
+                                  ? 'custom-drill-premade-${topic.topic}'
+                                  : 'custom-drill-generated-${topic.topic}-${topic.level.id}',
                             ),
                             resource: topic.latest,
                             subtitleOverride: topic.cardSubtitle,
@@ -1182,23 +1520,37 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
                           ),
                           const SizedBox(height: 10),
                         ],
-                      if (premade.isNotEmpty) ...[
-                        const SizedBox(height: 22),
-                        _sectionTitle(
-                          cs,
-                          'Premade lessons (${premade.length})',
-                        ),
-                        for (final resource in premade) ...[
-                          _ResourceCard(
-                            key: ValueKey(
-                              'custom-drill-premade-${resource.topic}',
+                      const SizedBox(height: 22),
+                      _sectionTitle(cs, 'Courses (${courses.length})'),
+                      if (courses.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                          decoration: BoxDecoration(
+                            color: cs.surface,
+                            borderRadius: BorderRadius.circular(AppRadii.card),
+                            border: Border.all(color: cs.outlineVariant),
+                          ),
+                          child: Text(
+                            'No courses yet. Choose “Course” in the create '
+                            'dialog to build a multi-lesson path.',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: cs.onSurfaceVariant,
                             ),
-                            resource: resource,
-                            onTap: () => _startResource(resource),
+                          ),
+                        )
+                      else
+                        for (final course in courses) ...[
+                          _CourseCard(
+                            key: ValueKey(
+                              'custom-drill-course-${course.topic}-${course.level.id}',
+                            ),
+                            course: course,
+                            onTap: () => _openCourse(course),
+                            onDelete: () => _deleteCourse(course),
                           ),
                           const SizedBox(height: 10),
                         ],
-                      ],
                       const SizedBox(height: 14),
                       Text(
                         'Paired with ${LanguagePair.nameOf(_pair.native_)} → '
@@ -1340,11 +1692,13 @@ class _CreateLessonSheet extends StatelessWidget {
   const _CreateLessonSheet({
     required this.topicController,
     required this.level,
+    required this.courseMode,
     required this.generating,
     required this.steps,
     required this.error,
     required this.lastOutcome,
     required this.onLevelChanged,
+    required this.onModeChanged,
     required this.onGenerate,
     required this.onCancel,
     required this.onPlayPartial,
@@ -1353,11 +1707,13 @@ class _CreateLessonSheet extends StatelessWidget {
 
   final TextEditingController topicController;
   final DrillLevel level;
+  final bool courseMode;
   final bool generating;
   final List<DrillStepUpdate> steps;
   final String? error;
   final DrillGenerationOutcome? lastOutcome;
   final ValueChanged<DrillLevel> onLevelChanged;
+  final ValueChanged<bool> onModeChanged;
   final ValueChanged<String> onGenerate;
   final VoidCallback onCancel;
   final VoidCallback onPlayPartial;
@@ -1379,7 +1735,7 @@ class _CreateLessonSheet extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'Create a lesson',
+                    courseMode ? 'Create a course' : 'Create a lesson',
                     style: Theme.of(context).textTheme.titleMedium
                         ?.copyWith(fontWeight: FontWeight.w800),
                   ),
@@ -1394,10 +1750,36 @@ class _CreateLessonSheet extends StatelessWidget {
               ],
             ),
             Text(
-              'Pick a topic and level. The local AI builds words, sentences, a '
-              'dialogue, a short story and verb forms — each step checked '
-              'separately.',
+              courseMode
+                  ? 'Pick a course topic and level. The local AI plans '
+                        'subtopics, then builds sequential lessons that reuse '
+                        'words from the previous lesson.'
+                  : 'Pick a topic and level. The local AI builds words, '
+                        'sentences, a dialogue, a short story and verb forms — '
+                        'each step checked separately.',
               style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 12),
+            Center(
+              child: SegmentedButton<bool>(
+                key: const ValueKey('custom-drill-create-mode'),
+                segments: const [
+                  ButtonSegment<bool>(
+                    value: false,
+                    label: Text('Lesson'),
+                    icon: Icon(Icons.extension_outlined, size: 16),
+                  ),
+                  ButtonSegment<bool>(
+                    value: true,
+                    label: Text('Course'),
+                    icon: Icon(Icons.folder_outlined, size: 16),
+                  ),
+                ],
+                selected: {courseMode},
+                onSelectionChanged: generating
+                    ? null
+                    : (values) => onModeChanged(values.first),
+              ),
             ),
             const SizedBox(height: 14),
             TextField(
@@ -1456,7 +1838,9 @@ class _CreateLessonSheet extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Generating your lesson…',
+                      courseMode
+                          ? 'Building your course…'
+                          : 'Generating your lesson…',
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
@@ -1478,9 +1862,12 @@ class _CreateLessonSheet extends StatelessWidget {
                   key: const ValueKey('custom-drill-generate'),
                   onPressed: () => onGenerate(topicController.text.trim()),
                   icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-                  label: const Text(
-                    'Generate drills',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  label: Text(
+                    courseMode ? 'Create course' : 'Generate drills',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   style: FilledButton.styleFrom(
                     shape: RoundedRectangleBorder(
@@ -2174,6 +2561,293 @@ class _ErrorCard extends StatelessWidget {
 
 String _capitalize(String s) =>
     s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+
+class _CourseCard extends StatelessWidget {
+  const _CourseCard({
+    super.key,
+    required this.course,
+    required this.onTap,
+    required this.onDelete,
+  });
+
+  final DrillCourse course;
+  final VoidCallback onTap;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final progress = course.lessonCount == 0
+        ? 0.0
+        : course.completedCount / course.lessonCount;
+    return Material(
+      color: cs.surface,
+      borderRadius: BorderRadius.circular(AppRadii.card),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadii.card),
+            border: Border.all(color: cs.outlineVariant),
+          ),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: cs.tertiaryContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      Icons.folder_rounded,
+                      color: cs.onTertiaryContainer,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          course.topic,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: cs.onSurface,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${course.completedCount} / ${course.lessonCount} '
+                          'lessons completed · ${course.level.label}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Delete course',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                    onPressed: onDelete,
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: cs.primary),
+                ],
+              ),
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 5,
+                  backgroundColor: cs.surfaceContainerHighest,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CourseLessonsDialog extends StatelessWidget {
+  const _CourseLessonsDialog({
+    required this.course,
+    required this.lessons,
+    required this.onClose,
+    required this.onPlay,
+  });
+
+  final DrillCourse course;
+  final List<DrillResource> lessons;
+  final VoidCallback onClose;
+  final void Function(DrillResource lesson) onPlay;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final progress = course.lessonCount == 0
+        ? 0.0
+        : course.completedCount / course.lessonCount;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    course.topic,
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('course-dialog-close'),
+                  tooltip: 'Close',
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onClose,
+                ),
+              ],
+            ),
+            Text(
+              '${course.completedCount} / ${course.lessonCount} lessons '
+              'completed · ${course.level.label}',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: progress,
+                minHeight: 5,
+                backgroundColor: cs.surfaceContainerHighest,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Flexible(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 360),
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: course.lessonTopics.length,
+                  itemBuilder: (context, i) {
+                    final number = i + 1;
+                    final unlocked = course.isUnlocked(number);
+                    final completed = course.isCompleted(number);
+                    final lesson = i < lessons.length ? lessons[i] : null;
+                    return ListTile(
+                      key: ValueKey('course-lesson-${course.id}-$number'),
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        completed
+                            ? Icons.check_circle_rounded
+                            : unlocked
+                            ? Icons.play_circle_outline_rounded
+                            : Icons.lock_outline_rounded,
+                        color: completed
+                            ? cs.primary
+                            : unlocked
+                            ? cs.primary
+                            : cs.onSurfaceVariant,
+                      ),
+                      title: Text(
+                        '$number. ${course.lessonTopics[i]}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: unlocked ? cs.onSurface : cs.onSurfaceVariant,
+                        ),
+                      ),
+                      subtitle: Text(
+                        completed
+                            ? 'Completed · practice again'
+                            : unlocked
+                            ? (lesson == null
+                                  ? 'Ready to start'
+                                  : '${lesson.words.length} words · '
+                                        '${lesson.sentences.length} sentences')
+                            : 'Complete lesson $i to unlock',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      onTap: unlocked && lesson != null
+                          ? () => onPlay(lesson)
+                          : null,
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ShareDialog extends StatelessWidget {
+  const _ShareDialog({
+    required this.onExport,
+    required this.onImport,
+    required this.onClose,
+  });
+
+  final VoidCallback onExport;
+  final VoidCallback onImport;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Share lessons & courses',
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('custom-drill-share-close'),
+                  tooltip: 'Close',
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onClose,
+                ),
+              ],
+            ),
+            Text(
+              'Export your lessons and courses to a JSON file to share with '
+              'another user, or import a file someone sent you.',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              height: 46,
+              child: FilledButton.icon(
+                key: const ValueKey('custom-drill-export'),
+                onPressed: onExport,
+                icon: const Icon(Icons.ios_share_rounded, size: 18),
+                label: const Text('Export lessons & courses'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 46,
+              child: OutlinedButton.icon(
+                key: const ValueKey('custom-drill-import'),
+                onPressed: onImport,
+                icon: const Icon(Icons.file_open_outlined, size: 18),
+                label: const Text('Import from file'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _GeneratedTopic {
   _GeneratedTopic(this.topic, this.level);
