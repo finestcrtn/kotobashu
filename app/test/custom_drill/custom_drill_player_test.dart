@@ -694,6 +694,36 @@ void main() {
     expect(find.text('Correct!'), findsOneWidget);
   });
 
+  testWidgets('skip moves past a task without adding it to mistakes', (
+    tester,
+  ) async {
+    const first = MultipleChoiceExercise(
+      prompt: '水',
+      options: ['fire', 'water'],
+      correctIndex: 1,
+    );
+    const second = MultipleChoiceExercise(
+      prompt: '火',
+      options: ['water', 'fire'],
+      correctIndex: 1,
+    );
+    await _pumpPlayer(tester, [first, second]);
+    expect(find.text('1 / 2'), findsOneWidget);
+    expect(find.text('水'), findsOneWidget);
+    expect(find.byKey(const ValueKey('custom-drill-skip')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('custom-drill-skip')));
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 2'), findsOneWidget);
+    expect(find.text('火'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('custom-drill-skip')));
+    await tester.pumpAndSettle();
+    expect(find.text('Lesson complete!'), findsOneWidget);
+    expect(find.text('0 / 2 correct'), findsOneWidget);
+    expect(find.textContaining('Mistakes'), findsNothing);
+  });
+
   testWidgets(
     'typed sentence accepts the translation and reports a wrong one',
     (tester) async {

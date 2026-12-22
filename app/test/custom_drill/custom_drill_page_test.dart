@@ -11,6 +11,7 @@ import 'package:kotoba/src/features/custom_drill/custom_drill_page.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_player.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_resource.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_store.dart';
+import 'package:kotoba/src/features/srs/deck_page.dart';
 import 'package:kotoba/src/features/srs/srs_card.dart';
 import 'package:kotoba/src/features/srs/srs_store.dart';
 
@@ -373,6 +374,20 @@ Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _tapNow(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pump();
+  await tester.tap(finder);
+  await tester.pump();
+}
+
+Future<void> _openCreateSheet(WidgetTester tester) async {
+  await _tapVisible(
+    tester,
+    find.byKey(const ValueKey('custom-drill-create-lesson')),
+  );
+}
+
 void _seedCards(
   String root,
   List<({String word, String meaning, String? context, SrsRating? rating})>
@@ -430,16 +445,34 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('CustomDrill'), findsOneWidget);
-    expect(find.text('Premade lessons'), findsOneWidget);
+    expect(find.text('Premade lessons (1)'), findsOneWidget);
     expect(find.text('Everyday life'), findsOneWidget);
     expect(find.text('12 words · 8 sentences · Easy'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('custom-drill-cards-button')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('custom-drill-create-lesson')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('custom-drill-topic-input')),
+      findsNothing,
+    );
+    expect(find.textContaining('Your generated lessons'), findsOneWidget);
+    expect(find.text('Paired with English → Japanese'), findsOneWidget);
+
+    await _openCreateSheet(tester);
     expect(
       find.byKey(const ValueKey('custom-drill-topic-input')),
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('custom-drill-generate')), findsOneWidget);
-    expect(find.text('Your generated lessons'), findsNothing);
-    expect(find.text('Paired with English → Japanese'), findsOneWidget);
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-create-close')),
+    );
 
     await tester.tap(find.byKey(const ValueKey('custom-drill-settings')));
     await tester.pump();
@@ -461,10 +494,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(
+      await _tapVisible(
+        tester,
         find.byKey(const ValueKey('custom-drill-premade-Everyday life')),
       );
-      await tester.pumpAndSettle();
       expect(find.byType(CustomDrillPlayer), findsOneWidget);
       expect(find.text('New words'), findsOneWidget);
       await _tapVisible(
@@ -496,8 +529,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Everyday life'), findsNothing);
-    expect(find.text('Premade lessons'), findsNothing);
-    expect(find.text('Make a lesson from any topic'), findsOneWidget);
+    expect(find.textContaining('Premade lessons'), findsNothing);
+    expect(find.text('Create a lesson'), findsOneWidget);
     expect(find.text('Paired with English → Spanish'), findsOneWidget);
   });
 
@@ -518,6 +551,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await _openCreateSheet(tester);
       await tester.enterText(
         find.byKey(const ValueKey('custom-drill-topic-input')),
         'sport',
@@ -526,10 +560,11 @@ void main() {
         tester,
         find.byKey(const ValueKey('custom-drill-level-normal')),
       );
-      await _tapVisible(
+      await _tapNow(
         tester,
         find.byKey(const ValueKey('custom-drill-generate')),
       );
+      await tester.pumpAndSettle();
 
       expect(generator.calls.length, 1);
       expect(generator.calls.single.topic, 'sport');
@@ -541,7 +576,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('custom-drill-close')));
       await tester.pumpAndSettle();
-      expect(find.text('Your generated lessons'), findsOneWidget);
+      expect(find.textContaining('Your generated lessons'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('custom-drill-generated-sport-normal')),
         findsOneWidget,
@@ -567,14 +602,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await _openCreateSheet(tester);
     await tester.enterText(
       find.byKey(const ValueKey('custom-drill-topic-input')),
       'food',
     );
-    await _tapVisible(
-      tester,
-      find.byKey(const ValueKey('custom-drill-generate')),
-    );
+    await _tapNow(tester, find.byKey(const ValueKey('custom-drill-generate')));
+    await tester.pumpAndSettle();
 
     expect(find.byType(CustomDrillPlayer), findsNothing);
     expect(find.text('Finding words'), findsOneWidget);
@@ -622,14 +656,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await _openCreateSheet(tester);
     await tester.enterText(
       find.byKey(const ValueKey('custom-drill-topic-input')),
       'space',
     );
-    await _tapVisible(
-      tester,
-      find.byKey(const ValueKey('custom-drill-generate')),
-    );
+    await _tapNow(tester, find.byKey(const ValueKey('custom-drill-generate')));
+    await tester.pumpAndSettle();
 
     expect(find.byType(CustomDrillPlayer), findsNothing);
     expect(find.text('Finding words'), findsOneWidget);
@@ -656,7 +689,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Your generated lessons'), findsOneWidget);
+    expect(find.textContaining('Your generated lessons'), findsOneWidget);
     expect(find.text('anime'), findsOneWidget);
     expect(find.text('4 words · 4 sentences · Easy'), findsOneWidget);
   });
@@ -1110,4 +1143,134 @@ void main() {
       expect(find.byKey(const ValueKey('topic-round-2')), findsOneWidget);
     },
   );
+
+  testWidgets('cards button opens the shared deck page', (tester) async {
+    await tester.pumpWidget(
+      _app(
+        CustomDrillPage(
+          storageRoot: tmp.path,
+          client: _FakeClient(),
+          pair: const LanguagePair(target: 'ja', native_: 'en'),
+          premadeLoader: () async => const [],
+          store: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('custom-drill-cards-button')));
+    await tester.pumpAndSettle();
+    expect(find.byType(DeckPage), findsOneWidget);
+  });
+
+  testWidgets('Learn from cards excludes CustomDrill auto-added cards', (
+    tester,
+  ) async {
+    _seedCards(tmp.path, [
+      (word: '水', meaning: 'water', context: null, rating: null),
+      (word: '火', meaning: 'fire', context: null, rating: null),
+      (word: 'パン', meaning: 'bread', context: null, rating: null),
+      (word: '朝', meaning: 'morning', context: null, rating: null),
+    ]);
+    final srs = SrsStore.open('${tmp.path}/srs.db');
+    for (final entry in {
+      '祖母': 'grandmother',
+      '弟': 'younger brother',
+      '夕食': 'dinner',
+    }.entries) {
+      srs.insertCard(
+        expression: entry.key,
+        reading: entry.key,
+        glossesJson: entry.value,
+        contextSentence: '',
+        nowMs: 2000,
+        languageCode: 'ja',
+        category: SrsCardCategory.customDrill,
+      );
+    }
+    srs.close();
+
+    await tester.pumpWidget(
+      _app(
+        CustomDrillPage(
+          storageRoot: tmp.path,
+          client: _FakeClient(),
+          pair: const LanguagePair(target: 'ja', native_: 'en'),
+          premadeLoader: () async => const [],
+          store: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('4 words in your deck · pick some or a review group'),
+      findsOneWidget,
+    );
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-from-cards')),
+    );
+    expect(find.text('水'), findsOneWidget);
+    expect(find.text('祖母'), findsNothing);
+    expect(find.text('弟'), findsNothing);
+    expect(find.text('夕食'), findsNothing);
+  });
+
+  testWidgets('finish screen offers Learn deeper to continue right away', (
+    tester,
+  ) async {
+    File('${tmp.path}/config.json').writeAsStringSync(
+      jsonEncode({
+        kCustomDrillKindsConfigKey: [DrillKind.matchPairs.id],
+      }),
+    );
+    const round1 = DrillResource(
+      topic: 'anime',
+      level: DrillLevel.easy,
+      targetLang: 'ja',
+      nativeLang: 'en',
+      source: DrillResourceSource.generated,
+      words: [
+        DrillWord(word: '水', meaning: 'water', pos: 'noun'),
+        DrillWord(word: '火', meaning: 'fire', pos: 'noun'),
+      ],
+      sentences: [],
+      round: 1,
+    );
+    await store.saveGenerated(round1);
+    final generator = _FakeGenerator();
+    await tester.pumpWidget(
+      _app(
+        CustomDrillPage(
+          storageRoot: tmp.path,
+          client: _FakeClient(),
+          pair: const LanguagePair(target: 'ja', native_: 'en'),
+          premadeLoader: () async => const [],
+          generator: generator,
+          store: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-generated-anime-easy')),
+    );
+    await completeMatchPairsLesson(tester);
+    expect(
+      find.byKey(const ValueKey('custom-drill-learn-deeper')),
+      findsOneWidget,
+    );
+    expect(find.text('Learn deeper'), findsOneWidget);
+
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-learn-deeper')),
+    );
+    expect(generator.topicCalls.single.topic, 'anime');
+    final player = tester.widget<CustomDrillPlayer>(
+      find.byType(CustomDrillPlayer),
+    );
+    expect(player.session.resource.round, 2);
+    await tester.pump(const Duration(seconds: 4));
+  });
 }

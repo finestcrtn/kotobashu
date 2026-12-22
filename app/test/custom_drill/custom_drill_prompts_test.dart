@@ -213,6 +213,48 @@ void main() {
     expect(RegExp(r'[\u3040-\u30ff\u3400-\u9fff]').hasMatch(fr), isFalse);
   });
 
+  test('evaluated prompts ask for POS mix and natural bank usage', () {
+    final word = fillCustomDrillWordPrompt(
+      customDrillWordPrompt,
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+      nativeCode: 'en',
+      topic: 'cooking',
+      level: 'easy',
+      count: 6,
+    );
+    expect(word, contains('2–3 nouns, at least 1 verb'));
+
+    final dialogue = fillCustomDrillDialoguePrompt(
+      customDrillDialoguePrompt,
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+      nativeCode: 'en',
+      topic: 'cooking',
+      level: 'easy',
+      words: '包丁、レシピ',
+      count: 4,
+    );
+    expect(dialogue, contains('ONE connected conversation'));
+    expect(dialogue, contains('do not force every word'));
+
+    final story = fillCustomDrillStoryPrompt(
+      customDrillStoryPrompt,
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+      nativeCode: 'en',
+      topic: 'cooking',
+      level: 'easy',
+      words: '包丁、レシピ',
+      count: 3,
+    );
+    expect(story, contains('One continuous story'));
+    expect(story, contains('do not force every word'));
+  });
+
   test('avoid blocks appear only when provided', () {
     final word = fillCustomDrillWordPrompt(
       customDrillWordPrompt,

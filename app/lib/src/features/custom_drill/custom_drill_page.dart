@@ -17,6 +17,7 @@ import '../../core/stt/language_pair.dart';
 import '../../core/theme/app_theme.dart';
 import '../chat/app_toast.dart';
 import '../lookup/word_resolver.dart';
+import '../srs/deck_page.dart';
 import '../srs/srs_card.dart';
 import '../srs/srs_store.dart';
 import 'custom_drill_engine.dart';
@@ -100,9 +101,12 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
   List<DrillResource> _premade = const [];
   List<DrillResource> _generatedAll = const [];
   DrillSession? _activeSession;
+  int _sessionKey = 0;
   Set<String> _cardLessonWords = {};
 
   Set<DrillKind> _enabledKinds = kAllDrillKinds.toSet();
+  final ValueNotifier<int> _createSheetTick = ValueNotifier<int>(0);
+  final ValueNotifier<bool> _cardsProgressOpen = ValueNotifier<bool>(false);
 
   final TextEditingController _topicController = TextEditingController();
   DrillLevel _level = DrillLevel.easy;
@@ -132,10 +136,19 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
   }
 
   @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    // Keep any open creation/progress sheet in sync with generation state.
+    _createSheetTick.value++;
+  }
+
+  @override
   void dispose() {
     widget.settingsEpoch?.removeListener(_onSettingsChanged);
     _genCancel?.cancel();
     _topicController.dispose();
+    _createSheetTick.dispose();
+    _cardsProgressOpen.dispose();
     unawaited(_sounds?.dispose());
     _closeSrs();
     super.dispose();
@@ -296,6 +309,9 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
     );
   }
 
+  /// Cards added elsewhere (lookup, file import, etc.). CustomDrill's own
+  /// auto-added cards live in `custom_drill` and must not appear in "Learn
+  /// from cards" — they already have their dedicated lesson drills.
   List<SrsCard> _deckCardsForPair() {
     final srs = _srs;
     if (srs == null) return const [];
@@ -305,12 +321,31 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
           .where(
             (c) =>
                 c.languageCode == _pair.target &&
+                c.category == SrsCardCategory.vocabulary &&
                 c.expression.trim().isNotEmpty,
           )
           .toList();
     } catch (_) {
       return const [];
     }
+  }
+
+  Future<void> _openStudyCards() async {
+    final srs = _srs;
+    if (srs == null) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DeckPage(
+          store: srs,
+          languageCode: _pair.target,
+          lookupResolver: widget.lookupResolver,
+          onSpeakWord: (word, languageCode) async {
+            await widget.onSpeak?.call(word, languageCode);
+          },
+        ),
+      ),
+    );
   }
 
   bool _startResource(DrillResource resource, {List<String>? cardWords}) {
@@ -325,6 +360,7 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
     }
     FocusScope.of(context).unfocus();
     setState(() {
+      _sessionKey++;
       _activeSession = session;
       _cardLessonWords = {
         if (cardWords != null)
@@ -360,9 +396,48 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
     setState(() => _stepUpdates[update.id] = update);
   }
 
-  Future<void> _generate() async {
+  Future<void> _openCreateSheet() async {
+    BuildContext? sheetContext;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      isDismissible: !_generating,
+      builder: (ctx) {
+        sheetContext = ctx;
+        return AnimatedBuilder(
+          animation: _createSheetTick,
+          builder: (context, _) => _CreateLessonSheet(
+            topicController: _topicController,
+            level: _level,
+            generating: _generating,
+            steps: _stepUpdates.values.toList(),
+            error: _generationError,
+            lastOutcome: _lastOutcome,
+            onLevelChanged: (level) => setState(() => _level = level),
+            onGenerate: (topic) =>
+                _generate(topic, onStartLesson: () => _popSheet(sheetContext)),
+            onCancel: _cancelGeneration,
+            onPlayPartial: () {
+              final partial = _lastOutcome;
+              _popSheet(sheetContext);
+              if (partial != null && mounted) _startResource(partial.resource);
+            },
+            onClose: () => _popSheet(sheetContext),
+          ),
+        );
+      },
+    );
+  }
+
+  void _popSheet(BuildContext? sheetContext) {
+    if (sheetContext != null && sheetContext.mounted) {
+      Navigator.pop(sheetContext);
+    }
+  }
+
+  Future<void> _generate(String topic, {VoidCallback? onStartLesson}) async {
     if (_generating) return;
-    final topic = _topicController.text.trim();
     if (topic.isEmpty) {
       showAppToast(context, 'Type a topic first', icon: Icons.edit_outlined);
       return;
@@ -420,7 +495,8 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
         _lastOutcome = storedOutcome;
       });
       if (outcome.allOk) {
-        _startResource(resource);
+        onStartLesson?.call();
+        if (mounted) _startResource(resource);
       } else {
         final failed = outcome.failedStep;
         showAppToast(
@@ -652,6 +728,20 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
       );
       return;
     }
+    _cardsProgressOpen.value = true;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      isDismissible: false,
+      builder: (_) => _CardsProgressWatcher(
+        visible: _cardsProgressOpen,
+        tick: _createSheetTick,
+        steps: _stepUpdates.values.toList(),
+        error: _generationError,
+        onCancel: _cancelGeneration,
+      ),
+    );
     final token = CancelToken();
     setState(() {
       _generating = true;
@@ -678,12 +768,16 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
         onUpdate: _onStep,
         cancelToken: token,
       );
-      if (!mounted || token.isCancelled) return;
+      if (!mounted || token.isCancelled) {
+        _cardsProgressOpen.value = false;
+        return;
+      }
       setState(() {
         _generating = false;
         _genCancel = null;
         _lastOutcome = outcome;
       });
+      _cardsProgressOpen.value = false;
       final started = _startResource(
         outcome.resource,
         cardWords: chosenExpressions,
@@ -709,6 +803,7 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
         });
       }
     } on LlmCancelledException {
+      _cardsProgressOpen.value = false;
       if (!mounted) return;
       setState(() {
         _generating = false;
@@ -718,6 +813,7 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
         _lastOutcome = null;
       });
     } catch (e) {
+      _cardsProgressOpen.value = false;
       if (!mounted) return;
       setState(() {
         _generating = false;
@@ -944,6 +1040,7 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
         ),
         child: session != null
             ? CustomDrillPlayer(
+                key: ValueKey('custom-drill-player-$_sessionKey'),
                 session: session,
                 onExit: _exitSession,
                 lookupResolver: widget.lookupResolver,
@@ -951,6 +1048,15 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
                 onFeedbackSound: _playFeedbackSound,
                 onMissedWord: _onMissedWord,
                 onCompleted: () => _onLessonCompleted(session.resource),
+                onLearnDeeper: () {
+                  final resource = session.resource;
+                  final group =
+                      _topicGroupFor(resource.topic, resource.level) ??
+                      (_GeneratedTopic(resource.topic, resource.level)
+                        ..rounds.add(resource));
+                  _generateNextRound(group);
+                },
+                learnDeeperBusy: _generating,
                 srsStore: _srs,
               )
             : _buildStartScreen(context, cs),
@@ -968,6 +1074,12 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
             padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
             child: Row(
               children: [
+                IconButton(
+                  key: const ValueKey('custom-drill-cards-button'),
+                  tooltip: 'Card decks',
+                  icon: const Icon(Icons.style_rounded, size: 20),
+                  onPressed: _openStudyCards,
+                ),
                 const Spacer(),
                 IconButton(
                   key: const ValueKey('custom-drill-choose-drills'),
@@ -994,35 +1106,45 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _buildHeader(cs),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 18),
                       if (_bootError != null) ...[
                         _ErrorCard(message: _bootError!),
                         const SizedBox(height: 14),
                       ],
+                      _sectionTitle(cs, 'START'),
+                      _CreateLessonButton(
+                        key: const ValueKey('custom-drill-create-lesson'),
+                        onTap: _openCreateSheet,
+                      ),
+                      const SizedBox(height: 10),
                       _LearnFromCardsCard(
                         key: const ValueKey('custom-drill-from-cards'),
                         cardCount: _deckCardsForPair().length,
                         onTap: _openCardsPicker,
                       ),
-                      const SizedBox(height: 14),
-                      if (premade.isNotEmpty) ...[
-                        _sectionTitle(cs, 'Premade lessons'),
-                        for (final resource in premade) ...[
-                          _ResourceCard(
-                            key: ValueKey(
-                              'custom-drill-premade-${resource.topic}',
-                            ),
-                            resource: resource,
-                            onTap: () => _startResource(resource),
+                      const SizedBox(height: 22),
+                      _sectionTitle(
+                        cs,
+                        'Your generated lessons (${generated.length})',
+                      ),
+                      if (generated.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                          decoration: BoxDecoration(
+                            color: cs.surface,
+                            borderRadius: BorderRadius.circular(AppRadii.card),
+                            border: Border.all(color: cs.outlineVariant),
                           ),
-                          const SizedBox(height: 10),
-                        ],
-                        const SizedBox(height: 8),
-                      ],
-                      _buildGeneratorCard(context, cs),
-                      if (generated.isNotEmpty) ...[
-                        const SizedBox(height: 22),
-                        _sectionTitle(cs, 'Your generated lessons'),
+                          child: Text(
+                            'No generated lessons yet. Tap “Create a lesson” '
+                            'to make one from any topic.',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        )
+                      else
                         for (final topic in generated) ...[
                           _ResourceCard(
                             key: ValueKey(
@@ -1035,8 +1157,24 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
                           ),
                           const SizedBox(height: 10),
                         ],
+                      if (premade.isNotEmpty) ...[
+                        const SizedBox(height: 22),
+                        _sectionTitle(
+                          cs,
+                          'Premade lessons (${premade.length})',
+                        ),
+                        for (final resource in premade) ...[
+                          _ResourceCard(
+                            key: ValueKey(
+                              'custom-drill-premade-${resource.topic}',
+                            ),
+                            resource: resource,
+                            onTap: () => _startResource(resource),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
                       ],
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 14),
                       Text(
                         'Paired with ${LanguagePair.nameOf(_pair.native_)} → '
                         '${LanguagePair.nameOf(_pair.target)}',
@@ -1061,32 +1199,32 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
     return Column(
       children: [
         Container(
-          width: 76,
-          height: 76,
+          width: 60,
+          height: 60,
           decoration: BoxDecoration(
             color: cs.primaryContainer,
             shape: BoxShape.circle,
           ),
           child: Icon(
             Icons.extension_rounded,
-            size: 40,
+            size: 32,
             color: cs.onPrimaryContainer,
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Text(
           'CustomDrill',
           style: TextStyle(
-            fontSize: 26,
+            fontSize: 24,
             fontWeight: FontWeight.w800,
             color: cs.onSurface,
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 2),
         Text(
           'Quick practice made from any topic',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
+          style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
         ),
       ],
     );
@@ -1104,98 +1242,304 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
       ),
     ),
   );
+}
 
-  Widget _buildGeneratorCard(BuildContext context, ColorScheme cs) {
-    final steps = <Widget>[
-      for (final update in _stepUpdates.values)
-        _StepRow(update: update, cs: cs),
-    ];
-    final partial = _lastOutcome;
-    final showPartialPlay = partial != null && !partial.allOk && !_generating;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cs.surface,
+class _CreateLessonButton extends StatelessWidget {
+  const _CreateLessonButton({super.key, required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.primaryContainer.withValues(alpha: 0.55),
+      borderRadius: BorderRadius.circular(AppRadii.card),
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(color: cs.outlineVariant),
-        boxShadow: [
-          BoxShadow(
-            color: cs.shadow.withValues(alpha: 0.08),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadii.card),
+            border: Border.all(color: cs.primary.withValues(alpha: 0.35)),
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+          child: Row(
             children: [
-              Icon(Icons.auto_awesome_rounded, size: 20, color: cs.primary),
-              const SizedBox(width: 8),
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: cs.primary.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  Icons.auto_awesome_rounded,
+                  color: cs.primary,
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  'Make a lesson from any topic',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: cs.onSurface,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Create a lesson',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Pick a topic and level — words, sentences, dialogue, story and more',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: cs.primary),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CreateLessonSheet extends StatelessWidget {
+  const _CreateLessonSheet({
+    required this.topicController,
+    required this.level,
+    required this.generating,
+    required this.steps,
+    required this.error,
+    required this.lastOutcome,
+    required this.onLevelChanged,
+    required this.onGenerate,
+    required this.onCancel,
+    required this.onPlayPartial,
+    required this.onClose,
+  });
+
+  final TextEditingController topicController;
+  final DrillLevel level;
+  final bool generating;
+  final List<DrillStepUpdate> steps;
+  final String? error;
+  final DrillGenerationOutcome? lastOutcome;
+  final ValueChanged<DrillLevel> onLevelChanged;
+  final ValueChanged<String> onGenerate;
+  final VoidCallback onCancel;
+  final VoidCallback onPlayPartial;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final partial = lastOutcome;
+    final showPartialPlay = partial != null && !partial.allOk && !generating;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Create a lesson',
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('custom-drill-create-close'),
+                  tooltip: 'Close',
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: generating ? null : onClose,
+                ),
+              ],
+            ),
+            Text(
+              'Pick a topic and level. The local AI builds words, sentences, a '
+              'dialogue, a short story and verb forms — each step checked '
+              'separately.',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              key: const ValueKey('custom-drill-topic-input'),
+              controller: topicController,
+              enabled: !generating,
+              textInputAction: TextInputAction.done,
+              onSubmitted: generating
+                  ? null
+                  : (_) => onGenerate(topicController.text.trim()),
+              decoration: InputDecoration(
+                labelText: 'Topic',
+                hintText: 'sport, cooking, anime…',
+                prefixIcon: const Icon(Icons.topic_rounded),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Level',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final option in DrillLevel.values)
+                  ChoiceChip(
+                    key: ValueKey('custom-drill-level-${option.id}'),
+                    label: Text(option.label),
+                    selected: level == option,
+                    onSelected: generating
+                        ? null
+                        : (selected) {
+                            if (selected) onLevelChanged(option);
+                          },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            if (generating)
+              Row(
+                children: [
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Generating your lesson…',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    key: const ValueKey('custom-drill-cancel'),
+                    onPressed: onCancel,
+                    child: const Text('Cancel'),
+                  ),
+                ],
+              )
+            else
+              SizedBox(
+                height: 48,
+                child: FilledButton.icon(
+                  key: const ValueKey('custom-drill-generate'),
+                  onPressed: () => onGenerate(topicController.text.trim()),
+                  icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                  label: const Text(
+                    'Generate drills',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  style: FilledButton.styleFrom(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadii.control),
+                    ),
                   ),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'The local AI builds a word list, sentences, a dialogue, a short '
-            'story and verb forms. Each step is generated and checked separately.',
-            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            key: const ValueKey('custom-drill-topic-input'),
-            controller: _topicController,
-            enabled: !_generating,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _generate(),
-            decoration: InputDecoration(
-              labelText: 'Topic',
-              hintText: 'sport, cooking, anime…',
-              prefixIcon: const Icon(Icons.topic_rounded),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppRadii.control),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Level',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: cs.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final level in DrillLevel.values)
-                ChoiceChip(
-                  key: ValueKey('custom-drill-level-${level.id}'),
-                  label: Text(level.label),
-                  selected: _level == level,
-                  onSelected: _generating
-                      ? null
-                      : (selected) {
-                          if (selected) setState(() => _level = level);
-                        },
+            if (steps.isNotEmpty || error != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(AppRadii.control),
                 ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final update in steps)
+                      _StepRow(update: update, cs: cs),
+                    if (error != null)
+                      Padding(
+                        padding: EdgeInsets.only(top: steps.isEmpty ? 0 : 6),
+                        child: Text(
+                          error!,
+                          key: const ValueKey('custom-drill-generation-error'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: cs.error,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ],
-          ),
-          const SizedBox(height: 16),
-          if (_generating)
+            if (showPartialPlay) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 44,
+                child: OutlinedButton.icon(
+                  key: const ValueKey('custom-drill-play-partial'),
+                  onPressed: onPlayPartial,
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text('Play available word drills'),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GenerationProgressSheet extends StatelessWidget {
+  const _GenerationProgressSheet({
+    required this.steps,
+    required this.error,
+    required this.onCancel,
+  });
+
+  final List<DrillStepUpdate> steps;
+  final String? error;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Building your lesson',
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
             Row(
               children: [
                 const SizedBox(
@@ -1204,83 +1548,50 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
                 const SizedBox(width: 10),
-                Expanded(
+                const Expanded(
                   child: Text(
                     'Generating your lesson…',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: cs.onSurface,
-                    ),
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                   ),
                 ),
                 TextButton(
                   key: const ValueKey('custom-drill-cancel'),
-                  onPressed: _cancelGeneration,
+                  onPressed: onCancel,
                   child: const Text('Cancel'),
                 ),
               ],
-            )
-          else
-            SizedBox(
-              height: 48,
-              child: FilledButton.icon(
-                key: const ValueKey('custom-drill-generate'),
-                onPressed: _generate,
-                icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-                label: const Text(
-                  'Generate drills',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                ),
-                style: FilledButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppRadii.control),
-                  ),
-                ),
-              ),
             ),
-          if (steps.isNotEmpty || _generationError != null) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(AppRadii.control),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final step in steps) step,
-                  if (_generationError != null)
-                    Padding(
-                      padding: EdgeInsets.only(top: steps.isEmpty ? 0 : 6),
-                      child: Text(
-                        _generationError!,
-                        key: const ValueKey('custom-drill-generation-error'),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: cs.error,
+            if (steps.isNotEmpty || error != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final update in steps)
+                      _StepRow(update: update, cs: cs),
+                    if (error != null)
+                      Padding(
+                        padding: EdgeInsets.only(top: steps.isEmpty ? 0 : 6),
+                        child: Text(
+                          error!,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: cs.error,
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-            ),
+            ],
           ],
-          if (showPartialPlay) ...[
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 44,
-              child: OutlinedButton.icon(
-                key: const ValueKey('custom-drill-play-partial'),
-                onPressed: () => _startResource(partial.resource),
-                icon: const Icon(Icons.play_arrow_rounded),
-                label: const Text('Play available word drills'),
-              ),
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -1308,6 +1619,58 @@ extension on _CardFilter {
     _CardFilter.good => card.lastRating == SrsRating.good,
     _CardFilter.easy => card.lastRating == SrsRating.easy,
   };
+}
+
+/// Closes the card-lesson progress sheet as soon as generation finishes —
+/// even if generation completed before the bottom sheet was first built.
+class _CardsProgressWatcher extends StatefulWidget {
+  const _CardsProgressWatcher({
+    required this.visible,
+    required this.tick,
+    required this.steps,
+    required this.error,
+    required this.onCancel,
+  });
+
+  final ValueNotifier<bool> visible;
+  final ValueNotifier<int> tick;
+  final List<DrillStepUpdate> steps;
+  final String? error;
+  final VoidCallback onCancel;
+
+  @override
+  State<_CardsProgressWatcher> createState() => _CardsProgressWatcherState();
+}
+
+class _CardsProgressWatcherState extends State<_CardsProgressWatcher> {
+  @override
+  void initState() {
+    super.initState();
+    widget.visible.addListener(_closeIfDone);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _closeIfDone());
+  }
+
+  void _closeIfDone() {
+    if (widget.visible.value || !mounted) return;
+    final route = ModalRoute.of(context);
+    if (route != null && route.isCurrent) Navigator.pop(context);
+  }
+
+  @override
+  void dispose() {
+    widget.visible.removeListener(_closeIfDone);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: widget.tick,
+    builder: (context, _) => _GenerationProgressSheet(
+      steps: widget.steps,
+      error: widget.error,
+      onCancel: widget.onCancel,
+    ),
+  );
 }
 
 class _CardPickerSheet extends StatefulWidget {

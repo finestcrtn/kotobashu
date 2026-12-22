@@ -62,6 +62,8 @@ class CustomDrillPlayer extends StatefulWidget {
     this.onFeedbackSound,
     this.onMissedWord,
     this.onCompleted,
+    this.onLearnDeeper,
+    this.learnDeeperBusy = false,
     this.srsStore,
   });
 
@@ -87,6 +89,10 @@ class CustomDrillPlayer extends StatefulWidget {
   /// Called once when the whole lesson (including any mistakes retry) is
   /// complete — used to add the lesson's words to the card deck.
   final VoidCallback? onCompleted;
+
+  /// Shown as a primary "Learn deeper" action on the finish screen.
+  final VoidCallback? onLearnDeeper;
+  final bool learnDeeperBusy;
 
   /// Shared deck store for the lookup popup's Add to deck button.
   final SrsStore? srsStore;
@@ -203,6 +209,20 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
       _completedNotified = true;
       widget.onCompleted?.call();
     }
+  }
+
+  void _skip() {
+    if (_correct != null) return;
+    _dismissLookup();
+    if (_index + 1 < _queue.length) {
+      setState(() {
+        _index++;
+        _feedbackSpeakText = null;
+        _feedbackSpeakLang = null;
+      });
+      return;
+    }
+    _continue();
   }
 
   void _restart() {
@@ -499,8 +519,36 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
               ),
             ),
           ),
+          if (_correct == null) _buildSkipButton(context),
           if (_correct != null) _buildFeedback(context, cs, lookup),
         ],
+      ),
+    );
+  }
+
+  Widget _buildSkipButton(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Padding(
+        padding: const EdgeInsets.only(right: 18, bottom: 4),
+        child: InkWell(
+          key: const ValueKey('custom-drill-skip'),
+          borderRadius: BorderRadius.circular(8),
+          onTap: _skip,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Text(
+              'Skip',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: cs.onSurfaceVariant,
+                decoration: TextDecoration.underline,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -897,7 +945,72 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 28),
+                if (widget.onLearnDeeper != null) ...[
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 58,
+                    child: FilledButton(
+                      key: const ValueKey('custom-drill-learn-deeper'),
+                      onPressed: widget.learnDeeperBusy
+                          ? null
+                          : widget.onLearnDeeper,
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                      ),
+                      child: widget.learnDeeperBusy
+                          ? Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: cs.onPrimary,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                const Text('Creating new tasks…'),
+                              ],
+                            )
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.add_circle_outline_rounded,
+                                  size: 22,
+                                ),
+                                const SizedBox(width: 10),
+                                Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Learn deeper',
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    Text(
+                                      'create new tasks for this topic',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w500,
+                                        color: cs.onPrimary.withValues(
+                                          alpha: 0.82,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
                   height: 48,

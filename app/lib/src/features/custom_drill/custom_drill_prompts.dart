@@ -43,7 +43,8 @@ const String customDrillJapaneseConjugationExample =
 /// translation, part of speech) so the meaning is a genuine translation and
 /// not the reading/romaji, and so intro cards can show the reading.
 const String customDrillWordPrompt = '''You are a native {target} speaker helping a learner who speaks {native} prepare for a real conversation about "{topic}".
-Choose {count} {target} words or short phrases that would help them join that conversation and sound informed. Include specific people, objects, actions or opinions — not generic words that could fit any topic — and never use the topic word itself.
+Choose {count} {target} words or short phrases for that conversation. Include specific people, objects, actions and opinions — not generic words that fit any topic — and never use the topic word itself.
+Include a mix of parts of speech: 2–3 nouns, at least 1 verb and 1–2 adjectives/adverbs/expressions.
 {avoid_block}
 Output ONLY a JSON array. Each item has 4 strings: [{target} word, reading, {native} translation, part of speech].
 Part of speech: noun, verb, adjective, adverb, or expression.
@@ -73,30 +74,33 @@ No numbering, no extra text, no explanation.
 {example}''';
 
 /// Tool 3 — short dialogue for dialogue-completion drills.
-const String customDrillDialoguePrompt = '''You are writing a natural {target} conversation for a learner who speaks {native}, about "{topic}" ({level} level).
-Two {target}-speaking friends, A and B, are talking about "{topic}". Write exactly {count} lines, alternating A and B, starting with A.
-Each line must respond directly to the line before it (question → answer, opinion → reaction, suggestion → response). Use real details, opinions or plans specific to "{topic}". Make it a real back-and-forth, not a list of separate example sentences.
-Use these {target} words as much as possible: {words}
+const String customDrillDialoguePrompt = '''Imagine two {target}-speaking friends are chatting about "{topic}" ({level} level), for a learner who speaks {native}. Write exactly {count} short messages as ONE connected conversation in one specific moment:
+1. A: start with a concrete question or comment about a specific part of "{topic}".
+2. B: answer line 1 directly with a specific detail, experience or opinion — if A asked a question, answer that exact question with a concrete fact, not a new subject.
+3. A: react to line 2, then ask a natural follow-up about what B just said or add a related detail.
+4. B: respond directly to line 3 with a concrete suggestion, plan or feeling.
+Each line must make sense only after reading the previous line; never write four separate example sentences or empty replies like "That is good".
+Use 2–4 of these {target} words naturally; do not force every word: {words}
 {avoid_block}
-Keep every line short and natural with simple beginner grammar. End each line with normal punctuation.
+Short simple beginner grammar, one main verb per line, normal punctuation, exact {native} translation.
 Write each line on ONE line:
 A: <{target} words separated by " / "> ||| <exact {native} translation>
 B: ...
 Write the {native} translation in {native} only. Join the tokens to form the {target} line.
 {script_rules}
-No numbering, no extra text, no explanation.
+No extra text, no numbering.
 {example}''';
 
 /// Tool 4 — very short story for story reading/fill drills.
-const String customDrillStoryPrompt = '''You are writing a very short {target} story for a learner who speaks {native}, about "{topic}" ({level} level).
-Write exactly {count} connected lines that tell one tiny story with a beginning, middle and end. The lines must connect to each other — not separate example sentences.
-Use these {target} words as much as possible: {words}
+const String customDrillStoryPrompt = '''Write exactly {count} lines of a first-person {target} mini-story about a real-feeling experience with "{topic}" ({level} level) for a {native} speaker.
+Start by naming a time or place, continue with the main event using 2–3 words from the bank, and end with the result or a feeling.
+Use 2–4 of these {target} words naturally; do not force every word: {words}
 {avoid_block}
-Make it specific to "{topic}" with simple beginner grammar and one verb per line. End each line with normal punctuation.
-Write each line on ONE line as {target} words separated by " / " ||| exact {native} translation.
+One continuous story, not disconnected sentences. Short simple beginner grammar, one verb per line, normal punctuation, exact {native} translation.
+Format each line on ONE line: <{target} words separated by " / "> ||| <exact {native} translation>
 Write the {native} translation in {native} only. Join the tokens to form the {target} line.
 {script_rules}
-No numbering, no extra text, no explanation.
+No extra text, no numbering.
 {example}''';
 
 /// Tool 5 — conjugated forms for the conjugation drill.
