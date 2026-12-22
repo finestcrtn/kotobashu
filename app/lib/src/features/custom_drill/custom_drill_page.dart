@@ -291,20 +291,22 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
       _startResource(group.latest);
       return;
     }
-    showModalBottomSheet<void>(
+    showDialog<void>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheetContext) => _TopicRoundsSheet(
-        group: group,
-        onPlay: (resource) {
-          Navigator.pop(sheetContext);
-          if (mounted) _startResource(resource);
-        },
-        onLearnMore: () {
-          Navigator.pop(sheetContext);
-          if (mounted) _generateNextRound(group);
-        },
+      builder: (sheetContext) => _centeredDialog(
+        sheetContext,
+        _TopicRoundsSheet(
+          group: group,
+          onClose: () => Navigator.pop(sheetContext),
+          onPlay: (resource) {
+            Navigator.pop(sheetContext);
+            if (mounted) _startResource(resource);
+          },
+          onLearnMore: () {
+            Navigator.pop(sheetContext);
+            if (mounted) _generateNextRound(group);
+          },
+        ),
       ),
     );
   }
@@ -398,32 +400,39 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
 
   Future<void> _openCreateSheet() async {
     BuildContext? sheetContext;
-    await showModalBottomSheet<void>(
+    await showDialog<void>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      isDismissible: !_generating,
+      barrierDismissible: !_generating,
       builder: (ctx) {
         sheetContext = ctx;
         return AnimatedBuilder(
           animation: _createSheetTick,
-          builder: (context, _) => _CreateLessonSheet(
-            topicController: _topicController,
-            level: _level,
-            generating: _generating,
-            steps: _stepUpdates.values.toList(),
-            error: _generationError,
-            lastOutcome: _lastOutcome,
-            onLevelChanged: (level) => setState(() => _level = level),
-            onGenerate: (topic) =>
-                _generate(topic, onStartLesson: () => _popSheet(sheetContext)),
-            onCancel: _cancelGeneration,
-            onPlayPartial: () {
-              final partial = _lastOutcome;
-              _popSheet(sheetContext);
-              if (partial != null && mounted) _startResource(partial.resource);
-            },
-            onClose: () => _popSheet(sheetContext),
+          builder: (context, _) => _centeredDialog(
+            context,
+            SingleChildScrollView(
+              child: _CreateLessonSheet(
+                topicController: _topicController,
+                level: _level,
+                generating: _generating,
+                steps: _stepUpdates.values.toList(),
+                error: _generationError,
+                lastOutcome: _lastOutcome,
+                onLevelChanged: (level) => setState(() => _level = level),
+                onGenerate: (topic) => _generate(
+                  topic,
+                  onStartLesson: () => _popSheet(sheetContext),
+                ),
+                onCancel: _cancelGeneration,
+                onPlayPartial: () {
+                  final partial = _lastOutcome;
+                  _popSheet(sheetContext);
+                  if (partial != null && mounted) {
+                    _startResource(partial.resource);
+                  }
+                },
+                onClose: () => _popSheet(sheetContext),
+              ),
+            ),
           ),
         );
       },
@@ -435,6 +444,19 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
       Navigator.pop(sheetContext);
     }
   }
+
+  /// Centered, fixed-width subpage dialog (matching TextTutor's import
+  /// dialogs) instead of a bottom drawer.
+  Widget _centeredDialog(BuildContext context, Widget child) => Dialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: 480,
+        maxHeight: MediaQuery.of(context).size.height * 0.85,
+      ),
+      child: child,
+    ),
+  );
 
   Future<void> _generate(String topic, {VoidCallback? onStartLesson}) async {
     if (_generating) return;
@@ -540,112 +562,114 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
   // ------------------------------------------------------- drill selection
 
   Future<void> _openDrillMenu() async {
-    await showModalBottomSheet<void>(
+    await showDialog<void>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) {
-          void toggle(DrillKind kind, bool selected) {
-            if (!selected && _enabledKinds.length <= 1) {
-              showAppToast(
-                context,
-                'Keep at least one drill type on',
-                icon: Icons.info_outline_rounded,
-              );
-              return;
-            }
-            setState(() {
-              if (selected) {
-                _enabledKinds.add(kind);
-              } else {
-                _enabledKinds.remove(kind);
+      builder: (sheetContext) => _centeredDialog(
+        sheetContext,
+        StatefulBuilder(
+          builder: (context, setSheetState) {
+            void toggle(DrillKind kind, bool selected) {
+              if (!selected && _enabledKinds.length <= 1) {
+                showAppToast(
+                  context,
+                  'Keep at least one drill type on',
+                  icon: Icons.info_outline_rounded,
+                );
+                return;
               }
-            });
-            setSheetState(() {});
-            _persistEnabledKinds();
-          }
+              setState(() {
+                if (selected) {
+                  _enabledKinds.add(kind);
+                } else {
+                  _enabledKinds.remove(kind);
+                }
+              });
+              setSheetState(() {});
+              _persistEnabledKinds();
+            }
 
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Choose drills',
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Choose drills',
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
                         ),
-                      ),
-                      TextButton(
-                        key: const ValueKey('drill-menu-all'),
-                        onPressed: () {
-                          setState(
-                            () => _enabledKinds = kAllDrillKinds.toSet(),
-                          );
-                          setSheetState(() {});
-                          _persistEnabledKinds();
-                        },
-                        child: const Text('All on'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Default is every drill type. Turn off any you do not want '
-                    'in your lessons.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        TextButton(
+                          key: const ValueKey('drill-menu-all'),
+                          onPressed: () {
+                            setState(
+                              () => _enabledKinds = kAllDrillKinds.toSet(),
+                            );
+                            setSheetState(() {});
+                            _persistEnabledKinds();
+                          },
+                          child: const Text('All on'),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (final kind in kAllDrillKinds)
-                            CheckboxListTile(
-                              key: ValueKey('drill-kind-${kind.id}'),
-                              value: _enabledKinds.contains(kind),
-                              onChanged: (v) => toggle(kind, v ?? false),
-                              contentPadding: EdgeInsets.zero,
-                              controlAffinity: ListTileControlAffinity.leading,
-                              title: Text(
-                                kind.label,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
+                    const SizedBox(height: 4),
+                    Text(
+                      'Default is every drill type. Turn off any you do not want '
+                      'in your lessons.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final kind in kAllDrillKinds)
+                              CheckboxListTile(
+                                key: ValueKey('drill-kind-${kind.id}'),
+                                value: _enabledKinds.contains(kind),
+                                onChanged: (v) => toggle(kind, v ?? false),
+                                contentPadding: EdgeInsets.zero,
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
+                                title: Text(
+                                  kind.label,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  kind.description,
+                                  style: const TextStyle(fontSize: 12),
                                 ),
                               ),
-                              subtitle: Text(
-                                kind.description,
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    height: 44,
-                    child: FilledButton(
-                      key: const ValueKey('drill-menu-done'),
-                      onPressed: () => Navigator.pop(sheetContext),
-                      child: const Text('Done'),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 44,
+                      child: FilledButton(
+                        key: const ValueKey('drill-menu-done'),
+                        onPressed: () => Navigator.pop(sheetContext),
+                        child: const Text('Done'),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -667,12 +691,12 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
         ? <String, DrillCardStat>{}
         : await store.loadCardStats();
     if (!mounted) return;
-    final picked = await showModalBottomSheet<List<SrsCard>>(
+    final picked = await showDialog<List<SrsCard>>(
       context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheetContext) =>
-          _CardPickerSheet(cards: cards, stats: stats, pair: _pair),
+      builder: (sheetContext) => _centeredDialog(
+        sheetContext,
+        _CardPickerSheet(cards: cards, stats: stats, pair: _pair),
+      ),
     );
     if (picked == null || !mounted) return;
     await _startCardsLesson(picked);
@@ -729,17 +753,18 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
       return;
     }
     _cardsProgressOpen.value = true;
-    showModalBottomSheet<void>(
+    showDialog<void>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      isDismissible: false,
-      builder: (_) => _CardsProgressWatcher(
-        visible: _cardsProgressOpen,
-        tick: _createSheetTick,
-        steps: _stepUpdates.values.toList(),
-        error: _generationError,
-        onCancel: _cancelGeneration,
+      barrierDismissible: false,
+      builder: (ctx) => _centeredDialog(
+        ctx,
+        _CardsProgressWatcher(
+          visible: _cardsProgressOpen,
+          tick: _createSheetTick,
+          steps: _stepUpdates.values.toList(),
+          error: _generationError,
+          onCancel: _cancelGeneration,
+        ),
       ),
     );
     final token = CancelToken();
@@ -2174,11 +2199,13 @@ class _GeneratedTopic {
 class _TopicRoundsSheet extends StatelessWidget {
   const _TopicRoundsSheet({
     required this.group,
+    required this.onClose,
     required this.onPlay,
     required this.onLearnMore,
   });
 
   final _GeneratedTopic group;
+  final VoidCallback onClose;
   final void Function(DrillResource resource) onPlay;
   final VoidCallback onLearnMore;
 
@@ -2189,15 +2216,28 @@ class _TopicRoundsSheet extends StatelessWidget {
       ..sort((a, b) => a.round.compareTo(b.round));
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              group.topic,
-              style: Theme.of(context).textTheme.titleMedium
-                  ?.copyWith(fontWeight: FontWeight.w800),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    group.topic,
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('topic-rounds-close'),
+                  tooltip: 'Close',
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onClose,
+                ),
+              ],
             ),
             const SizedBox(height: 4),
             Text(

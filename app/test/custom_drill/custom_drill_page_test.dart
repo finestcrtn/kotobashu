@@ -1209,7 +1209,10 @@ void main() {
       tester,
       find.byKey(const ValueKey('custom-drill-from-cards')),
     );
-    expect(find.text('水'), findsOneWidget);
+    // Newest vocabulary card is at the top; the newer customDrill cards would
+    // sort above it if they were not excluded.
+    expect(find.text('朝'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cards-pick-5')), findsNothing);
     expect(find.text('祖母'), findsNothing);
     expect(find.text('弟'), findsNothing);
     expect(find.text('夕食'), findsNothing);
