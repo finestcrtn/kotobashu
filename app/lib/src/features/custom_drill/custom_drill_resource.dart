@@ -197,6 +197,8 @@ class DrillResource {
     required this.source,
     required this.words,
     required this.sentences,
+    this.round = 1,
+    this.completed = false,
   });
 
   final int version;
@@ -207,6 +209,35 @@ class DrillResource {
   final DrillResourceSource source;
   final List<DrillWord> words;
   final List<DrillSentence> sentences;
+
+  /// Drill round for this topic (1, 2, 3…). All rounds stay under the same
+  /// topic in the UI; the round number only appears in the topic's drill list.
+  final int round;
+  final bool completed;
+
+  DrillResource copyWith({
+    int? version,
+    String? topic,
+    DrillLevel? level,
+    String? targetLang,
+    String? nativeLang,
+    DrillResourceSource? source,
+    List<DrillWord>? words,
+    List<DrillSentence>? sentences,
+    int? round,
+    bool? completed,
+  }) => DrillResource(
+    version: version ?? this.version,
+    topic: topic ?? this.topic,
+    level: level ?? this.level,
+    targetLang: targetLang ?? this.targetLang,
+    nativeLang: nativeLang ?? this.nativeLang,
+    source: source ?? this.source,
+    words: words ?? this.words,
+    sentences: sentences ?? this.sentences,
+    round: round ?? this.round,
+    completed: completed ?? this.completed,
+  );
 
   bool matchesPair(LanguagePair pair) =>
       targetLang == pair.target && nativeLang == pair.native_;
@@ -232,6 +263,8 @@ class DrillResource {
     'targetLang': targetLang,
     'nativeLang': nativeLang,
     'source': source.id,
+    'round': round,
+    'completed': completed,
     'words': [for (final w in words) w.toJson()],
     'sentences': [for (final s in sentences) s.toJson()],
   };
@@ -284,6 +317,10 @@ class DrillResource {
       source: DrillResourceSource.fromId(decoded['source']),
       words: words,
       sentences: sentences,
+      round: decoded['round'] is int && (decoded['round'] as int) > 0
+          ? decoded['round'] as int
+          : 1,
+      completed: decoded['completed'] == true,
     );
   }
 }

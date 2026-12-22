@@ -242,6 +242,60 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
   List<DrillResource> get _generatedForPair =>
       _generatedAll.where((r) => r.matchesPair(_pair)).toList();
 
+  /// Generated rounds grouped by topic+level: the UI shows one topic card,
+  /// never "anime2"; the rounds live inside that topic.
+  List<_GeneratedTopic> get _generatedTopics {
+    final groups = <String, _GeneratedTopic>{};
+    for (final r in _generatedForPair) {
+      final key = '${r.level.id}|${r.topic.toLowerCase()}';
+      groups
+          .putIfAbsent(key, () => _GeneratedTopic(r.topic, r.level))
+          .rounds
+          .add(r);
+    }
+    final out = groups.values.toList();
+    for (final g in out) {
+      g.rounds.sort((a, b) => a.round.compareTo(b.round));
+    }
+    out.sort((a, b) {
+      final ar = a.rounds.last;
+      final br = b.rounds.last;
+      return br.round.compareTo(ar.round);
+    });
+    return out;
+  }
+
+  _GeneratedTopic? _topicGroupFor(String topic, DrillLevel level) {
+    final lower = topic.trim().toLowerCase();
+    for (final g in _generatedTopics) {
+      if (g.level == level && g.topic.toLowerCase() == lower) return g;
+    }
+    return null;
+  }
+
+  void _openGeneratedTopic(_GeneratedTopic group) {
+    if (!group.showSelector) {
+      _startResource(group.latest);
+      return;
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => _TopicRoundsSheet(
+        group: group,
+        onPlay: (resource) {
+          Navigator.pop(sheetContext);
+          if (mounted) _startResource(resource);
+        },
+        onLearnMore: () {
+          Navigator.pop(sheetContext);
+          if (mounted) _generateNextRound(group);
+        },
+      ),
+    );
+  }
+
   List<SrsCard> _deckCardsForPair() {
     final srs = _srs;
     if (srs == null) return const [];
@@ -295,7 +349,7 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
   Future<void> _deleteGenerated(DrillResource resource) async {
     final store = _store;
     if (store == null) return;
-    await store.deleteGenerated(resource);
+    await store.deleteTopic(_pair, resource.level, resource.topic);
     final list = await store.loadGenerated();
     if (!mounted) return;
     setState(() => _generatedAll = list);
@@ -342,17 +396,31 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
       );
       if (!mounted || token.isCancelled) return;
       final store = _store;
-      if (store != null) await store.saveGenerated(outcome.resource);
+      var resource = outcome.resource;
+      final existing = _topicGroupFor(resource.topic, resource.level);
+      if (existing != null) {
+        final nextRound =
+            existing.rounds
+                .map((r) => r.round)
+                .fold<int>(1, (a, b) => a > b ? a : b) +
+            1;
+        resource = resource.copyWith(round: nextRound);
+      }
+      final storedOutcome = DrillGenerationOutcome(
+        resource: resource,
+        steps: outcome.steps,
+      );
+      if (store != null) await store.saveGenerated(resource);
       final list = store == null ? _generatedAll : await store.loadGenerated();
       if (!mounted) return;
       setState(() {
         _generating = false;
         _genCancel = null;
         _generatedAll = list;
-        _lastOutcome = outcome;
+        _lastOutcome = storedOutcome;
       });
       if (outcome.allOk) {
-        _startResource(outcome.resource);
+        _startResource(resource);
       } else {
         final failed = outcome.failedStep;
         showAppToast(
@@ -699,6 +767,150 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
     unawaited(store.markCardMissed(_pair, word));
   }
 
+  Future<void> _generateNextRound(_GeneratedTopic group) async {
+    if (_generating) return;
+    final token = CancelToken();
+    setState(() {
+      _generating = true;
+      _generationError = null;
+      _lastOutcome = null;
+      _stepUpdates.clear();
+      _genCancel = token;
+    });
+    final generator =
+        widget.generator ?? LlmDrillGenerator(client: widget.client);
+    try {
+      final nextRound =
+          group.rounds
+              .map((r) => r.round)
+              .fold<int>(1, (a, b) => a > b ? a : b) +
+          1;
+      final previousWords = [...group.latest.words];
+      final avoidWords = <String>[];
+      final avoidSentences = <String>[];
+      for (final r in group.rounds) {
+        for (final w in r.words) {
+          if (!avoidWords.contains(w.word)) avoidWords.add(w.word);
+        }
+        for (final s in r.sentences) {
+          if (!avoidSentences.contains(s.target)) avoidSentences.add(s.target);
+        }
+      }
+      final outcome = await generator.generateNextRound(
+        topic: group.topic,
+        level: group.level,
+        pair: _pair,
+        previousWords: previousWords,
+        avoidWords: avoidWords,
+        avoidSentences: avoidSentences,
+        round: nextRound,
+        onUpdate: _onStep,
+        cancelToken: token,
+      );
+      if (!mounted || token.isCancelled) return;
+      if (!outcome.allOk) {
+        setState(() {
+          _generating = false;
+          _genCancel = null;
+          _lastOutcome = outcome;
+        });
+        final failed = outcome.failedStep;
+        showAppToast(
+          context,
+          failed == null
+              ? 'Could not finish the new round'
+              : '${failed.label} failed — try again',
+          icon: Icons.info_outline_rounded,
+        );
+        return;
+      }
+      final store = _store;
+      if (store != null) await store.saveGenerated(outcome.resource);
+      final list = store == null ? _generatedAll : await store.loadGenerated();
+      if (!mounted) return;
+      setState(() {
+        _generating = false;
+        _genCancel = null;
+        _generatedAll = list;
+        _lastOutcome = outcome;
+      });
+      _startResource(outcome.resource);
+    } on LlmCancelledException {
+      if (!mounted) return;
+      setState(() {
+        _generating = false;
+        _genCancel = null;
+        _stepUpdates.clear();
+        _generationError = null;
+        _lastOutcome = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _generating = false;
+        _genCancel = null;
+        _generationError = e is DrillGenerationException
+            ? '${_capitalize(e.part)} failed: ${e.message}'
+            : 'Could not generate the new round: $e';
+      });
+      showAppToast(
+        context,
+        'Generation failed',
+        icon: Icons.error_outline_rounded,
+      );
+    }
+  }
+
+  Future<void> _onLessonCompleted(DrillResource resource) async {
+    // Add this lesson's words to the shared SRS deck under the CustomDrill
+    // category (skipping words already in the deck).
+    final srs = _srs;
+    var added = 0;
+    if (srs != null) {
+      try {
+        for (final word in resource.words) {
+          final expression = word.word.trim();
+          final meaning = word.meaning.trim();
+          if (expression.isEmpty || meaning.isEmpty) continue;
+          if (srs.findByExpression(expression) != null) continue;
+          var context = '';
+          for (final s in resource.sentences) {
+            if (s.target.contains(expression)) {
+              context = s.target;
+              break;
+            }
+          }
+          srs.insertCard(
+            expression: expression,
+            reading: word.reading.trim(),
+            glossesJson: meaning,
+            contextSentence: context,
+            nowMs: DateTime.now().millisecondsSinceEpoch,
+            languageCode: resource.targetLang,
+            category: SrsCardCategory.customDrill,
+          );
+          added++;
+        }
+      } catch (_) {}
+    }
+
+    if (resource.source == DrillResourceSource.generated) {
+      final store = _store;
+      if (store != null) {
+        await store.markCompleted(resource);
+        final list = await store.loadGenerated();
+        if (mounted) setState(() => _generatedAll = list);
+      }
+    }
+    if (added > 0 && mounted) {
+      showAppToast(
+        context,
+        'Added $added ${added == 1 ? 'word' : 'words'} to your cards',
+        icon: Icons.style_rounded,
+      );
+    }
+  }
+
   void _playFeedbackSound(bool correct) {
     final injected = widget.onFeedbackSound;
     if (injected != null) {
@@ -738,6 +950,7 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
                 speak: widget.onSpeak,
                 onFeedbackSound: _playFeedbackSound,
                 onMissedWord: _onMissedWord,
+                onCompleted: () => _onLessonCompleted(session.resource),
                 srsStore: _srs,
               )
             : _buildStartScreen(context, cs),
@@ -747,7 +960,7 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
 
   Widget _buildStartScreen(BuildContext context, ColorScheme cs) {
     final premade = _premadeForPair;
-    final generated = _generatedForPair;
+    final generated = _generatedTopics;
     return SafeArea(
       child: Column(
         children: [
@@ -810,14 +1023,15 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
                       if (generated.isNotEmpty) ...[
                         const SizedBox(height: 22),
                         _sectionTitle(cs, 'Your generated lessons'),
-                        for (final resource in generated) ...[
+                        for (final topic in generated) ...[
                           _ResourceCard(
                             key: ValueKey(
-                              'custom-drill-generated-${resource.topic}-${resource.level.id}',
+                              'custom-drill-generated-${topic.topic}-${topic.level.id}',
                             ),
-                            resource: resource,
-                            onTap: () => _startResource(resource),
-                            onDelete: () => _deleteGenerated(resource),
+                            resource: topic.latest,
+                            subtitleOverride: topic.cardSubtitle,
+                            onTap: () => _openGeneratedTopic(topic),
+                            onDelete: () => _deleteGenerated(topic.latest),
                           ),
                           const SizedBox(height: 10),
                         ],
@@ -1456,19 +1670,22 @@ class _ResourceCard extends StatelessWidget {
     required this.resource,
     required this.onTap,
     this.onDelete,
+    this.subtitleOverride,
   });
   final DrillResource resource;
   final VoidCallback onTap;
   final VoidCallback? onDelete;
+  final String? subtitleOverride;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final sentenceCount = resource.sentences.length;
     final subtitle =
+        subtitleOverride ??
         '${resource.words.length} words · '
-        '${sentenceCount == 0 ? 'words only' : '$sentenceCount sentences'} · '
-        '${resource.level.label}';
+            '${sentenceCount == 0 ? 'words only' : '$sentenceCount sentences'} · '
+            '${resource.level.label}';
     final premade = resource.source == DrillResourceSource.premade;
     return Material(
       color: cs.surface,
@@ -1569,3 +1786,126 @@ class _ErrorCard extends StatelessWidget {
 
 String _capitalize(String s) =>
     s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+
+class _GeneratedTopic {
+  _GeneratedTopic(this.topic, this.level);
+  final String topic;
+  final DrillLevel level;
+  final List<DrillResource> rounds = [];
+
+  DrillResource get latest => rounds.last;
+
+  bool get showSelector => rounds.length > 1 || rounds.any((r) => r.completed);
+
+  String get cardSubtitle {
+    final r = latest;
+    final s = r.sentences.length;
+    final base =
+        '${r.words.length} words · '
+        '${s == 0 ? 'words only' : '$s sentences'} · ${r.level.label}';
+    if (rounds.length > 1) return '$base · ${rounds.length} rounds';
+    return base;
+  }
+}
+
+class _TopicRoundsSheet extends StatelessWidget {
+  const _TopicRoundsSheet({
+    required this.group,
+    required this.onPlay,
+    required this.onLearnMore,
+  });
+
+  final _GeneratedTopic group;
+  final void Function(DrillResource resource) onPlay;
+  final VoidCallback onLearnMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final rounds = [...group.rounds]
+      ..sort((a, b) => a.round.compareTo(b.round));
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              group.topic,
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Pick a drill to practise again, or deepen this topic.',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 46,
+              child: FilledButton.icon(
+                key: const ValueKey('topic-learn-again'),
+                onPressed: () => onPlay(group.latest),
+                icon: const Icon(Icons.replay_rounded, size: 18),
+                label: Text('Learn it again (Drill ${group.latest.round})'),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Drills',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.3,
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Flexible(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 300),
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: rounds.length,
+                  itemBuilder: (context, i) {
+                    final r = rounds[i];
+                    return ListTile(
+                      key: ValueKey('topic-round-${r.round}'),
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        Icons.play_circle_outline_rounded,
+                        color: cs.primary,
+                      ),
+                      title: Text(
+                        'Drill ${r.round}',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        '${r.words.length} words · '
+                        '${r.sentences.isEmpty ? 'words only' : '${r.sentences.length} sentences'} · '
+                        '${r.completed ? 'Completed' : 'Not finished'}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      onTap: () => onPlay(r),
+                    );
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 46,
+              child: OutlinedButton.icon(
+                key: const ValueKey('topic-learn-more'),
+                onPressed: onLearnMore,
+                icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+                label: const Text('Learn more about this topic'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

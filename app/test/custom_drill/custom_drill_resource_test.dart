@@ -135,6 +135,21 @@ void main() {
     expect(kinds.where((k) => k == DrillKind.errorCorrection).length, 1);
     expect(kinds.where((k) => k == DrillKind.typedTranslation).length, 1);
     expect(session.exercises.length, 14);
+    // Easy recognition first, harder production/error drills last.
+    int difficulty(DrillExercise e) => switch (e) {
+      MatchPairsExercise() => 0,
+      MultipleChoiceExercise e => e.isSentence ? 2 : 1,
+      WordOrderExercise e => e.hasDistractors ? 4 : 2,
+      ClozeExercise() => 3,
+      TypedTranslationExercise() => 5,
+      ErrorCorrectionExercise() => 6,
+    };
+    final difficulties = session.exercises.map(difficulty).toList();
+    expect(
+      difficulties,
+      orderedEquals([...difficulties]..sort()),
+      reason: 'drills should move from easy to hard',
+    );
 
     for (final exercise in session.exercises) {
       switch (exercise) {

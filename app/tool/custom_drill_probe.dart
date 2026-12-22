@@ -26,6 +26,7 @@ Future<void> main(List<String> args) async {
   var topics = <String>['sport', 'food', 'travel'];
   var level = DrillLevel.easy;
   var cardsMode = false;
+  var nextRoundMode = false;
   for (var i = 0; i < args.length; i++) {
     switch (args[i]) {
       case '--url':
@@ -49,6 +50,8 @@ Future<void> main(List<String> args) async {
         level = DrillLevel.fromId(args[++i]);
       case '--cards':
         cardsMode = true;
+      case '--next-round':
+        nextRoundMode = true;
       default:
         _usage();
     }
@@ -80,6 +83,44 @@ Future<void> main(List<String> args) async {
   var clean = 0;
   var total = 0;
   try {
+    if (nextRoundMode) {
+      const previous = <DrillWord>[
+        DrillWord(word: '主人公', meaning: 'protagonist', pos: 'noun'),
+        DrillWord(word: '作画', meaning: 'animation drawing', pos: 'noun'),
+        DrillWord(word: '考察', meaning: 'analysis', pos: 'noun'),
+        DrillWord(word: '声優', meaning: 'voice actor', pos: 'noun'),
+        DrillWord(word: '最新話', meaning: 'latest episode', pos: 'noun'),
+        DrillWord(word: '感動する', meaning: 'to be moved', pos: 'verb'),
+      ];
+      final sw = Stopwatch()..start();
+      final outcome = await generator.generateNextRound(
+        topic: 'anime',
+        level: level,
+        pair: pair,
+        previousWords: previous,
+        avoidWords: const ['主人公', '作画', '考察', '声優', '最新話', '感動する'],
+        avoidSentences: const ['最新話の作画が特に綺麗でした。'],
+        round: 2,
+      );
+      final ok = outcome.allOk;
+      if (ok) clean++;
+      total++;
+      stdout.writeln(
+        '${ok ? "PASS" : "PARTIAL"} next-round words=${outcome.resource.words.length} '
+        'sentences=${outcome.resource.sentences.length} ${sw.elapsedMilliseconds}ms '
+        'steps=${outcome.steps.map((s) => "${s.id}:${s.ok ? "ok" : "FAIL"}").join(", ")}',
+      );
+      stdout.writeln(
+        '   words: ${outcome.resource.words.map((w) => "${w.word}=${w.meaning}").join(", ")}',
+      );
+      for (final s in outcome.resource.sentences) {
+        stdout.writeln('   s: ${s.tokens.join(" / ")} ||| ${s.native}');
+      }
+      await service?.stop();
+      stdout.writeln('SUMMARY clean=$clean/$total');
+      if (clean < total) exitCode = 1;
+      return;
+    }
     if (cardsMode) {
       const cardWords = <DrillWord>[
         DrillWord(word: '水', meaning: 'water', pos: 'noun'),
@@ -156,7 +197,7 @@ void _usage() {
     'Usage: dart run tool/custom_drill_probe.dart '
     '[--model gemma-4-e2b] [--url http://127.0.0.1:PORT/v1] '
     '[--topics sport,food,travel] [--runs 1] [--level easy|normal|advanced] '
-    '[--cards]',
+    '[--cards] [--next-round]',
   );
   exit(2);
 }

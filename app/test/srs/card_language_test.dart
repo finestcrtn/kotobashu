@@ -4,7 +4,6 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kotoba/src/features/srs/srs_card.dart';
 import 'package:kotoba/src/features/srs/srs_store.dart';
 import 'package:sqlite3/sqlite3.dart';
 

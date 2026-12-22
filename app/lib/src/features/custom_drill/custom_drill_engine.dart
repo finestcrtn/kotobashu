@@ -435,10 +435,24 @@ DrillSession buildDrillSession(
     if (exercise != null) exercises.add(exercise);
   }
 
-  exercises.shuffle(rng);
+  // Easy recognition first, harder production/error-fixing last.
+  int difficulty(DrillExercise e) => switch (e) {
+    MatchPairsExercise() => 0,
+    MultipleChoiceExercise e => e.isSentence ? 2 : 1,
+    WordOrderExercise e => e.hasDistractors ? 4 : 2,
+    ClozeExercise() => 3,
+    TypedTranslationExercise() => 5,
+    ErrorCorrectionExercise() => 6,
+  };
+  final ordered = <DrillExercise>[];
+  for (var tier = 0; tier <= 6; tier++) {
+    final bucket = exercises.where((e) => difficulty(e) == tier).toList()
+      ..shuffle(rng);
+    ordered.addAll(bucket);
+  }
   return DrillSession(
     resource: resource,
-    exercises: exercises,
+    exercises: ordered,
     introWords: introWords,
   );
 }

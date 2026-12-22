@@ -1,51 +1,63 @@
 // Universal prompts for the CustomDrill content tools.
 //
-// Same design as TextTutor's universal prompts: every language pair is driven
-// through {native}/{target} slots, and pair-specific rules/examples are only
-// injected for the active pair. Japanese-only script/token rules and the
-// worked example are injected only when the target is Japanese (the example
-// with English gloss only for an English native speaker).
+// Every language pair is driven through {native}/{target} slots; only
+// pair-specific bits (Japanese script/token rules and the English→Japanese
+// worked example) are injected for the active pair, same design as TextTutor.
+//
+// Prompt style was measured on the small local model (Gemma 4 E2B) across
+// topics: the role/scenario framing below produced specific topic vocabulary
+// and conversational sentences instead of generic "I like {topic}" lines, and
+// asking for separate reading + translation fields stopped romaji from being
+// returned as the translation.
 library;
 
-/// Japanese-only rules for the word-list tool. Injected only for a Japanese
-/// target; other pairs rely on the universal rules alone.
+/// Japanese-only rules for the word-list tool (injected only for target=ja).
 const String customDrillJapaneseWordRules =
-    '- Write Japanese in kana and kanji only, never romaji.';
+    '- Japanese word: kana and kanji only, never romaji.\n'
+    '- Reading: kana only (hiragana or katakana), never romaji.';
 
 /// Japanese-only rules for the sentence tool: script, politeness, and one
-/// token per word/particle so the word-order drill has clean tiles.
+/// token per word/particle so word-order drills have clean word tiles.
 const String customDrillJapaneseSentenceRules = '''Rules for Japanese tokens:
 - Use kana and kanji only, never romaji.
-- Use simple polite です/ます forms.
+- Use simple polite forms. Never put a dictionary-form verb directly before です; use its ます form (感動します, not 感動するです).
 - Write each word as its own token. Write each particle (は, が, を, に, で, と, も, の, へ, や) as a separate token. Do not glue a particle to the word before it.
 - Joining the tokens without spaces equals the Japanese sentence.''';
 
-const String customDrillJapaneseWordExample = 'Example: [["水","water","noun"]]';
+const String customDrillJapaneseWordExample =
+    'Example: [["水","みず","water","noun"]]';
 
 const String customDrillJapaneseSentenceExample = '''Example:
 私 / は / 水 / を / 飲みます / 。 ||| I drink water.''';
 
-/// Tool 1 — small word-list generator. Outputs a short JSON array so the
-/// word list is the single source of truth for pairs, multiple choice,
-/// distractors and cloze.
-const String customDrillWordPrompt = '''You create a {target} vocabulary list for an {native} speaker about the topic "{topic}" ({level} level).
-Write exactly {count} useful {target} words or short phrases about this topic.
-Output ONLY a JSON array. Each item is an array of 3 strings: [{target} word, {native} meaning, part of speech].
-Part of speech must be one of: noun, verb, adjective, adverb, expression.
-Write the word in {target} only and the meaning in {native} only. Do not repeat words.
+/// Tool 1 — small word-list generator. Four fields (word, reading,
+/// translation, part of speech) so the meaning is a genuine translation and
+/// not the reading/romaji, and so intro cards can show the reading.
+const String customDrillWordPrompt = '''You are a native {target} speaker helping a learner who speaks {native} prepare for a real conversation about "{topic}".
+Choose {count} {target} words or short phrases that would help them join that conversation and sound informed. Include specific people, objects, actions or opinions — not generic words that could fit any topic — and never use the topic word itself.
+{avoid_block}
+Output ONLY a JSON array. Each item has 4 strings: [{target} word, reading, {native} translation, part of speech].
+Part of speech: noun, verb, adjective, adverb, or expression.
+Write the word in {target} and the translation in {native} only. The translation must be a real {native} meaning — never the word itself, its reading, or a transliteration.
+The reading field is a pronunciation or reading guide (it may repeat the word).
 {script_rules}
-No extra text, no markdown fences.
+No duplicates, no extra text, no markdown fences.
 {example}''';
 
 /// Tool 2 — sentence generator. Takes the word list from tool 1 and writes
-/// short sentences with pre-tokenized target words, so word order, cloze and
-/// sentence multiple choice all work without a separate tokenizer.
-const String customDrillSentencePrompt = '''You write simple {target} example sentences for an {native} speaker about the topic "{topic}" ({level} level).
+/// short conversational sentences with pre-tokenized target words.
+const String customDrillSentencePrompt = '''Imagine a {target}-speaking friend is texting a learner who speaks {native} about "{topic}" ({level} level). Write exactly {count} short {target} messages they might send in that conversation:
+- one sharing a specific detail or experience
+- one asking the learner's opinion or a question
+- one recommending or suggesting something
+- one reacting with an opinion
 Use these {target} words as much as possible: {words}
 {context_block}
-Write exactly {count} short, natural {level} sentences. Each sentence must contain at least one word from the list. Do not repeat the same sentence pattern.
-Write each sentence on ONE line with two parts separated by " ||| ":
-<{target} sentence with " / " between natural words> ||| <{native} translation>
+{avoid_block}
+Make every message specific to "{topic}" — mention real details, people, things, actions, places or opinions. Avoid generic lines like "I like {topic}", "{topic} is interesting" or other empty praise such as "is amazing/fun". Each message must contain at least one word from the list. Do not repeat the same message pattern.
+Keep every message short and natural with simple beginner grammar: one verb per sentence, no long clauses. The {native} translation must mean exactly the same as the {target} message.
+Write each message on ONE line with two parts separated by " ||| ":
+<{target} message with " / " between natural words> ||| <{native} translation>
 Write the {native} translation in {native} only. Join the word tokens to form the {target} sentence.
 {script_rules}
 No numbering, no extra text, no explanation.
@@ -62,6 +74,7 @@ String fillCustomDrillWordPrompt(
   required String topic,
   required String level,
   required int count,
+  List<String> avoidWords = const [],
 }) {
   final japanese = targetCode.trim().toLowerCase() == 'ja';
   final englishNative = nativeCode.trim().toLowerCase() == 'en';
@@ -69,6 +82,13 @@ String fillCustomDrillWordPrompt(
   final example = japanese && englishNative
       ? customDrillJapaneseWordExample
       : '';
+  final avoided = avoidWords
+      .map((w) => w.trim())
+      .where((w) => w.isNotEmpty)
+      .toList();
+  final avoidBlock = avoided.isEmpty
+      ? ''
+      : 'Do not repeat these words or phrases: ${avoided.join('、')}.';
   final filled = template
       .replaceAll('{native}', nativeLanguage)
       .replaceAll('{target}', targetLanguage)
@@ -76,12 +96,13 @@ String fillCustomDrillWordPrompt(
       .replaceAll('{count}', '$count')
       .replaceAll('{script_rules}', rules)
       .replaceAll('{example}', example)
+      .replaceAll('{avoid_block}', avoidBlock)
       .replaceAll(RegExp(r'\n{3,}'), '\n\n');
   return filled.replaceAll('{topic}', topic);
 }
 
-/// Fills the sentence prompt. The vocabulary list, optional card context and
-/// topic are inserted last.
+/// Fills the sentence prompt. The vocabulary list, optional card context,
+/// avoid list and topic are inserted last.
 String fillCustomDrillSentencePrompt(
   String template, {
   required String nativeLanguage,
@@ -93,6 +114,7 @@ String fillCustomDrillSentencePrompt(
   required String words,
   required int count,
   List<String> contextSentences = const [],
+  List<String> avoidSentences = const [],
 }) {
   final japanese = targetCode.trim().toLowerCase() == 'ja';
   final englishNative = nativeCode.trim().toLowerCase() == 'en';
@@ -106,8 +128,17 @@ String fillCustomDrillSentencePrompt(
       .toList();
   final contextBlock = contexts.isEmpty
       ? ''
-      : 'The learner saved these sentences from their cards (reuse or adapt '
-            'them when natural):\n${contexts.map((s) => '- $s').join('\n')}';
+      : 'The learner saved these $targetLanguage sentences from their cards '
+            '(reuse or adapt one when natural):\n'
+            '${contexts.map((s) => '- $s').join('\n')}';
+  final avoided = avoidSentences
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+  final avoidBlock = avoided.isEmpty
+      ? ''
+      : 'Do not reuse these earlier sentences:\n'
+            '${avoided.map((s) => '- $s').join('\n')}';
   final filled = template
       .replaceAll('{native}', nativeLanguage)
       .replaceAll('{target}', targetLanguage)
@@ -116,6 +147,7 @@ String fillCustomDrillSentencePrompt(
       .replaceAll('{script_rules}', rules)
       .replaceAll('{example}', example)
       .replaceAll('{context_block}', contextBlock)
+      .replaceAll('{avoid_block}', avoidBlock)
       .replaceAll(RegExp(r'\n{3,}'), '\n\n');
   return filled.replaceAll('{words}', words).replaceAll('{topic}', topic);
 }

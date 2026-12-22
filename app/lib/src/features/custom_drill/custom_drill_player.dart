@@ -61,6 +61,7 @@ class CustomDrillPlayer extends StatefulWidget {
     this.speak,
     this.onFeedbackSound,
     this.onMissedWord,
+    this.onCompleted,
     this.srsStore,
   });
 
@@ -83,6 +84,10 @@ class CustomDrillPlayer extends StatefulWidget {
   /// by "Learn from cards" to resurface missed words next time).
   final void Function(String word)? onMissedWord;
 
+  /// Called once when the whole lesson (including any mistakes retry) is
+  /// complete — used to add the lesson's words to the card deck.
+  final VoidCallback? onCompleted;
+
   /// Shared deck store for the lookup popup's Add to deck button.
   final SrsStore? srsStore;
 
@@ -91,6 +96,8 @@ class CustomDrillPlayer extends StatefulWidget {
 }
 
 class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
+  late List<DrillExercise> _queue;
+  late int _originalCount;
   int _index = 0;
   bool? _correct;
   String? _correction;
@@ -99,6 +106,10 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
   int _correctCount = 0;
   bool _finished = false;
   bool _showIntro = false;
+  bool _retryPhase = false;
+  final List<DrillExercise> _failedOriginals = [];
+  int _retryFixed = 0;
+  bool _completedNotified = false;
 
   final GlobalKey _popupKey = GlobalKey();
   OverlayEntry? _lookupOverlay;
@@ -110,6 +121,8 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
   @override
   void initState() {
     super.initState();
+    _queue = [...widget.session.exercises];
+    _originalCount = _queue.length;
     _showIntro = widget.session.introWords.isNotEmpty;
   }
 
@@ -127,16 +140,25 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
     String? speakLang,
   }) {
     if (!mounted || _correct != null) return;
+    final isRetry = _index >= _originalCount;
     setState(() {
       _correct = correct;
       _correction = correction;
       _feedbackSpeakText = speakText;
       _feedbackSpeakLang = speakLang;
-      if (correct) _correctCount++;
+      if (correct) {
+        if (isRetry) {
+          _retryFixed++;
+        } else {
+          _correctCount++;
+        }
+      } else if (!isRetry) {
+        _failedOriginals.add(_queue[_index]);
+      }
     });
     widget.onFeedbackSound?.call(correct);
     if (!correct) {
-      final focus = _exercises[_index].focusWord;
+      final focus = _queue[_index].focusWord;
       if (focus != null && focus.trim().isNotEmpty) {
         widget.onMissedWord?.call(focus);
       }
@@ -149,26 +171,45 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
 
   void _continue() {
     _dismissLookup();
-    if (_index + 1 >= _exercises.length) {
+    final nextIndex = _index + 1;
+    if (nextIndex < _queue.length) {
       setState(() {
-        _finished = true;
+        _index = nextIndex;
+        _correct = null;
+        _correction = null;
+        _feedbackSpeakText = null;
+        _feedbackSpeakLang = null;
+      });
+      return;
+    }
+    if (!_retryPhase && _failedOriginals.isNotEmpty) {
+      setState(() {
+        _retryPhase = true;
+        _queue = [..._exercises, ..._failedOriginals];
+        _index = _originalCount;
+        _correct = null;
+        _correction = null;
         _feedbackSpeakText = null;
         _feedbackSpeakLang = null;
       });
       return;
     }
     setState(() {
-      _index++;
-      _correct = null;
-      _correction = null;
+      _finished = true;
       _feedbackSpeakText = null;
       _feedbackSpeakLang = null;
     });
+    if (!_completedNotified) {
+      _completedNotified = true;
+      widget.onCompleted?.call();
+    }
   }
 
   void _restart() {
     _dismissLookup();
     setState(() {
+      _queue = [..._exercises];
+      _originalCount = _queue.length;
       _index = 0;
       _correct = null;
       _correction = null;
@@ -177,6 +218,10 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
       _correctCount = 0;
       _finished = false;
       _showIntro = false;
+      _retryPhase = false;
+      _failedOriginals.clear();
+      _retryFixed = 0;
+      _completedNotified = false;
     });
   }
 
@@ -385,8 +430,16 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
       return _buildIntro(context, cs);
     }
     if (_finished) return _buildFinished(context, cs);
-    final exercise = _exercises[_index];
-    final fraction = (_index + (_correct != null ? 1 : 0)) / _exercises.length;
+    final exercise = _queue[_index];
+    final isRetry = _index >= _originalCount;
+    final retryTotal = _queue.length - _originalCount;
+    final fraction = isRetry
+        ? (_index - _originalCount + (_correct != null ? 1 : 0)) /
+              max(1, retryTotal)
+        : (_index + (_correct != null ? 1 : 0)) / max(1, _originalCount);
+    final progressLabel = isRetry
+        ? 'Mistakes ${_index - _originalCount + 1} / $retryTotal'
+        : '${_index + 1} / $_originalCount';
     final lookup = _lookupHost();
     return SafeArea(
       child: Column(
@@ -405,7 +458,8 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
                 Expanded(child: _AnimatedProgressBar(fraction: fraction)),
                 const SizedBox(width: 12),
                 Text(
-                  '${_index + 1} / ${_exercises.length}',
+                  progressLabel,
+                  key: const ValueKey('custom-drill-progress-label'),
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
@@ -730,7 +784,7 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
   }
 
   Widget _buildFinished(BuildContext context, ColorScheme cs) {
-    final total = _exercises.length;
+    final total = _originalCount;
     final perfect = _correctCount == total;
     return SafeArea(
       child: Center(
@@ -783,6 +837,18 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
                     color: cs.onSurfaceVariant,
                   ),
                 ),
+                if (_failedOriginals.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Mistakes fixed: $_retryFixed / ${_failedOriginals.length}',
+                    key: const ValueKey('custom-drill-mistakes-score'),
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 28),
                 SizedBox(
                   width: double.infinity,

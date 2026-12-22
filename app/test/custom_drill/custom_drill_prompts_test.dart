@@ -17,7 +17,7 @@ void main() {
     expect(jp, contains('English'));
     expect(jp, contains('sport'));
     expect(jp, contains('kana and kanji only'));
-    expect(jp, contains('[["水","water","noun"]]'));
+    expect(jp, contains('[["水","みず","water","noun"]]'));
     expect(jp, isNot(contains('{target}')));
     expect(jp, isNot(contains('{native}')));
     expect(jp, isNot(contains('{topic}')));
@@ -54,7 +54,8 @@ void main() {
     );
     expect(jp, contains('水、パン'));
     expect(jp, contains('particle'));
-    expect(jp, contains('polite です/ます forms'));
+    expect(jp, contains('polite forms'));
+    expect(jp, contains('Never put a dictionary-form verb directly before です'));
     expect(jp, contains('私 / は / 水 / を / 飲みます / 。'));
     expect(jp, isNot(contains('{words}')));
     expect(jp, isNot(contains('{topic}')));
@@ -119,7 +120,7 @@ void main() {
       words: '水、パン',
       count: 4,
     );
-    expect(plain, isNot(contains('saved these sentences')));
+    expect(plain, isNot(contains('saved these Japanese sentences')));
 
     final withContext = fillCustomDrillSentencePrompt(
       customDrillSentencePrompt,
@@ -133,10 +134,42 @@ void main() {
       count: 4,
       contextSentences: const ['私は水を飲みます。', 'パンを食べます。', '   '],
     );
-    expect(withContext, contains('saved these sentences'));
+    expect(withContext, contains('saved these Japanese sentences'));
     expect(withContext, contains('- 私は水を飲みます。'));
     expect(withContext, contains('- パンを食べます。'));
     expect(withContext, isNot(contains('{context_block}')));
     expect(withContext, contains('Rules for Japanese tokens'));
+  });
+
+  test('avoid blocks appear only when provided', () {
+    final word = fillCustomDrillWordPrompt(
+      customDrillWordPrompt,
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+      nativeCode: 'en',
+      topic: 'anime',
+      level: 'easy',
+      count: 3,
+      avoidWords: const ['アニメ', '主人公'],
+    );
+    expect(word, contains('Do not repeat these words or phrases: アニメ、主人公.'));
+    expect(word, isNot(contains('{avoid_block}')));
+
+    final sentence = fillCustomDrillSentencePrompt(
+      customDrillSentencePrompt,
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+      nativeCode: 'en',
+      topic: 'anime',
+      level: 'easy',
+      words: '声優、作画',
+      count: 4,
+      avoidSentences: const ['アニメを見ます。'],
+    );
+    expect(sentence, contains('Do not reuse these earlier sentences'));
+    expect(sentence, contains('- アニメを見ます。'));
+    expect(sentence, isNot(contains('{avoid_block}')));
   });
 }

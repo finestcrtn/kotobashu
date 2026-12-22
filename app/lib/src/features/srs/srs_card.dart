@@ -18,13 +18,18 @@ enum SrsRating { again, hard, good, easy }
 /// words, and must never appear in Study All or in a language's card list.
 enum SrsCardCategory {
   vocabulary('vocabulary'),
-  howToSay('how_to_say');
+  howToSay('how_to_say'),
+
+  /// Words learned in a CustomDrill lesson. They are normal scheduled cards
+  /// (included in Study All/counts) but can also be isolated by this category.
+  customDrill('custom_drill');
 
   const SrsCardCategory(this.id);
   final String id;
 
   static SrsCardCategory fromId(String? id) => switch (id) {
     'how_to_say' => SrsCardCategory.howToSay,
+    'custom_drill' => SrsCardCategory.customDrill,
     _ => SrsCardCategory.vocabulary,
   };
 }

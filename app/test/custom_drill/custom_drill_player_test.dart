@@ -154,7 +154,19 @@ void main() {
     expect(find.text('私は水を飲みます。'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('custom-drill-continue')));
     await tester.pumpAndSettle();
+    // The failed exercise comes back once as a mistakes retry.
+    expect(find.text('Mistakes 1 / 1'), findsOneWidget);
+    for (final bankIndex in [2, 5, 0, 1, 4, 3]) {
+      await tester.tap(find.byKey(ValueKey('word-bank-$bankIndex')));
+      await tester.pump();
+    }
+    await tester.tap(find.byKey(const ValueKey('custom-drill-check')));
+    await tester.pumpAndSettle();
+    expect(find.text('Correct!'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('custom-drill-continue')));
+    await tester.pumpAndSettle();
     expect(find.text('0 / 1 correct'), findsOneWidget);
+    expect(find.text('Mistakes fixed: 1 / 1'), findsOneWidget);
   });
 
   testWidgets('multiple choice correct and wrong paths', (tester) async {
@@ -174,7 +186,14 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('custom-drill-continue')));
     await tester.pumpAndSettle();
+    expect(find.text('Mistakes 1 / 1'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mc-option-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Correct!'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('custom-drill-continue')));
+    await tester.pumpAndSettle();
     expect(find.text('0 / 1 correct'), findsOneWidget);
+    expect(find.text('Mistakes fixed: 1 / 1'), findsOneWidget);
   });
 
   testWidgets('multiple choice correct answer gives correct feedback', (

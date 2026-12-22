@@ -136,9 +136,11 @@ class CustomDrillStore {
         .replaceAll(RegExp(r'^_+|_+$'), '');
     final shortSlug = slug.length > 32 ? slug.substring(0, 32) : slug;
     final hash = sha256.convert(utf8.encode(topic)).toString().substring(0, 8);
+    final roundSuffix = resource.round > 1 ? '_r${resource.round}' : '';
     final name =
         '${resource.targetLang}-${resource.nativeLang}_'
-        '${resource.level.id}_${shortSlug.isEmpty ? 'topic' : shortSlug}_$hash.json';
+        '${resource.level.id}_${shortSlug.isEmpty ? 'topic' : shortSlug}_'
+        '$hash$roundSuffix.json';
     return p.join(_dir.path, name);
   }
 
@@ -177,6 +179,34 @@ class CustomDrillStore {
   Future<void> deleteGenerated(DrillResource resource) async {
     final file = File(filePathFor(resource));
     if (file.existsSync()) file.deleteSync();
+  }
+
+  Future<void> markCompleted(DrillResource resource) async {
+    await saveGenerated(resource.copyWith(completed: true));
+  }
+
+  /// Removes every cached round of one topic+level+pair.
+  Future<void> deleteTopic(
+    LanguagePair pair,
+    DrillLevel level,
+    String topic,
+  ) async {
+    if (!_dir.existsSync()) return;
+    for (final entity in _dir.listSync()) {
+      if (entity is! File || !entity.path.endsWith('.json')) continue;
+      try {
+        final parsed = DrillResource.tryParse(
+          jsonDecode(entity.readAsStringSync()),
+        );
+        if (parsed == null) continue;
+        if (!parsed.matchesPair(pair) ||
+            parsed.level != level ||
+            parsed.topic.toLowerCase() != topic.trim().toLowerCase()) {
+          continue;
+        }
+        entity.deleteSync();
+      } catch (_) {}
+    }
   }
 
   Future<Map<String, DrillCardStat>> loadCardStats() async {

@@ -73,6 +73,33 @@ void main() {
       );
       expect(parseCustomDrillWords('', targetLang: 'ja'), isEmpty);
     });
+
+    test('rejects romaji/reading used as translation', () {
+      final words = parseCustomDrillWords(
+        '[["家族","かぞく","kazoku","noun"],'
+        '["家族","かぞく","family","noun"],'
+        '["祖母","そぼ","grandmother","noun"],'
+        '["弟","おとうと","otouto","noun"],'
+        '["親","おや","おや","noun"]]',
+        targetLang: 'ja',
+        nativeLang: 'en',
+      );
+      expect(words.map((w) => w.word), ['家族', '祖母']);
+      expect(words.first.meaning, 'family');
+      expect(words.first.reading, 'かぞく');
+    });
+
+    test('reads 4-field arrays and clears a non-kana reading', () {
+      final words = parseCustomDrillWords(
+        '[["水","mizu","water","noun"],["火","ひ","fire","noun"]]',
+        targetLang: 'ja',
+        nativeLang: 'en',
+      );
+      expect(words.length, 2);
+      expect(words[0].reading, '', reason: 'Latin reading is not kana');
+      expect(words[0].meaning, 'water');
+      expect(words[1].reading, 'ひ');
+    });
   });
 
   group('parseCustomDrillSentences', () {
@@ -260,6 +287,63 @@ void main() {
         expect(outcome.resource.source, DrillResourceSource.cards);
         expect(outcome.resource.words.single.word, '水');
         expect(outcome.resource.sentences, isEmpty);
+      },
+    );
+
+    test(
+      'generateNextRound mixes half old with new words and fresh sentences',
+      () async {
+        final client = _FakeClient([
+          '[["声優","せいゆう","voice actor","noun"],'
+              '["作画","さくが","animation drawing","noun"],'
+              '["考察","こうさつ","analysis","noun"]]',
+          '新 / 声優 / は / 有名 / です / 。 ||| The new voice actor is famous.\n'
+              'この / 作画 / は / きれい / です / 。 ||| This animation drawing is beautiful.\n'
+              'アニメ / を / 見ます / 。 ||| I watch anime.\n'
+              '考察 / を / 読みます / 。 ||| I read the analysis.\n',
+        ]);
+        final previous = const [
+          DrillWord(word: 'アニメ', meaning: 'anime', pos: 'noun'),
+          DrillWord(word: '主人公', meaning: 'protagonist', pos: 'noun'),
+          DrillWord(word: '最新話', meaning: 'latest episode', pos: 'noun'),
+          DrillWord(word: '好き', meaning: 'like', pos: 'adjective'),
+          DrillWord(word: '見る', meaning: 'to watch', pos: 'verb'),
+          DrillWord(word: '話', meaning: 'story', pos: 'noun'),
+        ];
+        final generator = LlmDrillGenerator(client: client);
+        final outcome = await generator.generateNextRound(
+          topic: 'anime',
+          level: DrillLevel.easy,
+          pair: const LanguagePair(target: 'ja', native_: 'en'),
+          previousWords: previous,
+          avoidWords: const ['アニメ', '主人公', '最新話', '好き', '見る', '話'],
+          avoidSentences: const ['アニメを見ます。'],
+          round: 2,
+        );
+        expect(client.calls.length, 2);
+        final wordPrompt = client.calls[0].first['content'] as String;
+        expect(wordPrompt, contains('Do not repeat these words'));
+        expect(wordPrompt, contains('アニメ'));
+        final sentencePrompt = client.calls[1].first['content'] as String;
+        expect(
+          sentencePrompt,
+          contains('Do not reuse these earlier sentences'),
+        );
+        expect(outcome.allOk, isTrue);
+        expect(outcome.resource.round, 2);
+        expect(outcome.resource.completed, isFalse);
+        expect(outcome.resource.words.length, 6);
+        final words = outcome.resource.words.map((w) => w.word).toSet();
+        expect(words, containsAll(['声優', '作画', '考察']));
+        expect(
+          words.intersection(previous.map((w) => w.word).toSet()).length,
+          3,
+        );
+        expect(
+          outcome.resource.sentences.any((s) => s.target == 'アニメを見ます。'),
+          isFalse,
+        );
+        expect(outcome.resource.sentences.length, 3);
       },
     );
   });

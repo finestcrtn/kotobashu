@@ -26,6 +26,7 @@ class StudyPage extends StatefulWidget {
     this.scheduler = const SrsScheduler(),
     this.languageCode,
     this.category,
+    this.scheduledCategory = false,
     this.kanjiMode = false,
     this.lookupResolver,
     this.onSpeakWord,
@@ -36,10 +37,15 @@ class StudyPage extends StatefulWidget {
   /// When set, only cards with this stored language code are studied.
   final String? languageCode;
 
-  /// A review-only category (e.g. "How to say" phrases). Cards in a category
-  /// are never scheduled: they are shown front → Reveal → rating and removed
-  /// from the queue like a normal review session.
+  /// A category filter. By default a category is review-only (e.g. "How to
+  /// say" phrases): cards are never scheduled, just shown front → Reveal →
+  /// rating and removed from the queue. Set [scheduledCategory] to study the
+  /// category's cards with the normal SRS schedule instead.
   final SrsCardCategory? category;
+
+  /// When true with [category], cards are scheduled normally (due/learn/new)
+  /// instead of being shown in the review-only queue.
+  final bool scheduledCategory;
 
   /// Derive one review card per kanji from the Japanese vocabulary deck. Each
   /// card's back is rebuilt from the deck (all words containing that kanji)
@@ -102,8 +108,15 @@ class _StudyPageState extends State<StudyPage> {
       _isReviewMode = true;
       return;
     }
-    if (widget.category != null) {
-      _queue = widget.store.cardsByCategory(widget.category!).toList();
+    final reviewCategory = widget.category != null && !widget.scheduledCategory
+        ? widget.category
+        : null;
+    final scheduledCategory =
+        widget.category != null && widget.scheduledCategory
+        ? widget.category
+        : null;
+    if (reviewCategory != null) {
+      _queue = widget.store.cardsByCategory(reviewCategory).toList();
       _queue.shuffle();
       _idx = 0;
       _revealed = false;
@@ -111,13 +124,21 @@ class _StudyPageState extends State<StudyPage> {
       return;
     }
     bool matches(SrsCard c) =>
-        widget.languageCode == null || c.languageCode == widget.languageCode;
-    final learn = widget.store.learnCards(limit: 200).where(matches).toList();
-    final dueReview = widget.store
-        .dueReviewCards(now, limit: 200)
+        (widget.languageCode == null ||
+            c.languageCode == widget.languageCode) &&
+        (scheduledCategory == null || c.category == scheduledCategory);
+    final learn = widget.store
+        .learnCards(limit: 200, category: scheduledCategory)
         .where(matches)
         .toList();
-    final news = widget.store.newCards(limit: 20).where(matches).toList();
+    final dueReview = widget.store
+        .dueReviewCards(now, limit: 200, category: scheduledCategory)
+        .where(matches)
+        .toList();
+    final news = widget.store
+        .newCards(limit: 20, category: scheduledCategory)
+        .where(matches)
+        .toList();
     final seen = <int>{};
     _queue = [];
     for (final c in [...learn, ...dueReview, ...news]) {

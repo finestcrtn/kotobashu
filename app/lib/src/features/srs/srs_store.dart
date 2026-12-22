@@ -185,15 +185,6 @@ class SrsStore {
     return rs.isEmpty ? null : SrsCard.fromRow(rs.first);
   }
 
-  /// Cards in a special review-only category, newest first.
-  List<SrsCard> cardsByCategory(SrsCardCategory category) {
-    final rs = _db.select(
-      'SELECT * FROM cards WHERE category = ? ORDER BY created_at DESC',
-      [category.id],
-    );
-    return rs.map((r) => SrsCard.fromRow(r)).toList();
-  }
-
   /// Fetch one card by id — used by the editor after an insert to show the
   /// freshly created card in the UI without guessing its schedule fields.
   SrsCard? cardById(int id) {
@@ -209,44 +200,106 @@ class SrsStore {
     return rs.map((r) => SrsCard.fromRow(r)).toList();
   }
 
+  /// Cards in one category, optionally only one target language. Unlike the
+  /// general queries this also works for review-only categories like howToSay.
+  List<SrsCard> cardsByCategory(
+    SrsCardCategory category, {
+    String? languageCode,
+  }) {
+    final args = <Object?>[category.id];
+    var where = 'category = ?';
+    if (languageCode != null && languageCode.isNotEmpty) {
+      where += ' AND language_code = ?';
+      args.add(languageCode);
+    }
+    final rs = _db.select(
+      'SELECT * FROM cards WHERE $where ORDER BY created_at DESC',
+      args,
+    );
+    return rs.map((r) => SrsCard.fromRow(r)).toList();
+  }
+
   /// Cards due for review/learn (due <= now) — excludes new? new also due==now, so they appear too.
   /// Caller splits by state.
-  List<SrsCard> dueCards(int nowMs, {int limit = 200}) {
+  List<SrsCard> dueCards(
+    int nowMs, {
+    int limit = 200,
+    SrsCardCategory? category,
+  }) {
+    final args = <Object?>[nowMs, SrsCardState.newCard.index];
+    var where =
+        'due <= ? AND state != ? '
+        "AND category <> '${SrsCardCategory.howToSay.id}'";
+    if (category != null) {
+      where += ' AND category = ?';
+      args.add(category.id);
+    }
+    args.add(limit);
     final rs = _db.select(
-      "SELECT * FROM cards WHERE due <= ? AND state != ? "
-      "AND category <> '${SrsCardCategory.howToSay.id}' "
+      'SELECT * FROM cards WHERE $where '
       'ORDER BY due ASC, id ASC LIMIT ?',
-      [nowMs, SrsCardState.newCard.index, limit],
+      args,
     );
     return rs.map((r) => SrsCard.fromRow(r)).toList();
   }
 
-  List<SrsCard> dueReviewCards(int nowMs, {int limit = 200}) {
+  List<SrsCard> dueReviewCards(
+    int nowMs, {
+    int limit = 200,
+    SrsCardCategory? category,
+  }) {
+    final args = <Object?>[nowMs, SrsCardState.review.index];
+    var where =
+        'due <= ? AND state = ? '
+        "AND category <> '${SrsCardCategory.howToSay.id}'";
+    if (category != null) {
+      where += ' AND category = ?';
+      args.add(category.id);
+    }
+    args.add(limit);
     final rs = _db.select(
-      "SELECT * FROM cards WHERE due <= ? AND state = ? "
-      "AND category <> '${SrsCardCategory.howToSay.id}' "
+      'SELECT * FROM cards WHERE $where '
       'ORDER BY due ASC, id ASC LIMIT ?',
-      [nowMs, SrsCardState.review.index, limit],
+      args,
     );
     return rs.map((r) => SrsCard.fromRow(r)).toList();
   }
 
-  List<SrsCard> learnCards({int limit = 200}) {
+  List<SrsCard> learnCards({int limit = 200, SrsCardCategory? category}) {
+    final args = <Object?>[
+      SrsCardState.learning.index,
+      SrsCardState.relearning.index,
+    ];
+    var where =
+        'state IN (?,?) '
+        "AND category <> '${SrsCardCategory.howToSay.id}'";
+    if (category != null) {
+      where += ' AND category = ?';
+      args.add(category.id);
+    }
+    args.add(limit);
     final rs = _db.select(
-      "SELECT * FROM cards WHERE state IN (?,?) "
-      "AND category <> '${SrsCardCategory.howToSay.id}' "
+      'SELECT * FROM cards WHERE $where '
       'ORDER BY due ASC, id ASC LIMIT ?',
-      [SrsCardState.learning.index, SrsCardState.relearning.index, limit],
+      args,
     );
     return rs.map((r) => SrsCard.fromRow(r)).toList();
   }
 
-  List<SrsCard> newCards({int limit = 20}) {
+  List<SrsCard> newCards({int limit = 20, SrsCardCategory? category}) {
+    final args = <Object?>[SrsCardState.newCard.index];
+    var where =
+        'state = ? '
+        "AND category <> '${SrsCardCategory.howToSay.id}'";
+    if (category != null) {
+      where += ' AND category = ?';
+      args.add(category.id);
+    }
+    args.add(limit);
     final rs = _db.select(
-      "SELECT * FROM cards WHERE state = ? "
-      "AND category <> '${SrsCardCategory.howToSay.id}' "
+      'SELECT * FROM cards WHERE $where '
       'ORDER BY created_at ASC, id ASC LIMIT ?',
-      [SrsCardState.newCard.index, limit],
+      args,
     );
     return rs.map((r) => SrsCard.fromRow(r)).toList();
   }

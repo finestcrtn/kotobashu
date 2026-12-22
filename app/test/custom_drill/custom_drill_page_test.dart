@@ -225,6 +225,97 @@ class _FakeGenerator implements DrillGenerator {
       ],
     );
   }
+
+  @override
+  Future<DrillGenerationOutcome> generateNextRound({
+    required String topic,
+    required DrillLevel level,
+    required LanguagePair pair,
+    required List<DrillWord> previousWords,
+    List<String> avoidWords = const [],
+    List<String> avoidSentences = const [],
+    required int round,
+    void Function(DrillStepUpdate update)? onUpdate,
+    CancelToken? cancelToken,
+  }) async {
+    calls.add((topic: topic, level: level, pair: pair));
+    topicCalls.add((topic: topic, level: level, pair: pair));
+    onUpdate?.call(
+      const DrillStepUpdate(
+        id: 'words',
+        label: 'Finding new words',
+        state: DrillGenStepState.running,
+      ),
+    );
+    final oldCount = previousWords.length ~/ 2;
+    final oldMix = previousWords.take(oldCount).toList();
+    final newCount = previousWords.length - oldCount;
+    final newWords = [
+      for (var i = 0; i < newCount; i++)
+        DrillWord(word: '新${i + 1}', meaning: 'new ${i + 1}', pos: 'noun'),
+    ];
+    wordCalls.add([
+      for (final w in [...oldMix, ...newWords]) w.word,
+    ]);
+    onUpdate?.call(
+      DrillStepUpdate(
+        id: 'words',
+        label: 'Finding new words',
+        state: DrillGenStepState.ok,
+        detail: '${oldMix.length} review + $newCount new',
+      ),
+    );
+    onUpdate?.call(
+      const DrillStepUpdate(
+        id: 'sentences',
+        label: 'Writing sentences',
+        state: DrillGenStepState.running,
+      ),
+    );
+    final sentences = [
+      for (var i = 0; i < 4; i++)
+        DrillSentence(
+          target: '新${(i % newCount) + 1}を見ます。',
+          tokens: ['新${(i % newCount) + 1}', 'を', '見ます', '。'],
+          native: 'I watch new ${(i % newCount) + 1}.',
+        ),
+    ];
+    contextCalls.add([...avoidSentences]);
+    onUpdate?.call(
+      const DrillStepUpdate(
+        id: 'sentences',
+        label: 'Writing sentences',
+        state: DrillGenStepState.ok,
+        detail: '4 sentences',
+      ),
+    );
+    return DrillGenerationOutcome(
+      resource: DrillResource(
+        topic: topic,
+        level: level,
+        targetLang: pair.target,
+        nativeLang: pair.native_,
+        source: DrillResourceSource.generated,
+        words: [...oldMix, ...newWords],
+        sentences: sentences,
+        round: round,
+      ),
+      steps: [
+        DrillGenerationStep(
+          id: 'words',
+          label: 'Finding new words',
+          ok: true,
+          detail: '${oldMix.length} review + $newCount new',
+        ),
+        const DrillGenerationStep(
+          id: 'sentences',
+          label: 'Writing sentences',
+          ok: true,
+          detail: '4 sentences',
+        ),
+      ],
+    );
+  }
 }
 
 DrillResource _resource({
@@ -842,6 +933,179 @@ void main() {
       final firstUsed = generator.wordCalls[0].toSet();
       final unused = {'一', '二', '三', '四', '五', '六'}.difference(firstUsed);
       expect(second.toSet().containsAll(unused), isTrue);
+    },
+  );
+
+  Future<void> completeMatchPairsLesson(WidgetTester tester) async {
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-intro-continue')),
+    );
+    expect(find.text('Match the pairs'), findsOneWidget);
+    // Mini lessons use the two pairs 水/water and 火/fire.
+    await tester.tap(find.text('水'));
+    await tester.pump();
+    await tester.tap(find.text('water'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('火'));
+    await tester.pump();
+    await tester.tap(find.text('fire'));
+    await tester.pumpAndSettle();
+    expect(find.text('Correct!'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('custom-drill-continue')));
+    await tester.pumpAndSettle();
+    expect(find.text('Lesson complete!'), findsOneWidget);
+  }
+
+  testWidgets(
+    'completing a lesson adds its words to the CustomDrill card category',
+    (tester) async {
+      File('${tmp.path}/config.json').writeAsStringSync(
+        jsonEncode({
+          kCustomDrillKindsConfigKey: [DrillKind.matchPairs.id],
+        }),
+      );
+      const mini = DrillResource(
+        topic: 'Mini',
+        level: DrillLevel.easy,
+        targetLang: 'ja',
+        nativeLang: 'en',
+        source: DrillResourceSource.premade,
+        words: [
+          DrillWord(word: '水', reading: 'みず', meaning: 'water', pos: 'noun'),
+          DrillWord(word: '火', reading: 'ひ', meaning: 'fire', pos: 'noun'),
+        ],
+        sentences: [],
+      );
+      await tester.pumpWidget(
+        _app(
+          CustomDrillPage(
+            storageRoot: tmp.path,
+            client: _FakeClient(),
+            pair: const LanguagePair(target: 'ja', native_: 'en'),
+            premadeLoader: () async => [mini],
+            store: store,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // Nothing added before completion.
+      var srs = SrsStore.open('${tmp.path}/srs.db');
+      expect(srs.totalCount, 0);
+      srs.close();
+
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('custom-drill-premade-Mini')),
+      );
+      await completeMatchPairsLesson(tester);
+
+      srs = SrsStore.open('${tmp.path}/srs.db');
+      final cards = srs.allCards();
+      expect(cards.length, 2);
+      expect(
+        cards.every((c) => c.category == SrsCardCategory.customDrill),
+        isTrue,
+      );
+      expect(cards.every((c) => c.languageCode == 'ja'), isTrue);
+      final water = srs.findByExpression('水')!;
+      expect(water.glossesJson, 'water');
+      expect(water.reading, 'みず');
+      srs.close();
+      await tester.pump(const Duration(seconds: 4));
+    },
+  );
+
+  testWidgets(
+    'completed generated topic shows drill rounds and can create round 2',
+    (tester) async {
+      File('${tmp.path}/config.json').writeAsStringSync(
+        jsonEncode({
+          kCustomDrillKindsConfigKey: [DrillKind.matchPairs.id],
+        }),
+      );
+      final round1 = DrillResource(
+        topic: 'anime',
+        level: DrillLevel.easy,
+        targetLang: 'ja',
+        nativeLang: 'en',
+        source: DrillResourceSource.generated,
+        words: const [
+          DrillWord(word: '水', reading: 'みず', meaning: 'water', pos: 'noun'),
+          DrillWord(word: '火', reading: 'ひ', meaning: 'fire', pos: 'noun'),
+        ],
+        sentences: const [],
+        round: 1,
+        completed: false,
+      );
+      await store.saveGenerated(round1);
+      final generator = _FakeGenerator();
+      await tester.pumpWidget(
+        _app(
+          CustomDrillPage(
+            storageRoot: tmp.path,
+            client: _FakeClient(),
+            pair: const LanguagePair(target: 'ja', native_: 'en'),
+            premadeLoader: () async => const [],
+            generator: generator,
+            store: store,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('custom-drill-generated-anime-easy')),
+        findsOneWidget,
+      );
+      // New topic: clicking starts directly, no round selector yet.
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('custom-drill-generated-anime-easy')),
+      );
+      expect(find.text('New words'), findsOneWidget);
+      await completeMatchPairsLesson(tester);
+      expect((await store.loadGenerated()).single.completed, isTrue);
+      await tester.pump(const Duration(seconds: 4));
+
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('custom-drill-back')),
+      );
+      // Completed topic now opens the drill-round selector.
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('custom-drill-generated-anime-easy')),
+      );
+      expect(find.byKey(const ValueKey('topic-learn-again')), findsOneWidget);
+      expect(find.byKey(const ValueKey('topic-round-1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('topic-learn-more')), findsOneWidget);
+
+      await _tapVisible(tester, find.byKey(const ValueKey('topic-learn-more')));
+      await tester.pumpAndSettle();
+      expect(generator.calls.length, 1);
+      expect(generator.calls.single.topic, 'anime');
+      expect(generator.wordCalls.single.length, 2);
+      // Auto-starts the new round; close and inspect the stored rounds.
+      expect(find.byType(CustomDrillPlayer), findsOneWidget);
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('custom-drill-close')),
+      );
+      final stored = await store.loadGenerated();
+      expect(stored.length, 2);
+      expect(stored.map((r) => r.topic).toSet(), {'anime'});
+      expect(stored.map((r) => r.round).toSet(), {1, 2});
+      // Still a single topic card in the list (no "anime2").
+      expect(
+        find.byKey(const ValueKey('custom-drill-generated-anime-easy')),
+        findsOneWidget,
+      );
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('custom-drill-generated-anime-easy')),
+      );
+      expect(find.byKey(const ValueKey('topic-round-1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('topic-round-2')), findsOneWidget);
     },
   );
 }
