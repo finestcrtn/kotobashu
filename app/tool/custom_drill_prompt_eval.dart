@@ -14,6 +14,7 @@ library;
 import 'dart:io';
 
 import 'package:kotoba/src/core/brain/llm_client.dart';
+import 'package:kotoba/src/core/stt/language_pair.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_generator.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_prompts.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_resource.dart';
@@ -226,6 +227,9 @@ Future<void> main(List<String> args) async {
   var kind = 'dialogue';
   var variant = 'all';
   var topics = <String>['cooking', 'anime'];
+  var targetCode = 'ja';
+  var nativeCode = 'en';
+  var wordsOverride = '';
   for (var i = 0; i < args.length; i++) {
     switch (args[i]) {
       case '--url':
@@ -236,6 +240,12 @@ Future<void> main(List<String> args) async {
         variant = args[++i];
       case '--topics':
         topics = args[++i].split(',').map((t) => t.trim()).toList();
+      case '--target':
+        targetCode = args[++i];
+      case '--native':
+        nativeCode = args[++i];
+      case '--words':
+        wordsOverride = args[++i];
       default:
         stderr.writeln('Unknown arg ${args[i]}');
         exit(2);
@@ -246,8 +256,8 @@ Future<void> main(List<String> args) async {
     exit(2);
   }
   final client = LlmClient(baseUrl: url, streaming: false);
-  const pairLanguageTarget = 'Japanese';
-  const pairLanguageNative = 'English';
+  final pairLanguageTarget = LanguagePair.nameOf(targetCode);
+  final pairLanguageNative = LanguagePair.nameOf(nativeCode);
 
   final templates = <String, String>{
     'control': switch (kind) {
@@ -303,7 +313,9 @@ Future<void> main(List<String> args) async {
     }
     for (final topic in topics) {
       final sw = Stopwatch()..start();
-      final words = kBanks[topic] ?? '';
+      final words = wordsOverride.isNotEmpty
+          ? wordsOverride
+          : (kBanks[topic] ?? '');
       String system;
       String user = topic;
       if (kind == 'course') {
@@ -320,8 +332,8 @@ Future<void> main(List<String> args) async {
           template,
           nativeLanguage: pairLanguageNative,
           targetLanguage: pairLanguageTarget,
-          targetCode: 'ja',
-          nativeCode: 'en',
+          targetCode: targetCode,
+          nativeCode: nativeCode,
           topic: topic,
           level: 'easy',
           count: 6,
@@ -331,8 +343,8 @@ Future<void> main(List<String> args) async {
           template,
           nativeLanguage: pairLanguageNative,
           targetLanguage: pairLanguageTarget,
-          targetCode: 'ja',
-          nativeCode: 'en',
+          targetCode: targetCode,
+          nativeCode: nativeCode,
           topic: topic,
           level: 'easy',
           words: words,
@@ -343,8 +355,8 @@ Future<void> main(List<String> args) async {
           template,
           nativeLanguage: pairLanguageNative,
           targetLanguage: pairLanguageTarget,
-          targetCode: 'ja',
-          nativeCode: 'en',
+          targetCode: targetCode,
+          nativeCode: nativeCode,
           topic: topic,
           level: 'easy',
           words: words,
@@ -355,8 +367,8 @@ Future<void> main(List<String> args) async {
           template,
           nativeLanguage: pairLanguageNative,
           targetLanguage: pairLanguageTarget,
-          targetCode: 'ja',
-          nativeCode: 'en',
+          targetCode: targetCode,
+          nativeCode: nativeCode,
           topic: topic,
           level: 'easy',
           words: words,
@@ -381,22 +393,34 @@ Future<void> main(List<String> args) async {
           case 'word':
             final parsed = parseCustomDrillWords(
               raw,
-              targetLang: 'ja',
-              nativeLang: 'en',
+              targetLang: targetCode,
+              nativeLang: nativeCode,
             );
             stdout.writeln(
               'PARSED ${parsed.length}: ${parsed.map((w) => '${w.word}=${w.meaning}(${w.pos})').join(', ')}',
             );
           case 'sentence':
-            final parsed = parseCustomDrillSentences(raw, targetLang: 'ja');
+            final parsed = parseCustomDrillSentences(
+              raw,
+              targetLang: targetCode,
+              nativeLang: nativeCode,
+            );
             stdout.writeln('PARSED ${parsed.length} sentences');
           case 'dialogue':
-            final parsed = parseCustomDrillDialogue(raw, targetLang: 'ja');
+            final parsed = parseCustomDrillDialogue(
+              raw,
+              targetLang: targetCode,
+              nativeLang: nativeCode,
+            );
             stdout.writeln(
               'PARSED ${parsed?.lines.length ?? 0} dialogue lines',
             );
           case 'story':
-            final parsed = parseCustomDrillStory(raw, targetLang: 'ja');
+            final parsed = parseCustomDrillStory(
+              raw,
+              targetLang: targetCode,
+              nativeLang: nativeCode,
+            );
             stdout.writeln('PARSED ${parsed?.lines.length ?? 0} story lines');
           case 'course':
             final parsed = parseCustomDrillCourseTopics(

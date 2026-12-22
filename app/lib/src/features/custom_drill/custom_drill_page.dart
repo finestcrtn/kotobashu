@@ -356,6 +356,23 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
     );
   }
 
+  DrillResource? _nextCourseLesson(DrillResource resource) {
+    if (resource.courseId.isEmpty) return null;
+    final nextNumber = resource.round + 1;
+    for (final course in _courses) {
+      if (course.id != resource.courseId) continue;
+      if (nextNumber > course.lessonCount) return null;
+      for (final lesson in _generatedAll) {
+        if (lesson.courseId == resource.courseId &&
+            lesson.round == nextNumber) {
+          return lesson;
+        }
+      }
+      return null;
+    }
+    return null;
+  }
+
   /// Cards added elsewhere (lookup, file import, etc.). CustomDrill's own
   /// auto-added cards live in `custom_drill` and must not appear in "Learn
   /// from cards" — they already have their dedicated lesson drills.
@@ -420,47 +437,88 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
   }
 
   Future<void> _openShareDialog() async {
+    final lessons = [..._standaloneForPair]
+      ..sort((a, b) {
+        final topicCmp = a.topic.toLowerCase().compareTo(b.topic.toLowerCase());
+        if (topicCmp != 0) return topicCmp;
+        final levelCmp = a.level.index.compareTo(b.level.index);
+        if (levelCmp != 0) return levelCmp;
+        return a.round.compareTo(b.round);
+      });
+    final courses = _coursesForPair;
     await showDialog<void>(
       context: context,
       builder: (ctx) => _centeredDialog(
         ctx,
         _ShareDialog(
-          onExport: _exportLessons,
-          onImport: _importLessons,
+          lessons: lessons,
+          courses: courses,
+          onExportLesson: (lesson) {
+            Navigator.pop(ctx);
+            _exportLesson(lesson);
+          },
+          onExportCourse: (course) {
+            Navigator.pop(ctx);
+            _exportCourse(course);
+          },
+          onImport: () {
+            Navigator.pop(ctx);
+            _importLessons();
+          },
           onClose: () => Navigator.pop(ctx),
         ),
       ),
     );
   }
 
-  Future<void> _exportLessons() async {
-    final store = _store;
-    if (store == null) return;
-    final bundle = await exportForPair(store, _pair);
-    if (bundle.lessons.isEmpty && bundle.courses.isEmpty) {
-      if (!mounted) return;
-      showAppToast(
-        context,
-        'Nothing to export yet — create a lesson or course first',
-        icon: Icons.info_outline_rounded,
-      );
-      return;
-    }
-    final bytes = utf8.encode(bundle.encode());
-    final fileName = 'kotobashu_${_pair.target}_drills.json';
+  String _fileSlug(String text) {
+    final slug = text
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    final capped = slug.length > 28 ? slug.substring(0, 28) : slug;
+    return capped.isEmpty ? 'item' : capped;
+  }
+
+  Future<bool> _saveShareFile(String fileName, String content) async {
+    final bytes = utf8.encode(content);
     final Uri? saved = widget.exportFile != null
         ? await widget.exportFile!(fileName, bytes)
         : await FilePicker.saveFile(
             fileName: fileName,
             bytes: bytes,
             mimeType: 'application/json',
-            dialogTitle: 'Export CustomDrill lessons',
+            dialogTitle: 'Export CustomDrill file',
           );
-    if (saved != null && mounted) {
+    return saved != null;
+  }
+
+  Future<void> _exportLesson(DrillResource lesson) async {
+    final bundle = DrillShareBundle(lessons: [lesson], courses: const []);
+    final name =
+        'kotobashu_lesson_${lesson.targetLang}_${_fileSlug(lesson.topic)}.json';
+    final saved = await _saveShareFile(name, bundle.encode());
+    if (saved && mounted) {
       showAppToast(
         context,
-        'Exported ${bundle.lessons.length} lessons and '
-        '${bundle.courses.length} courses',
+        'Exported lesson “${lesson.topic}”',
+        icon: Icons.ios_share_rounded,
+      );
+    }
+  }
+
+  Future<void> _exportCourse(DrillCourse course) async {
+    final lessons = _generatedAll.where((r) => r.courseId == course.id).toList()
+      ..sort((a, b) => a.round.compareTo(b.round));
+    final bundle = DrillShareBundle(lessons: lessons, courses: [course]);
+    final name =
+        'kotobashu_course_${course.targetLang}_${_fileSlug(course.topic)}.json';
+    final saved = await _saveShareFile(name, bundle.encode());
+    if (saved && mounted) {
+      showAppToast(
+        context,
+        'Exported course “${course.topic}” (${lessons.length} lessons)',
         icon: Icons.ios_share_rounded,
       );
     }
@@ -1401,15 +1459,27 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
                 onFeedbackSound: _playFeedbackSound,
                 onMissedWord: _onMissedWord,
                 onCompleted: () => _onLessonCompleted(session.resource),
-                onLearnDeeper: () {
-                  final resource = session.resource;
-                  final group =
-                      _topicGroupFor(resource.topic, resource.level) ??
-                      (_GeneratedTopic(resource.topic, resource.level)
-                        ..rounds.add(resource));
-                  _generateNextRound(group);
-                },
+                onLearnDeeper: session.resource.courseId.isNotEmpty
+                    ? null
+                    : () {
+                        final resource = session.resource;
+                        final group =
+                            _topicGroupFor(resource.topic, resource.level) ??
+                            (_GeneratedTopic(resource.topic, resource.level)
+                              ..rounds.add(resource));
+                        _generateNextRound(group);
+                      },
                 learnDeeperBusy: _generating,
+                onNextLesson: session.resource.courseId.isEmpty
+                    ? null
+                    : () {
+                        final next = _nextCourseLesson(session.resource);
+                        if (next != null) _startResource(next);
+                      },
+                nextLessonLabel: _nextCourseLesson(session.resource) == null
+                    ? null
+                    : 'Lesson ${_nextCourseLesson(session.resource)!.round} · '
+                          '${_nextCourseLesson(session.resource)!.topic}',
                 srsStore: _srs,
                 resumeKey: _activeResumeKey,
                 sessionSeed: _activeSeed,
@@ -2397,6 +2467,11 @@ class _StepRow extends StatelessWidget {
         size: 18,
         color: success,
       ),
+      DrillGenStepState.skipped => Icon(
+        Icons.info_rounded,
+        size: 18,
+        color: cs.onSurfaceVariant,
+      ),
       DrillGenStepState.failed => Icon(
         Icons.cancel_rounded,
         size: 18,
@@ -2780,12 +2855,18 @@ class _CourseLessonsDialog extends StatelessWidget {
 
 class _ShareDialog extends StatelessWidget {
   const _ShareDialog({
-    required this.onExport,
+    required this.lessons,
+    required this.courses,
+    required this.onExportLesson,
+    required this.onExportCourse,
     required this.onImport,
     required this.onClose,
   });
 
-  final VoidCallback onExport;
+  final List<DrillResource> lessons;
+  final List<DrillCourse> courses;
+  final void Function(DrillResource lesson) onExportLesson;
+  final void Function(DrillCourse course) onExportCourse;
   final VoidCallback onImport;
   final VoidCallback onClose;
 
@@ -2818,28 +2899,119 @@ class _ShareDialog extends StatelessWidget {
               ],
             ),
             Text(
-              'Export your lessons and courses to a JSON file to share with '
-              'another user, or import a file someone sent you.',
+              'Export one lesson or one course as a JSON file to share, or '
+              'import a file someone sent you.',
               style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             SizedBox(
-              height: 46,
-              child: FilledButton.icon(
-                key: const ValueKey('custom-drill-export'),
-                onPressed: onExport,
-                icon: const Icon(Icons.ios_share_rounded, size: 18),
-                label: const Text('Export lessons & courses'),
-              ),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 46,
+              height: 44,
               child: OutlinedButton.icon(
                 key: const ValueKey('custom-drill-import'),
                 onPressed: onImport,
                 icon: const Icon(Icons.file_open_outlined, size: 18),
                 label: const Text('Import from file'),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'EXPORT A LESSON',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.4,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    if (lessons.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Text(
+                          'No lessons yet.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      )
+                    else
+                      for (var i = 0; i < lessons.length; i++)
+                        ListTile(
+                          key: ValueKey('share-export-lesson-$i'),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            Icons.ios_share_rounded,
+                            size: 18,
+                            color: cs.primary,
+                          ),
+                          title: Text(
+                            lessons[i].round > 1
+                                ? '${lessons[i].topic} · Drill ${lessons[i].round}'
+                                : lessons[i].topic,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Text(
+                            '${lessons[i].words.length} words · '
+                            '${lessons[i].sentences.length} sentences · '
+                            '${lessons[i].level.label}',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          onTap: () => onExportLesson(lessons[i]),
+                        ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'EXPORT A COURSE',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.4,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    if (courses.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Text(
+                          'No courses yet.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      )
+                    else
+                      for (var i = 0; i < courses.length; i++)
+                        ListTile(
+                          key: ValueKey('share-export-course-$i'),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            Icons.folder_rounded,
+                            size: 18,
+                            color: cs.primary,
+                          ),
+                          title: Text(
+                            courses[i].topic,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Text(
+                            '${courses[i].completedCount} / '
+                            '${courses[i].lessonCount} lessons completed · '
+                            '${courses[i].level.label} · includes all lessons',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          onTap: () => onExportCourse(courses[i]),
+                        ),
+                  ],
+                ),
               ),
             ),
           ],

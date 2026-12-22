@@ -23,7 +23,7 @@ import 'custom_drill_engine.dart' show isDrillPunctuation;
 import 'custom_drill_prompts.dart';
 import 'custom_drill_resource.dart';
 
-enum DrillGenStepState { running, ok, failed }
+enum DrillGenStepState { running, ok, skipped, failed }
 
 class DrillStepUpdate {
   const DrillStepUpdate({
@@ -488,39 +488,78 @@ class LlmDrillGenerator implements DrillGenerator {
       final avoidLower = {for (final w in allUsedWords) w.trim().toLowerCase()};
       var newWords = <DrillWord>[];
       if (newCount > 0) {
-        final wordResult = await _runWordStep(
-          topic: subtopic,
-          level: level,
-          pair: pair,
-          count: newCount,
-          minWords: newCount,
-          avoidWords: allUsedWords.toList(),
-          onUpdate: lessonUpdate,
-          cancelToken: cancelToken,
-          label: 'Finding words',
-          stepId: 'words',
-        );
-        newWords = wordResult.words
-            .where((w) => !avoidLower.contains(w.word.trim().toLowerCase()))
-            .take(newCount)
-            .toList();
-        if (newWords.length < newCount) {
-          const detail = 'Not enough new words for this lesson';
-          lessonUpdate(
-            const DrillStepUpdate(
-              id: 'words',
-              label: 'Finding words',
-              state: DrillGenStepState.failed,
-              detail: detail,
-            ),
+        try {
+          final wordResult = await _runWordStep(
+            topic: subtopic,
+            level: level,
+            pair: pair,
+            count: newCount,
+            // Accept even one usable new word; any shortfall is filled by
+            // reusing more words from the previous lesson below so a model
+            // repeating old words never aborts a whole course.
+            minWords: 1,
+            avoidWords: allUsedWords.toList(),
+            onUpdate: lessonUpdate,
+            cancelToken: cancelToken,
+            label: 'Finding words',
+            stepId: 'words',
           );
-          throw DrillGenerationException(
-            part: 'words',
-            message: 'Lesson $lessonNumber: $detail',
-          );
+          newWords = wordResult.words
+              .where((w) => !avoidLower.contains(w.word.trim().toLowerCase()))
+              .take(newCount)
+              .toList();
+        } on DrillGenerationException {
+          newWords = <DrillWord>[];
         }
       }
-      final mixed = [...reused, ...newWords]..shuffle(_random);
+      if (newWords.length < newCount) {
+        final usedKeys = {
+          for (final w in [...reused, ...newWords]) w.word.trim().toLowerCase(),
+        };
+        for (final w in oldPool) {
+          if (reused.length + newWords.length >= wordCount) break;
+          if (usedKeys.add(w.word.trim().toLowerCase())) reused.add(w);
+        }
+      }
+      final mixed = [...reused, ...newWords];
+      if (mixed.length < wordCount) {
+        try {
+          final fallback = await _runWordStep(
+            topic: subtopic,
+            level: level,
+            pair: pair,
+            count: wordCount - mixed.length,
+            minWords: 1,
+            avoidWords: const [],
+            onUpdate: lessonUpdate,
+            cancelToken: cancelToken,
+            label: 'Finding words',
+            stepId: 'words',
+          );
+          final existing = {for (final w in mixed) w.word.trim().toLowerCase()};
+          for (final w in fallback.words) {
+            if (mixed.length >= wordCount) break;
+            if (existing.add(w.word.trim().toLowerCase())) mixed.add(w);
+          }
+        } on DrillGenerationException {
+          // Keep whatever words we already have if at least two exist.
+        }
+      }
+      if (mixed.length < 2) {
+        lessonUpdate(
+          const DrillStepUpdate(
+            id: 'words',
+            label: 'Finding words',
+            state: DrillGenStepState.failed,
+            detail: 'Not enough words for this lesson',
+          ),
+        );
+        throw DrillGenerationException(
+          part: 'words',
+          message: 'Lesson $lessonNumber: not enough words',
+        );
+      }
+      mixed.shuffle(_random);
       lessonUpdate(
         DrillStepUpdate(
           id: 'words',
@@ -728,6 +767,7 @@ class LlmDrillGenerator implements DrillGenerator {
           maxTokens: 650,
           cancelToken: cancelToken,
         );
+        _logRawReply('DRILL-WORDS-RAW', raw);
         final avoidLower = {for (final w in avoidWords) w.trim().toLowerCase()};
         final parsed =
             parseCustomDrillWords(
@@ -745,8 +785,8 @@ class LlmDrillGenerator implements DrillGenerator {
         if (parsed.length > best.length) best = parsed;
         if (best.length >= minWords) break;
         wordError = parsed.isEmpty
-            ? 'No usable words in the reply'
-            : 'Only ${parsed.length} usable words';
+            ? 'No usable words in the reply${_replySnippet(raw)}'
+            : 'Only ${parsed.length} usable words${_replySnippet(raw)}';
       } on LlmCancelledException {
         rethrow;
       } catch (e) {
@@ -820,9 +860,17 @@ class LlmDrillGenerator implements DrillGenerator {
           maxTokens: 750,
           cancelToken: cancelToken,
         );
-        final parsed = parseCustomDrillSentences(raw, targetLang: pair.target)
-            .where((s) => !avoidKeys.contains(_normalizeSentenceKey(s.target)))
-            .toList();
+        _logRawReply('DRILL-SENTENCES-RAW', raw);
+        final parsed =
+            parseCustomDrillSentences(
+                  raw,
+                  targetLang: pair.target,
+                  nativeLang: pair.native_,
+                )
+                .where(
+                  (s) => !avoidKeys.contains(_normalizeSentenceKey(s.target)),
+                )
+                .toList();
         DebugLog.log(
           'DRILL-SENTENCES',
           'attempt=$attempt parsed=${parsed.length}',
@@ -830,8 +878,8 @@ class LlmDrillGenerator implements DrillGenerator {
         if (parsed.length > bestSentences.length) bestSentences = parsed;
         if (bestSentences.length >= 2) break;
         sentenceError = parsed.isEmpty
-            ? 'No usable sentences in the reply'
-            : 'Only ${parsed.length} usable sentence';
+            ? 'No usable sentences in the reply${_replySnippet(raw)}'
+            : 'Only ${parsed.length} usable sentence${_replySnippet(raw)}';
       } on LlmCancelledException {
         rethrow;
       } catch (e) {
@@ -995,7 +1043,7 @@ class LlmDrillGenerator implements DrillGenerator {
     );
     DrillDialogue? best;
     String? error;
-    final attempts = min(maxAttempts, 2);
+    final attempts = maxAttempts;
     for (var attempt = 0; attempt < attempts; attempt++) {
       _throwIfCancelled(cancelToken);
       try {
@@ -1022,7 +1070,12 @@ class LlmDrillGenerator implements DrillGenerator {
           maxTokens: 650,
           cancelToken: cancelToken,
         );
-        var parsed = parseCustomDrillDialogue(raw, targetLang: pair.target);
+        _logRawReply('DRILL-DIALOGUE-RAW', raw);
+        var parsed = parseCustomDrillDialogue(
+          raw,
+          targetLang: pair.target,
+          nativeLang: pair.native_,
+        );
         final avoidKeys = {
           for (final s in avoidSentences)
             if (s.trim().isNotEmpty) _normalizeSentenceKey(s),
@@ -1035,7 +1088,19 @@ class LlmDrillGenerator implements DrillGenerator {
                     !_looksLikeBrokenLine(l),
               )
               .toList();
-          parsed = fresh.length >= 2 ? DrillDialogue(lines: fresh) : null;
+          parsed = fresh.length >= 2
+              ? DrillDialogue(
+                  lines: [
+                    for (var i = 0; i < fresh.length; i++)
+                      DrillSentence(
+                        target: fresh[i].target,
+                        native: fresh[i].native,
+                        tokens: fresh[i].tokens,
+                        speaker: i.isEven ? 'A' : 'B',
+                      ),
+                  ],
+                )
+              : null;
         }
         DebugLog.log(
           'DRILL-DIALOGUE',
@@ -1060,8 +1125,8 @@ class LlmDrillGenerator implements DrillGenerator {
         DrillStepUpdate(
           id: id,
           label: label,
-          state: DrillGenStepState.failed,
-          detail: detail,
+          state: DrillGenStepState.skipped,
+          detail: 'skipped (not added)',
         ),
       );
       return (
@@ -1116,7 +1181,7 @@ class LlmDrillGenerator implements DrillGenerator {
     );
     DrillStory? best;
     String? error;
-    final attempts = min(maxAttempts, 2);
+    final attempts = maxAttempts;
     for (var attempt = 0; attempt < attempts; attempt++) {
       _throwIfCancelled(cancelToken);
       try {
@@ -1143,7 +1208,12 @@ class LlmDrillGenerator implements DrillGenerator {
           maxTokens: 500,
           cancelToken: cancelToken,
         );
-        var parsed = parseCustomDrillStory(raw, targetLang: pair.target);
+        _logRawReply('DRILL-STORY-RAW', raw);
+        var parsed = parseCustomDrillStory(
+          raw,
+          targetLang: pair.target,
+          nativeLang: pair.native_,
+        );
         final avoidKeys = {
           for (final s in avoidSentences)
             if (s.trim().isNotEmpty) _normalizeSentenceKey(s),
@@ -1181,8 +1251,8 @@ class LlmDrillGenerator implements DrillGenerator {
         DrillStepUpdate(
           id: id,
           label: label,
-          state: DrillGenStepState.failed,
-          detail: detail,
+          state: DrillGenStepState.skipped,
+          detail: 'skipped (not added)',
         ),
       );
       return (
@@ -1263,6 +1333,7 @@ class LlmDrillGenerator implements DrillGenerator {
           maxTokens: 420,
           cancelToken: cancelToken,
         );
+        _logRawReply('DRILL-CONJUGATIONS-RAW', raw);
         final parsed = parseCustomDrillConjugations(
           raw,
           verbs: verbs,
@@ -1290,8 +1361,8 @@ class LlmDrillGenerator implements DrillGenerator {
         DrillStepUpdate(
           id: id,
           label: label,
-          state: DrillGenStepState.failed,
-          detail: detail,
+          state: DrillGenStepState.skipped,
+          detail: 'skipped (not added)',
         ),
       );
       return (
@@ -1324,6 +1395,19 @@ class LlmDrillGenerator implements DrillGenerator {
         optional: true,
       ),
     );
+  }
+
+  static String _replySnippet(String raw) {
+    final text = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (text.isEmpty) return '';
+    final short = text.length <= 100 ? text : '${text.substring(0, 100)}…';
+    return ' (reply: $short)';
+  }
+
+  static void _logRawReply(String tag, String raw) {
+    final text = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final capped = text.length <= 500 ? text : '${text.substring(0, 500)}…';
+    DebugLog.log(tag, 'chars=${raw.length} reply=$capped');
   }
 
   static void _throwIfCancelled(CancelToken? token) {
@@ -1388,7 +1472,7 @@ bool _looksLikeBrokenLine(DrillSentence line) =>
 bool _meaningIsTopic(String meaning, String topic) {
   String norm(String s) => s
       .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9 ]+'), ' ')
+      .replaceAll(RegExp(r'[^\p{L}\p{N} ]+', unicode: true), ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
   final m = norm(meaning);
@@ -1404,6 +1488,112 @@ bool _meaningIsTopic(String meaning, String topic) {
 /// object-shaped items, extra reading fields and simple pipe-separated lines;
 /// invalid/duplicate entries (including romaji/reading used as the meaning)
 /// are dropped.
+String? _scriptFamilyOf(String lang) =>
+    LanguagePair.scriptFamily[lang.trim().toLowerCase()];
+
+bool _hasScript(String text, String lang) {
+  if (text.trim().isEmpty) return false;
+  switch (_scriptFamilyOf(lang)) {
+    case 'cjk':
+      return containsJapanese(text);
+    case 'hangul':
+      return RegExp(r'[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]')
+          .hasMatch(text);
+    case 'cyrillic':
+      return RegExp(r'[\u0400-\u04FF]').hasMatch(text);
+    case 'arabic':
+      return RegExp(r'[\u0600-\u06FF\u0750-\u077F]').hasMatch(text);
+    case 'greek':
+      return RegExp(r'[\u0370-\u03FF]').hasMatch(text);
+    case 'devanagari':
+      return RegExp(r'[\u0900-\u097F]').hasMatch(text);
+    case 'latin':
+      return RegExp(r'[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]').hasMatch(text);
+    default:
+      return true;
+  }
+}
+
+/// Checks that target text is in the target language's script and, when the
+/// pair uses different scripts, that the native side is in the native script.
+/// Same-script pairs (en→de, en→es…) rely on the prompts instead.
+bool _validPairText(
+  String target,
+  String native,
+  String targetLang,
+  String nativeLang,
+) {
+  if (target.isEmpty || native.isEmpty || target == native) return false;
+  final tl = targetLang.trim().toLowerCase();
+  final nl = nativeLang.trim().toLowerCase();
+  if (tl == 'ja') {
+    if (!containsJapanese(target)) return false;
+    if (RegExp(r'[A-Za-z]').hasMatch(target)) return false;
+    if (containsJapanese(native)) return false;
+  } else if (!_hasScript(target, tl)) {
+    return false;
+  }
+  if (nl.isNotEmpty) {
+    final tf = _scriptFamilyOf(tl);
+    final nf = _scriptFamilyOf(nl);
+    if (tf != null && nf != null && tf != nf && !_hasScript(native, nl)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+({String left, String right})? _splitByNativeScript(
+  String line,
+  String targetLang,
+  String nativeLang,
+) {
+  if (nativeLang.trim().isEmpty) return null;
+  final tf = _scriptFamilyOf(targetLang);
+  final nf = _scriptFamilyOf(nativeLang);
+  if (tf == null || nf == null || tf == nf) return null;
+  final matches = RegExp(r'\s*[/／]\s*').allMatches(line).toList();
+  for (final m in matches.reversed) {
+    final left = line.substring(0, m.start).trim();
+    final right = line.substring(m.end).trim();
+    if (left.isEmpty || right.isEmpty) continue;
+    if (_hasScript(left, targetLang) &&
+        !_hasScript(right, targetLang) &&
+        _hasScript(right, nativeLang)) {
+      return (left: left, right: right);
+    }
+  }
+  return null;
+}
+
+String _normalizeNativeText(String raw, String targetLang) {
+  var text = _stripQuotes(raw.replaceAll(RegExp(r'[{}]'), '').trim());
+  // Models sometimes mirror the target token slashes on the native side.
+  if (text.contains(RegExp(r'[/／]'))) {
+    text = text.replaceAll(RegExp(r'\s*[/／]\s*'), ' ');
+  }
+  return text.replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+List<String> _splitTargetTokens(String left, String targetLang) {
+  final isJa = targetLang.trim().toLowerCase() == 'ja';
+  if (isJa) {
+    return left
+        .split(RegExp(r'\s*[/／]\s*'))
+        .map((t) => _stripQuotes(t.trim()).replaceAll(RegExp(r'\s+'), ''))
+        .where((t) => t.isNotEmpty)
+        .toList();
+  }
+  // Spaced languages: slash-separated tokens and plain sentences both reduce
+  // to ordinary word tokens (some models group phrases with slashes).
+  return left
+      .replaceAll(RegExp(r'[/／]'), ' ')
+      .split(RegExp(r'\s+'))
+      .map((t) => _stripQuotes(t.trim()))
+      .where((t) => t.isNotEmpty)
+      .toList();
+}
+
 List<DrillWord> parseCustomDrillWords(
   String raw, {
   required String targetLang,
@@ -1426,10 +1616,10 @@ List<DrillWord> parseCustomDrillWords(
     if (word.length > 60 || meaning.length > 200) return;
     if (word.toLowerCase() == meaning.toLowerCase()) return;
     var reading = _stripQuotes(_cleanCell(rawReading?.toString()));
+    if (!isJa) reading = '';
+    if (!_validPairText(word, meaning, targetLang, nativeLang)) return;
     if (isJa) {
-      if (!containsJapanese(word)) return;
       if (RegExp(r'[A-Za-z]').hasMatch(word)) return;
-      if (containsJapanese(meaning)) return;
       if (_looksLikeRomajiMeaning(meaning, reading, word)) return;
       if (reading.isNotEmpty && !_isKanaOnly(reading)) reading = '';
       if (nativeEnglish && containsJapanese(meaning)) return;
@@ -1448,25 +1638,43 @@ List<DrillWord> parseCustomDrillWords(
 
   final decoded = _decodeJsonLoose(raw);
   if (decoded is List) {
-    for (final item in decoded) {
-      if (item is List) {
-        if (item.length >= 4 && _looksLikePos(item[3])) {
-          add(item[0], item[2], item[3], item[1]);
-        } else if (item.length >= 3) {
-          add(item[0], item[1], item[2]);
-        } else if (item.length == 2) {
-          add(item[0], item[1], 'other');
+    final structured = decoded.any((item) => item is List || item is Map);
+    if (!structured) {
+      // Some small models flatten the 4-field rows into one string array:
+      // [word, reading, translation, pos, word, reading, ...].
+      for (var i = 0; i + 3 < decoded.length; i += 4) {
+        if (!_looksLikePos(decoded[i + 3])) break;
+        add(decoded[i], decoded[i + 2], decoded[i + 3], decoded[i + 1]);
+      }
+      if (out.isEmpty) {
+        for (var i = 0; i + 2 < decoded.length; i += 3) {
+          add(decoded[i], decoded[i + 1], decoded[i + 2]);
         }
-      } else if (item is Map) {
-        add(
-          item['word'] ?? item['expression'] ?? item['term'] ?? item['target'],
-          item['meaning'] ??
-              item['translation'] ??
-              item['english'] ??
-              item['native'],
-          item['pos'] ?? item['part_of_speech'] ?? item['type'],
-          item['reading'] ?? item['pronunciation'],
-        );
+      }
+    } else {
+      for (final item in decoded) {
+        if (item is List) {
+          if (item.length >= 4 && _looksLikePos(item[3])) {
+            add(item[0], item[2], item[3], item[1]);
+          } else if (item.length >= 3) {
+            add(item[0], item[1], item[2]);
+          } else if (item.length == 2) {
+            add(item[0], item[1], 'other');
+          }
+        } else if (item is Map) {
+          add(
+            item['word'] ??
+                item['expression'] ??
+                item['term'] ??
+                item['target'],
+            item['meaning'] ??
+                item['translation'] ??
+                item['english'] ??
+                item['native'],
+            item['pos'] ?? item['part_of_speech'] ?? item['type'],
+            item['reading'] ?? item['pronunciation'],
+          );
+        }
       }
     }
   } else if (decoded is Map) {
@@ -1496,6 +1704,33 @@ List<DrillWord> parseCustomDrillWords(
   }
 
   if (out.isEmpty) {
+    // Some models emit a sequence of bracket rows without an outer array and
+    // without quotes: [家族, かぞく, семья, noun] [父, ちち, отец, noun]
+    for (final match in RegExp(r'\[([^\[\]]+)\]').allMatches(raw)) {
+      final body = match.group(1)!;
+      final cells = body
+          .split(',')
+          .map((c) => _stripQuotes(_cleanCell(c)))
+          .where((c) => c.isNotEmpty)
+          .toList();
+      if (cells.length >= 4 && _looksLikePos(cells.last)) {
+        add(
+          cells[0],
+          cells.sublist(2, cells.length - 1).join(', '),
+          cells.last,
+          cells[1],
+        );
+      } else if (cells.length >= 4 && _looksLikePos(cells[2])) {
+        // Some models put POS before the translation: [word, reading, pos, meaning].
+        add(cells[0], cells.sublist(3).join(', '), cells[2], cells[1]);
+      } else if (cells.length == 3) {
+        add(cells[0], cells[1], cells[2]);
+      } else if (cells.length == 2) {
+        add(cells[0], cells[1], 'other');
+      }
+    }
+  }
+  if (out.isEmpty) {
     // Fallback for a model that ignored JSON and wrote "word | meaning | pos"
     // lines.
     for (final rawLine in raw.split('\n')) {
@@ -1518,10 +1753,10 @@ List<DrillWord> parseCustomDrillWords(
 List<DrillSentence> parseCustomDrillSentences(
   String raw, {
   required String targetLang,
+  String nativeLang = '',
 }) {
   final out = <DrillSentence>[];
   final seen = <String>{};
-  final isJa = targetLang.trim().toLowerCase() == 'ja';
   final normalized = raw
       .replaceAll('｜', '|')
       .replaceAll('‖', '|')
@@ -1543,23 +1778,19 @@ List<DrillSentence> parseCustomDrillSentences(
       right = line.substring(triple + 3).trim();
     } else {
       final match = RegExp(r'\s+\|\s+').firstMatch(line);
-      if (match == null) continue;
-      left = line.substring(0, match.start).trim();
-      right = line.substring(match.end).trim();
+      if (match != null) {
+        left = line.substring(0, match.start).trim();
+        right = line.substring(match.end).trim();
+      } else {
+        final parts = _splitByNativeScript(line, targetLang, nativeLang);
+        if (parts == null) continue;
+        left = parts.left;
+        right = parts.right;
+      }
     }
     if (left.isEmpty || right.isEmpty) continue;
 
-    var tokens = left
-        .split(RegExp(r'\s*[/／]\s*'))
-        .map((t) => _stripQuotes(t.trim()))
-        .where((t) => t.isNotEmpty)
-        .toList();
-    if (isJa) {
-      tokens = tokens
-          .map((t) => t.replaceAll(RegExp(r'\s+'), ''))
-          .where((t) => t.isNotEmpty)
-          .toList();
-    }
+    final tokens = _splitTargetTokens(left, targetLang);
     final wordCount = tokens.where((t) => !isDrillPunctuation(t)).length;
     if (wordCount < 2 || tokens.length > 30) continue;
     if (tokens.any(
@@ -1572,15 +1803,10 @@ List<DrillSentence> parseCustomDrillSentences(
     )) {
       continue;
     }
-    final native = _stripQuotes(right.replaceAll(RegExp(r'[{}]'), '').trim());
+    final native = _normalizeNativeText(right, targetLang);
     if (native.isEmpty || native.length > 300) continue;
     final target = joinDrillTokens(tokens, targetLang);
-    if (target.isEmpty || target == native) continue;
-    if (isJa) {
-      if (!containsJapanese(target)) continue;
-      if (RegExp(r'[A-Za-z]').hasMatch(target)) continue;
-      if (containsJapanese(native)) continue;
-    }
+    if (!_validPairText(target, native, targetLang, nativeLang)) continue;
     if (!seen.add(target)) continue;
     out.add(DrillSentence(target: target, native: native, tokens: tokens));
     if (out.length >= 8) break;
@@ -1594,10 +1820,10 @@ List<DrillSentence> parseCustomDrillSentences(
 DrillDialogue? parseCustomDrillDialogue(
   String raw, {
   required String targetLang,
+  String nativeLang = '',
 }) {
   final out = <DrillSentence>[];
   final seen = <String>{};
-  final isJa = targetLang.trim().toLowerCase() == 'ja';
   final normalized = raw
       .replaceAll('｜', '|')
       .replaceAll('‖', '|')
@@ -1613,7 +1839,7 @@ DrillDialogue? parseCustomDrillDialogue(
     if (speakerMatch != null) {
       line = line.substring(speakerMatch.end).trim();
     }
-    final parsed = _parseDialogueLine(line, targetLang, isJa);
+    final parsed = _parseDialogueLine(line, targetLang, nativeLang);
     if (parsed == null) continue;
     if (!seen.add(parsed.target)) continue;
     // The prompt asks for alternating A/B lines; enforce it so a model that
@@ -1633,7 +1859,11 @@ DrillDialogue? parseCustomDrillDialogue(
   return DrillDialogue(lines: out);
 }
 
-DrillSentence? _parseDialogueLine(String line, String targetLang, bool isJa) {
+DrillSentence? _parseDialogueLine(
+  String line,
+  String targetLang,
+  String nativeLang,
+) {
   String left;
   String right;
   final triple = line.indexOf('|||');
@@ -1642,22 +1872,18 @@ DrillSentence? _parseDialogueLine(String line, String targetLang, bool isJa) {
     right = line.substring(triple + 3).trim();
   } else {
     final match = RegExp(r'\s+\|\s+').firstMatch(line);
-    if (match == null) return null;
-    left = line.substring(0, match.start).trim();
-    right = line.substring(match.end).trim();
+    if (match != null) {
+      left = line.substring(0, match.start).trim();
+      right = line.substring(match.end).trim();
+    } else {
+      final parts = _splitByNativeScript(line, targetLang, nativeLang);
+      if (parts == null) return null;
+      left = parts.left;
+      right = parts.right;
+    }
   }
   if (left.isEmpty || right.isEmpty) return null;
-  var tokens = left
-      .split(RegExp(r'\s*[/／]\s*'))
-      .map((t) => _stripQuotes(t.trim()))
-      .where((t) => t.isNotEmpty)
-      .toList();
-  if (isJa) {
-    tokens = tokens
-        .map((t) => t.replaceAll(RegExp(r'\s+'), ''))
-        .where((t) => t.isNotEmpty)
-        .toList();
-  }
+  final tokens = _splitTargetTokens(left, targetLang);
   final wordCount = tokens.where((t) => !isDrillPunctuation(t)).length;
   if (wordCount < 1 || tokens.length > 30) return null;
   if (tokens.any(
@@ -1670,21 +1896,24 @@ DrillSentence? _parseDialogueLine(String line, String targetLang, bool isJa) {
   )) {
     return null;
   }
-  final native = _stripQuotes(right.replaceAll(RegExp(r'[{}]'), '').trim());
+  final native = _normalizeNativeText(right, targetLang);
   if (native.isEmpty || native.length > 300) return null;
   final target = joinDrillTokens(tokens, targetLang);
-  if (target.isEmpty || target == native) return null;
-  if (isJa) {
-    if (!containsJapanese(target)) return null;
-    if (RegExp(r'[A-Za-z]').hasMatch(target)) return null;
-    if (containsJapanese(native)) return null;
-  }
+  if (!_validPairText(target, native, targetLang, nativeLang)) return null;
   return DrillSentence(target: target, native: native, tokens: tokens);
 }
 
 /// Parses a short story reply (same line format as sentences) with 2–4 lines.
-DrillStory? parseCustomDrillStory(String raw, {required String targetLang}) {
-  final sentences = parseCustomDrillSentences(raw, targetLang: targetLang);
+DrillStory? parseCustomDrillStory(
+  String raw, {
+  required String targetLang,
+  String nativeLang = '',
+}) {
+  final sentences = parseCustomDrillSentences(
+    raw,
+    targetLang: targetLang,
+    nativeLang: nativeLang,
+  );
   final lines = sentences.take(4).toList();
   if (lines.length < 2) return null;
   return DrillStory(lines: lines);
@@ -1723,6 +1952,8 @@ List<DrillConjugation> parseCustomDrillConjugations(
     if (isJa) {
       if (!containsJapanese(form)) return;
       if (RegExp(r'[A-Za-z]').hasMatch(form)) return;
+    } else if (!_hasScript(form, targetLang)) {
+      return;
     }
     if (!seen.add(word.toLowerCase())) return;
     var meaning = _cleanCell(rawMeaning?.toString());
@@ -1762,6 +1993,26 @@ List<DrillConjugation> parseCustomDrillConjugations(
     if (list is List) {
       for (final item in list) {
         addItem(item);
+      }
+    }
+  }
+  if (out.isEmpty) {
+    // Tolerant fallback for sequences of (possibly unquoted) bracket rows:
+    // [料理する, 料理します, ます形, Готовить] [楽しむ, ...]
+    for (final match in RegExp(r'\[([^\[\]]+)\]').allMatches(raw)) {
+      final cells = match
+          .group(1)!
+          .split(',')
+          .map((c) => _stripQuotes(_cleanCell(c)))
+          .where((c) => c.isNotEmpty)
+          .toList();
+      if (cells.length >= 3) {
+        add(
+          cells[0],
+          cells[1],
+          cells[2],
+          cells.length >= 4 ? cells.sublist(3).join(', ') : null,
+        );
       }
     }
   }
@@ -2088,6 +2339,9 @@ Object? _decodeJsonLoose(String raw) {
   try {
     return jsonDecode(text);
   } catch (_) {}
+  try {
+    return jsonDecode(_repairJsonBareWords(text));
+  } catch (_) {}
   // Find the first balanced JSON array/object inside surrounding prose.
   for (var i = 0; i < text.length; i++) {
     final c = text[i];
@@ -2099,8 +2353,54 @@ Object? _decodeJsonLoose(String raw) {
     try {
       return jsonDecode(candidate);
     } catch (_) {}
+    try {
+      return jsonDecode(_repairJsonBareWords(candidate));
+    } catch (_) {}
   }
   return null;
+}
+
+/// Small models sometimes leave unquoted enum-like words in JSON
+/// (`["Mutter", "Mother", noun]`). Quote bare identifiers outside strings so
+/// the reply still parses instead of being thrown away.
+String _repairJsonBareWords(String input) {
+  final out = StringBuffer();
+  var i = 0;
+  final identStart = RegExp(r'[A-Za-z_]');
+  final identPart = RegExp(r'[A-Za-z0-9_]');
+  const keep = {'true', 'false', 'null'};
+  while (i < input.length) {
+    final c = input[i];
+    if (c == '"') {
+      out.write(c);
+      i++;
+      while (i < input.length) {
+        final ch = input[i];
+        out.write(ch);
+        i++;
+        if (ch == '\\' && i < input.length) {
+          out.write(input[i]);
+          i++;
+          continue;
+        }
+        if (ch == '"') break;
+      }
+      continue;
+    }
+    if (identStart.hasMatch(c)) {
+      var j = i + 1;
+      while (j < input.length && identPart.hasMatch(input[j])) {
+        j++;
+      }
+      final token = input.substring(i, j);
+      out.write(keep.contains(token) ? token : '"$token"');
+      i = j;
+      continue;
+    }
+    out.write(c);
+    i++;
+  }
+  return out.toString();
 }
 
 int? _matchingBracket(String text, int start) {

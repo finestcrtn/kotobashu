@@ -1665,6 +1665,9 @@ class _ChatPageState extends State<ChatPage>
     await _writeConfig(languagePair: pair, packId: pack.id);
     setState(() => _configuredPair = pair);
     _speech.applyConfiguredLanguagePair(pair);
+    // Mini apps (CustomDrill, TextTutor) reload their config/pair on epoch
+    // changes. Without this bump they kept the old pair until an app restart.
+    _settingsEpoch?.value++;
 
     final packs = _packs;
     if (packs == null) {

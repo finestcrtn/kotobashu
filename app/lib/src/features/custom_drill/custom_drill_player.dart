@@ -65,6 +65,8 @@ class CustomDrillPlayer extends StatefulWidget {
     this.onCompleted,
     this.onLearnDeeper,
     this.learnDeeperBusy = false,
+    this.onNextLesson,
+    this.nextLessonLabel,
     this.srsStore,
     this.resumeKey = '',
     this.sessionSeed = 0,
@@ -99,6 +101,11 @@ class CustomDrillPlayer extends StatefulWidget {
   /// Shown as a primary "Learn deeper" action on the finish screen.
   final VoidCallback? onLearnDeeper;
   final bool learnDeeperBusy;
+
+  /// Course lesson continuation: goes straight to the next lesson in the
+  /// course instead of showing "Learn deeper".
+  final VoidCallback? onNextLesson;
+  final String? nextLessonLabel;
 
   /// Shared deck store for the lookup popup's Add to deck button.
   final SrsStore? srsStore;
@@ -994,6 +1001,49 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                       color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                if (widget.onNextLesson != null) ...[
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 58,
+                    child: FilledButton(
+                      key: const ValueKey('custom-drill-next-lesson'),
+                      onPressed: widget.onNextLesson,
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.arrow_forward_rounded, size: 22),
+                          const SizedBox(width: 10),
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Next lesson',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              if (widget.nextLessonLabel != null)
+                                Text(
+                                  widget.nextLessonLabel!,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: cs.onPrimary.withValues(alpha: 0.82),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],

@@ -25,6 +25,8 @@ Future<void> main(List<String> args) async {
   var runs = 1;
   var topics = <String>['sport', 'food', 'travel'];
   var level = DrillLevel.easy;
+  var targetLang = 'ja';
+  var nativeLang = 'en';
   var cardsMode = false;
   var nextRoundMode = false;
   var courseMode = false;
@@ -49,6 +51,12 @@ Future<void> main(List<String> args) async {
       case '--level':
         if (i + 1 >= args.length) _usage();
         level = DrillLevel.fromId(args[++i]);
+      case '--target':
+        if (i + 1 >= args.length) _usage();
+        targetLang = args[++i];
+      case '--native':
+        if (i + 1 >= args.length) _usage();
+        nativeLang = args[++i];
       case '--cards':
         cardsMode = true;
       case '--next-round':
@@ -82,7 +90,7 @@ Future<void> main(List<String> args) async {
   }
   final client = LlmClient(baseUrl: baseUrl, streaming: false);
   final generator = LlmDrillGenerator(client: client);
-  const pair = LanguagePair(target: 'ja', native_: 'en');
+  final pair = LanguagePair(target: targetLang, native_: nativeLang);
   var clean = 0;
   var total = 0;
   try {
@@ -256,7 +264,7 @@ void _usage() {
     'Usage: dart run tool/custom_drill_probe.dart '
     '[--model gemma-4-e2b] [--url http://127.0.0.1:PORT/v1] '
     '[--topics sport,food,travel] [--runs 1] [--level easy|normal|advanced] '
-    '[--cards] [--next-round] [--course]',
+    '[--target ja --native en] [--cards] [--next-round] [--course]',
   );
   exit(2);
 }

@@ -22,6 +22,8 @@ const String customDrillJapaneseSentenceRules = '''Rules for Japanese tokens:
 - Use kana and kanji only, never romaji.
 - Use simple polite forms. Never put a dictionary-form verb directly before です; use its ます form (感動します, not 感動するです).
 - Write each word as its own token. Write each particle (は, が, を, に, で, と, も, の, へ, や) as a separate token. Do not glue a particle to the word before it.
+- Separate the tokens on the target side with " / " so the line can be split into word tiles.
+- Target format example: 私 / は / 水 / を / 飲みます / 。 Put " ||| " after the final punctuation and then the translation. Never use " / " as the separator between the Japanese line and its translation.
 - Joining the tokens without spaces equals the Japanese sentence.
 - End every sentence with a punctuation token (。 or ？).''';
 
@@ -67,8 +69,9 @@ Use these {target} words as much as possible: {words}
 Make every message specific to "{topic}" — mention real details, people, things, actions, places or opinions. Avoid generic lines like "I like {topic}", "{topic} is interesting" or other empty praise such as "is amazing/fun". Each message must contain at least one word from the list. Do not repeat the same message pattern.
 Keep every message short and natural with simple beginner grammar: one verb per sentence, no long clauses. The {native} translation must mean exactly the same as the {target} message.
 Write each message on ONE line with two parts separated by " ||| ":
-<{target} message with " / " between natural words> ||| <{native} translation>
-Write the {native} translation in {native} only. Join the word tokens to form the {target} sentence.
+<{target} {target_format}> ||| <{native} translation>
+Every line MUST contain " ||| " between the {target} text and the {native} translation — never put the translation on a separate line.
+Write the {native} translation in {native} only. Write natural complete {target} sentences.
 {script_rules}
 No numbering, no extra text, no explanation.
 {example}''';
@@ -84,9 +87,10 @@ Use 2–4 of these {target} words naturally; do not force every word: {words}
 {avoid_block}
 Short simple beginner grammar, one main verb per line, normal punctuation, exact {native} translation.
 Write each line on ONE line:
-A: <{target} words separated by " / "> ||| <exact {native} translation>
+A: <{target} {target_format}> ||| <exact {native} translation>
 B: ...
-Write the {native} translation in {native} only. Join the tokens to form the {target} line.
+Every line MUST contain " ||| " between the {target} text and the {native} translation — never put the translation on a separate line.
+Write the {native} translation in {native} only. Write natural complete {target} sentences.
 {script_rules}
 No extra text, no numbering.
 {example}''';
@@ -96,9 +100,10 @@ const String customDrillStoryPrompt = '''Write exactly {count} lines of a first-
 Start by naming a time or place, continue with the main event using 2–3 words from the bank, and end with the result or a feeling.
 Use 2–4 of these {target} words naturally; do not force every word: {words}
 {avoid_block}
-One continuous story, not disconnected sentences. Short simple beginner grammar, one verb per line, normal punctuation, exact {native} translation.
-Format each line on ONE line: <{target} words separated by " / "> ||| <exact {native} translation>
-Write the {native} translation in {native} only. Join the tokens to form the {target} line.
+One continuous story, not disconnected sentences or fragments. Every line must be a complete, natural {target} sentence with a subject and a verb. Short simple beginner grammar, normal punctuation, exact {native} translation.
+Format each line on ONE line: <{target} {target_format}> ||| <exact {native} translation>
+Every line MUST contain " ||| " between the {target} text and the {native} translation — never put the translation on a separate line.
+Write the {native} translation in {native} only.
 {script_rules}
 No extra text, no numbering.
 {example}''';
@@ -224,6 +229,7 @@ String fillCustomDrillSentencePrompt(
     example: example,
     contextBlock: contextBlock,
     avoidSentences: avoidSentences,
+    targetFormat: japanese ? 'words separated by " / "' : 'sentence',
   );
 }
 
@@ -257,6 +263,7 @@ String fillCustomDrillDialoguePrompt(
         : '',
     contextBlock: '',
     avoidSentences: avoidSentences,
+    targetFormat: japanese ? 'words separated by " / "' : 'sentence',
   );
 }
 
@@ -289,6 +296,7 @@ String fillCustomDrillStoryPrompt(
         : '',
     contextBlock: '',
     avoidSentences: avoidSentences,
+    targetFormat: japanese ? 'words separated by " / "' : 'sentence',
   );
 }
 
@@ -343,6 +351,7 @@ String _fillLinePrompt(
   required String example,
   required String contextBlock,
   required List<String> avoidSentences,
+  String targetFormat = 'sentence',
 }) {
   final avoided = avoidSentences
       .map((s) => s.trim())
@@ -361,6 +370,7 @@ String _fillLinePrompt(
       .replaceAll('{example}', example)
       .replaceAll('{context_block}', contextBlock)
       .replaceAll('{avoid_block}', avoidBlock)
+      .replaceAll('{target_format}', targetFormat)
       .replaceAll(RegExp(r'\n{3,}'), '\n\n');
   return filled.replaceAll('{words}', words).replaceAll('{topic}', topic);
 }

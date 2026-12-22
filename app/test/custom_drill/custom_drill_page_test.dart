@@ -1460,7 +1460,25 @@ void main() {
     expect(find.byType(CustomDrillPlayer), findsOneWidget);
     await completeMatchPairsLesson(tester);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('custom-drill-back')));
+    expect(
+      find.byKey(const ValueKey('custom-drill-learn-deeper')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('custom-drill-next-lesson')),
+      findsOneWidget,
+    );
+    expect(find.text('Next lesson'), findsOneWidget);
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-next-lesson')),
+    );
+    final nextPlayer = tester.widget<CustomDrillPlayer>(
+      find.byType(CustomDrillPlayer),
+    );
+    expect(nextPlayer.session.resource.round, 2);
+    expect(nextPlayer.session.resource.topic, 'family practice');
+    await tester.tap(find.byKey(const ValueKey('custom-drill-close')));
     await tester.pumpAndSettle();
     expect(find.text('Lessons (0)'), findsOneWidget);
     expect(find.text('Courses (1)'), findsOneWidget);
@@ -1499,7 +1517,7 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
-  testWidgets('export and import share lessons and course progress', (
+  testWidgets('export picks one lesson or one course, not the whole pair', (
     tester,
   ) async {
     final course = DrillCourse(
@@ -1522,7 +1540,7 @@ void main() {
     );
     await store.saveGenerated(_resource(topic: 'anime'));
 
-    Uint8List? exported;
+    final exportedFiles = <String, Uint8List>{};
     await tester.pumpWidget(
       _app(
         CustomDrillPage(
@@ -1532,32 +1550,62 @@ void main() {
           premadeLoader: () async => const [],
           store: store,
           exportFile: (name, bytes) async {
-            exported = bytes;
+            exportedFiles[name] = bytes;
             return Uri.file('/tmp/$name');
           },
         ),
       ),
     );
     await tester.pumpAndSettle();
+
+    // Export one lesson: only that lesson, no course, no other lessons.
     await _tapVisible(
       tester,
       find.byKey(const ValueKey('custom-drill-share-button')),
     );
     expect(find.text('Share lessons & courses'), findsOneWidget);
+    expect(find.byKey(const ValueKey('custom-drill-export')), findsNothing);
     await _tapVisible(
       tester,
-      find.byKey(const ValueKey('custom-drill-export')),
+      find.byKey(const ValueKey('share-export-lesson-0')),
     );
-    expect(exported, isNotNull);
-    final bundle = DrillShareBundle.decode(utf8.decode(exported!));
-    expect(bundle, isNotNull);
-    expect(bundle!.lessons.length, 3);
-    expect(bundle.courses.single.completedLessons, [1]);
+    expect(exportedFiles.length, 1);
+    final lessonName = exportedFiles.keys.single;
+    expect(lessonName, contains('lesson'));
+    final lessonBundle = DrillShareBundle.decode(
+      utf8.decode(exportedFiles[lessonName]!),
+    );
+    expect(lessonBundle, isNotNull);
+    expect(lessonBundle!.lessons.length, 1);
+    expect(lessonBundle.lessons.single.topic, 'anime');
+    expect(lessonBundle.courses, isEmpty);
     await tester.pump(const Duration(seconds: 4));
 
-    // A fresh install imports the same file.
+    // Export one course: the course plus all its lessons only.
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-share-button')),
+    );
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('share-export-course-0')),
+    );
+    expect(exportedFiles.length, 2);
+    final courseName = exportedFiles.keys.firstWhere((k) => k != lessonName);
+    expect(courseName, contains('course'));
+    final courseBundle = DrillShareBundle.decode(
+      utf8.decode(exportedFiles[courseName]!),
+    );
+    expect(courseBundle, isNotNull);
+    expect(courseBundle!.courses.single.completedLessons, [1]);
+    expect(courseBundle.lessons.length, 2);
+    expect(courseBundle.lessons.every((l) => l.courseId == 'shared1'), isTrue);
+    await tester.pump(const Duration(seconds: 4));
+
+    // A fresh install imports the course file, then the lesson file.
     final freshRoot = Directory('${tmp.path}/fresh')..createSync();
     final freshStore = CustomDrillStore(freshRoot.path);
+    var importBytes = exportedFiles[courseName]!;
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
     await tester.pumpWidget(
@@ -1568,7 +1616,7 @@ void main() {
           pair: const LanguagePair(target: 'ja', native_: 'en'),
           premadeLoader: () async => const [],
           store: freshStore,
-          importFile: () async => exported,
+          importFile: () async => importBytes,
         ),
       ),
     );
@@ -1581,9 +1629,47 @@ void main() {
       tester,
       find.byKey(const ValueKey('custom-drill-import')),
     );
-    expect(find.text('Lessons (1)'), findsOneWidget);
+    expect(find.text('Lessons (0)'), findsOneWidget);
     expect(find.text('Courses (1)'), findsOneWidget);
     expect(find.text('1 / 2 lessons completed · Easy'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
+
+    importBytes = exportedFiles[lessonName]!;
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-share-button')),
+    );
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('custom-drill-import')),
+    );
+    expect(find.text('Lessons (1)'), findsOneWidget);
+    expect(find.text('anime'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('pair switch epoch reloads the active pair', (tester) async {
+    final epoch = ValueNotifier<int>(0);
+    addTearDown(epoch.dispose);
+    await tester.pumpWidget(
+      _app(
+        CustomDrillPage(
+          storageRoot: tmp.path,
+          settingsEpoch: epoch,
+          client: _FakeClient(),
+          premadeLoader: () async => const [],
+          store: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Paired with English → Japanese'), findsOneWidget);
+    // Simulate the chat pair switch writing config + bumping the epoch.
+    File(
+      '${tmp.path}/config.json',
+    ).writeAsStringSync(jsonEncode({'targetLang': 'de', 'nativeLang': 'en'}));
+    epoch.value++;
+    await tester.pumpAndSettle();
+    expect(find.text('Paired with English → German'), findsOneWidget);
   });
 }

@@ -210,6 +210,102 @@ void main() {
     });
   });
 
+  group('non-Japanese pair parsing', () {
+    test('parses flat, unquoted and bracket-row word replies', () {
+      final flat = parseCustomDrillWords(
+        '["My mother", "май мор", "Моя мать", "noun", '
+        '"Father", "фазер", "Отец", "noun"]',
+        targetLang: 'en',
+        nativeLang: 'ru',
+      );
+      expect(flat.map((w) => w.word), ['My mother', 'Father']);
+      expect(flat.first.meaning, 'Моя мать');
+      expect(flat.first.reading, '');
+
+      final unquoted = parseCustomDrillWords(
+        '[ ["Mutter", "MOO-ter", "Mother", noun], '
+        '["Bruder", "BROO-der", "Brother", noun] ]',
+        targetLang: 'de',
+        nativeLang: 'en',
+      );
+      expect(unquoted.map((w) => w.word), ['Mutter', 'Bruder']);
+
+      final brackets = parseCustomDrillWords(
+        '[Die Mutter, di-ter, noun, The mother] '
+        '[mein Bruder, main broo-der, noun, my brother]',
+        targetLang: 'de',
+        nativeLang: 'en',
+      );
+      expect(brackets.map((w) => w.word), ['Die Mutter', 'mein Bruder']);
+      expect(brackets.first.meaning, 'The mother');
+      expect(brackets.first.pos, 'noun');
+    });
+
+    test('plain spaced sentences become word tokens and validate script', () {
+      final sentences = parseCustomDrillSentences(
+        "My mother cooks dinner. ||| Моя мама готовит ужин.\n"
+        "She always smiles / when we are together ||| Она всегда улыбается / когда мы вместе",
+        targetLang: 'en',
+        nativeLang: 'ru',
+      );
+      expect(sentences.length, 2);
+      expect(sentences.first.tokens, ['My', 'mother', 'cooks', 'dinner.']);
+      expect(sentences.last.tokens, [
+        'She',
+        'always',
+        'smiles',
+        'when',
+        'we',
+        'are',
+        'together',
+      ]);
+      expect(sentences.last.native, 'Она всегда улыбается когда мы вместе');
+      // Wrong target script / wrong native script are rejected.
+      expect(
+        parseCustomDrillSentences(
+          'Моя мама готовит ужин. ||| My mother cooks dinner.',
+          targetLang: 'en',
+          nativeLang: 'ru',
+        ),
+        isEmpty,
+      );
+    });
+
+    test('dialogue accepts plain lines without slash token markers', () {
+      final dialogue = parseCustomDrillDialogue(
+        'A: What is your family like? ||| Какая у тебя семья?\n'
+        'B: My mother always smiles. ||| Моя мама всегда улыбается.',
+        targetLang: 'en',
+        nativeLang: 'ru',
+      );
+      expect(dialogue, isNotNull);
+      expect(dialogue!.lines.length, 2);
+      expect(dialogue.lines.first.tokens, [
+        'What',
+        'is',
+        'your',
+        'family',
+        'like?',
+      ]);
+      expect(dialogue.lines.last.native, 'Моя мама всегда улыбается.');
+    });
+
+    test('conjugation parses bracket rows with unquoted fields', () {
+      const verbs = [
+        DrillWord(word: 'leggere', meaning: 'to read', pos: 'verb'),
+      ];
+      final items = parseCustomDrillConjugations(
+        '[["leggere", leggo, present tense, I read]]',
+        verbs: verbs,
+        targetLang: 'it',
+        nativeLang: 'en',
+      );
+      expect(items.length, 1);
+      expect(items.single.form, 'leggo');
+      expect(items.single.label, 'present tense');
+    });
+  });
+
   group('LlmDrillGenerator', () {
     test('runs both tools and returns ok steps + resource', () async {
       final client = _FakeClient([
