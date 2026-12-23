@@ -15,6 +15,8 @@ import 'package:html/parser.dart' as parser;
 import 'package:html_readability/html_readability.dart';
 import 'package:http/http.dart' as http;
 
+import 'text_tutor_http_client.dart';
+
 enum TextTutorWebImportFailure { badUrl, fetchFailed, blocked, noContent }
 
 class TextTutorWebImportException implements Exception {
@@ -276,9 +278,10 @@ class TextTutorWebImport {
     Uri url, {
     String targetLanguage = 'en',
   }) async {
-    late http.Response response;
+    http.Response response;
+    final client = TextTutorHttpClient.create();
     try {
-      response = await http
+      response = await client
           .get(
             url,
             headers: const {
@@ -299,6 +302,8 @@ class TextTutorWebImport {
         TextTutorWebImportFailure.fetchFailed,
         e.toString(),
       );
+    } finally {
+      client.close();
     }
     if (response.statusCode == 403 || response.statusCode == 429) {
       throw const TextTutorWebImportException(

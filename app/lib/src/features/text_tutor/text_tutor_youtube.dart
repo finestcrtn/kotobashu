@@ -7,11 +7,11 @@ library;
 
 import 'dart:convert';
 
-import 'package:http/http.dart' as http;
 import 'package:youtube_transcript_api/youtube_transcript_api.dart';
 
 import '../../core/debug/debug_log.dart';
 import 'text_tutor_chunk.dart';
+import 'text_tutor_http_client.dart';
 
 enum TextTutorYoutubeFailure {
   badUrl,
@@ -138,7 +138,13 @@ class TextTutorYoutube {
     String videoId, {
     String targetLanguage = 'ja',
   }) async {
-    final api = YouTubeTranscriptApi();
+    final client = TextTutorHttpClient.create();
+    final api = YouTubeTranscriptApi(
+      httpClient: TranscriptHttpClient(
+        customClient: client,
+        timeout: const Duration(seconds: 30),
+      ),
+    );
     try {
       TranscriptList list;
       try {
@@ -204,6 +210,7 @@ class TextTutorYoutube {
       );
     } finally {
       api.dispose();
+      client.close();
     }
   }
 
@@ -265,11 +272,12 @@ class TextTutorYoutube {
   }
 
   static Future<String?> _fetchTitle(String videoId) async {
+    final client = TextTutorHttpClient.create();
     try {
       final watch = Uri.encodeComponent(
         'https://www.youtube.com/watch?v=$videoId',
       );
-      final response = await http
+      final response = await client
           .get(
             Uri.parse('https://www.youtube.com/oembed?url=$watch&format=json'),
           )
@@ -282,6 +290,9 @@ class TextTutorYoutube {
         }
       }
     } catch (_) {}
+    finally {
+      client.close();
+    }
     return null;
   }
 

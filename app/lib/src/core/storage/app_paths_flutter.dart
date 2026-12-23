@@ -3,6 +3,7 @@ import 'package:path_provider/path_provider.dart';
 import '../debug/debug_log.dart';
 import '../models/download_mode.dart';
 import 'app_paths.dart';
+import 'app_storage.dart';
 
 /// The one place `path_provider` is called.
 ///
@@ -17,7 +18,7 @@ import 'app_paths.dart';
 Future<AppPaths> appPathsSystemDefault() async {
   final paths = AppPaths.fromProvider(
     adoptedDirs: adoptedModelDirsFromEnvironment(),
-    supportDir: (await getApplicationSupportDirectory()).path,
+    supportDir: await AppStorage.systemDefaultRoot(),
     // `getApplicationCacheDirectory()` is FOLDERID_LocalAppData on Windows —
     // mislabelled by the plugin, but exactly the non-roaming directory models
     // belong in.

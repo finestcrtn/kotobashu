@@ -32,8 +32,25 @@ class AppStorage {
   /// and the reason two thirds of the app agreed on a data directory and one
   /// third did not.
   static Future<String> systemDefaultRoot() async {
-    final dir = await getApplicationSupportDirectory();
-    return dir.path;
+    var root = (await getApplicationSupportDirectory()).path;
+    // Older macOS builds ran inside App Sandbox, so path_provider put all data
+    // (including multi-GB downloaded models) in the sandbox container. The
+    // unsandboxed build must keep using that directory when it exists, or users
+    // would be asked to download every model again. Every consumer of the data
+    // root goes through here so config, sessions and models never split.
+    if (Platform.isMacOS) {
+      final home = Platform.environment['HOME'];
+      if (home != null && home.isNotEmpty) {
+        final legacy =
+            '$home/Library/Containers/com.kotoba.kotoba/Data/Library/'
+            'Application Support/com.kotoba.kotoba';
+        if (root != legacy && Directory(legacy).existsSync()) {
+          root = legacy;
+          DebugLog.log('PATHS', 'using existing macOS container data: $legacy');
+        }
+      }
+    }
+    return root;
   }
 
   late final Directory _base = Directory(root);
