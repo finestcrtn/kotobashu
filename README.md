@@ -218,11 +218,15 @@ Get the latest builds on the [Releases page](https://github.com/finestcrtn/kotob
 |---|---|---|
 | **Android** | `Kotobashu-android-arm64.apk` | Android 11 or newer, arm64. Install the APK directly. |
 | **Linux** | `Kotobashu-x86_64.AppImage` | Make executable (`chmod +x`) and run. Local-video playback additionally uses the system `libmpv` package (`sudo apt install libmpv2` or your distro equivalent); everything else works without it. |
-| **Windows / macOS** | Build from source with [BUILD.md](BUILD.md) | Desktop sources are included in the repository. |
+| **Windows** | `Kotobashu-windows-x64.zip` | Unzip and run `kotoba.exe`. |
+| **macOS — Intel** | `Kotobashu-macos-x64.dmg` | Open the DMG and drag `Kotobashu.app` into Applications. |
+| **macOS — Apple Silicon** | `Kotobashu-macos-arm64.dmg` | Open the DMG and drag `Kotobashu.app` into Applications. |
 
 **First launch:** pick your language pair, model and voice. The default local setup downloads models (~5.5 GB) once; after that the core app works offline. You can also configure an online or localhost provider instead of the built-in model.
 
 **Android note:** Android’s package installer may ask you to allow installs from your browser/file manager the first time. No Google Play account is required.
+
+**macOS note:** on the first launch macOS may block an app that is not notarized. Right-click `Kotobashu.app` in Applications and choose **Open**; if it still refuses, go to **System Settings → Privacy & Security** and click **Open Anyway** for Kotobashu, then launch again.
 
 ## Make it yours
 
