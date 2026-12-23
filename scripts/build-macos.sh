@@ -103,5 +103,16 @@ if [[ ! -f "$APP_DIR/build/macos/Build/Products/Release/kotoba.app/Contents/MacO
   exit 1
 fi
 
-echo "Build complete: $APP_DIR/build/macos/Build/Products/Release/kotoba.app"
+# Xcode signed the bundle BEFORE the engines/helpers were staged into it.
+# Any file added or re-signed afterwards invalidates the outer signature, and
+# a downloaded copy then triggers Gatekeeper's "app is damaged" rejection.
+# Re-sign nested code, then the app itself with its real entitlements.
+APP_BUNDLE="$APP_DIR/build/macos/Build/Products/Release/kotoba.app"
+echo "==> Re-signing app bundle"
+codesign --force --deep --sign - --timestamp=none "$APP_BUNDLE"
+codesign --force --sign - --timestamp=none \
+  --entitlements "$APP_DIR/macos/Runner/Release.entitlements" "$APP_BUNDLE"
+codesign --verify --deep --strict "$APP_BUNDLE"
+
+echo "Build complete: $APP_BUNDLE"
 echo "NOTE: engines are $HOST_ARCH ($ENGINE_ASSET). Use the matching release DMG for your Mac: Kotobashu-macos-x64.dmg (Intel) or Kotobashu-macos-arm64.dmg (Apple Silicon)."
