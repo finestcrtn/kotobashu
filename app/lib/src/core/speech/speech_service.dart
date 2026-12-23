@@ -1000,7 +1000,12 @@ class SpeechService {
     await File(wavPath).writeAsBytes(result.wavData);
     debugPrint('[TTS] Wrote WAV: $wavPath (${result.wavData.length} bytes)');
 
-    final playablePath = await _convertToOgg(wavPath, oggPath);
+    // Chat's streamed path, previews and this one-shot path must agree:
+    // Windows plays WAV natively, but its audio backend fails to set source
+    // on the Vorbis/OGG ffmpeg produces (and stock Windows has no ffmpeg).
+    final playablePath = Platform.isWindows
+        ? wavPath
+        : await _convertToOgg(wavPath, oggPath);
     if (playablePath != wavPath) {
       try {
         await File(wavPath).delete();

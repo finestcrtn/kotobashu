@@ -17,6 +17,13 @@ void main() {
       reason: 'Windows must not use OGG/ffmpeg for local speech',
     );
     expect(src, contains('Future<String?> _writeWavSegment('));
+    // One-shot speak() is used by TextTutor, CustomDrill, SRS cards and
+    // lookups; it must also skip the OGG conversion on Windows.
+    expect(
+      src,
+      contains('final playablePath = Platform.isWindows\n        ? wavPath'),
+      reason: 'one-shot speak must keep WAV on Windows',
+    );
   });
 
   test('the ffmpeg encode drains both output pipes', () {
