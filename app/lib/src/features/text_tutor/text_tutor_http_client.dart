@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
 import '../../core/debug/debug_log.dart';
+import 'system_http_client.dart';
 
 class TextTutorHttpClient {
   TextTutorHttpClient._();
@@ -21,6 +22,12 @@ class TextTutorHttpClient {
   /// Creates a client that respects the OS proxy configuration.
   /// Caller owns it and should [http.Client.close] when done.
   static http.Client create() {
+    // Under `flutter test` there is no native MethodChannel; use the pure-Dart
+    // client there so local test servers keep working.
+    if (io.Platform.isMacOS &&
+        io.Platform.environment['FLUTTER_TEST'] != 'true') {
+      return SystemHttpClient();
+    }
     final client = io.HttpClient();
     client.connectionTimeout = const Duration(seconds: 15);
     client.findProxy = proxyFor;

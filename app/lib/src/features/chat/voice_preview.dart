@@ -4,12 +4,12 @@ import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../../core/debug/debug_log.dart';
 import '../../core/platform/app_platform.dart';
 import '../../core/speech/speech_service.dart';
 import '../../core/speech/voice_catalog.dart';
+import '../../core/storage/app_paths_flutter.dart';
 
 /// Directory where generated voice preview clips are stored.
 ///
@@ -27,7 +27,7 @@ String get _previewExt => (Platform.isWindows ||
     : 'ogg';
 
 Future<Directory> voicePreviewDir() async {
-  final support = await getApplicationSupportDirectory();
+  final support = await systemSupportDirectory();
   final dir = Directory(p.join(support.path, 'voice_previews'));
   await dir.create(recursive: true);
   return dir;

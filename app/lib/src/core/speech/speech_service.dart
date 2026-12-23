@@ -13,6 +13,7 @@ import 'package:record/record.dart';
 
 import '../debug/debug_log.dart';
 import '../storage/app_paths.dart';
+import '../storage/app_paths_flutter.dart';
 import '../models/model_downloader.dart' show formatBytes;
 import '../models/tts_model_catalog.dart';
 import '../stt/language_pair.dart';
@@ -163,7 +164,7 @@ class SpeechService {
     final injected = _paths;
     if (injected != null) return injected;
     return AppPaths.fromProvider(
-      supportDir: (await getApplicationSupportDirectory()).path,
+      supportDir: (await systemSupportDirectory()).path,
       // `getApplicationCacheDirectory()` is FOLDERID_LocalAppData on Windows —
       // mislabelled by the plugin, but exactly the non-roaming directory models
       // belong in.

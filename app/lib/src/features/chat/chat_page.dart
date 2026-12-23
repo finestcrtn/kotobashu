@@ -7,7 +7,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../lookup/dictionary_data.dart';
 import '../lookup/dictionary_importer.dart';
@@ -776,7 +775,7 @@ class _ChatPageState extends State<ChatPage>
 
   Future<void> _ensureDictionary() async {
     try {
-      final support = await getApplicationSupportDirectory();
+      final support = await systemSupportDirectory();
       // Refuse rather than fall back. `_pack` returns eng-jp when the resolver is
       // not built yet, and that is exactly how a ru-en launch ended up with the
       // Japanese dictionary: nothing was wrong with the code below, it was
@@ -1115,7 +1114,7 @@ class _ChatPageState extends State<ChatPage>
 
   Future<void> _ensureSrsStore() async {
     try {
-      final support = await getApplicationSupportDirectory();
+      final support = await systemSupportDirectory();
       final path = '${support.path}/srs.db';
       _srsStore = SrsStore.open(path);
       DebugLog.log('SRS', 'ready: $path total=${_srsStore!.totalCount}');
@@ -1906,7 +1905,7 @@ class _ChatPageState extends State<ChatPage>
   /// is restored. `PackMeta.decide` is the whole rule and has its own tests.
   Future<void> _initReferences() async {
     try {
-      final support = await getApplicationSupportDirectory();
+      final support = await systemSupportDirectory();
       _referencesDir = '${support.path}/references';
       final dir = Directory(_referencesDir);
       if (!await dir.exists()) await dir.create(recursive: true);

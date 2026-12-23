@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:path_provider/path_provider.dart';
 
 import '../debug/debug_log.dart';
@@ -14,6 +16,12 @@ import 'app_storage.dart';
 /// including the checks that verify model pins, which is exactly the code that
 /// most needs to run outside a test harness. That failure cost two round trips
 /// to diagnose and would have recurred for anything else written against it.
+/// The one support directory every subsystem must use (models, TTS, STT,
+/// dictionary, SRS, references, voice previews). Keeps macOS data-root
+/// migration in a single place.
+Future<Directory> systemSupportDirectory() async =>
+    Directory(await AppStorage.systemDefaultRoot());
+
 /// The real layout, with every directory created.
 Future<AppPaths> appPathsSystemDefault() async {
   final paths = AppPaths.fromProvider(
