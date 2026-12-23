@@ -140,6 +140,20 @@ class TextTutorYoutube {
   }) async {
     final client = TextTutorHttpClient.create();
     final api = YouTubeTranscriptApi(
+      // The package's InnerTube context pretends to be the ANDROID client.
+      // YouTube now ties its bot check to that client's headers: without the
+      // matching Android User-Agent and X-YouTube-Client-* headers the player
+      // response comes back LOGIN_REQUIRED ("confirm you're not a bot") even
+      // on a normal connection, and the Dart package's hardcoded Windows
+      // desktop User-Agent overwrites the default. Send the real Android set.
+      headers: const {
+        'User-Agent':
+            'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
+        'X-YouTube-Client-Name': '3',
+        'X-YouTube-Client-Version': '20.10.38',
+        'Origin': 'https://www.youtube.com',
+        'Referer': 'https://www.youtube.com/',
+      },
       httpClient: TranscriptHttpClient(
         customClient: client,
         timeout: const Duration(seconds: 30),

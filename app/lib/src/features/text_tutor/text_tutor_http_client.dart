@@ -3,9 +3,9 @@
 //
 // Dart's default `HttpClient.findProxy` returns DIRECT, so a macOS VPN that
 // works through System Settings' HTTP/HTTPS/SOCKS proxy is ignored by pure-Dart
-// requests even though WKWebView and Safari use it. WKWebView plays the video,
-// but transcript fetching fails with "could not fetch subtitles" on ISPs that
-// block YouTube. Read the active system proxy instead of assuming DIRECT.
+// requests even though WKWebView and Safari use it. Read the active system
+// proxy from `scutil --proxy` instead of assuming DIRECT (full-tunnel VPNs
+// already route direct sockets, so DIRECT remains correct there).
 library;
 
 import 'dart:io' as io;
@@ -14,7 +14,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
 import '../../core/debug/debug_log.dart';
-import 'system_http_client.dart';
 
 class TextTutorHttpClient {
   TextTutorHttpClient._();
@@ -22,12 +21,6 @@ class TextTutorHttpClient {
   /// Creates a client that respects the OS proxy configuration.
   /// Caller owns it and should [http.Client.close] when done.
   static http.Client create() {
-    // Under `flutter test` there is no native MethodChannel; use the pure-Dart
-    // client there so local test servers keep working.
-    if (io.Platform.isMacOS &&
-        io.Platform.environment['FLUTTER_TEST'] != 'true') {
-      return SystemHttpClient();
-    }
     final client = io.HttpClient();
     client.connectionTimeout = const Duration(seconds: 15);
     client.findProxy = proxyFor;
