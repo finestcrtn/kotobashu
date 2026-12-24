@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/media/speak.webp" alt="Speak — conversation practice" width="266"><img src="docs/assets/media/texttutor.webp" alt="TextTutor — learn from native content" width="266"><img src="docs/assets/media/customdrill.webp" alt="CustomDrill — locally generated exercises" width="266">
+  <img src="docs/assets/media/speak.webp" alt="Speak — conversation practice" width="33.3%"><img src="docs/assets/media/texttutor.webp" alt="TextTutor — learn from native content" width="33.3%"><img src="docs/assets/media/customdrill.webp" alt="CustomDrill — locally generated exercises" width="33.3%">
 </p>
 
 ## Why Kotobashu

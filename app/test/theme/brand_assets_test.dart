@@ -74,6 +74,8 @@ void main() {
     ]) {
       expect(showcaseLine, contains(ref), reason: '$ref belongs in the same row');
     }
+    // Percentage widths fill the whole README row without wrapping.
+    expect(RegExp(r'width="33\.3%"').allMatches(showcaseLine).length, equals(3));
     for (final ref in refs) {
       final bytes = File('../$ref').readAsBytesSync();
       expect(bytes.sublist(0, 4), ascii.encode('RIFF'), reason: ref);
