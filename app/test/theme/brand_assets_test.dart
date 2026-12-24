@@ -57,6 +57,23 @@ void main() {
       r'docs/assets/media/[a-z0-9.-]+\.webp',
     ).allMatches(readme).map((m) => m.group(0)!).toSet();
     expect(refs, isNotEmpty, reason: 'README must embed real media');
+    // The three miniapp showcases sit side by side near the top of the page.
+    for (final ref in [
+      'docs/assets/media/speak.webp',
+      'docs/assets/media/texttutor.webp',
+      'docs/assets/media/customdrill.webp',
+    ]) {
+      expect(refs, contains(ref), reason: 'README must show $ref');
+    }
+    final showcaseLine = readme.split('\n').firstWhere(
+          (line) => line.contains('docs/assets/media/speak.webp'),
+        );
+    for (final ref in [
+      'docs/assets/media/texttutor.webp',
+      'docs/assets/media/customdrill.webp',
+    ]) {
+      expect(showcaseLine, contains(ref), reason: '$ref belongs in the same row');
+    }
     for (final ref in refs) {
       final bytes = File('../$ref').readAsBytesSync();
       expect(bytes.sublist(0, 4), ascii.encode('RIFF'), reason: ref);

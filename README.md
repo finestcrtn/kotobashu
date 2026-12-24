@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/media/hero.webp" alt="Kotobashu: speak, learn from content, and drill" width="800">
+  <img src="docs/assets/media/speak.webp" alt="Speak — conversation practice" width="266"><img src="docs/assets/media/texttutor.webp" alt="TextTutor — learn from native content" width="266"><img src="docs/assets/media/customdrill.webp" alt="CustomDrill — locally generated exercises" width="266">
 </p>
 
 ## Why Kotobashu
