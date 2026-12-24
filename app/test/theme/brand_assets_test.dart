@@ -50,6 +50,18 @@ void main() {
     }
   });
 
+  test('README top links match the section order, with Download right after Why', () {
+    final readme = File('../README.md').readAsStringSync();
+    expect(readme, contains('<a href="#why-kotobashu">Why Kotobashu</a>'));
+    expect(readme, contains('<a href="#download-and-quick-start">Download</a>'));
+    final headings = RegExp(r'^## .*$', multiLine: true)
+        .allMatches(readme)
+        .map((m) => m.group(0)!)
+        .toList();
+    expect(headings.indexOf('## Why Kotobashu') + 1,
+        equals(headings.indexOf('## Download and quick start')));
+  });
+
   test('README media is committed, animated WebP and has no placeholders', () {
     final readme = File('../README.md').readAsStringSync();
     expect(readme.toUpperCase(), isNot(contains('PLACEHOLDER')));

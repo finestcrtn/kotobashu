@@ -10,13 +10,13 @@
 
 <p align="center">
   <a href="#why-kotobashu">Why Kotobashu</a> ·
+  <a href="#download-and-quick-start">Download</a> ·
   <a href="#speak">Speak</a> ·
   <a href="#texttutor">TextTutor</a> ·
   <a href="#customdrill">CustomDrill</a> ·
   <a href="#shared-features">Shared features</a> ·
   <a href="#how-it-compares">How it compares</a> ·
   <a href="#languages">Languages</a> ·
-  <a href="#download-and-quick-start">Download</a> ·
   <a href="#make-it-yours">Customize</a> ·
   <a href="#technical-details">Technical details</a>
 </p>
@@ -37,6 +37,24 @@ Most language tools solve one slice of the problem. A chat partner talks with yo
 - **Working out of the box** — a guided first launch selects a language pair, model and voice. No server to host, no Docker, no Python environment, no prompt engineering, no subscription checkout. The built-in local setup is ready to use.
 - **Unusually customizable** — edit the prompts and personas in plain text, choose which of the 16 drill types appear in lessons, pick chunk sizes, swap local/online models, create custom language pairs from 31 languages and share individual lessons or courses as JSON files.
 - **Designed for real learning, not just chatting** — corrections with explanations, “how to say” cards, dictionary lookup in context, spaced repetition, mistake tracking, listening drills, typed production, grammar choices, reading comprehension and course progress are all built in.
+
+## Download and quick start
+
+Get the latest builds on the [Releases page](https://github.com/finestcrtn/kotobashu/releases).
+
+| Platform | Package | Notes |
+|---|---|---|
+| **Android** | `Kotobashu-android-arm64.apk` | Android 11 or newer, arm64. Install the APK directly. |
+| **Linux** | `Kotobashu-x86_64.AppImage` | Make executable (`chmod +x`) and run. Local-video playback additionally uses the system `libmpv` package (`sudo apt install libmpv2` or your distro equivalent); everything else works without it. |
+| **Windows** | `Kotobashu-windows-x64.zip` | Unzip and run `kotoba.exe`. |
+| **macOS — Intel** | `Kotobashu-macos-x64.dmg` | Open the DMG and drag `Kotobashu.app` into Applications. |
+| **macOS — Apple Silicon** | `Kotobashu-macos-arm64.dmg` | Open the DMG and drag `Kotobashu.app` into Applications. |
+
+**First launch:** pick your language pair, model and voice. The default local setup downloads models (~5.5 GB) once; after that the core app works offline. You can also configure an online or localhost provider instead of the built-in model.
+
+**Android note:** Android’s package installer may ask you to allow installs from your browser/file manager the first time. No Google Play account is required.
+
+**macOS note:** on the first launch macOS may block an app that is not notarized. Right-click `Kotobashu.app` in Applications and choose **Open**; if it still refuses, go to **System Settings → Privacy & Security** and click **Open Anyway** for Kotobashu, then launch again.
 
 ## Three apps in one
 
@@ -209,24 +227,6 @@ Nine pairs ship ready to use, each with its own prompts, levels, topics and role
 - English → Portuguese (Brazilian)
 
 Need another pair? Create it in settings from any two of the **31 supported languages** (Arabic, Bulgarian, Czech, Danish, German, Greek, English, Spanish, Estonian, Finnish, French, Hindi, Croatian, Hungarian, Indonesian, Italian, Japanese, Korean, Lithuanian, Latvian, Dutch, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Swedish, Turkish, Ukrainian, Vietnamese) — no code edits or rebuild.
-
-## Download and quick start
-
-Get the latest builds on the [Releases page](https://github.com/finestcrtn/kotobashu/releases).
-
-| Platform | Package | Notes |
-|---|---|---|
-| **Android** | `Kotobashu-android-arm64.apk` | Android 11 or newer, arm64. Install the APK directly. |
-| **Linux** | `Kotobashu-x86_64.AppImage` | Make executable (`chmod +x`) and run. Local-video playback additionally uses the system `libmpv` package (`sudo apt install libmpv2` or your distro equivalent); everything else works without it. |
-| **Windows** | `Kotobashu-windows-x64.zip` | Unzip and run `kotoba.exe`. |
-| **macOS — Intel** | `Kotobashu-macos-x64.dmg` | Open the DMG and drag `Kotobashu.app` into Applications. |
-| **macOS — Apple Silicon** | `Kotobashu-macos-arm64.dmg` | Open the DMG and drag `Kotobashu.app` into Applications. |
-
-**First launch:** pick your language pair, model and voice. The default local setup downloads models (~5.5 GB) once; after that the core app works offline. You can also configure an online or localhost provider instead of the built-in model.
-
-**Android note:** Android’s package installer may ask you to allow installs from your browser/file manager the first time. No Google Play account is required.
-
-**macOS note:** on the first launch macOS may block an app that is not notarized. Right-click `Kotobashu.app` in Applications and choose **Open**; if it still refuses, go to **System Settings → Privacy & Security** and click **Open Anyway** for Kotobashu, then launch again.
 
 ## Make it yours
 
