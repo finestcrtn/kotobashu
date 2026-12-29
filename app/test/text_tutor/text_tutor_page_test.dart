@@ -118,6 +118,15 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  int? activeReelIndex(WidgetTester tester) {
+    for (var i = 0; i < 30; i++) {
+      final f = find.byKey(ValueKey('text-tutor-reel-chunk-$i'));
+      if (f.evaluate().isEmpty) continue;
+      if (tester.widget<Card>(f).color != Colors.transparent) return i;
+    }
+    return null;
+  }
+
   Future<void> pumpTextTutor(
     WidgetTester tester, {
     required FakeClient client,
@@ -209,7 +218,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
     await settle(tester);
 
-    expect(find.text('1 / 2'), findsOneWidget);
+    expect(activeReelIndex(tester), 0);
     // Text sessions have no video, so no hide/show video button.
     expect(find.byKey(const ValueKey('text-tutor-video-toggle')), findsNothing);
     // Translate and Explain are labelled buttons; Speak answers lives in
@@ -218,17 +227,12 @@ void main() {
     expect(find.text('Explain'), findsOneWidget);
     expect(find.text('Speak answers'), findsNothing);
 
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('text-tutor-next-chunk')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('text-tutor-next-chunk')));
+    await tester.tap(find.byKey(const ValueKey('text-tutor-reel-chunk-1')));
     await settle(tester);
-    expect(find.text('2 / 2'), findsOneWidget);
+    expect(activeReelIndex(tester), 1);
 
     await tester.tap(find.byKey(const ValueKey('text-tutor-translate')));
     await settle(tester);
-    expect(find.text('Translation'), findsOneWidget);
     expect(find.text('This is the translation.'), findsOneWidget);
     expect(
       find.ancestor(
@@ -251,15 +255,18 @@ void main() {
       reason: 'explanation text must be selectable/copyable',
     );
 
-    // Collapsing keeps the header; its chevron expands the bubble again.
-    await tester.tap(find.byTooltip('Hide explanation'));
+    // Explain again collapses the bubble and returns to the reel; the
+    // cached explanation reopens without another model call.
+    await tester.tap(find.byKey(const ValueKey('text-tutor-explain')));
     await settle(tester);
+    expect(find.byKey(const ValueKey('text-tutor-chunk-reel')), findsOneWidget);
     expect(find.text('The teacher explains it.'), findsNothing);
-    expect(find.byTooltip('Show explanation'), findsOneWidget);
-    await tester.tap(find.byTooltip('Show explanation'));
+    await tester.tap(find.byKey(const ValueKey('text-tutor-explain')));
     await settle(tester);
     expect(find.text('The teacher explains it.'), findsOneWidget);
 
+    await tester.tap(find.byKey(const ValueKey('text-tutor-chat')));
+    await settle(tester);
     await tester.enterText(
       find.byKey(const ValueKey('text-tutor-input')),
       'What does this line mean?',
@@ -330,7 +337,7 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
     await settle(tester);
-    expect(find.text('1 / 1'), findsOneWidget);
+    expect(activeReelIndex(tester), 0);
 
     // On a narrow window the sessions panel is an overlay opened by the menu
     // button; New session actually leaves the current session.
@@ -351,8 +358,11 @@ void main() {
     );
     await tester.tap(find.text('Hello world this is a'));
     await settle(tester);
-    expect(find.text('1 / 1'), findsOneWidget);
+    expect(activeReelIndex(tester), 0);
 
+    // Chat is a focused panel now; open it to reach the mic/input row.
+    await tester.tap(find.byKey(const ValueKey('text-tutor-chat')));
+    await settle(tester);
     await tester.tap(find.byKey(const ValueKey('text-tutor-mic')));
     await settle(tester);
     await tester.tap(find.byKey(const ValueKey('text-tutor-mic')));
@@ -424,6 +434,8 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
     await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('text-tutor-chat')));
+    await settle(tester);
     await tester.enterText(
       find.byKey(const ValueKey('text-tutor-input')),
       'Question',
@@ -459,7 +471,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
     await settle(tester);
 
-    expect(find.text('1 / 2'), findsOneWidget);
+    // Auto explain opens the legacy explain panel.
+    expect(find.byKey(const ValueKey('text-tutor-chunk-reel')), findsNothing);
     expect(find.text('This is the translation.'), findsOneWidget);
     expect(find.text('The teacher explains it.'), findsOneWidget);
     final afterFirst = client.calls.length;
@@ -484,12 +497,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('text-tutor-next-chunk')));
     await settle(tester);
-    expect(find.text('2 / 2'), findsOneWidget);
+    expect(find.text('${'い' * 59}。'), findsOneWidget);
     expect(client.calls.length, greaterThanOrEqualTo(afterFirst + 2));
     expect(find.text('This is the translation.'), findsOneWidget);
+    // The next chunk's explain bubble is visible (only the current chunk).
     expect(find.text('The teacher explains it.'), findsOneWidget);
+    expect(find.text('${'あ' * 59}。'), findsNothing);
 
     // Speak answers is off in config: asking does not synthesise speech.
+    await tester.tap(find.byKey(const ValueKey('text-tutor-chat')));
+    await settle(tester);
     await tester.enterText(
       find.byKey(const ValueKey('text-tutor-input')),
       'A question',
@@ -630,8 +647,9 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
     await settle(tester);
+    expect(activeReelIndex(tester), 0);
     expect(
-      find.text('1 / 2'),
+      find.byKey(const ValueKey('text-tutor-reel-chunk-1')),
       findsOneWidget,
       reason: 'Big (200 chars) fits three 60-char sentences, Normal only one',
     );
@@ -667,11 +685,15 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
     await settle(tester);
-    expect(find.text('1 / 4'), findsOneWidget);
+    expect(activeReelIndex(tester), 0);
 
     await tester.tap(find.byKey(const ValueKey('text-tutor-translate')));
     await settle(tester);
+    expect(find.text('This is the translation.'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('text-tutor-explain')));
+    await settle(tester);
+    expect(find.text('The teacher explains it.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('text-tutor-chat')));
     await settle(tester);
     await tester.enterText(
       find.byKey(const ValueKey('text-tutor-input')),
@@ -680,7 +702,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('text-tutor-send')));
     await settle(tester);
     expect(find.text('This is the translation.'), findsOneWidget);
-    expect(find.text('The teacher explains it.'), findsOneWidget);
     expect(find.text('Tutor reply.'), findsOneWidget);
 
     await tester.tap(
@@ -698,7 +719,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('text-tutor-chunk-size-apply')));
     await settle(tester);
 
-    expect(find.text('1 / 2'), findsOneWidget);
+    expect(activeReelIndex(tester), 0);
     expect(find.text('This is the translation.'), findsNothing);
     expect(find.text('The teacher explains it.'), findsNothing);
     expect(find.text('Tutor reply.'), findsNothing);
@@ -734,6 +755,8 @@ void main() {
       'Hola mundo. ¿Cómo estás?',
     );
     await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('text-tutor-chat')));
     await settle(tester);
 
     await tester.enterText(
@@ -785,7 +808,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
     await settle(tester);
-    expect(find.text('1 / 2'), findsOneWidget);
+    expect(activeReelIndex(tester), 0);
     expect(find.textContaining('吾輩は猫である。'), findsWidgets);
   });
 
@@ -912,11 +935,12 @@ void main() {
     await store.save([created.copyWithLastChunk(2)]);
 
     await pumpTextTutor(tester, client: FakeClient(), speech: FakeSpeech());
-    expect(find.text('3 / 3'), findsOneWidget);
+    expect(activeReelIndex(tester), 2);
+    expect(find.text('ううううう。'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('text-tutor-prev-chunk')));
+    await tester.tap(find.byKey(const ValueKey('text-tutor-reel-chunk-1')));
     await settle(tester);
-    expect(find.text('2 / 3'), findsOneWidget);
+    expect(activeReelIndex(tester), 1);
     final saved = jsonDecode(
       File('${tmp.path}/text_tutor_sessions.json').readAsStringSync(),
     ) as List;
@@ -1072,7 +1096,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('text-tutor-local-start')));
       await settle(tester);
 
-      expect(find.text('1 / 2'), findsOneWidget);
+      expect(activeReelIndex(tester), 0);
       expect(find.byKey(const ValueKey('fake-local-player')), findsOneWidget);
       expect(
         find.byKey(const ValueKey('text-tutor-video-toggle')),
@@ -1161,7 +1185,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('text-tutor-local-start')));
     await settle(tester);
     expect(find.byKey(const ValueKey('fake-local-player')), findsOneWidget);
-    expect(find.text('1 / 1'), findsOneWidget);
+    expect(activeReelIndex(tester), 0);
   });
 
   testWidgets(
@@ -1218,7 +1242,7 @@ void main() {
       await settle(tester);
 
       expect(calls, ['SRSmd2sXpVQ:ja']);
-      expect(find.text('1 / 2'), findsOneWidget);
+      expect(activeReelIndex(tester), 0);
       expect(find.text('最初の文です。'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('text-tutor-replay-chunk')),
@@ -1259,12 +1283,9 @@ void main() {
 
       // Next chunk: the player receives the new timed chunk (auto start);
       // the replay nonce only changes when Replay chunk is pressed.
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('text-tutor-next-chunk')),
-      );
-      await tester.tap(find.byKey(const ValueKey('text-tutor-next-chunk')));
+      await tester.tap(find.byKey(const ValueKey('text-tutor-reel-chunk-1')));
       await settle(tester);
-      expect(find.text('2 / 2'), findsOneWidget);
+      expect(activeReelIndex(tester), 1);
       expect(playerCalls.last.chunkIndex, 1);
       expect(playerCalls.last.playNonce, 0);
 
@@ -1291,16 +1312,16 @@ void main() {
       expect(lastViewMode, isTrue);
       lastPositionCallback!(0); // back to chunk 1 by video position
       await settle(tester);
-      expect(find.text('1 / 2'), findsOneWidget);
+      expect(activeReelIndex(tester), 0);
       expect(playerCalls.last.playNonce, 1); // no extra seek from position sync
 
-      // Manual chunk arrow in view mode explicitly requests playback.
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('text-tutor-next-chunk')),
-      );
+      // Manual chunk arrow in view mode explicitly requests playback. Arrows
+      // live in the legacy focus view, so open it first.
+      await tester.tap(find.byKey(const ValueKey('text-tutor-chat')));
+      await settle(tester);
       await tester.tap(find.byKey(const ValueKey('text-tutor-next-chunk')));
       await settle(tester);
-      expect(find.text('2 / 2'), findsOneWidget);
+      expect(find.text('次の文です。'), findsOneWidget);
       expect(playerCalls.last.playNonce, 2);
     },
   );
@@ -1350,7 +1371,7 @@ void main() {
       await tester.pumpAndSettle();
       onPosition!(2500); // video head moves into chunk 2
       await settle(tester);
-      expect(find.text('2 / 2'), findsOneWidget);
+      expect(activeReelIndex(tester), 1);
       // Auto actions did not fire while view mode is active.
       expect(client.calls.length, afterChunk1);
     },
@@ -1376,12 +1397,14 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
       await settle(tester);
-      expect(find.text('1 / 2'), findsOneWidget);
+      expect(activeReelIndex(tester), 0);
 
       // Start translate, explain and tutor question on chunk 1, all still pending.
       await tester.tap(find.byKey(const ValueKey('text-tutor-translate')));
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('text-tutor-explain')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('text-tutor-chat')));
       await tester.pump();
       await tester.enterText(
         find.byKey(const ValueKey('text-tutor-input')),
@@ -1390,13 +1413,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('text-tutor-send')));
       await tester.pump();
 
-      // Switch to chunk 2 before any of them finish.
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('text-tutor-next-chunk')),
-      );
+      // Switch to chunk 2 before any of them finish (fixed arrow in chat view).
       await tester.tap(find.byKey(const ValueKey('text-tutor-next-chunk')));
       await tester.pump();
-      expect(find.text('2 / 2'), findsOneWidget);
+      expect(find.text('次の文です。'), findsOneWidget);
+      expect(find.text('最初の文です。'), findsNothing);
       // Loading flags were reset: chunk 2's buttons are usable.
       final translateButton = tester.widget<OutlinedButton>(
         find.byKey(const ValueKey('text-tutor-translate')),
@@ -1415,12 +1436,9 @@ void main() {
       expect(find.textContaining('Explain this'), findsNothing);
 
       // Back to chunk 1: nothing stale was saved there either.
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('text-tutor-prev-chunk')),
-      );
       await tester.tap(find.byKey(const ValueKey('text-tutor-prev-chunk')));
       await settle(tester);
-      expect(find.text('1 / 2'), findsOneWidget);
+      expect(find.text('最初の文です。'), findsOneWidget);
       expect(find.text('STALE TRANSLATION'), findsNothing);
       expect(find.text('STALE EXPLANATION'), findsNothing);
       expect(find.text('STALE TUTOR'), findsNothing);

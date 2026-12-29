@@ -24,6 +24,7 @@ class ExplainBubble extends StatefulWidget {
     required this.onToggleMinimize,
     this.collapseToHeader = false,
     this.maxBodyHeight = kExplainMaxBodyHeight,
+    this.showHeaderToggle = true,
   });
 
   /// The breakdown text.
@@ -43,6 +44,10 @@ class ExplainBubble extends StatefulWidget {
 
   /// Height cap for the scrollable breakdown body.
   final double maxBodyHeight;
+
+  /// Whether the header chevron that minimizes/expands the bubble is shown.
+  /// Hosts that own the toggle (TextTutor's Explain tool button) set this false.
+  final bool showHeaderToggle;
 
   @override
   State<ExplainBubble> createState() => _ExplainBubbleState();
@@ -106,18 +111,19 @@ class _ExplainBubbleState extends State<ExplainBubble> {
                           ),
                         ),
                       ),
-                      IconButton(
-                        onPressed: widget.onToggleMinimize,
-                        tooltip: minimized
-                            ? 'Show explanation'
-                            : 'Hide explanation',
-                        icon: Icon(
-                          minimized ? Icons.expand_more : Icons.expand_less,
-                          size: 18,
-                          color: accent,
+                      if (widget.showHeaderToggle)
+                        IconButton(
+                          onPressed: widget.onToggleMinimize,
+                          tooltip: minimized
+                              ? 'Show explanation'
+                              : 'Hide explanation',
+                          icon: Icon(
+                            minimized ? Icons.expand_more : Icons.expand_less,
+                            size: 18,
+                            color: accent,
+                          ),
+                          visualDensity: VisualDensity.compact,
                         ),
-                        visualDensity: VisualDensity.compact,
-                      ),
                       const SizedBox(width: 4),
                     ],
                   ),

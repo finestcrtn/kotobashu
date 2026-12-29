@@ -34,6 +34,7 @@ import '../lookup/word_lookup_popup.dart';
 import '../srs/deck_page.dart';
 import '../srs/srs_store.dart';
 import 'text_tutor_chunk.dart';
+import 'text_tutor_chunk_reel.dart';
 import 'text_tutor_file_import.dart';
 import 'text_tutor_local_video.dart';
 import 'text_tutor_local_video_player.dart';
@@ -45,6 +46,8 @@ import 'text_tutor_youtube.dart';
 import 'text_tutor_prompts.dart';
 import 'text_tutor_session.dart';
 import 'text_tutor_chat.dart';
+
+enum _TextTutorPanel { none, explain, chat }
 
 class TextTutorPage extends StatefulWidget {
   const TextTutorPage({
@@ -196,7 +199,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   bool get _autoTranslate => _autoTranslateNotifier.value;
   bool get _autoExplain => _autoExplainNotifier.value;
   bool _showTranslation = true;
-  bool _showExplanation = true;
+  _TextTutorPanel _panel = _TextTutorPanel.none;
   bool _translateLoading = false;
   bool _explainLoading = false;
   bool _sessionsOpen = false;
@@ -231,6 +234,11 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
   List<TextTutorTurn> get _turns =>
       _session?.conversations[_chunkKey] ?? const <TextTutorTurn>[];
+
+  /// Explain and tutor chat use the classic single-chunk view so there is room
+  /// for the explain bubble / conversation. The reel is the default view; the
+  /// Explain and Chat tool buttons toggle these focused panels.
+  bool get _isChunkFocusMode => _panel != _TextTutorPanel.none;
 
   @override
   void initState() {
@@ -429,7 +437,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _chunkIndex = 0;
       _tutors.clear();
       _showTranslation = true;
-      _showExplanation = true;
+      _panel = _TextTutorPanel.none;
       _status = null;
       _sessionsOpen = false;
       _videoHidden = false;
@@ -493,13 +501,22 @@ class _TextTutorPageState extends State<TextTutorPage> {
       }
     }
     if (!alive() || _videoViewMode) return;
-    if (_autoExplain) {
+    // Explanation runs when auto-explain is on or while the Explain panel is
+    // open (navigating chunks inside explain mode explains the new chunk too).
+    if (_autoExplain || _panel == _TextTutorPanel.explain) {
       if (session.explanations.containsKey(key)) {
-        if (alive() && !_showExplanation) {
-          setState(() => _showExplanation = true);
+        if (alive() &&
+            _autoExplain &&
+            _panel == _TextTutorPanel.none) {
+          setState(() => _panel = _TextTutorPanel.explain);
         }
       } else {
-        await _toggleExplain();
+        if (alive() &&
+            _autoExplain &&
+            _panel == _TextTutorPanel.none) {
+          setState(() => _panel = _TextTutorPanel.explain);
+        }
+        if (alive()) await _fetchExplanation();
       }
     }
   }
@@ -564,7 +581,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _tutors.clear();
       _newText.clear();
       _showTranslation = true;
-      _showExplanation = true;
+      _panel = _TextTutorPanel.none;
       _status = null;
       _statusIsError = true;
       _sessionsOpen = false;
@@ -586,7 +603,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _tutors.clear();
       _newText.clear();
       _showTranslation = true;
-      _showExplanation = true;
+      _panel = _TextTutorPanel.none;
       _status = null;
       _statusIsError = true;
       _sessionsOpen = false;
@@ -702,7 +719,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         _tutors.clear();
         _newText.clear();
         _showTranslation = true;
-        _showExplanation = true;
+        _panel = _TextTutorPanel.none;
         _status = null;
         _statusIsError = true;
         _importing = false;
@@ -1184,7 +1201,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         _tutors.clear();
         _newText.clear();
         _showTranslation = true;
-        _showExplanation = true;
+        _panel = _TextTutorPanel.none;
         _status = null;
         _statusIsError = true;
         _importing = false;
@@ -1226,7 +1243,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _chunkIndex = _resumeChunkIndex(target);
       _tutors.clear();
       _showTranslation = true;
-      _showExplanation = true;
+      _panel = _TextTutorPanel.none;
       _sessionsOpen = false;
       _videoHidden = false;
       _videoViewMode = false;
@@ -1257,21 +1274,31 @@ class _TextTutorPageState extends State<TextTutorPage> {
   }
 
   void _goChunk(int delta) {
+    final chunks = _chunks;
+    if (chunks.isEmpty) return;
+    _selectChunk((_chunkIndex + delta).clamp(0, chunks.length - 1));
+  }
+
+  /// Selects a chunk from an arrow, a tap on the reel, or a reel scroll
+  /// settling. All entry points share the same state transition.
+  void _selectChunk(int next, {bool triggerVideoPlayback = true}) {
     _allowVideoAutoPlay();
     final chunks = _chunks;
     if (chunks.isEmpty) return;
-    final next = (_chunkIndex + delta).clamp(0, chunks.length - 1);
-    if (next == _chunkIndex) return;
+    final target = next.clamp(0, chunks.length - 1);
+    if (target == _chunkIndex) return;
     _dismissLookup();
     _abortPendingWork();
     setState(() {
-      _chunkIndex = next;
+      _chunkIndex = target;
       _showTranslation = true;
-      _showExplanation = true;
-      // In view mode the video drives chunk changes, so a manual arrow click
-      // must explicitly request playback; normal mode auto-seeks on chunk
-      // change already.
-      if ((_session?.hasMedia ?? false) && _videoViewMode) {
+      // Keep the open Explain/Chat panel across chunk navigation.
+      // In view mode the video drives chunk changes, so a manual arrow click /
+      // reel selection must explicitly request playback; normal mode auto-seeks
+      // on chunk change already.
+      if (triggerVideoPlayback &&
+          (_session?.hasMedia ?? false) &&
+          _videoViewMode) {
         _videoPlayNonce++;
       }
     });
@@ -1297,13 +1324,8 @@ class _TextTutorPageState extends State<TextTutorPage> {
     if (chunks.isEmpty) return;
     final target = chunkIndexForVideoTime(chunks, timeMs);
     if (target == _chunkIndex) return;
-    _abortPendingWork();
-    setState(() {
-      _chunkIndex = target;
-      _showTranslation = true;
-      _showExplanation = true;
-    });
-    _rememberCurrentChunk();
+    // The video already moved; don't ask it to seek again from the selection.
+    _selectChunk(target, triggerVideoPlayback: false);
   }
 
   void _replayVideoChunk() {
@@ -1422,14 +1444,24 @@ class _TextTutorPageState extends State<TextTutorPage> {
   }
 
   Future<void> _toggleExplain() async {
+    if (_panel == _TextTutorPanel.explain) {
+      setState(() => _panel = _TextTutorPanel.none);
+      return;
+    }
+    setState(() {
+      _panel = _TextTutorPanel.explain;
+      _status = null;
+    });
+    await _fetchExplanation();
+  }
+
+  /// Loads and caches the explanation for the current chunk if absent.
+  Future<void> _fetchExplanation() async {
     final session = _session;
     final chunk = _chunk;
     if (session == null || chunk == null || _explainLoading) return;
     final key = _chunkKey;
-    if (session.explanations.containsKey(key)) {
-      setState(() => _showExplanation = !_showExplanation);
-      return;
-    }
+    if ((session.explanations[key] ?? '').isNotEmpty) return;
     final sid = session.id;
     final gen = _tools.generation;
     final token = _tools.start();
@@ -1462,7 +1494,6 @@ class _TextTutorPageState extends State<TextTutorPage> {
           out,
           japanese: _pair.target == 'ja',
         );
-        if (mounted) setState(() => _showExplanation = true);
       }
     } on LlmCancelledException {
       return;
@@ -1477,6 +1508,19 @@ class _TextTutorPageState extends State<TextTutorPage> {
     }
     if (!current()) return;
     await _persist();
+  }
+
+  void _toggleChat() {
+    setState(() {
+      _panel = _panel == _TextTutorPanel.chat
+          ? _TextTutorPanel.none
+          : _TextTutorPanel.chat;
+    });
+  }
+
+  void _closePanel() {
+    if (_panel == _TextTutorPanel.none) return;
+    setState(() => _panel = _TextTutorPanel.none);
   }
 
   // -------------------------------------------------------------------- chat
@@ -1502,6 +1546,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
     setState(() {
       _sending = true;
       _status = null;
+      _panel = _TextTutorPanel.chat;
       session.conversations[key] = [...?session.conversations[key], userTurn];
       _input.clear();
     });
@@ -1596,18 +1641,23 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
   // ----------------------------------------------------------- word lookup
 
-  void _dismissLookup() {
+  void _dismissLookup({bool notify = true}) {
     if (_lookupActive?.presentation == LookupCardPresentation.loading) {
       _contentGen++;
     }
     _lookupOverlay?.remove();
     _lookupOverlay = null;
     if (_lookupActive == null && _lookupAnchorGlobal == null) return;
-    if (!mounted) return;
-    setState(() {
+    if (notify) {
+      if (!mounted) return;
+      setState(() {
+        _lookupActive = null;
+        _lookupAnchorGlobal = null;
+      });
+    } else {
       _lookupActive = null;
       _lookupAnchorGlobal = null;
-    });
+    }
   }
 
   void _handleLookupPending(
@@ -2162,6 +2212,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
     final cs = Theme.of(context).colorScheme;
     final session = _session;
     final hasMedia = session?.hasMedia ?? false;
+    final focused = _isChunkFocusMode;
     return LayoutBuilder(
       builder: (context, constraints) {
         return Column(
@@ -2172,6 +2223,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
                 chunk,
                 session.id,
                 constraints: constraints,
+                heightFraction: focused ? 0.55 : 0.36,
               ),
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
@@ -2225,27 +2277,62 @@ class _TextTutorPageState extends State<TextTutorPage> {
               ),
             ),
             Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 6,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildChunkBubble(chunk),
-                    _buildToolRow(),
-                    _buildTranslationBubble(),
-                    _buildExplanationBubble(),
-                    const SizedBox(height: 12),
-                    _buildChunkNavRow(),
-                    const SizedBox(height: 16),
-                    for (final turn in _turns) _buildTurnBubble(turn),
-                  ],
-                ),
-              ),
+              child: focused
+                  ? Stack(
+                      children: [
+                        Positioned.fill(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(18, 6, 18, 84),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _buildChunkBubble(chunk),
+                                _buildToolRow(),
+                                _buildTranslationBubble(),
+                                if (_panel == _TextTutorPanel.explain)
+                                  _buildExplanationBubble(),
+                                if (_panel == _TextTutorPanel.chat) ...[
+                                  const SizedBox(height: 10),
+                                  for (final turn in _turns)
+                                    _buildTurnBubble(turn),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: 12,
+                          bottom: 12,
+                          child: _buildFixedChunkArrow(next: false),
+                        ),
+                        Positioned(
+                          right: 12,
+                          bottom: 12,
+                          child: _buildFixedChunkArrow(next: true),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      children: [
+                        Expanded(
+                          child: TextTutorChunkReel(
+                            key: ValueKey(
+                              'text-tutor-reel-${session?.id ?? ''}',
+                            ),
+                            chunks: _chunks,
+                            currentIndex: _chunkIndex,
+                            translations: session?.translations ?? const {},
+                            showCurrentTranslation: _showTranslation,
+                            onSelected: _selectChunk,
+                            textBuilder: (text, style, _) =>
+                                _lookable(text, style),
+                          ),
+                        ),
+                        _buildReelFooter(),
+                      ],
+                    ),
             ),
-            _buildInputRow(),
+            if (_panel == _TextTutorPanel.chat) _buildInputRow(),
           ],
         );
       },
@@ -2261,9 +2348,10 @@ class _TextTutorPageState extends State<TextTutorPage> {
     TextTutorChunk chunk,
     String sessionId, {
     required BoxConstraints constraints,
+    double heightFraction = 0.55,
   }) {
     final widthLimited = constraints.maxWidth * 9 / 16;
-    final heightBudget = constraints.maxHeight * 0.55;
+    final heightBudget = constraints.maxHeight * heightFraction;
     final height = math
         .min(widthLimited, heightBudget)
         .clamp(140.0, 560.0)
@@ -2335,51 +2423,6 @@ class _TextTutorPageState extends State<TextTutorPage> {
     return Offstage(offstage: _videoHidden, child: section);
   }
 
-  /// Dedicated chunk-navigation section: large arrows + counter, placed below
-  /// the chunk/translate/explain area so it never sits under the floating mode
-  /// switcher on narrow phone screens.
-  Widget _buildChunkNavRow() {
-    final cs = Theme.of(context).colorScheme;
-    final total = _chunks.length;
-    return Center(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              key: const ValueKey('text-tutor-prev-chunk'),
-              onPressed: _chunkIndex > 0 ? () => _goChunk(-1) : null,
-              icon: const Icon(Icons.arrow_back_rounded, size: 28),
-              tooltip: 'Previous chunk',
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Text(
-                '${_chunkIndex + 1} / $total',
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            IconButton(
-              key: const ValueKey('text-tutor-next-chunk'),
-              onPressed: _chunkIndex < total - 1 ? () => _goChunk(1) : null,
-              icon: const Icon(Icons.arrow_forward_rounded, size: 28),
-              tooltip: 'Next chunk',
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildChunkBubble(TextTutorChunk chunk) {
     final cs = Theme.of(context).colorScheme;
     return Card(
@@ -2395,29 +2438,104 @@ class _TextTutorPageState extends State<TextTutorPage> {
     );
   }
 
-  Widget _buildToolRow() {
+  /// Circular fixed-bottom arrow used only by the legacy (explain/chat)
+  /// single-chunk view. They stay put while the content scrolls.
+  Widget _buildFixedChunkArrow({required bool next}) {
+    final cs = Theme.of(context).colorScheme;
+    final total = _chunks.length;
+    final enabled = next ? _chunkIndex < total - 1 : _chunkIndex > 0;
+    return Material(
+      elevation: 2,
+      color: cs.surfaceContainerHigh,
+      shape: CircleBorder(
+        side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.65)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: IconButton(
+        key: ValueKey(
+          next ? 'text-tutor-next-chunk' : 'text-tutor-prev-chunk',
+        ),
+        onPressed: enabled ? () => _goChunk(next ? 1 : -1) : null,
+        icon: Icon(
+          next ? Icons.arrow_forward_rounded : Icons.arrow_back_rounded,
+          size: 24,
+        ),
+        tooltip: next ? 'Next chunk' : 'Previous chunk',
+        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+        padding: EdgeInsets.zero,
+      ),
+    );
+  }
+
+  /// Compact controls pinned under the chunk reel (new view has no arrows or
+  /// chunk counter; scrolling and tapping switch chunks).
+  Widget _buildReelFooter() {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: cs.outlineVariant.withValues(alpha: 0.6),
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+      child: _buildToolRow(compact: true),
+    );
+  }
+
+  Widget _buildToolRow({bool compact = false}) {
+    final cs = Theme.of(context).colorScheme;
+    ButtonStyle buttonStyle({required bool active}) {
+      final base = OutlinedButton.styleFrom(
+        visualDensity: compact ? VisualDensity.compact : null,
+        padding: compact
+            ? const EdgeInsets.symmetric(horizontal: 10)
+            : const EdgeInsets.symmetric(horizontal: 12),
+        tapTargetSize: compact
+            ? MaterialTapTargetSize.shrinkWrap
+            : null,
+      );
+      if (!active) return base;
+      return base.copyWith(
+        backgroundColor: WidgetStatePropertyAll(cs.secondaryContainer),
+        foregroundColor: WidgetStatePropertyAll(cs.onSecondaryContainer),
+        side: WidgetStatePropertyAll(
+          BorderSide(color: cs.primary.withValues(alpha: 0.45)),
+        ),
+      );
+    }
+
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: EdgeInsets.symmetric(vertical: compact ? 2 : 8),
       child: Wrap(
-        spacing: 8,
-        runSpacing: 6,
+        spacing: compact ? 4 : 8,
+        runSpacing: compact ? 2 : 6,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           IconButton(
             key: const ValueKey('text-tutor-speak-chunk'),
+            visualDensity: compact ? VisualDensity.compact : null,
+            padding: compact ? const EdgeInsets.all(6) : null,
+            constraints: compact
+                ? const BoxConstraints(minWidth: 36, minHeight: 36)
+                : null,
             onPressed: () => _speak(_chunk!.text, lang: _pair.target),
-            icon: const Icon(Icons.volume_up_rounded),
+            icon: Icon(Icons.volume_up_rounded, size: compact ? 20 : 24),
             tooltip: 'Speak this chunk',
           ),
           if (_chunk?.isTimed == true)
             OutlinedButton.icon(
               key: const ValueKey('text-tutor-replay-chunk'),
+              style: buttonStyle(active: false),
               onPressed: _replayVideoChunk,
               icon: const Icon(Icons.replay_rounded, size: 16),
               label: const Text('Replay chunk'),
             ),
           OutlinedButton.icon(
             key: const ValueKey('text-tutor-translate'),
+            style: buttonStyle(active: false),
             onPressed: _translateLoading ? null : _toggleTranslate,
             icon: _translateLoading
                 ? const SizedBox(
@@ -2429,17 +2547,46 @@ class _TextTutorPageState extends State<TextTutorPage> {
             label: const Text('Translate'),
           ),
           OutlinedButton.icon(
+            key: const ValueKey('text-tutor-chat'),
+            style: buttonStyle(active: _panel == _TextTutorPanel.chat),
+            onPressed: _toggleChat,
+            icon: Icon(
+              _panel == _TextTutorPanel.chat
+                  ? Icons.chat_bubble_rounded
+                  : Icons.chat_bubble_outline_rounded,
+              size: 16,
+            ),
+            label: const Text('Chat'),
+          ),
+          OutlinedButton.icon(
             key: const ValueKey('text-tutor-explain'),
-            onPressed: _explainLoading ? null : _toggleExplain,
+            style: buttonStyle(active: _panel == _TextTutorPanel.explain),
+            onPressed: _toggleExplain,
             icon: _explainLoading
                 ? const SizedBox(
                     width: 14,
                     height: 14,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.lightbulb_outlined, size: 16),
+                : const Icon(Icons.lightbulb_outline_rounded, size: 16),
             label: const Text('Explain'),
           ),
+          if (_panel != _TextTutorPanel.none)
+            IconButton(
+              key: const ValueKey('text-tutor-close-panel'),
+              onPressed: _closePanel,
+              tooltip: 'Back to reading',
+              visualDensity: compact ? VisualDensity.compact : null,
+              padding: compact ? const EdgeInsets.all(6) : null,
+              constraints: compact
+                  ? const BoxConstraints(minWidth: 36, minHeight: 36)
+                  : null,
+              icon: Icon(
+                Icons.close_rounded,
+                size: compact ? 20 : 24,
+                color: cs.onSurfaceVariant,
+              ),
+            ),
         ],
       ),
     );
@@ -2455,24 +2602,10 @@ class _TextTutorPageState extends State<TextTutorPage> {
       color: cs.secondaryContainer.withValues(alpha: 0.45),
       child: Padding(
         padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Translation',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: cs.onSecondaryContainer,
-              ),
-            ),
-            const SizedBox(height: 6),
-            _SelectableScrollText(
-              text: text,
-              maxHeight: 220,
-              style: TextStyle(fontSize: 14, color: cs.onSurface),
-            ),
-          ],
+        child: _SelectableScrollText(
+          text: text,
+          maxHeight: 220,
+          style: TextStyle(fontSize: 14, color: cs.onSurface),
         ),
       ),
     );
@@ -2480,14 +2613,38 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
   Widget _buildExplanationBubble() {
     final text = _session?.explanations[_chunkKey];
-    if (text == null) return const SizedBox.shrink();
+    if (text == null || text.isEmpty) {
+      if (!_explainLoading) return const SizedBox.shrink();
+      final cs = Theme.of(context).colorScheme;
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Card(
+          elevation: 0,
+          color: cs.surfaceContainerLow,
+          child: const Padding(
+            padding: EdgeInsets.all(14),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                SizedBox(width: 10),
+                Text('Explaining this chunk…'),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return ExplainBubble(
       text: text,
-      minimized: !_showExplanation,
-      collapseToHeader: true,
+      minimized: false,
+      collapseToHeader: false,
+      showHeaderToggle: false,
       maxBodyHeight: 320,
-      onToggleMinimize: () =>
-          setState(() => _showExplanation = !_showExplanation),
+      onToggleMinimize: () {},
     );
   }
 
@@ -2577,7 +2734,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   @override
   void dispose() {
     _tools.cancelAll();
-    _dismissLookup();
+    _dismissLookup(notify: false);
     _input.dispose();
     _newText.dispose();
     _inputFocus.dispose();
