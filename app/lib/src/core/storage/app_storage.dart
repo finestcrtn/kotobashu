@@ -96,18 +96,78 @@ class AppStorage {
     return ids.toList()..sort();
   }
 
-  /// The user-chosen display names, keyed by session id. Only sessions that
-  /// actually have one appear; everything else falls back to a generated
-  /// `chat #N` label in the UI. Reads only the name field, so the cost is the
-  /// same one-file-per-session read the app already does on launch.
-  Future<Map<String, String>> loadSessionNames() async {
+  /// The display labels for every saved chat, keyed by session id.
+  ///
+  /// A user-chosen name always wins. Otherwise the chat is labelled with its
+  /// first message — whether the user or the assistant sent it — with runs of
+  /// whitespace collapsed so a multi-line opener still fits one row. Chats with
+  /// no messages have no entry; the UI supplies its own empty-chat fallback.
+  /// One read per session, synchronous so opening the Chats list paints the
+  /// real labels on the first frame instead of flashing a generic fallback.
+  Map<String, String> loadSessionNames() {
     final names = <String, String>{};
     for (final id in sessionIds()) {
-      final json = await readJson(sessionTranscript(id));
-      final n = json?['name'];
-      if (n is String && n.trim().isNotEmpty) names[id] = n.trim();
+      final json = _readJsonSync(sessionTranscript(id));
+      if (json == null) continue;
+      final n = json['name'];
+      if (n is String && n.trim().isNotEmpty) {
+        names[id] = n.trim();
+        continue;
+      }
+      final title = _firstMessageTitle(json['turns']);
+      if (title != null) names[id] = title;
     }
     return names;
+  }
+
+  Map<String, dynamic>? _readJsonSync(File file) {
+    if (!file.existsSync()) return null;
+    try {
+      final decoded = jsonDecode(file.readAsStringSync());
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The first non-empty message text in a raw transcript's `turns` list,
+  /// collapsed to a single line. Null when the chat has no messages yet.
+  String? _firstMessageTitle(Object? turns) {
+    if (turns is! List) return null;
+    for (final turn in turns) {
+      if (turn is! Map) continue;
+      final text = turn['text'];
+      if (text is! String) continue;
+      final collapsed = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+      if (collapsed.isEmpty) continue;
+      return collapsed;
+    }
+    return null;
+  }
+
+  /// Silently deletes every saved chat whose transcript has zero turns, except
+  /// [keepId] (the chat being opened or just created). Called whenever another
+  /// chat is opened so abandoned empty chats never accumulate in the list.
+  /// Best-effort: an unreadable or undeletable file is skipped, never surfaced.
+  void deleteEmptySessions({String? keepId}) {
+    for (final id in sessionIds()) {
+      if (id == keepId) continue;
+      try {
+        final json = _readJsonSync(sessionTranscript(id));
+        if (json == null) continue;
+        final turns = json['turns'];
+        if (turns is! List || turns.isNotEmpty) continue;
+        final f = sessionTranscript(id);
+        if (f.existsSync()) f.deleteSync();
+        final cf = sessionContextFile(id);
+        if (cf.existsSync()) cf.deleteSync();
+        final audio = sessionAudioDir(id);
+        if (audio.existsSync()) audio.deleteSync(recursive: true);
+        DebugLog.log('SESSION-DELETE', '«$id» (empty)');
+      } catch (_) {
+        // Cleanup is cosmetic; never break opening a chat over it.
+      }
+    }
   }
 
   /// The session to open on launch: the one written most recently. Returns null

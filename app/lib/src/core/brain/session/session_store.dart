@@ -178,9 +178,9 @@ class SessionStore {
 
   final List<StoredTurn> turns = [];
 
-  /// User-chosen display name, or null to use the generated `chat #N`. Purely
-  /// cosmetic: it is never sent to the model and never affects the id, which
-  /// stays the timestamp the session was created with.
+  /// User-chosen display name, or null to label the chat with its first
+  /// message. Purely cosmetic: it is never sent to the model and never affects
+  /// the id, which stays the timestamp the session was created with.
   String? name;
 
   /// The transcript's own `updatedAt`, preserved across [save] so a rename does
@@ -226,7 +226,7 @@ class SessionStore {
   }
 
   /// Renames the chat. An empty/whitespace [value] clears the custom name and
-  /// the chat falls back to its generated `chat #N` label.
+  /// the chat falls back to its first-message label.
   ///
   /// Deliberately does NOT touch [updatedAt]: renaming is a cosmetic edit, and
   /// re-dating the session would silently change which chat the app reopens.

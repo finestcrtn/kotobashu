@@ -227,8 +227,8 @@ void main() {
     // A readable single line, not a vertical column of one letter per line.
     expect(size.height, lessThan(24));
     expect(size.width, greaterThan(40));
-    expect(find.text('chat #1'), findsOneWidget);
-    final nameSize = tester.getSize(find.text('chat #1'));
+    expect(find.text('やあ'), findsOneWidget);
+    final nameSize = tester.getSize(find.text('やあ'));
     expect(nameSize.height, lessThan(28));
   });
 

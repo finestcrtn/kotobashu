@@ -102,7 +102,7 @@ void main() {
       // Switch to the saved chat from the drawer — the state the old bar used to
       // show "Free" in even during a roleplay.
       await openChatsDrawer(tester);
-      await tester.tap(find.text('chat #1'));
+      await tester.tap(find.text('やあ'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
@@ -122,7 +122,7 @@ void main() {
       // Boot has NOT completed here (no model), which is exactly the window.
       await openChatsDrawer(tester);
 
-      await tester.tap(find.text('chat #1'));
+      await tester.tap(find.text('やあ'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(tester.takeException(), isNull);

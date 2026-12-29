@@ -1,14 +1,15 @@
 // Chat display names — cosmetic only, and safe in exactly that sense.
 //
-// The chat list used to show raw session ids (`s1790540932843`), which is noise
-// to a human. It now shows `chat #N`, and the user can rename a chat with the
-// pencil on its row. The rules that matter:
+// The chat list used to show raw session ids (`s1790540932843`), then numbered
+// labels (`chat #N`). It now labels each chat with its first message (user or
+// assistant), and the user can still rename a chat with the pencil on its row.
+// The rules that matter:
 //
-//   * the name is DISPLAY ONLY — the id stays the identity of the session
+//   * the label is DISPLAY ONLY — the id stays the identity of the session
 //     (switching, deleting, and which chat a launch reopens all still use it);
 //   * renaming must not touch the turns, or the id, or the file's `updatedAt`.
 //     Re-dating would silently change which chat the app reopens next time, and
-//     dropping the turns would destroy the conversation.
+//     dropping the turns would destroy the conversation;
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -99,7 +100,7 @@ void main() {
       expect(back.name, 'Direct rename');
     });
 
-    test('an empty name clears the custom name (falls back to chat #N)',
+    test('an empty name clears the custom name (falls back to first message)',
         () async {
       await seed('main');
       final s = SessionStore(storage, 'main');
@@ -162,28 +163,113 @@ void main() {
   });
 
   group('AppStorage.loadSessionNames', () {
-    test('returns only the sessions that were renamed', () async {
-      await seed('main');
-      await seed('other');
-      await seed('third');
-      await SessionStore(storage, 'other').setName('Second one');
-      await SessionStore(storage, 'third').setName('Third one');
+    test('labels a chat by its first user message', () async {
+      await seed('main', turns: 0);
 
-      final names = await storage.loadSessionNames();
+      final names = storage.loadSessionNames();
 
-      expect(names, {'other': 'Second one', 'third': 'Third one'});
+      expect(names, {'main': 'こんにちは'});
     });
 
-    test('an empty name is not reported (so chat #N shows again)', () async {
+    test('labels a chat by an assistant first message too', () async {
+      final s = SessionStore(storage, 'topic');
+      await s.append(
+        StoredTurn(
+          role: 'assistant',
+          text: 'What did you do today?',
+          mode: kAppOpenerTurn,
+        ),
+      );
+
+      expect(storage.loadSessionNames(), {
+        'topic': 'What did you do today?',
+      });
+    });
+
+    test('collapses whitespace in a multi-line first message', () async {
+      final s = SessionStore(storage, 'multi');
+      await s.append(StoredTurn(role: 'user', text: '  first line\n\nsecond  '));
+
+      expect(storage.loadSessionNames(), {
+        'multi': 'first line second',
+      });
+    });
+
+    test('same first message can label two chats (ids keep them distinct)',
+        () async {
+      await seed('a', turns: 0);
+      await seed('b', turns: 0);
+
+      final names = storage.loadSessionNames();
+
+      expect(names, {'a': 'こんにちは', 'b': 'こんにちは'});
+      expect(storage.sessionIds(), containsAll(['a', 'b']));
+    });
+
+    test('a custom rename wins over the first message', () async {
+      await seed('main');
+      await seed('other');
+      await SessionStore(storage, 'other').setName('Second one');
+
+      final names = storage.loadSessionNames();
+
+      expect(names, {'main': 'こんにちは', 'other': 'Second one'});
+    });
+
+    test('an empty custom name falls back to the first message', () async {
       await seed('main');
       await SessionStore(storage, 'main').setName('Temp');
       await SessionStore(storage, 'main').setName('');
 
-      expect(await storage.loadSessionNames(), isEmpty);
+      expect(storage.loadSessionNames(), {'main': 'こんにちは'});
+    });
+
+    test('a zero-message chat has no display label', () async {
+      await SessionStore(storage, 'empty').save();
+
+      expect(storage.loadSessionNames(), isEmpty);
     });
 
     test('no sessions means no names', () async {
-      expect(await storage.loadSessionNames(), isEmpty);
+      expect(storage.loadSessionNames(), isEmpty);
+    });
+  });
+
+  group('AppStorage.deleteEmptySessions', () {
+    test('deletes zero-message chats and keeps chats with messages',
+        () async {
+      await SessionStore(storage, 'full').append(
+        StoredTurn(role: 'user', text: 'hello'),
+      );
+      await SessionStore(storage, 'empty').save();
+
+      storage.deleteEmptySessions();
+
+      expect(storage.sessionIds(), ['full']);
+      expect(storage.sessionTranscript('empty').existsSync(), isFalse);
+    });
+
+    test('keeps the chat currently being opened even when it is empty',
+        () async {
+      await SessionStore(storage, 'empty-a').save();
+      await SessionStore(storage, 'empty-b').save();
+
+      storage.deleteEmptySessions(keepId: 'empty-a');
+
+      expect(storage.sessionIds(), ['empty-a']);
+    });
+
+    test('also removes the context file and audio dir of an empty chat',
+        () async {
+      await SessionStore(storage, 'empty').save();
+      await storage.sessionContextFile('empty').writeAsString('{}');
+      await storage.sessionAudioDir('empty').create(recursive: true);
+
+      storage.deleteEmptySessions();
+
+      expect(storage.sessionTranscript('empty').existsSync(), isFalse);
+      expect(storage.sessionContextFile('empty').existsSync(), isFalse);
+      expect(storage.sessionAudioDir('empty').existsSync(), isFalse);
     });
   });
 }

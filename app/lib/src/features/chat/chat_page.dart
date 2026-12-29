@@ -266,9 +266,10 @@ class _ChatPageState extends State<ChatPage>
   /// back to the chooser after they had already started talking.
   bool _needsStartChoice = false;
 
-  /// Display names of the sessions the user has renamed, keyed by session id.
-  /// Purely cosmetic — the id stays the identity of the session everywhere else
-  /// (switching, deleting, which chat a launch reopens).
+  /// Display labels for saved chats, keyed by session id: an explicit rename
+  /// if present, otherwise the chat's first message. Purely cosmetic — the id
+  /// stays the identity of the session everywhere else (switching, deleting,
+  /// which chat a launch reopens).
   final Map<String, String> _sessionNames = {};
 
   /// The chat whose name is being edited in place (null = none), plus the single
@@ -3669,6 +3670,9 @@ class _ChatPageState extends State<ChatPage>
     // latestSessionId() reopens the previous chat on the next launch — the
     // literal "new chat still in the previous pair" bug.
     unawaited(_sessionStore.save());
+    // Opening/creating another chat retires any abandoned zero-message chats,
+    // including the one we just left, while keeping the new current chat.
+    _storage.deleteEmptySessions(keepId: _sessionId);
     unawaited(_speech.clearReplayAudio());
     setState(() {
       _mode = ChatMode.free;
@@ -4322,6 +4326,9 @@ class _ChatPageState extends State<ChatPage>
   Future<void> _switchToSession(String id) async {
     _sessionId = id;
     _roleplay.cancel();
+    // Opening another chat silently deletes every zero-message chat (including
+    // the one we are leaving), so they never pile up in the Chats list.
+    _storage.deleteEmptySessions(keepId: id);
     // Loads the transcript AND seeds the brain with it. Resetting the brain
     // alone left the model with an empty history, so switching chats looked
     // fine — the transcript was on screen — while every reply was generated as
@@ -4604,14 +4611,14 @@ class _ChatPageState extends State<ChatPage>
   /// post-rename rebuild can never show a stale list.
   void _showChatsPage() {
     setState(() => _drawerShowsChats = true);
-    unawaited(_refreshSessionNames());
+    _refreshSessionNames();
   }
 
-  /// Re-reads the user-chosen chat names from disk. Cheap enough to do on every
-  /// visit to the list (it is the same read [latestSessionId] already does), and
-  /// it means a rename is reflected the moment it is saved.
-  Future<void> _refreshSessionNames() async {
-    final names = await _storage.loadSessionNames();
+  /// Re-reads chat labels from disk. Cheap enough to do on every visit to the
+  /// list (it is the same read [latestSessionId] already does), and it means a
+  /// new first message or a rename is reflected the moment it is saved.
+  void _refreshSessionNames() {
+    final names = _storage.loadSessionNames();
     if (!mounted) return;
     setState(() {
       _sessionNames
@@ -4620,11 +4627,11 @@ class _ChatPageState extends State<ChatPage>
     });
   }
 
-  /// The label shown for a chat: the user's name if they gave one, otherwise a
-  /// generated `chat #N` from its position in the list. The number is cosmetic
-  /// and can repeat — it is never used to identify a session.
-  String _chatNameFor(String id, int index) =>
-      _sessionNames[id] ?? 'chat #${index + 1}';
+  /// The label shown for a chat: the user's rename if they gave one, otherwise
+  /// the chat's first message. Duplicate first messages are fine — the id, not
+  /// the label, identifies a session. Zero-message chats have no first message
+  /// and are normally removed as soon as another chat is opened.
+  String _chatNameFor(String id) => _sessionNames[id] ?? 'Empty chat';
 
   /// Renames a chat. Writes only the `name` field of its transcript: the id, the
   /// turns, and the file's `updatedAt` are all left alone, so renaming cannot
@@ -4657,7 +4664,7 @@ class _ChatPageState extends State<ChatPage>
   }
 
   /// Commits the inline rename. An empty value clears the custom name, so the
-  /// chat falls back to its generated `chat #N` label.
+  /// chat falls back to its first-message label.
   Future<void> _commitRename(String id) async {
     final value = _renameController?.text ?? '';
     final done = _editingChatId;
@@ -4733,7 +4740,7 @@ class _ChatPageState extends State<ChatPage>
                   padding: EdgeInsets.zero,
                   children: [
                     for (var i = 0; i < ids.length; i++)
-                      _buildChatTile(cs, ids[i], i),
+                      _buildChatTile(cs, ids[i]),
                   ],
                 ),
         ),
@@ -4815,8 +4822,8 @@ class _ChatPageState extends State<ChatPage>
   /// bin to delete it, both on the trailing side of the name. While renaming,
   /// the name is replaced by a text field in place and the pencil becomes a
   /// tick to save.
-  Widget _buildChatTile(ColorScheme cs, String id, int index) {
-    final name = _chatNameFor(id, index);
+  Widget _buildChatTile(ColorScheme cs, String id) {
+    final name = _chatNameFor(id);
     final editing = _editingChatId == id;
 
     // The chats drawer has a hard minimum width. A stock ListTile reserves too

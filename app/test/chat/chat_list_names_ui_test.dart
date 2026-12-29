@@ -1,8 +1,8 @@
 // The Chats list: readable names and a pencil to rename each one.
 //
-// The list used to show raw session ids (`s1790540932843`). It now shows
-// `chat #N` by position, and every row carries a pencil that opens the rename
-// dialog.
+// The list used to show raw session ids (`s1790540932843`), then `chat #N`.
+// It now uses each chat's first message as its label — whether the user or the
+// assistant sent it — and every row carries a pencil that renames it in place.
 //
 // The ids themselves are untouched — that is asserted in `chat_names_test.dart`
 // (store level) and in `session_open_test.dart` (switching/deleting still work
@@ -25,19 +25,29 @@ void main() {
     await dir.create(recursive: true);
     // Ids are timestamp-shaped, so the list order is stable and 'main' first —
     // exactly like real data. Two sessions, so both rows are inside the lazy
-    // list's viewport without needing a resized surface.
-    for (final id in ['main', 's1790540932843']) {
-      await File('${dir.path}/$id.json').writeAsString(
-        jsonEncode({
-          'id': id,
-          'updatedAt': 1000 + id.length,
-          'turns': [
-            {'role': 'user', 'text': 'やあ', 'ts': 1},
-            {'role': 'assistant', 'text': 'こんにちは', 'raw': 'こんにちは', 'ts': 2},
-          ],
-        }),
-      );
-    }
+    // list's viewport without needing a resized surface. One starts with a user
+    // message, the other with an assistant message, so both name sources are
+    // covered in the UI.
+    await File('${dir.path}/main.json').writeAsString(
+      jsonEncode({
+        'id': 'main',
+        'updatedAt': 1000 + 'main'.length,
+        'turns': [
+          {'role': 'user', 'text': '最初のメッセージ', 'ts': 1},
+          {'role': 'assistant', 'text': 'こんにちは', 'raw': 'こんにちは', 'ts': 2},
+        ],
+      }),
+    );
+    await File('${dir.path}/s1790540932843.json').writeAsString(
+      jsonEncode({
+        'id': 's1790540932843',
+        'updatedAt': 1000 + 's1790540932843'.length,
+        'turns': [
+          {'role': 'assistant', 'text': 'よろしく', 'raw': 'よろしく', 'ts': 1},
+          {'role': 'user', 'text': 'やあ', 'ts': 2},
+        ],
+      }),
+    );
   });
 
   tearDown(() async {
@@ -55,13 +65,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  testWidgets('chats are listed as chat #1, chat #2 … not raw ids', (
+  testWidgets('chats are listed by their first message, not raw ids', (
     tester,
   ) async {
     await openChats(tester);
 
-    expect(find.text('chat #1'), findsOneWidget);
-    expect(find.text('chat #2'), findsOneWidget);
+    expect(find.text('最初のメッセージ'), findsOneWidget);
+    expect(find.text('よろしく'), findsOneWidget);
+    expect(find.textContaining('chat #'), findsNothing);
     // The old display: a timestamp id leaking into the UI.
     expect(find.text('s1790540932843'), findsNothing);
     expect(find.text('main'), findsNothing);
@@ -88,7 +99,7 @@ void main() {
   ) async {
     await openChats(tester);
 
-    final name = tester.getTopLeft(find.text('chat #1'));
+    final name = tester.getTopLeft(find.text('最初のメッセージ'));
     final pencil = tester.getTopLeft(find.byTooltip('Rename chat').first);
     expect(
       pencil.dx,
@@ -114,7 +125,7 @@ void main() {
     expect(field, findsOneWidget);
     // Pre-filled with the name currently shown, so the user edits rather than
     // retypes.
-    expect(tester.widget<TextField>(field).controller?.text, 'chat #2');
+    expect(tester.widget<TextField>(field).controller?.text, 'よろしく');
     expect(find.byType(Drawer), findsOneWidget);
     // The edited row's pencil becomes a tick to save; the other keeps its
     // pencil.
@@ -149,7 +160,7 @@ void main() {
           )
           .controller
           ?.text,
-      'chat #2',
+      'よろしく',
       reason: 'the editor moved to the other row, and took its name with it',
     );
   });
@@ -177,5 +188,33 @@ void main() {
       findsOneWidget,
       reason: 'the drawer must not have been closed by that tap',
     );
+  });
+
+  testWidgets('opening another chat silently deletes zero-message chats', (
+    tester,
+  ) async {
+    // The empty chat is the newest, so boot opens it as the current chat.
+    await tester.runAsync(() async {
+      final dir = Directory('${tmp.path}/sessions');
+      await File('${dir.path}/sEmpty.json').writeAsString(
+        jsonEncode({
+          'id': 'sEmpty',
+          'updatedAt': 9999,
+          'turns': [],
+        }),
+      );
+    });
+    await openChats(tester);
+    expect(find.text('Empty chat'), findsOneWidget);
+
+    await tester.tap(find.text('最初のメッセージ'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      File('${tmp.path}/sessions/sEmpty.json').existsSync(),
+      isFalse,
+      reason: 'a zero-message chat is retired when another chat is opened',
+    );
+    expect(File('${tmp.path}/sessions/main.json').existsSync(), isTrue);
   });
 }
