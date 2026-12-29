@@ -76,6 +76,7 @@ import '../../core/llm/local_llm_service.dart';
 import '../../core/llm/local_model.dart';
 import '../../core/personality/personality_store.dart';
 import '../../core/models/model_downloader.dart';
+import '../../core/models/stt_model_catalog.dart';
 import '../../core/models/tts_model_catalog.dart';
 import '../../core/llm/provider_store.dart';
 import '../../core/speech/speech_service.dart';
@@ -105,7 +106,7 @@ import 'speak_button.dart';
 import 'suggested_replies.dart';
 import 'tts_settings_page.dart';
 import 'voice_preview.dart';
-import 'voice_settings_page.dart';
+import 'dictation_settings_page.dart';
 import 'user_turn_card.dart';
 
 /// Kotoba — a language-learning speaking partner.
@@ -1863,6 +1864,33 @@ class _ChatPageState extends State<ChatPage>
     );
     if (!mounted) return;
     setState(() {});
+  }
+
+  Future<void> _openDictationSettings() async {
+    final missing = [
+      for (final a in SttModelCatalog.all)
+        if (!_paths.artifactExistsWithSize(
+          SttModelCatalog.localPath(_paths, a),
+          a.localSizeBytes,
+        ))
+          a,
+    ];
+    final neededBytes = missing.fold<int>(0, (s, a) => s + a.sizeBytes);
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DictationSettingsPage(
+          pair: _configuredPair,
+          missing: missing,
+          neededBytes: neededBytes,
+          downloader: SttModelCatalog.downloaderFor(_paths),
+          onDownloaded: () async {
+            await _speech.reloadStt();
+            if (mounted) setState(() {});
+          },
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
   }
 
   Future<void> _initSpeech() async {
@@ -3918,6 +3946,20 @@ class _ChatPageState extends State<ChatPage>
             ),
           ),
         ),
+        SettingsEntry(
+          value: 'dictation',
+          child: ListTile(
+            dense: true,
+            leading: const Icon(Icons.mic_none_rounded, size: 20),
+            title: const Text('Dictation'),
+            subtitle: Text(
+              SttModelCatalog.isComplete(_paths)
+                  ? 'TinyASR models installed'
+                  : 'TinyASR models not downloaded',
+              style: const TextStyle(fontSize: 11),
+            ),
+          ),
+        ),
         // Level sits next to Voice: both are per-reply settings, and both
         // are read fresh when a reply is built rather than baked into the
         // session.
@@ -4036,6 +4078,8 @@ class _ChatPageState extends State<ChatPage>
         if (mounted) setState(() {});
       case 'voice':
         await _openVoiceSettings();
+      case 'dictation':
+        await _openDictationSettings();
       case 'level':
         await _openLevelPicker();
       case 'pair':

@@ -94,7 +94,7 @@ void main() {
       _provision(
         virtualArtifacts,
         SttModelCatalog.localPath(paths, a),
-        a.sizeBytes,
+        a.localSizeBytes,
       );
     }
     _provision(

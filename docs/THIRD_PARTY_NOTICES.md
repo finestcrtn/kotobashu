@@ -1,5 +1,21 @@
 # Third-party notices
 
+## TinyASR speech recognition (`tinyasr`, `tinylid`, `.tzf` packs)
+
+On-device speech recognition uses **TinyASR** and its Spoken Language ID
+component **tinylid**, linked as a native shared library (`libkotoba_tinyasr.so`).
+
+- Source: https://github.com/dkaraush/tinyasr (pinned commit in `engines/tinyasr/engines.lock.json`)
+- Models: https://huggingface.co/TelegramMessenger/TinyASR
+- Licence: **Apache License 2.0** (library and all model files)
+- Training corpus: primarily YODAS v3 (ESPnet), **CC BY 3.0**
+- Voice activity detection: Silero VAD (`silero_vad.onnx`), **MIT**
+
+The app ships one small modification to the pinned upstream C API:
+`tinylid_speech_ranges` exposes the Rust `speech_ranges` function so an
+utterance can be split at pauses into per-language chunks (patch in
+`engines/tinyasr/native/patches/`).
+
 ## fastText language identification (`lid.176.ftz`)
 
 The app bundles `assets/lid.176.ftz`, the compact quantized fastText language

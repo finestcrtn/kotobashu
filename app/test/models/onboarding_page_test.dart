@@ -13,6 +13,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/llm/local_model.dart';
+import 'package:kotoba/src/core/models/model_downloader.dart' show formatBytes;
 import 'package:kotoba/src/core/models/resource_manifest.dart';
 import 'package:kotoba/src/core/models/stt_model_catalog.dart';
 import 'package:kotoba/src/core/models/tts_model_catalog.dart';
@@ -111,7 +112,7 @@ void main() {
       _provision(
         virtualArtifacts,
         SttModelCatalog.localPath(paths, a),
-        a.sizeBytes,
+        a.localSizeBytes,
       );
     }
   }
@@ -162,7 +163,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('937 MB'), findsWidgets);
+      final lfmTotal = LocalModelCatalog.lfmSmall.sizeBytes +
+          TtsModelCatalog.totalBytes +
+          SttModelCatalog.totalBytes;
+      expect(find.textContaining(formatBytes(lfmTotal)), findsWidgets);
     });
 
     testWidgets('online choice goes to voice and dictation downloads', (
@@ -408,7 +412,10 @@ void main() {
       await tester.pumpWidget(host());
       await goToDownload(tester);
 
-      expect(find.textContaining('5.44 GB to download'), findsOneWidget);
+      final total = LocalModelCatalog.gemmaE4B.sizeBytes +
+          TtsModelCatalog.totalBytes +
+          SttModelCatalog.totalBytes;
+      expect(find.textContaining('${formatBytes(total)} to download'), findsOneWidget);
       expect(find.text('Download'), findsOneWidget);
     });
 
@@ -494,7 +501,7 @@ void main() {
         _provision(
           virtualArtifacts,
           p.join(dl.destinationDir.path, onDisk),
-          a.sizeBytes,
+          a.localSizeBytes,
         );
         expect(
           ResourceItem.present(paths, a, ModelFamily.stt),
@@ -502,12 +509,12 @@ void main() {
           reason: 'a downloaded $onDisk must satisfy its own check',
         );
       }
-      // The URL keeps the repository spelling...
+      // The URL keeps the repository .gz spelling...
       expect(
         item.localArtifacts(paths).map((a) => a.path).toList(),
-        contains('ggml-silero-v6.2.0.bin'),
+        contains('models/silero_vad.onnx.gz'),
       );
-      // ...and the disk keeps the canonical spelling the resolver looks for.
+      // ...and the disk keeps the decompressed spelling the runtime loads.
       expect(
         item.localArtifacts(paths).map((a) => a.localName).toList(),
         contains('silero_vad.onnx'),

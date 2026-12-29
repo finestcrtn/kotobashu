@@ -63,8 +63,8 @@ Future<void> main() async {
   final art = stt.resolve();
   stdout.writeln('STT:   ${art == null ? "NOT RESOLVED" : "resolved"}');
   if (art != null) {
-    stdout.writeln('       sileroModel = ${art.sileroModel}');
-    stdout.writeln('       whisperModel = ${art.whisperModel}');
+    stdout.writeln('       libraryPath = ${art.libraryPath}');
+    stdout.writeln('       modelsDir = ${art.modelsDir}');
   }
 
   stdout.writeln('');

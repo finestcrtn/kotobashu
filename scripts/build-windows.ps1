@@ -59,20 +59,14 @@ if (-not (Test-Path $exe)) {
     exit 1
 }
 
-Write-Step "Building desktop STT LID library"
-$WfBuild = Join-Path $TempDir "wfbuild"
-if (-not (Test-Path $WfBuild)) { New-Item -ItemType Directory -Path $WfBuild | Out-Null }
-$cmake = Get-Command cmake -ErrorAction SilentlyContinue
-if ($cmake) {
-    & cmake -S (Join-Path $AppDir "..\plugins\whisper_cpp_flutter_plus") -B $WfBuild -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON 2>&1 | Out-Null
-    & cmake --build $WfBuild --config Release 2>&1 | Out-Null
-    $dll = Join-Path $WfBuild "Release\libwhisper_flutter.dll"
-    if (-not (Test-Path $dll)) { $dll = Join-Path $WfBuild "libwhisper_flutter.dll" }
-    if (Test-Path $dll) {
-        Copy-Item -Path $dll -Destination (Join-Path $ReleaseDir "libwhisper_flutter.dll") -Force
-    }
+Write-Step "Building TinyASR native library"
+$bash = Get-Command bash -ErrorAction SilentlyContinue
+if ($bash) {
+    & bash (Join-Path $RepoRoot "scripts\build-tinyasr.sh") --target windows-x64
+    if ($LASTEXITCODE -ne 0) { throw "build-tinyasr.sh failed for windows-x64" }
 } else {
-    Write-Host "cmake not found; skipping native STT LID library (STT falls back to auto-detect)."
+    Write-Fail "bash is required to run scripts/build-tinyasr.sh for windows-x64."
+    exit 1
 }
 
 Write-Step "Fetching pinned engine bundle"
@@ -117,17 +111,14 @@ if (Test-Path $EngineDir) {
 New-Item -ItemType Directory -Force -Path $EngineDir | Out-Null
 Expand-Archive -Path $Archive -DestinationPath $ReleaseDir -Force
 
-# Windows CMake output can place whisper binaries under Release/. Normalize the
-# bundle so the app's resolver finds them in engines/whisper-bin.
-$whisperRelease = Join-Path $EngineDir "whisper-bin\Release"
-if (Test-Path $whisperRelease) {
-    Copy-Item -Path "$whisperRelease\*" -Destination (Join-Path $EngineDir "whisper-bin") -Recurse -Force
-}
+$tinyasrDir = Join-Path $EngineDir "tinyasr"
+New-Item -ItemType Directory -Force -Path $tinyasrDir | Out-Null
+Copy-Item -Path (Join-Path $RepoRoot "engines\tinyasr\windows-x64\libkotoba_tinyasr.dll") `
+  -Destination (Join-Path $tinyasrDir "libkotoba_tinyasr.dll") -Force
 
 foreach ($required in @(
     "llama-bin\llama-server.exe",
-    "whisper-bin\whisper-cli.exe",
-    "whisper-bin\whisper-vad-speech-segments.exe"
+    "tinyasr\libkotoba_tinyasr.dll"
 )) {
     if (-not (Test-Path (Join-Path $EngineDir $required))) {
         Write-Fail "$required missing from the engine bundle"

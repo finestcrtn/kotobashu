@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
@@ -26,6 +27,7 @@ class ModelArtifact {
     this.licence = 'unknown',
     this.gated = false,
     this.urlOverride,
+    this.gunzipRawBytes,
   });
 
   /// Hugging Face repo, `owner/name`.
@@ -76,6 +78,17 @@ class ModelArtifact {
   /// knowing anything about Hugging Face.
   final String? urlOverride;
 
+  /// Expected length of the uncompressed file when [path] is a `.gz` archive.
+  ///
+  /// Non-null means the downloader verifies the `.gz` against [sha256],
+  /// streams it through gunzip to [localName], checks this exact byte count,
+  /// then removes the `.gz` so the device never pays for two copies.
+  final int? gunzipRawBytes;
+
+  /// Byte count of the file on disk: the decompressed length for `.gz`
+  /// artifacts, [sizeBytes] otherwise.
+  int get localSizeBytes => gunzipRawBytes ?? sizeBytes;
+
   /// The same artifact, served from somewhere else.
   ///
   /// For a test that must prove "no request was made": point it at an
@@ -92,6 +105,7 @@ class ModelArtifact {
         licence: licence,
         gated: gated,
         urlOverride: base,
+        gunzipRawBytes: gunzipRawBytes,
       );
 
   String get url => urlOverride != null
@@ -277,10 +291,19 @@ class ModelDownloader {
   /// Injected so retry backoff is instant in tests.
   final Future<void> Function(Duration) sleep;
 
+  /// Where the finished artifact lives on disk.
   String pathFor(ModelArtifact a) =>
       p.join(destinationDir.path, a.localName ?? a.path);
 
-  File _partFile(ModelArtifact a) => File('${pathFor(a)}.part');
+  /// Where the downloaded (possibly still gzipped) bytes live.
+  ///
+  /// For a [ModelArtifact.gunzipRawBytes] artifact this is the `.gz` name from
+  /// [ModelArtifact.path], while [pathFor] is the decompressed [ModelArtifact.localName].
+  File _compressedFile(ModelArtifact a) => a.gunzipRawBytes == null
+      ? File(pathFor(a))
+      : File(p.join(destinationDir.path, p.basename(a.path)));
+
+  File _partFile(ModelArtifact a) => File('${_compressedFile(a).path}.part');
 
   /// True when the file is already present and matches [ModelArtifact.sha256].
   ///
@@ -297,6 +320,16 @@ class ModelDownloader {
   /// `download_mode.dart`.
   Future<bool> isVerified(ModelArtifact a) async {
     if (DownloadMode.force) return false;
+    if (a.gunzipRawBytes != null) {
+      final raw = File(pathFor(a));
+      if (!raw.existsSync() || raw.lengthSync() != a.gunzipRawBytes) return false;
+      final gz = _compressedFile(a);
+      // The `.gz` is deleted after gunzip; its absence means it already passed
+      // the hash check on the way to producing this exact raw byte count.
+      if (!gz.existsSync()) return true;
+      return gz.lengthSync() == a.sizeBytes &&
+          await sha256OfFile(gz) == a.sha256.toLowerCase();
+    }
     final f = File(pathFor(a));
     if (!f.existsSync()) return false;
     if (f.lengthSync() != a.sizeBytes) return false;
@@ -308,7 +341,8 @@ class ModelDownloader {
     if (DownloadMode.force) return false;
     final f = File(pathFor(a));
     try {
-      return f.existsSync() && f.lengthSync() == a.sizeBytes;
+      return f.existsSync() &&
+          f.lengthSync() == (a.gunzipRawBytes ?? a.sizeBytes);
     } catch (_) {
       return false;
     }
@@ -329,11 +363,23 @@ class ModelDownloader {
     final token = hfTokenOverride ?? hfToken;
     final notify = onProgress ?? this.onProgress;
     final target = File(pathFor(a));
+    final compressed = _compressedFile(a);
     // Forced: skip the early return, so the bytes really move. The `.part` is
     // written with `FileMode.write`, which truncates, so an existing file is
     // replaced rather than appended to.
-    if (!DownloadMode.force && target.existsSync() && await isVerified(a)) {
-      return target.path;
+    if (!DownloadMode.force) {
+      if (target.existsSync() && await isVerified(a)) {
+        return target.path;
+      }
+      // A previous run may have verified and renamed the `.gz` but stopped
+      // before gunzip finished. Finish that instead of re-downloading 35 MB.
+      if (a.gunzipRawBytes != null &&
+          !target.existsSync() &&
+          compressed.existsSync() &&
+          compressed.lengthSync() == a.sizeBytes &&
+          await sha256OfFile(compressed) == a.sha256.toLowerCase()) {
+        return _gunzip(a, compressed, target);
+      }
     }
 
     await destinationDir.create(recursive: true);
@@ -388,8 +434,9 @@ class ModelDownloader {
                 'full passes from ${a.urls.length} source(s)',
           );
         }
-        await part.rename(target.path);
-        return target.path;
+        await part.rename(compressed.path);
+        if (a.gunzipRawBytes == null) return compressed.path;
+        return await _gunzip(a, compressed, target);
       } on DownloadException catch (e) {
         last = e;
         // These will not improve on retry. checksumMismatch reaches here ONLY
@@ -600,6 +647,41 @@ class ModelDownloader {
       ));
     } finally {
       client.close(force: true);
+    }
+  }
+
+  /// Streams a verified `.gz` to the final uncompressed name, atomically.
+  ///
+  /// Constant memory (archive's file streams), byte-count checked against
+  /// [ModelArtifact.gunzipRawBytes], and the `.gz` is deleted only after the
+  /// rename succeeds — so a crash leaves either the `.gz` (retry gunzips it)
+  /// or the finished raw file, never a half-written one.
+  Future<String> _gunzip(ModelArtifact a, File compressed, File target) async {
+    final expected = a.gunzipRawBytes!;
+    final tmp = File('${target.path}.tmp');
+    try {
+      final input = InputFileStream(compressed.path);
+      final output = OutputFileStream(tmp.path);
+      try {
+        GZipDecoder().decodeStream(input, output, verify: true);
+      } finally {
+        input.closeSync();
+        output.closeSync();
+      }
+      final got = tmp.lengthSync();
+      if (got != expected) {
+        await _deleteQuietly(tmp);
+        throw DownloadException(a, DownloadFailure.checksumMismatch,
+            detail: 'gunzip produced $got of $expected bytes');
+      }
+      await tmp.rename(target.path);
+      await _deleteQuietly(compressed);
+      return target.path;
+    } on DownloadException {
+      rethrow;
+    } catch (e) {
+      await _deleteQuietly(tmp);
+      throw DownloadException(a, DownloadFailure.network, detail: 'gunzip: $e');
     }
   }
 

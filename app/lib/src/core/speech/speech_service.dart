@@ -19,11 +19,10 @@ import '../models/tts_model_catalog.dart';
 import '../stt/language_pair.dart';
 import '../stt/script_check.dart';
 import '../platform/app_platform.dart';
-import '../models/stt_model_catalog.dart';
-import '../stt/android_whisper_engine.dart';
 import '../stt/stt_model_locator.dart';
 import '../stt/stt_service.dart';
-import '../stt/whisper_engine.dart';
+import '../stt/stt_tuning.dart';
+import '../stt/tinyasr_engine.dart';
 import '../text/wire_clean.dart';
 import 'play_gap.dart';
 import 'voice_bank.dart';
@@ -349,61 +348,14 @@ class SpeechService {
         await _worker!.start(modelDir: ttsDir);
       }
 
-      // STT engine — Whisper subprocess, artifacts resolved rather than hardcoded.
+      // STT engine — TinyASR native library on every platform, artifacts
+      // resolved rather than hardcoded.
       //
       // A missing artifact is NOT fatal. Speech output is the app's main
       // channel, but the app must still open, and the user must be able to see
       // WHY speech is unavailable rather than find a dead button. The reason is
       // recorded and surfaced by the caller.
-      if (AppPlatform.isAndroid) {
-        // Native whisper.cpp on Android: reuse the same downloaded GGML model
-        // and Silero file, but no subprocess and no ffmpeg.
-        final ap = await _appPaths();
-        final modelPath = SttModelCatalog.localPath(
-          ap,
-          SttModelCatalog.whisperForPlatform,
-        );
-        final vadPath = SttModelCatalog.localPath(
-          ap,
-          SttModelCatalog.sileroVad,
-        );
-        if (!File(modelPath).existsSync()) {
-          _sttMissingReason = 'Speech recognition model is not downloaded yet.';
-          DebugLog.log('STT-ANDROID', 'missing model: $modelPath');
-        } else {
-          _stt = SttService(
-            engine: AndroidWhisperEngine(
-              modelPath: modelPath,
-              native: _pendingPair.native_,
-              target: _pendingPair.target,
-              vadModelPath: File(vadPath).existsSync() ? vadPath : null,
-            ),
-            languagePair: _pendingPair,
-            checks: _pendingChecks,
-            allowRepeats: true,
-          );
-        }
-      } else {
-        final sttLoc = _sttLocator ?? SttModelLocator.forApp(await _appPaths());
-        final stt = sttLoc.resolve();
-        if (stt == null) {
-          DebugLog.log('STT-LIFECYCLE', 'unavailable: ${sttLoc.explain()}');
-          _sttMissingReason = sttLoc.explain();
-        } else {
-          _stt = SttService(
-            engine: WhisperEngine(
-              binary: stt.whisperBin,
-              model: stt.whisperModel,
-              vadBinary: stt.vadBin,
-              sileroModel: stt.sileroModel,
-              native: _pendingPair.native_,
-              target: _pendingPair.target,
-            ),
-            languagePair: _pendingPair,
-            checks: _pendingChecks,
-          );
-        }
-      }
+      await _initStt();
 
       _player = AudioPlayer();
       _durSub = _player!.onDurationChanged.listen((d) {
@@ -458,6 +410,57 @@ class SpeechService {
       debugPrint('Speech init failed: $e');
       return false;
     }
+  }
+
+  /// Builds (or rebuilds) the STT service from the currently installed
+  /// TinyASR library and language packs.
+  Future<void> _initStt() async {
+    _sttMissingReason = null;
+    final sttLoc = _sttLocator ?? SttModelLocator.forApp(await _appPaths());
+    final stt = sttLoc.resolve();
+    if (stt == null) {
+      DebugLog.log('STT-LIFECYCLE', 'unavailable: ${sttLoc.explain()}');
+      _sttMissingReason = sttLoc.explain();
+      return;
+    }
+    final missingPacks =
+        stt.missingPacks(_pendingPair.native_, _pendingPair.target);
+    if (missingPacks.isNotEmpty) {
+      _sttMissingReason =
+          'Speech recognition language pack not downloaded yet: '
+          '${missingPacks.join(', ')}';
+      DebugLog.log('STT-LIFECYCLE', 'missing packs: $missingPacks');
+      return;
+    }
+    _stt = SttService(
+      engine: TinyAsrEngine(
+        libraryPath: stt.libraryPath,
+        modelsDir: stt.modelsDir,
+        native: _pendingPair.native_,
+        target: _pendingPair.target,
+        threads: kSttThreads,
+      ),
+      languagePair: _pendingPair,
+      checks: _pendingChecks,
+      allowRepeats: true,
+    );
+  }
+
+  /// Called after Settings → Dictation finishes downloading TinyASR models.
+  Future<void> reloadStt() async {
+    final old = _stt;
+    _stt = null;
+    if (old != null) {
+      try {
+        final engine = old.engine;
+        if (engine is TinyAsrEngine) {
+          await engine.dispose();
+        } else {
+          await old.release();
+        }
+      } catch (_) {}
+    }
+    await _initStt();
   }
 
   /// Starts the local voice engine after its files were installed at runtime

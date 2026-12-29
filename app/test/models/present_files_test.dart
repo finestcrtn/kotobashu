@@ -54,7 +54,7 @@ void main() {
     }
     if (includeStt) {
       for (final a in SttModelCatalog.all) {
-        provisionFile(SttModelCatalog.localPath(paths, a), a.sizeBytes);
+        provisionFile(SttModelCatalog.localPath(paths, a), a.localSizeBytes);
       }
     }
     if (includeLlm) {

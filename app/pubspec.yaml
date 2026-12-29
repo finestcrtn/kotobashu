@@ -22,8 +22,7 @@ dependencies:
   sqlite3: ^2.7.5
   archive: ^4.0.4
   lang_id: ^0.3.0
-  whisper_cpp_flutter_plus:
-    path: plugins/whisper_cpp_flutter_plus
+  ffi: ^2.1.0
   # Android-only local chat model (Gemma 3n E2B via LiteRT-LM). Desktop keeps
   # llama.cpp/GGUF. The package is imported behind AppPlatform.isAndroid so the
   # desktop builds do not depend on its native runtime at compile time.

@@ -5,6 +5,7 @@ current_state.md
 ANDROID_LOCAL_LLM_PLAN.md
 ANDROID_TTS_PLAN.md
 SUBAPPS_PLAN.md
+TINYASR_PLAN.md
 ADDING_A_LANGUAGE_PAIR.md
 # The cleaned, de-identified contributor guide is intentionally shipped.
 !docs/ADDING_A_LANGUAGE_PAIR.md
@@ -18,10 +19,12 @@ design-system/
 docs/UI_DESIGN_GUIDE.md
 
 # Build artifacts
+engines/tinyasr/build/
+engines/tinyasr/*/libkotoba_tinyasr.so
+app/android/app/src/main/jniLibs/
 app/build/
 app/.dart_tool/
 app/.flutter-plugins-dependencies
 *.AppImage
 
 .DS_Store
-app/plugins/whisper_cpp_flutter_plus/android/.cxx/

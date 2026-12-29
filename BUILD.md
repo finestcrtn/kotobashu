@@ -1,8 +1,9 @@
 # Building Kotobashu from source
 
-Engine binaries are provided as pinned GitHub Release assets. Use the
-platform build scripts in `scripts/` instead of building llama.cpp or
-whisper.cpp manually:
+Engine binaries are provided as pinned GitHub Release assets, and TinyASR is
+built from its pinned upstream commit by `scripts/build-tinyasr.sh`. Use the
+platform build scripts in `scripts/` instead of building llama.cpp or whisper
+manually:
 
 - Windows: `powershell -File scripts/build-windows.ps1`
 - Linux: `bash scripts/build-linux.sh`
@@ -30,11 +31,8 @@ flutter pub get
 
 ### 3. Build engines (Vulkan)
 ```bash
-# whisper.cpp
-git clone https://github.com/ggerganov/whisper.cpp /tmp/whisper.cpp
-cd /tmp/whisper.cpp && git checkout 339f2b4e27d7c3b52f44a124a854abba507acff3
-cmake -B build -DGGML_VULKAN=1 -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments
+# TinyASR (Rust static lib -> libkotoba_tinyasr.so)
+bash scripts/build-tinyasr.sh --target linux-x64
 
 # llama.cpp
 git clone https://github.com/ggerganov/llama.cpp /tmp/llama.cpp
@@ -52,7 +50,8 @@ flutter build linux --release
 ### 5. Bundle engines
 ```bash
 mkdir -p build/linux/x64/release/bundle/engines
-cp -a /tmp/whisper.cpp/build/bin build/linux/x64/release/bundle/engines/whisper-bin
+mkdir -p build/linux/x64/release/bundle/engines/tinyasr
+cp -a ../engines/tinyasr/linux-x64/* build/linux/x64/release/bundle/engines/tinyasr/
 cp -a /tmp/llama.cpp/build/bin build/linux/x64/release/bundle/engines/llama-bin
 ```
 
@@ -82,11 +81,8 @@ flutter pub get
 
 ### 3. Build engines (Vulkan)
 ```powershell
-# Requires: Vulkan SDK, CMake, Visual Studio
-git clone https://github.com/ggerganov/whisper.cpp C:\whisper.cpp
-cd C:\whisper.cpp; git checkout 339f2b4e27d7c3b52f44a124a854abba507acff3
-cmake -B build -DGGML_VULKAN=1 -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments
+# Requires: Rust (x86_64-pc-windows-gnu) + MinGW-w64 for the DLL link
+bash scripts/build-tinyasr.sh --target windows-x64
 
 git clone https://github.com/ggerganov/llama.cpp C:\llama.cpp
 cd C:\llama.cpp; git checkout d59d455fd8ea09e5a2e87ce2a9d668267ffb5ccd
@@ -101,9 +97,9 @@ flutter build windows --release
 
 ### 5. Bundle engines
 ```powershell
-New-Item -ItemType Directory -Force -Path build/windows/x64/runner/Release/engines/whisper-bin
+New-Item -ItemType Directory -Force -Path build/windows/x64/runner/Release/engines/tinyasr
 New-Item -ItemType Directory -Force -Path build/windows/x64/runner/Release/engines/llama-bin
-Copy-Item -Recurse C:\whisper.cpp\build\bin\* build/windows/x64/runner/Release/engines/whisper-bin/
+Copy-Item -Recurse ..\engines\tinyasr\windows-x64\* build/windows/x64/runner/Release/engines/tinyasr/
 Copy-Item -Recurse C:\llama.cpp\build\bin\* build/windows/x64/runner/Release/engines/llama-bin/
 ```
 
@@ -127,11 +123,8 @@ flutter pub get
 
 ### 3. Build engines (Metal, universal)
 ```bash
-# whisper.cpp
-git clone https://github.com/ggerganov/whisper.cpp /tmp/whisper.cpp
-cd /tmp/whisper.cpp && git checkout 339f2b4e27d7c3b52f44a124a854abba507acff3
-cmake -B build -DGGML_METAL=1 -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments
+# TinyASR (use the target matching this Mac)
+bash scripts/build-tinyasr.sh --target macos-arm64   # or macos-x64
 
 # llama.cpp
 git clone https://github.com/ggerganov/llama.cpp /tmp/llama.cpp
@@ -147,9 +140,9 @@ flutter build macos --release
 
 ### 5. Bundle engines
 ```bash
-mkdir -p build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines
-cp -a /tmp/whisper.cpp/build/bin \
-      build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/whisper-bin
+mkdir -p build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/tinyasr
+cp -a engines/tinyasr/macos-arm64/* \
+      build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/tinyasr/   # or macos-x64
 cp -a /tmp/llama.cpp/build/bin \
       build/macos/Build/Products/Release/Kotobashu.app/Contents/MacOS/engines/llama-bin
 ```
@@ -200,9 +193,9 @@ Engine bundle pin and download logic: `scripts/fetch-engine.py` and the
 
 ## Engine provisioning
 
-The app needs two native binaries per platform:
+The app needs two native engines per platform:
 - `llama-server` (LLM inference, Vulkan/Metal)
-- `whisper-cli` + `whisper-vad-speech-segments` (STT, Vulkan/Metal)
+- `libkotoba_tinyasr.so`/`.dylib`/`.dll` (STT: TinyASR + tinylid + Silero VAD)
 
 On a developer machine, build them from source (see above). The app finds
 them via adopted directories. For a shipped app, they are bundled in the

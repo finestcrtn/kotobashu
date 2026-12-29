@@ -62,7 +62,7 @@ void main() {
     }
     for (final a in SttModelCatalog.all) {
       virtualArtifacts[p.normalize(SttModelCatalog.localPath(paths, a))] =
-          a.sizeBytes;
+          a.localSizeBytes;
     }
     virtualArtifacts[p.normalize(
           p.join(paths.llmDir, 'gguf', LocalModelCatalog.gemmaE4B.fileName),

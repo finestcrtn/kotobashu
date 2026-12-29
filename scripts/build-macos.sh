@@ -72,13 +72,14 @@ if [[ "$actual" != "$ENGINE_SHA256" ]]; then
   exit 1
 fi
 
-echo "==> Building desktop STT LID library (same whisper.cpp as Android)"
-mkdir -p "$APP_DIR/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/lib"
-cmake -S "$REPO_ROOT/app/plugins/whisper_cpp_flutter_plus" -B "$TEMP_DIR/wfbuild" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON >/dev/null 2>&1
-cmake --build "$TEMP_DIR/wfbuild" -j"$(nproc)" >/dev/null 2>&1
-cp "$TEMP_DIR/wfbuild/libwhisper_flutter.dylib" "$APP_DIR/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/lib/" 2>/dev/null || \\
-  cp "$TEMP_DIR/wfbuild/libwhisper_flutter.so" "$APP_DIR/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/lib/libwhisper_flutter.dylib" 2>/dev/null || true
-chmod +x "$APP_DIR/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/lib/"* 2>/dev/null || true
+echo "==> Building TinyASR native library"
+if [[ "$HOST_ARCH" == "arm64" || "$HOST_ARCH" == "aarch64" ]]; then
+  bash "$REPO_ROOT/scripts/build-tinyasr.sh" --target macos-arm64
+  TINYASR_DIR="macos-arm64"
+else
+  bash "$REPO_ROOT/scripts/build-tinyasr.sh" --target macos-x64
+  TINYASR_DIR="macos-x64"
+fi
 
 echo "==> Staging engines"
 mkdir -p "$APP_DIR/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS"
@@ -86,7 +87,10 @@ rm -rf "$ENGINE_DIR"
 mkdir -p "$ENGINE_DIR"
 unzip -q "$ARCHIVE" -d "$APP_DIR/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS"
 
-for required in "engines/llama-bin/llama-server" "engines/whisper-bin/whisper-cli" "engines/whisper-bin/whisper-vad-speech-segments"; do
+mkdir -p "$ENGINE_DIR/tinyasr"
+cp "$REPO_ROOT/engines/tinyasr/$TINYASR_DIR/libkotoba_tinyasr.dylib" "$ENGINE_DIR/tinyasr/libkotoba_tinyasr.dylib"
+chmod +x "$ENGINE_DIR/tinyasr/libkotoba_tinyasr.dylib"
+for required in "engines/llama-bin/llama-server" "engines/tinyasr/libkotoba_tinyasr.dylib"; do
   if [[ ! -f "$APP_DIR/build/macos/Build/Products/Release/kotoba.app/Contents/MacOS/$required" ]]; then
     echo "ERROR: missing $required"
     exit 1

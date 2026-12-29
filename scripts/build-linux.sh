@@ -76,14 +76,8 @@ if [[ ! -f "$APP_DIR/build/linux/x64/release/bundle/kotoba" ]]; then
   exit 1
 fi
 
-echo "==> Building desktop STT LID library (same whisper.cpp as Android)"
-mkdir -p "$TEMP_DIR/wfbuild"
-cmake -S "$REPO_ROOT/app/plugins/whisper_cpp_flutter_plus" -B "$TEMP_DIR/wfbuild" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON >/dev/null 2>&1
-cmake --build "$TEMP_DIR/wfbuild" -j"$(nproc)" >/dev/null 2>&1
-mkdir -p "$APP_DIR/build/linux/x64/release/bundle/lib"
-cp "$TEMP_DIR/wfbuild/libwhisper_flutter.so" "$APP_DIR/build/linux/x64/release/bundle/lib/"
-chmod +x "$APP_DIR/build/linux/x64/release/bundle/lib/libwhisper_flutter.so"
-chmod +x "$APP_DIR/build/linux/x64/release/bundle/lib/libwhisper_flutter.so"
+echo "==> Building TinyASR native library"
+bash "$REPO_ROOT/scripts/build-tinyasr.sh" --target linux-x64
 
 echo "==> Staging engines"
 mkdir -p "$APP_DIR/build/linux/x64/release/bundle"
@@ -91,12 +85,13 @@ rm -rf "$ENGINE_DIR"
 mkdir -p "$ENGINE_DIR"
 tar -xzf "$ARCHIVE" -C "$APP_DIR/build/linux/x64/release/bundle" || tar_status=$?
 if [[ "${tar_status:-0}" -gt 1 ]]; then exit "$tar_status"; fi
-chmod +x \
-  "$ENGINE_DIR/llama-bin/llama-server" \
-  "$ENGINE_DIR/whisper-bin/whisper-cli" \
-  "$ENGINE_DIR/whisper-bin/whisper-vad-speech-segments"
+chmod +x "$ENGINE_DIR/llama-bin/llama-server"
 
-for required in "engines/llama-bin/llama-server" "engines/whisper-bin/whisper-cli" "engines/whisper-bin/whisper-vad-speech-segments"; do
+mkdir -p "$ENGINE_DIR/tinyasr"
+cp "$REPO_ROOT/engines/tinyasr/linux-x64/libkotoba_tinyasr.so" "$ENGINE_DIR/tinyasr/libkotoba_tinyasr.so"
+chmod +x "$ENGINE_DIR/tinyasr/libkotoba_tinyasr.so"
+
+for required in "engines/llama-bin/llama-server" "engines/tinyasr/libkotoba_tinyasr.so"; do
   if [[ ! -f "$APP_DIR/build/linux/x64/release/bundle/$required" ]]; then
     echo "ERROR: missing $required"
     exit 1

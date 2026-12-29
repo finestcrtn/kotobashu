@@ -2,210 +2,185 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../models/tinyasr_manifest.dart';
+import '../platform/app_platform.dart';
 import '../storage/app_paths.dart';
 
-/// Where the speech-recognition artifacts are.
-///
-/// STT needs four separate files and they used to be four `const`s pointing at
-/// one machine's build tree: the `whisper-cli` binary, a VAD segmenter binary,
-/// the Silero VAD **model**, and the Whisper **model**. Two of those are weights
-/// that must be downloaded per the "small installer" requirement; two are native
-/// binaries that must be shipped per platform. Keeping them in one record stops
-/// the four from drifting apart, which is how a working Linux setup ended up
-/// with a binary from one build and a model from another.
+/// What the TinyASR runtime actually needs to start: the shared library and a
+/// model directory holding `tinylid.bin`, `silero_vad.onnx` and the packs.
 class SttArtifacts {
   const SttArtifacts({
-    required this.whisperBin,
-    required this.vadBin,
-    required this.sileroModel,
-    required this.whisperModel,
+    required this.libraryPath,
+    required this.modelsDir,
+    required this.sileroVad,
   });
 
-  final String whisperBin;
-  final String vadBin;
-  final String sileroModel;
-  final String whisperModel;
+  final String libraryPath;
+  final String modelsDir;
+  final String sileroVad;
 
-  /// What is actually present, for a clear message rather than a `File.exists`
-  /// failure deep inside a decode.
-  List<String> get missing => [
-        if (!File(whisperBin).existsSync()) 'binary: $whisperBin',
-        if (!File(vadBin).existsSync()) 'vad binary: $vadBin',
-        if (!File(sileroModel).existsSync()) 'vad model: $sileroModel',
-        if (!File(whisperModel).existsSync()) 'whisper model: $whisperModel',
+  /// Path of a pack's decompressed `.tzf` in [modelsDir].
+  String packPath(String packLocalName) => p.join(modelsDir, packLocalName);
+
+  /// Packs needed for [native]/[target] that are missing on disk.
+  List<String> missingPacks(String native, String target) => [
+        for (final pack in TinyAsrManifest.packsForPair(native, target))
+          if (!File(packPath(pack.localName)).existsSync()) pack.localName,
       ];
 
-  bool get isComplete => missing.isEmpty;
+  bool get isComplete => true;
 }
 
-/// Finds the STT artifacts, or explains precisely what is absent.
+/// Finds the TinyASR native library and the model directory.
 ///
-/// Resolution order per file: an explicit override (tests, the STT harness),
-/// then the app's own models directory, then a development build tree. The
-/// development tree is a **last resort, not a default**: it used to be a
-/// hardcoded absolute path, which is why STT worked on exactly one computer.
+/// Resolution order: explicit test/dev override, app's own models directory,
+/// then bundled engines next to the executable (or AppImage / macOS bundle),
+/// then development build trees. No machine-specific paths.
 class SttModelLocator {
   SttModelLocator({
     required this.modelsRoot,
-    this.devBinDir,
+    this.devLibDir,
     this.devModelDir,
   });
 
   /// `$AppPaths.modelsRoot/stt` in production — where downloads land.
   final String modelsRoot;
 
-  /// Optional build trees, supplied by the dev environment. `null` in the app.
-  final String? devBinDir;
+  final String? devLibDir;
   final String? devModelDir;
 
-  /// Directories searched when neither [devBinDir] nor [devModelDir] is given.
-  ///
-  /// Derived from `$HOME`, never hardcoded. These are **not** machine-specific:
-  /// they are the conventional locations a whisper.cpp build and its models are
-  /// put in, and they are the same convention `LocalModelCatalog` already uses
-  /// to adopt a GGUF the user already has instead of downloading a second copy.
-  ///
-  /// This matters for more than developer convenience. Without it, moving from
-  /// a hardcoded path to a locator would have made STT stop working on any
-  /// machine that had the files but had not downloaded them — the app would
-  /// reach "no artifacts" and go quiet, which is the exact failure mode Phase
-  /// 26 exists to remove. Prefer what is present; download only what is absent.
-  static List<String> adoptedBinDirs() {
-    final home = Platform.environment['HOME'] ??
-        Platform.environment['USERPROFILE'];
-    if (home == null || home.isEmpty) return const [];
-    return [
-      p.join(home, '.local', 'share', 'kotoba-llama', 'whisper.cpp', 'build',
-          'bin'),
-    ];
+  static String get _libName {
+    if (Platform.isMacOS) return 'libkotoba_tinyasr.dylib';
+    if (Platform.isWindows) return 'libkotoba_tinyasr.dll';
+    return 'libkotoba_tinyasr.so';
   }
 
-  /// Directories bundled with the app, relative to the executable.
-  ///
-  /// **This is how a shipped app finds its STT engine without a download.**
-  /// The bundle carries `engines/whisper-bin/` next to the executable. Per-
-  /// platform builds ship only their own engines.
-  static List<String> bundledBinDirs() {
-    final override = Platform.environment['KOTOBA_WHISPER_BIN_DIR'];
-    if (override != null && override.trim().isNotEmpty) {
-      return override.split(':').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+  static List<String> _libCandidates(
+      SttModelLocator self, List<String> extraDirs) {
+    final out = <String>[];
+    void addDir(String? dir) {
+      if (dir == null || dir.trim().isEmpty) return;
+      out.add(p.join(dir, _libName));
     }
-    // AppImage sets APPDIR to its mount point.
+
+    final env = Platform.environment['KOTOBA_TINYASR_LIB'];
+    if (env != null && env.trim().isNotEmpty) out.add(env.trim());
+
+    addDir(self.devLibDir);
+    addDir(self.modelsRoot);
+
     final appDir = Platform.environment['APPDIR'];
     if (appDir != null && appDir.trim().isNotEmpty) {
-      return [p.join(appDir.trim(), 'usr', 'bin', 'engines', 'whisper-bin')];
+      addDir(p.join(appDir.trim(), 'usr', 'bin', 'engines', 'tinyasr'));
     }
     try {
-      final exe = File(Platform.resolvedExecutable);
-      final dir = exe.parent.path;
-      final dirs = <String>[p.join(dir, 'engines', 'whisper-bin')];
-      // Windows CMake (multi-config) places binaries under a Release/ subdir.
-      if (Platform.isWindows) {
-        dirs.add(p.join(dir, 'engines', 'whisper-bin', 'Release'));
-      }
-      // macOS: .app bundle nests engines in Contents/MacOS/ or Contents/Resources/
+      final exeDir = File(Platform.resolvedExecutable).parent.path;
+      addDir(p.join(exeDir, 'engines', 'tinyasr'));
+      addDir(p.join(exeDir, 'lib'));
       if (Platform.isMacOS) {
-        dirs.add(p.join(dir, '..', 'Resources', 'engines', 'whisper-bin'));
+        addDir(p.join(exeDir, '..', 'Resources', 'engines', 'tinyasr'));
       }
-      return dirs;
-    } catch (_) {
-      return const [];
+      // Walk up from the executable so `flutter run` finds the repo's
+      // engines/tinyasr/<platform> build output without copying files.
+      var dir = Directory(exeDir);
+      for (var i = 0; i < 8; i++) {
+        addDir(p.join(dir.path, 'engines', 'tinyasr', _hostTarget));
+        addDir(p.join(dir.path, 'engines', 'tinyasr'));
+        final parent = dir.parent;
+        if (parent.path == dir.path) break;
+        dir = parent;
+      }
+    } catch (_) {}
+    for (final d in extraDirs) {
+      addDir(d);
     }
+    return out;
+  }
+
+  static String get _hostTarget {
+    if (Platform.isLinux) return 'linux-x64';
+    if (Platform.isAndroid) return 'android-arm64';
+    if (Platform.isMacOS) return 'macos';
+    if (Platform.isWindows) return 'windows-x64';
+    return '';
   }
 
   static List<String> adoptedModelDirs() {
     final home = Platform.environment['HOME'] ??
         Platform.environment['USERPROFILE'];
     if (home == null || home.isEmpty) return const [];
-    return [p.join(home, '.local', 'share', 'kotoba-models')];
-  }
-
-  static String get _whisperBin =>
-      Platform.isWindows ? 'whisper-cli.exe' : 'whisper-cli';
-  static String get _vadBin => Platform.isWindows
-      ? 'whisper-vad-speech-segments.exe'
-      : 'whisper-vad-speech-segments';
-
-  /// Canonical name the downloader writes, then the name already on the build
-  /// machine. Same weights, different spelling.
-  static const _sileroNames = ['silero_vad.onnx', 'ggml-silero-v6.2.0.bin'];
-  static const _whisperNames = [
-    'ggml-base-q5_1.bin',
-    'ggml-tiny-q5_1.bin',
-  ];
-
-  /// Candidate paths for an artifact, in priority order.
-  ///
-  /// [names] holds more than one spelling on purpose: the canonical name the
-  /// downloader will write, and the legacy names already on this machine's
-  /// build tree. Resolving only the canonical name would have made STT stop
-  /// working in development while looking correct everywhere else — the
-  /// downloaded file did not exist yet, so the only working path was the one
-  /// not searched for.
-  List<String> _candidates(List<String> names, {required bool binary}) {
-    final extra = binary
-        ? [if (devBinDir != null) devBinDir!, ...bundledBinDirs(), ...adoptedBinDirs()]
-        : [if (devModelDir != null) devModelDir!, ...adoptedModelDirs()];
     return [
-      // Downloaded artifacts win. A file the app put there deliberately beats
-      // one it merely found lying around.
-      for (final n in names) p.join(modelsRoot, n),
-      for (final d in extra) ...[for (final n in names) p.join(d, n)],
+      p.join(home, '.local', 'share', 'kotoba-models'),
+      p.join(home, '.local', 'share', 'com.kotoba.kotoba', 'models', 'stt'),
     ];
   }
 
-  String? _firstExisting(List<String> candidates) {
-    for (final c in candidates) {
+  String? get libraryPath {
+    if (AppPlatform.isAndroid) {
+      // Packaged in jniLibs/arm64-v8a; DynamicLibrary.open resolves bare names
+      // from the APK's native library directory.
+      return 'libkotoba_tinyasr.so';
+    }
+    for (final c in _libCandidates(this, const [])) {
       if (File(c).existsSync()) return c;
     }
     return null;
   }
 
-  String? get whisperBin =>
-      _firstExisting(_candidates([_whisperBin], binary: true));
+  List<String> _modelDirs() => [
+        modelsRoot,
+        if (devModelDir != null) devModelDir!,
+        ...adoptedModelDirs(),
+      ];
 
-  String? get vadBin =>
-      _firstExisting(_candidates([_vadBin], binary: true));
+  String? _findModelsDir() {
+    for (final d in _modelDirs()) {
+      if (File(p.join(d, TinyAsrManifest.tinylid.localName)).existsSync() &&
+          File(p.join(d, TinyAsrManifest.sileroVad.localName)).existsSync()) {
+        return d;
+      }
+    }
+    return null;
+  }
 
-  String? get sileroModel =>
-      _firstExisting(_candidates(_sileroNames, binary: false));
+  String? get sileroModel {
+    for (final d in _modelDirs()) {
+      final f = p.join(d, TinyAsrManifest.sileroVad.localName);
+      if (File(f).existsSync()) return f;
+    }
+    return null;
+  }
 
-  String? get whisperModel =>
-      _firstExisting(_candidates(_whisperNames, binary: false));
-
-  /// Resolved artifacts, or null when any of the four is missing.
-  ///
-  /// Partial resolution is deliberately not offered: `WhisperEngine` checks two
-  /// of the four itself and would then fail on a VAD call with a null. All four
-  /// or none.
+  /// Resolved artifacts, or null when the library or shared models are absent.
   SttArtifacts? resolve() {
-    final b = whisperBin, v = vadBin, s = sileroModel, m = whisperModel;
-    if (b == null || v == null || s == null || m == null) return null;
+    final lib = libraryPath;
+    if (lib == null) return null;
+    final dir = _findModelsDir();
+    if (dir == null) return null;
     return SttArtifacts(
-      whisperBin: b,
-      vadBin: v,
-      sileroModel: s,
-      whisperModel: m,
+      libraryPath: lib,
+      modelsDir: dir,
+      sileroVad: p.join(dir, TinyAsrManifest.sileroVad.localName),
     );
   }
 
-  /// Why STT cannot start, naming every missing piece and the directory looked
-  /// in. "speech recognition unavailable" is not something a user can act on.
+  /// Why STT cannot start, naming every missing piece.
   String explain() {
-    final probe = SttArtifacts(
-      whisperBin: whisperBin ?? p.join(modelsRoot, _whisperBin),
-      vadBin: vadBin ?? p.join(modelsRoot, _vadBin),
-      sileroModel: sileroModel ?? p.join(modelsRoot, _sileroNames.first),
-      whisperModel: whisperModel ?? p.join(modelsRoot, _whisperNames.first),
-    );
-    final missing = probe.missing;
+    final missing = <String>[];
+    if (libraryPath == null) {
+      missing.add('native library: $_libName');
+    }
+    final dir = _findModelsDir();
+    if (dir == null) {
+      missing.add('${TinyAsrManifest.tinylid.localName} / '
+          '${TinyAsrManifest.sileroVad.localName}');
+    }
     if (missing.isEmpty) return 'ready';
     return 'Speech recognition is not set up yet. Missing:\n'
         '${missing.map((e) => '  - $e').join('\n')}\n'
         'Looked in: $modelsRoot';
   }
 
-  /// Convenience for production code holding an [AppPaths].
   factory SttModelLocator.forApp(
     AppPaths paths, {
     String? devBinDir,
@@ -213,7 +188,7 @@ class SttModelLocator {
   }) =>
       SttModelLocator(
         modelsRoot: paths.sttDir,
-        devBinDir: devBinDir,
+        devLibDir: devBinDir,
         devModelDir: devModelDir,
       );
 }

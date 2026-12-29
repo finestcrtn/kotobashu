@@ -78,7 +78,7 @@ class ResourceItem {
       try {
         // Size, not hash: hashing 4.87 GB on every launch is minutes of I/O. The
         // hash is checked once, by the downloader, as the file is written.
-        if (paths.artifactExistsWithSize(f.path, a.sizeBytes)) return f.path;
+        if (paths.artifactExistsWithSize(f.path, a.localSizeBytes)) return f.path;
       } catch (_) {
         // An unreadable directory must not stop the search.
       }
@@ -149,6 +149,7 @@ class ResourceItem {
         sha256: a.sha256,
         licence: a.licence,
         gated: a.gated,
+        gunzipRawBytes: a.gunzipRawBytes,
       ),
   ];
 

@@ -3,7 +3,7 @@
 Kotobashu needs two native engines per platform:
 
 - `llama-server` for local LLM inference
-- `whisper-cli` and `whisper-vad-speech-segments` for speech recognition
+- `libkotoba_tinyasr.so` / `.dylib` / `.dll` (TinyASR + tinylid + built-in Silero VAD) for speech recognition
 
 Model weights are still downloaded on first app launch. Engines are not.
 

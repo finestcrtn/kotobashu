@@ -10,15 +10,14 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     init {
-        // whisper_cpp_flutter_plus loads its native library with
-        // DynamicLibrary.open('libwhisper_flutter.so') from Dart. Android's
-        // dlopen does not search the app's native-lib dir by bare name; loading
-        // it here first registers it under that name so the plugin's lookup
-        // succeeds. It is harmless on ABIs the plugin does not ship.
+        // Dart opens libkotoba_tinyasr.so (TinyASR + tinylid + Silero VAD)
+        // through dart:ffi. Loading it here first registers it under its bare
+        // name in the app's linker namespace, which Android's dlopen does not
+        // search by default.
         try {
-            System.loadLibrary("whisper_flutter")
+            System.loadLibrary("kotoba_tinyasr")
         } catch (e: Throwable) {
-            Log.w("KotobaSTT", "whisper_flutter native library unavailable: $e")
+            Log.w("KotobaSTT", "kotoba_tinyasr native library unavailable: $e")
         }
     }
 

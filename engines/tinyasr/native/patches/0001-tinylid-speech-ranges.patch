@@ -1,0 +1,106 @@
+--- a/src/lid/ffi.rs
++++ b/src/lid/ffi.rs
+@@ -155,6 +155,83 @@
+     at as i64
+ }
+ 
++
++/// Sample ranges `(start, end)` of speech as Silero VAD hears it: Kotoba addition so the host can split an
++/// utterance at pauses and identify/decode each speech chunk in the active pair. `min_silence_ms` ends a
++/// stretch after that much quiet (rounded up to a 32 ms VAD chunk), `pad_ms` keeps that much context around
++/// each stretch; stretches under 250 ms are dropped and overlapping padded ranges are joined. Writes up to
++/// `max_ranges` pairs into `starts` / `ends`; returns the number written, or -1 on a NULL pointer or without
++/// `tinylid_set_vad`.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn tinylid_speech_ranges(
++    h: *const Handle,
++    audio: *const f32,
++    n: usize,
++    min_silence_ms: i32,
++    pad_ms: i32,
++    starts: *mut i64,
++    ends: *mut i64,
++    max_ranges: usize,
++) -> i64 {
++    if starts.is_null() || ends.is_null() {
++        return -1;
++    }
++    let Some(h) = (unsafe { h.as_ref() }) else { return -1 };
++    if audio.is_null() {
++        return -1;
++    }
++    let Some(vad) = h.model.vad.as_ref() else { return -1 };
++    let audio = unsafe { core::slice::from_raw_parts(audio, n) };
++    let step = crate::vad::CHUNK;
++    let min_silence = ((min_silence_ms.max(32) as usize) * 16 / 1000 / step + 1) * step;
++    let pad = ((pad_ms.max(0) as usize) * 16 / 1000).min(n);
++    let min_speech = 16000 / 4;
++    let mut st = crate::VadState::new();
++    let mut ranges: Vec<(usize, usize)> = Vec::new();
++    let (mut start, mut quiet) = (None::<usize>, None::<usize>);
++    let mut end = 0;
++    for at in (0..audio.len() / step).map(|i| i * step) {
++        let p = vad.chunk(&mut st, &audio[at..at + step]);
++        end = at + step;
++        match start {
++            None if p > 0.5 => (start, quiet) = (Some(at), None),
++            None => {}
++            Some(_) if p > 0.35 => quiet = None,
++            Some(s) => {
++                let q = *quiet.get_or_insert(at);
++                if at + step - q >= min_silence {
++                    if q - s >= min_speech {
++                        ranges.push((s, q));
++                    }
++                    (start, quiet) = (None, None);
++                }
++            }
++        }
++    }
++    if let Some(s) = start {
++        let e = quiet.unwrap_or(end);
++        if e - s >= min_speech {
++            ranges.push((s, e));
++        }
++    }
++    let mut out: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
++    for (s, e) in ranges {
++        let (s, e) = (s.saturating_sub(pad), (e + pad).min(audio.len()));
++        match out.last_mut() {
++            Some(last) if s <= last.1 => last.1 = last.1.max(e),
++            _ => out.push((s, e)),
++        }
++    }
++    let count = out.len().min(max_ranges);
++    for (i, (s, e)) in out.into_iter().take(count).enumerate() {
++        unsafe {
++            *starts.add(i) = s as i64;
++            *ends.add(i) = e as i64;
++        }
++    }
++    count as i64
++}
++
+ #[unsafe(no_mangle)]
+ pub unsafe extern "C" fn tinylid_predict(
+     h: *const Handle,
+--- a/include/tinylid.h
++++ b/include/tinylid.h
+@@ -87,6 +87,17 @@
+    NULL pointer). ~1.3 ms per second of audio on a phone's big core, on the calling thread. */
+ int64_t tinylid_speech(const TinylidModel *m, const float *audio, size_t n, float *out);
+ 
++
++/* Kotoba addition: sample ranges (start, end) of speech in mono 16 kHz float audio, as Silero VAD hears it.
++   min_silence_ms: quiet needed to end a stretch (rounded up to a 32 ms VAD chunk); pad_ms: context kept
++   around each stretch; stretches under 250 ms are dropped and overlapping padded ranges are joined. Writes
++   up to max_ranges pairs into starts / ends and returns how many were written, or -1 on a NULL pointer or
++   without tinylid_set_vad. Used to split an utterance at pauses so each speech chunk gets its own
++   pair-restricted LID and single-language decode. */
++int64_t tinylid_speech_ranges(const TinylidModel *m, const float *audio, size_t n,
++                              int32_t min_silence_ms, int32_t pad_ms,
++                              int64_t *starts, int64_t *ends, size_t max_ranges);
++
+ /* Whisper/Ear log-mel input of the first 30 s: out must hold 80 * 3000 floats (mel-major). */
+ int32_t tinylid_log_mel(const TinylidModel *m, const float *audio, size_t n, uint32_t sample_rate,
+                         float *out);

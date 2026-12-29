@@ -262,7 +262,7 @@ For contributors and anyone who wants to know what runs under the hood. You do n
 | Local AI | `llama-server` (llama.cpp), Vulkan on Linux/Windows, Metal on macOS, CPU fallback; Gemma 4 E2B through LiteRT-LM on Android |
 | Built-in models | Gemma 4 E4B (5.23 GB, default), Gemma 4 E2B (3.46 GB), LFM 2.5 1.2B (0.73 GB), from Hugging Face |
 | Online AI | Your provider: Chat Completions, Anthropic Messages or Responses API |
-| Speech recognition | Whisper small (191 MB) via `whisper-cli`, with voice-activity segmentation |
+| Speech recognition | TinyASR (17 grouped language packs, ~597 MB total, plus ~4 MB tinylid and Silero VAD): pause-chunked pair-restricted LID and single-language decoding |
 | Local speech | Supertonic 3 (145 MB) |
 | Online speech | Microsoft Edge neural TTS, one multilingual persona across all languages |
 | Language labels | `lid.176.ftz` fastText, restricted to the active pair’s two languages |
@@ -284,7 +284,8 @@ flutter pub get
 flutter build linux --release   # or windows / macos
 
 mkdir -p build/linux/x64/release/bundle/engines
-cp -a /path/to/whisper-bin build/linux/x64/release/bundle/engines/whisper-bin
+bash scripts/build-tinyasr.sh --target linux-x64
+cp -a engines/tinyasr/linux-x64 build/linux/x64/release/bundle/engines/tinyasr
 cp -a /path/to/llama-bin  build/linux/x64/release/bundle/engines/llama-bin
 ```
 

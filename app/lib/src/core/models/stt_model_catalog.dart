@@ -1,97 +1,60 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 import '../storage/app_paths.dart';
 import 'model_downloader.dart';
+import 'tinyasr_manifest.dart';
 
 /// The speech-recognition weights, pinned.
 ///
-/// Two files, from two repositories, because that is what upstream publishes:
-/// the Whisper model lives with whisper.cpp and the VAD model with whisper-vad.
-///
-/// **Both hashes were verified by downloading and hashing, not assumed.** That
-/// matters because neither repository ships a `SHA256SUMS` — the value recorded
-/// here came from the repository's own `lfs.oid` cross-checked against the file
-/// already on this machine, and in whisper.cpp's case the file was fetched to
-/// confirm rather than trusted. A pin nobody checked is a comment.
-///
-/// The native `whisper-cli` binary is **not** here: it is per-platform and comes
-/// from the project's build output, not from a model host. See [SttRuntime].
+/// TinyASR replaces the single Whisper file with 17 grouped `.tzf.gz` language
+/// packs plus `tinylid.bin.gz`, `silero_vad.onnx.gz` and `tinypar.tpar.gz`.
+/// The mapping and hashes live in [TinyAsrManifest]; this class is the facade
+/// the rest of the app (onboarding, [ResourceManifest], tests) already uses.
 class SttModelCatalog {
   SttModelCatalog._();
 
-  /// Whisper base, q5_1. 57 MB — the STT model on every platform. Same pinned
-  /// commit and GGML format the engine has always used; with the dynamic audio
-  /// context and pair-aware LID it is accurate and fast on phones and desktops
-  /// alike. SHA-256 came from the repo's `lfs.oid`, cross-checked with a real
-  /// download.
-  static final whisperBase = ModelArtifact(
-    repo: 'ggerganov/whisper.cpp',
-    commit: '5359861c739e955e79d9a303bcbc70fb988958b1',
-    path: 'ggml-base-q5_1.bin',
-    sizeBytes: 59707625,
-    sha256: '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898',
-    licence: 'MIT',
-  );
+  /// Every STT artifact onboarding fetches (20 gzipped files).
+  static List<ModelArtifact> get all => TinyAsrManifest.artifacts;
 
-  /// Silero VAD. 885 KB, and it is what makes long recordings usable: without
-  /// segmentation the whole file is decoded as one utterance.
-  static final sileroVad = ModelArtifact(
-    repo: 'ggml-org/whisper-vad',
-    commit: '9ffd54a1e1ee413ddf265af9913beaf518d1639b',
-    path: 'ggml-silero-v6.2.0.bin',
-    sizeBytes: 885098,
-    // Byte-identical to the copy already on this machine.
-    sha256: '2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987',
-    licence: 'MIT',
-  );
+  static int get totalBytes => TinyAsrManifest.totalBytes;
 
-  /// The single Whisper model used on every platform.
-  static ModelArtifact get whisperForPlatform => whisperBase;
+  /// Pack carrying [lang] (ISO 639-1), or null when unsupported.
+  static TinyAsrPack? packFor(String lang) => TinyAsrManifest.packFor(lang);
 
-  static List<ModelArtifact> get all => [whisperForPlatform, sileroVad];
-
-  static int get totalBytes => all.fold(0, (s, a) => s + a.sizeBytes);
+  /// Distinct packs the active pair needs (1 when shared, else 2).
+  static List<TinyAsrPack> packsForPair(String native, String target) =>
+      TinyAsrManifest.packsForPair(native, target);
 
   static ModelDownloader downloaderFor(AppPaths paths) =>
       ModelDownloader(destinationDir: Directory(paths.sttDir));
 
-  /// The names `SttModelLocator` looks for, so a downloaded file and a resolved
-  /// one are the same file rather than two conventions that have to agree.
+  /// The names the runtime looks for, so a downloaded file and a resolved one
+  /// are the same file rather than two conventions that have to agree.
   static List<String> localNames(AppPaths paths) =>
       all.map((a) => localPath(paths, a)).toList();
 
+  /// Final path on disk: the decompressed `.tzf` / `.bin` / `.onnx` / `.tpar`.
   static String localPath(AppPaths paths, ModelArtifact a) {
-    // The locator knows several spellings (legacy names from the build tree).
-    // A download must land on the name the locator tries FIRST, or it would be
-    // found only by luck.
-    final name = a.path == sileroVad.path ? 'silero_vad.onnx' : a.path;
+    final name = a.localName ?? p.basename(a.path);
     return '${paths.sttDir}/$name';
   }
 
   static List<String> missing(AppPaths paths) => [
-    for (final a in all)
-      if (!paths.artifactExistsWithSize(localPath(paths, a), a.sizeBytes))
-        a.path,
-  ];
+        for (final a in all)
+          if (!paths.artifactExistsWithSize(
+              localPath(paths, a), a.gunzipRawBytes ?? a.sizeBytes))
+            a.path,
+      ];
 
   static bool isComplete(AppPaths paths) => missing(paths).isEmpty;
 }
 
-/// The per-platform native binaries.
-///
-/// **Not pinned here, and deliberately not invented.** `llama-server` and
-/// `whisper-cli` are build artifacts published as llama.cpp / whisper.cpp
-/// release assets, whose names carry the platform, the architecture and the
-/// build id — `llama-b6xxx-bin-linux-x64.zip`, and so on. Guessing those names
-/// would produce a catalogue that looks complete and 404s on every install.
-///
-/// Until those are pinned per platform, a fresh machine gets the voice and the
-/// chat model but not the local LLM: onboarding says so explicitly rather than
-/// failing at the first reply. Cloud AI is unaffected.
+/// Why the native engine is unavailable, for onboarding / diagnostics.
 class SttRuntime {
   SttRuntime._();
 
-  /// Why the native side is unavailable, for the onboarding screen.
   static const String unavailableReason =
       'The local inference engine (llama-server) is not available for this '
       'platform yet. Speech output and dictation work; running the language '
