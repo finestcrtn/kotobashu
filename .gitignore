@@ -21,6 +21,8 @@ docs/UI_DESIGN_GUIDE.md
 # Build artifacts
 engines/tinyasr/build/
 engines/tinyasr/*/libkotoba_tinyasr.so
+engines/tinyasr/*/libkotoba_tinyasr.dll
+engines/tinyasr/*/libkotoba_tinyasr.dylib
 app/android/app/src/main/jniLibs/
 app/build/
 app/.dart_tool/
