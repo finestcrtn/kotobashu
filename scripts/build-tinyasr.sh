@@ -68,7 +68,9 @@ apply_patches() {
   local patch
   for patch in "$ENGINE_DIR"/native/patches/*.patch; do
     [[ -f "$patch" ]] || continue
-    git -C "$SRC_DIR" apply "$patch"
+    # On Windows, core.autocrlf can check out patches with CRLF while the
+    # upstream Rust sources use LF; strip CR so git apply matches cleanly.
+    tr -d '\r' < "$patch" | git -C "$SRC_DIR" apply -
   done
 }
 
