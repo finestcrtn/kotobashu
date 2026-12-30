@@ -30,7 +30,7 @@ void main() {
 
   test('the GitHub page uses the dedicated lockup', () {
     final readme = File('../README.md').readAsStringSync();
-    expect(readme.startsWith('<p align="center">'), isTrue,
+    expect(readme.startsWith('<div align="center">'), isTrue,
         reason: 'the badge is the very first thing on the GitHub page');
     expect(readme, isNot(contains('# Kotobashu')));
     expect(readme, contains('docs/assets/kotobashu-github.svg'));
@@ -50,16 +50,27 @@ void main() {
     }
   });
 
-  test('README top links match the section order, with Download right after Why', () {
+  test('README top links match the section order, with Download and comparison before Languages', () {
     final readme = File('../README.md').readAsStringSync();
-    expect(readme, contains('<a href="#why-kotobashu">Why Kotobashu</a>'));
-    expect(readme, contains('<a href="#download-and-quick-start">Download</a>'));
+    for (final href in [
+      '#download',
+      '#how-kotobashu-is-different',
+      '#features',
+      '#languages',
+      '#make-it-yours',
+      '#technical-details',
+    ]) {
+      expect(readme, contains(']($href)'), reason: href);
+    }
     final headings = RegExp(r'^## .*$', multiLine: true)
         .allMatches(readme)
         .map((m) => m.group(0)!)
         .toList();
-    expect(headings.indexOf('## Why Kotobashu') + 1,
-        equals(headings.indexOf('## Download and quick start')));
+    final languages = headings.indexOf('## Languages');
+    expect(headings.indexOf('## Download') + 1,
+        equals(headings.indexOf('## How Kotobashu is different')));
+    expect(headings.indexOf('## How Kotobashu is different') + 1,
+        equals(languages));
   });
 
   test('README media is committed, animated WebP and has no placeholders', () {
