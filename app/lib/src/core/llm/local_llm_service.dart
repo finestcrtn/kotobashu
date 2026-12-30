@@ -227,7 +227,14 @@ class LocalLlmService {
       );
     }
 
-    final requested = gpuLayers ?? 99;
+    // On Intel Macs the Metal backend on a small discrete AMD GPU is much
+    // slower than the AVX2 CPU path (benchmarked on 16 GB RAM / 4 GB VRAM:
+    // 902-token prompt 117 s on Metal vs 9 s on CPU; Gemma 4 E2B full GPU
+    // offload also crashed with GGML_ASSERT in ggml_metal_buffer_get_tensor).
+    // Force CPU on Intel macOS so 2B/4B models stay fast and never exhaust
+    // VRAM. Apple Silicon keeps Metal (unified memory is fast there).
+    final macMetal = Platform.isMacOS ? await _useMacMetal() : true;
+    final requested = (Platform.isMacOS && !macMetal) ? 0 : (gpuLayers ?? 99);
     final primary = requested == 0 ? 0 : requested;
     final candidates = <int>{primary, 0}.toList(); // GPU-first, CPU fallback
 
@@ -283,6 +290,23 @@ exec "$@"
       _appPidCache = null;
     }
     return _appPidCache;
+  }
+
+  /// True on Apple Silicon (arm64) macOS, where Metal uses unified memory and
+  /// is the fast path. False on Intel Macs, where the discrete GPU's Metal
+  /// path is slower than CPU and exhausts small VRAM on 2B/4B models.
+  static bool? _macMetalCache;
+  static Future<bool> _useMacMetal() async {
+    final cached = _macMetalCache;
+    if (cached != null) return cached;
+    var arm = false;
+    try {
+      final res = await Process.run('/usr/bin/uname', ['-m']);
+      arm = (res.stdout as String).trim() == 'arm64';
+    } catch (_) {}
+    _macMetalCache = arm;
+    DebugLog.log('LLM-ENGINE', 'macOS arch=${arm ? 'arm64' : 'x86_64'} metal=$arm');
+    return arm;
   }
 
   /// Where the PID of the running `llama-server` is recorded.
@@ -542,11 +566,12 @@ exec "$@"
         ..add('-t')
         ..add('$threads');
     }
-    // macOS only: on a discrete AMD GPU the memory-mapped model is read over
-    // PCIe on every inference, which is ~15x slower than a resident model.
-    // Linux and Windows keep the default (mmap), which is the fast path for
-    // Vulkan there.
-    if (Platform.isMacOS) {
+    // Intel Macs use CPU-only (see start()), where mmap is fast and no Metal
+    // workaround is needed. Apple Silicon uses Metal with a resident model
+    // (--load-mode none avoids slow mmap on unified memory) and concurrency
+    // disabled only as a correctness guard for discrete AMD GPUs.
+    final macMetal = Platform.isMacOS ? await _useMacMetal() : false;
+    if (macMetal) {
       args
         ..add('--load-mode')
         ..add('none');
@@ -557,10 +582,8 @@ exec "$@"
       'spawn llama-server gpuLayers=$gpuLayers args=${args.join(' ')}',
     );
 
-    // AMD discrete GPUs on Intel Macs: Metal's concurrent command encoders
-    // corrupt output. Disable concurrency so full offload is correct.
     final env = Map<String, String>.from(Platform.environment);
-    if (Platform.isMacOS) {
+    if (macMetal) {
       env['GGML_METAL_CONCURRENCY_DISABLE'] = '1';
     }
 
