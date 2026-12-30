@@ -109,8 +109,13 @@ build_one() {
     strip --strip-unneeded "$out"
   elif [[ "$name" == macos-* ]]; then
     local out_dylib="$out_dir/libkotoba_tinyasr.dylib"
+    local mac_arch="x86_64"
+    [[ "$name" == macos-arm64 ]] && mac_arch="arm64"
     require_command cc "Install Xcode command line tools."
-    cc -dynamiclib -O2 -o "$out_dylib" "$SHIM" \
+    # Without -arch, cc defaults to the host arch (x86_64 on Intel Macs) and
+    # silently ignores every object in an arm64 static library, producing an
+    # empty dylib with no symbols.
+    cc -dynamiclib -arch "$mac_arch" -O2 -o "$out_dylib" "$SHIM" \
       -I"$ENGINE_DIR/include" \
       -Wl,-force_load,"$static_lib" \
       -lpthread -lm
