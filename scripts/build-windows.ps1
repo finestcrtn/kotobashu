@@ -111,6 +111,13 @@ if (Test-Path $EngineDir) {
 New-Item -ItemType Directory -Force -Path $EngineDir | Out-Null
 Expand-Archive -Path $Archive -DestinationPath $ReleaseDir -Force
 
+# The pinned engine bundle still contains the old Whisper binaries; the app
+# now uses TinyASR on every platform, so never ship whisper-bin.
+$staleWhisper = Join-Path $EngineDir "whisper-bin"
+if (Test-Path $staleWhisper) {
+    Remove-Item -LiteralPath $staleWhisper -Recurse -Force
+}
+
 $tinyasrDir = Join-Path $EngineDir "tinyasr"
 New-Item -ItemType Directory -Force -Path $tinyasrDir | Out-Null
 Copy-Item -Path (Join-Path $RepoRoot "engines\tinyasr\windows-x64\libkotoba_tinyasr.dll") `
