@@ -37,7 +37,7 @@ Learn a word in a video, review it with flashcards, encounter it in an exercise,
 ### Speak — Your personal AI conversation partner
 
 <p align="center">
-  <img src="docs/assets/media/speak.webp" width="85%" alt="Speak interface">
+  <img src="docs/assets/media/speak.webp" width="33.3%" alt="Speak interface">
 </p>
 
 Practice speaking naturally instead of memorizing isolated phrases.
@@ -54,7 +54,7 @@ Practice speaking naturally instead of memorizing isolated phrases.
 ### TextTutor — Learn from what you actually enjoy
 
 <p align="center">
-  <img src="docs/assets/media/texttutor.webp" width="85%" alt="TextTutor interface">
+  <img src="docs/assets/media/texttutor.webp" width="33.3%" alt="TextTutor interface">
 </p>
 
 Turn authentic content into interactive language lessons. Watch, read and learn without constantly switching between apps.
@@ -92,7 +92,7 @@ Turn authentic content into interactive language lessons. Watch, read and learn 
 ### CustomDrill — Create your own language courses
 
 <p align="center">
-  <img src="docs/assets/media/customdrill.webp" width="85%" alt="CustomDrill interface">
+  <img src="docs/assets/media/customdrill.webp" width="33.3%" alt="CustomDrill interface">
 </p>
 
 Why follow a fixed curriculum when you can learn exactly what interests you?

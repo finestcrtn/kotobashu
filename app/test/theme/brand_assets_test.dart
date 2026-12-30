@@ -97,8 +97,10 @@ void main() {
     ]) {
       expect(showcaseLine, contains(ref), reason: '$ref belongs in the same row');
     }
-    // Percentage widths fill the whole README row without wrapping.
+    // Percentage widths fill the whole README row without wrapping, and the
+    // per-miniapp showcase images match the size of the top row.
     expect(RegExp(r'width="33\.3%"').allMatches(showcaseLine).length, equals(3));
+    expect(readme, isNot(contains('width="85%"')));
     for (final ref in refs) {
       final bytes = File('../$ref').readAsBytesSync();
       expect(bytes.sublist(0, 4), ascii.encode('RIFF'), reason: ref);
