@@ -120,7 +120,7 @@ void main() {
     expect(cues.last.endMs, 7500);
   });
 
-  test('Japanese cues join without spaces and keep sentence timing', () {
+  test('Small keeps one subtitle line per chunk with exact cue timing', () {
     final video = videoWith([
       ('今日は', 0, 1500),
       ('いい天気', 1500, 3000),
@@ -132,17 +132,27 @@ void main() {
       video,
       size: TextTutorChunkSize.small,
     );
-    expect(chunks.length, 2);
-    expect(chunks.first.text, '今日はいい天気ですね。');
+    expect(chunks.map((c) => c.text).toList(), [
+      '今日は',
+      'いい天気',
+      'ですね。',
+      '明日も',
+      '晴れるでしょう。',
+    ]);
     expect(chunks.first.startMs, 0);
-    expect(chunks.first.endMs, 4500);
-    expect(chunks.last.text, '明日も晴れるでしょう。');
-    expect(chunks.last.startMs, 4500);
+    expect(chunks.first.endMs, 1500);
+    expect(chunks.last.startMs, 6000);
     expect(chunks.last.endMs, 8000);
     expect(chunks.every((c) => c.isTimed), isTrue);
+    // Larger presets still join cues with the original rules.
+    final big = TextTutorYoutube.chunksFromVideo(
+      video,
+      size: TextTutorChunkSize.big,
+    );
+    expect(big.single.text, '今日はいい天気ですね。明日も晴れるでしょう。');
   });
 
-  test('Latin cues join with spaces and punctuation does not add one', () {
+  test('Latin Small cues stay separate; larger sizes join with spaces', () {
     final video = videoWith([
       ('Hello', 0, 1000),
       ('world.', 1000, 2000),
@@ -150,14 +160,47 @@ void main() {
       ('are', 3000, 4000),
       ('you?', 4000, 5000),
     ]);
-    final chunks = TextTutorYoutube.chunksFromVideo(
+    final small = TextTutorYoutube.chunksFromVideo(
       video,
       size: TextTutorChunkSize.small,
     );
-    expect(chunks.map((c) => c.text).toList(), [
-      'Hello world.',
-      'How are you?',
+    expect(small.map((c) => c.text).toList(), [
+      'Hello',
+      'world.',
+      'How',
+      'are',
+      'you?',
     ]);
+    final big = TextTutorYoutube.chunksFromVideo(
+      video,
+      size: TextTutorChunkSize.big,
+    );
+    expect(big.single.text, 'Hello world. How are you?');
+  });
+
+  test('three consecutive subtitle lines become three Small chunks', () {
+    // Real cue sequence from Fullmetal Alchemist: Brotherhood ep. 4 (~16:34).
+    final cues = const [
+      TextTutorCue(
+        text: '奥さんがいなくなったのは',
+        startMs: 994895,
+        endMs: 996953,
+      ),
+      TextTutorCue(text: '２年前だね', startMs: 998531, endMs: 1000100),
+      TextTutorCue(text: 'もう一つ質問いいかな', startMs: 1000799, endMs: 1002977),
+    ];
+    final chunks = chunksFromCues(cues, size: TextTutorChunkSize.small);
+    expect(chunks.map((c) => c.text).toList(), [
+      '奥さんがいなくなったのは',
+      '２年前だね',
+      'もう一つ質問いいかな',
+    ]);
+    expect(chunks.map((c) => c.startMs).toList(), [
+      994895,
+      998531,
+      1000799,
+    ]);
+    expect(chunks.map((c) => c.endMs).toList(), [996953, 1000100, 1002977]);
   });
 
   test(
@@ -174,8 +217,8 @@ void main() {
         video,
         size: TextTutorChunkSize.huge,
       );
-      expect(small.length, greaterThan(huge.length));
-      expect(huge.length, 1);
+      expect(small, hasLength(20));
+      expect(huge, hasLength(1));
       // Rejoining chunk texts reproduces every cue in order.
       final joined = small.map((c) => c.text).join();
       for (var i = 0; i < 20; i++) {
@@ -187,11 +230,6 @@ void main() {
         if (i > 0) {
           expect(small[i].startMs, greaterThanOrEqualTo(small[i - 1].endMs!));
         }
-      }
-      // Small chunks respect both caps (<= 12s duration / ~40 chars).
-      for (final chunk in small) {
-        expect(chunk.endMs! - chunk.startMs!, lessThanOrEqualTo(13000));
-        expect(chunk.text.length, lessThanOrEqualTo(44));
       }
     },
   );

@@ -36,6 +36,8 @@ class TextTutorChunkReel extends StatefulWidget {
     required this.showCurrentTranslation,
     required this.onSelected,
     required this.textBuilder,
+    this.mainFontSize = 20,
+    this.toolFontSize = 14,
   });
 
   final List<TextTutorChunk> chunks;
@@ -54,6 +56,10 @@ class TextTutorChunkReel extends StatefulWidget {
   /// Builds the interactive text for the current chunk (word lookup); neighbour
   /// chunks use plain text and a tap selects them.
   final ChunkTextBuilder textBuilder;
+
+  /// Learner-chosen sizes: chunk text and tool text (translations).
+  final double mainFontSize;
+  final double toolFontSize;
 
   @override
   State<TextTutorChunkReel> createState() => _TextTutorChunkReelState();
@@ -214,7 +220,9 @@ class _TextTutorChunkReelState extends State<TextTutorChunkReel> {
         translation.trim().isNotEmpty &&
         (!isCurrent || widget.showCurrentTranslation);
     final textStyle = TextStyle(
-      fontSize: isCurrent ? 20 : 18,
+      fontSize: isCurrent
+          ? widget.mainFontSize
+          : (widget.mainFontSize - 2).clamp(10.0, 40.0),
       height: 1.45,
       fontWeight: isCurrent ? FontWeight.w500 : FontWeight.w400,
       color: cs.onSurface.withValues(alpha: isCurrent ? 1 : 0.55),
@@ -233,7 +241,7 @@ class _TextTutorChunkReelState extends State<TextTutorChunkReel> {
             child: Text(
               translation,
               style: TextStyle(
-                fontSize: 14,
+                fontSize: widget.toolFontSize,
                 height: 1.4,
                 color: cs.onSurfaceVariant.withValues(
                   alpha: isCurrent ? 1 : 0.55,

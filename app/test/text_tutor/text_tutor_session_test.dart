@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_chunk.dart';
+import 'package:kotoba/src/features/text_tutor/text_tutor_local_video.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_session.dart';
 
 void main() {
@@ -54,5 +55,39 @@ void main() {
   test('title is derived from the opening words', () {
     expect(TextTutorSession.titleFor('  A  b c d e f g  '), 'A b c d e');
     expect(TextTutorSession.titleFor(''), 'Untitled');
+  });
+
+  test('a per-session subtitle offset shifts cue timings and survives saving',
+      () async {
+    final store = TextTutorStore(tmp.path);
+    final session = store.create(
+      'one two',
+      localVideo: TextTutorLocalVideo(
+        filePath: '/tmp/a.mkv',
+        title: 'A',
+        cues: const [
+          TextTutorCue(text: '最初の文', startMs: 1000, endMs: 2500),
+          TextTutorCue(text: '次の文', startMs: 3000, endMs: 4500),
+        ],
+      ),
+    );
+    expect(session.chunks.first.startMs, 1000);
+
+    final delayed = session.copyWithSubtitleOffset(700);
+    expect(delayed.chunks.map((c) => c.startMs).toList(), [1700, 3700]);
+    expect(delayed.chunks.map((c) => c.endMs).toList(), [3200, 5200]);
+    expect(delayed.chunkSize, session.chunkSize);
+    expect(delayed.copyWithUpdated().subtitleOffsetMs, 700);
+    expect(delayed.copyWithLastChunk(1).subtitleOffsetMs, 700);
+
+    final earlier = session.copyWithSubtitleOffset(-1500);
+    expect(earlier.chunks.first.startMs, 0);
+    expect(earlier.chunks.first.endMs, 1000);
+    expect(earlier.chunks.last.startMs, 1500);
+
+    await store.save([delayed]);
+    final loaded = (await TextTutorStore(tmp.path).load()).single;
+    expect(loaded.subtitleOffsetMs, 700);
+    expect(loaded.chunks.map((c) => c.startMs).toList(), [1700, 3700]);
   });
 }

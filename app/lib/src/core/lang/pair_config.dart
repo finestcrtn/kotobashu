@@ -97,6 +97,18 @@ const String kConfigTextTutorAutoExplain = 'textTutorAutoExplain';
 /// stored preset.
 const String kConfigTextTutorChunkSize = 'textTutorChunkSize';
 
+/// TextTutor's two independent font-size sliders: main chunk text and tool
+/// text (translations, explanations, tutor chat). Stored as doubles in
+/// config.json; absent keys keep the original sizes for existing installs.
+const String kConfigTextTutorMainFontSize = 'textTutorMainFontSize';
+const String kConfigTextTutorToolFontSize = 'textTutorToolFontSize';
+const double kTextTutorMainFontSizeDefault = 20;
+const double kTextTutorToolFontSizeDefault = 14;
+const double kTextTutorMainFontSizeMin = 14;
+const double kTextTutorMainFontSizeMax = 32;
+const double kTextTutorToolFontSizeMin = 11;
+const double kTextTutorToolFontSizeMax = 24;
+
 /// Reads the setting defensively: an unknown or hand-edited value means the
 /// original Google backend, never a half-configured LLM resolver.
 String wordLookupSourceFromConfig(Object? raw) => raw == kWordLookupSourceLlm

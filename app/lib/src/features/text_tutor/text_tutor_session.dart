@@ -34,6 +34,7 @@ class TextTutorSession {
     required this.createdAt,
     this.updatedAt = 0,
     this.chunkSize = TextTutorChunkSize.small,
+    this.subtitleOffsetMs = 0,
     this.video,
     this.localVideo,
     this.lastChunk = 0,
@@ -50,6 +51,11 @@ class TextTutorSession {
   final int createdAt;
   final int updatedAt;
   final TextTutorChunkSize chunkSize;
+
+  /// Per-session subtitle timing shift, in milliseconds. Positive values delay
+  /// captions (subs came too early), negative values bring them forward (subs
+  /// came too late). Stored on the session so it survives reopening it.
+  final int subtitleOffsetMs;
 
   /// Present for YouTube sessions: timed subtitle cues that drive both the
   /// embedded player and the chunks.
@@ -72,18 +78,49 @@ class TextTutorSession {
 
   /// Chunks are derived from the session's own chunk-size preset, never
   /// stored: changing or fixing the chunker updates how a session splits.
-  /// Video sessions derive timed chunks from their subtitle cues instead.
+  /// Video sessions derive timed chunks from their subtitle cues and apply
+  /// this session's [subtitleOffsetMs] to those timings.
   List<TextTutorChunk> get chunks {
+    List<TextTutorChunk> derived;
     final v = video;
-    if (v != null) {
-      return TextTutorYoutube.chunksFromVideo(v, size: chunkSize);
-    }
     final local = localVideo;
-    if (local != null) {
-      return chunksFromCues(local.cues, size: chunkSize);
+    if (v != null) {
+      derived = TextTutorYoutube.chunksFromVideo(v, size: chunkSize);
+    } else if (local != null) {
+      derived = chunksFromCues(local.cues, size: chunkSize);
+    } else {
+      return splitIntoTextTutorChunks(text, size: chunkSize);
     }
-    return splitIntoTextTutorChunks(text, size: chunkSize);
+    return _shiftChunkTimings(derived, subtitleOffsetMs);
   }
+
+  static List<TextTutorChunk> _shiftChunkTimings(
+    List<TextTutorChunk> chunks,
+    int offsetMs,
+  ) {
+    if (offsetMs == 0) return chunks;
+    return [
+      for (final c in chunks)
+        TextTutorChunk(
+          index: c.index,
+          text: c.text,
+          startMs: c.startMs == null
+              ? null
+              : _clampStartTime(c.startMs! + offsetMs),
+          endMs: c.endMs == null
+              ? null
+              : _clampEndTime(
+                  c.endMs! + offsetMs,
+                  _clampStartTime(c.startMs! + offsetMs),
+                ),
+        ),
+    ];
+  }
+
+  static int _clampStartTime(int ms) => ms < 0 ? 0 : ms;
+
+  static int _clampEndTime(int ms, int start) =>
+      ms <= start ? start + 200 : ms;
 
   static String titleFor(String text) {
     final first = text.trim().split(RegExp(r'\s+')).take(5).join(' ');
@@ -98,6 +135,7 @@ class TextTutorSession {
     createdAt: createdAt,
     updatedAt: DateTime.now().millisecondsSinceEpoch,
     chunkSize: chunkSize,
+    subtitleOffsetMs: subtitleOffsetMs,
     video: video,
     localVideo: localVideo,
     lastChunk: lastChunk,
@@ -113,9 +151,26 @@ class TextTutorSession {
     createdAt: createdAt,
     updatedAt: updatedAt,
     chunkSize: chunkSize,
+    subtitleOffsetMs: subtitleOffsetMs,
     video: video,
     localVideo: localVideo,
     lastChunk: chunk < 0 ? 0 : chunk,
+    conversations: conversations,
+    translations: translations,
+    explanations: explanations,
+  );
+
+  TextTutorSession copyWithSubtitleOffset(int offsetMs) => TextTutorSession(
+    id: id,
+    title: title,
+    text: text,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+    chunkSize: chunkSize,
+    subtitleOffsetMs: offsetMs,
+    video: video,
+    localVideo: localVideo,
+    lastChunk: lastChunk,
     conversations: conversations,
     translations: translations,
     explanations: explanations,
@@ -128,6 +183,7 @@ class TextTutorSession {
     'createdAt': createdAt,
     'updatedAt': updatedAt,
     'chunkSize': chunkSize.id,
+    'subtitleOffsetMs': subtitleOffsetMs,
     if (video != null) 'video': video!.toJson(),
     if (localVideo != null) 'localVideo': localVideo!.toJson(),
     'lastChunk': lastChunk,
@@ -172,6 +228,7 @@ class TextTutorSession {
       createdAt: (json['createdAt'] as num?)?.toInt() ?? 0,
       updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
       chunkSize: TextTutorChunkSize.fromId(json['chunkSize'] as String?),
+      subtitleOffsetMs: (json['subtitleOffsetMs'] as num?)?.toInt() ?? 0,
       video: rawVideo is Map
           ? TextTutorYoutubeVideo.fromJson(Map<String, dynamic>.from(rawVideo))
           : null,
@@ -227,6 +284,7 @@ class TextTutorStore {
   TextTutorSession create(
     String text, {
     TextTutorChunkSize chunkSize = TextTutorChunkSize.small,
+    int subtitleOffsetMs = 0,
     TextTutorYoutubeVideo? video,
     TextTutorLocalVideo? localVideo,
     String? title,
@@ -240,6 +298,7 @@ class TextTutorStore {
     text: text.trim(),
     createdAt: DateTime.now().millisecondsSinceEpoch,
     chunkSize: chunkSize,
+    subtitleOffsetMs: subtitleOffsetMs,
     video: video,
     localVideo: localVideo,
   );
@@ -247,9 +306,11 @@ class TextTutorStore {
   TextTutorSession createVideo(
     TextTutorYoutubeVideo video, {
     TextTutorChunkSize chunkSize = TextTutorChunkSize.small,
+    int subtitleOffsetMs = 0,
   }) => create(
     video.transcriptText,
     chunkSize: chunkSize,
+    subtitleOffsetMs: subtitleOffsetMs,
     video: video,
     title: video.title.isNotEmpty ? video.title : 'YouTube ${video.videoId}',
   );
@@ -257,9 +318,11 @@ class TextTutorStore {
   TextTutorSession createLocalVideo(
     TextTutorLocalVideo video, {
     TextTutorChunkSize chunkSize = TextTutorChunkSize.small,
+    int subtitleOffsetMs = 0,
   }) => create(
     video.transcriptText,
     chunkSize: chunkSize,
+    subtitleOffsetMs: subtitleOffsetMs,
     localVideo: video,
     title: video.title.isNotEmpty ? video.title : 'Local video',
   );

@@ -422,6 +422,97 @@ void main() {
     },
   );
 
+  testWidgets('font-size sliders resize chunk and tool text and persist',
+      (tester) async {
+    await pumpTextTutor(tester, client: FakeClient(), speech: FakeSpeech());
+    // Paste a chunk so the reel is visible.
+    await tester.tap(find.byKey(const ValueKey('text-tutor-import-paste')));
+    await settle(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('text-tutor-new-text')),
+      '今日はいい天気ですね。',
+    );
+    await tester.tap(find.byKey(const ValueKey('text-tutor-start-session')));
+    await settle(tester);
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-settings')));
+    await settle(tester);
+    final mainSlider = tester.widget<Slider>(
+      find.byKey(const ValueKey('text-tutor-main-font-slider')),
+    );
+    final toolSlider = tester.widget<Slider>(
+      find.byKey(const ValueKey('text-tutor-tool-font-slider')),
+    );
+    mainSlider.onChanged!(28);
+    toolSlider.onChanged!(18);
+    await settle(tester);
+
+    final cfg = jsonDecode(
+      File('${tmp.path}/config.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    expect(cfg[kConfigTextTutorMainFontSize], 28);
+    expect(cfg[kConfigTextTutorToolFontSize], 18);
+    final text = tester.widget<Text>(
+      find.text('今日はいい天気ですね。').first,
+    );
+    expect(text.style?.fontSize, 28);
+  });
+
+  testWidgets('subtitle timing slider shifts and saves the video session', (
+    tester,
+  ) async {
+    final store = TextTutorStore(tmp.path);
+    await store.save([
+      store.create(
+        '最初の文',
+        localVideo: TextTutorLocalVideo(
+          filePath: '/videos/episode.mkv',
+          title: 'Episode',
+          cues: const [
+            TextTutorCue(text: '最初の文', startMs: 1000, endMs: 3000),
+          ],
+        ),
+      ),
+    ]);
+    await pumpTextTutor(
+      tester,
+      client: FakeClient(),
+      speech: FakeSpeech(),
+      localVideoPlayerBuilder: (
+        video,
+        chunk,
+        nonce,
+        viewMode,
+        autoPlay,
+        onPositionMs,
+      ) => const SizedBox.shrink(),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-settings')));
+    await settle(tester);
+    expect(
+      find.byKey(const ValueKey('text-tutor-subtitle-offset-slider')),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('+0.1 s'));
+    await settle(tester);
+    await tester.tap(find.text('+0.1 s'));
+    await settle(tester);
+
+    final loaded = (await TextTutorStore(tmp.path).load()).single;
+    expect(loaded.subtitleOffsetMs, 200);
+    expect(loaded.chunks.single.startMs, 1200);
+    expect(loaded.chunks.single.endMs, 3200);
+
+    await tester.tap(find.byKey(const ValueKey('text-tutor-settings')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('text-tutor-subtitle-offset-reset')));
+    await settle(tester);
+    final reset = (await TextTutorStore(tmp.path).load()).single;
+    expect(reset.subtitleOffsetMs, 0);
+    expect(reset.chunks.single.startMs, 1000);
+  });
+
   testWidgets('Speak answers is off by default', (tester) async {
     final client = FakeClient();
     final speech = FakeSpeech();

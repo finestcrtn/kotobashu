@@ -2,16 +2,16 @@
 //
 // Design goals:
 //  * Lines/sentences are the units (。！？!?… and . with a decimal guard).
-//  * Chunk size is one of four presets: Small = one line/sentence per chunk
-//    (never split, whatever its length); Normal/Big/Huge = maximum characters
-//    per chunk. Larger presets group multiple lyric lines into one chunk, with
-//    newlines preserved inside the chunk. Sentences are never cut mid-sentence:
-//    if a single sentence exceeds the limit, that whole sentence becomes its
-//    own chunk.
+//  * Chunk size is one of four presets: Small = one line/sentence/subtitle cue
+//    per chunk (never split, whatever its length, and never merged with the
+//    next cue); Normal/Big/Huge = maximum characters per chunk. Larger presets
+//    group multiple lines into one chunk, with newlines preserved inside the
+//    chunk. Sentences are never cut mid-sentence: if a single sentence exceeds
+//    the limit, that whole sentence becomes its own chunk.
 library;
 
 enum TextTutorChunkSize {
-  small('small', 'Small', 'One sentence / lyric line per chunk'),
+  small('small', 'Small', 'One subtitle line / sentence per chunk'),
   normal('normal', 'Normal', 'Up to 100 characters per chunk'),
   big('big', 'Big', 'Up to 200 characters per chunk'),
   huge('huge', 'Huge', 'Up to 400 characters per chunk');
@@ -107,32 +107,53 @@ class TextTutorCue {
   );
 }
 
-/// Group timed cues into TextTutor chunks. A chunk is never cut mid-cue;
-/// Japanese-ish text joins cues without spaces, other scripts with spaces.
-/// Used by every timed source (YouTube, embedded tracks, subtitle files) so all
-/// of them produce the same study units for the same chunk-size preset.
+/// Group timed cues into TextTutor chunks. A chunk is never cut mid-cue.
+/// Small keeps exactly one subtitle line (one cue) per chunk, matching what the
+/// video player shows at that moment; larger presets join whole cues (CJK
+/// without spaces, other scripts with spaces) up to their character and time
+/// caps. Used by every timed source (YouTube, embedded tracks, subtitle files)
+/// so they all produce the same study units for the same chunk-size preset.
 List<TextTutorChunk> chunksFromCues(
   List<TextTutorCue> cues, {
   TextTutorChunkSize size = TextTutorChunkSize.small,
 }) {
   if (cues.isEmpty) return const [];
+  // One subtitle line = one chunk. Never merge consecutive captions, even when
+  // they belong to the same sentence or have no punctuation; the player shows
+  // them one at a time and merging them makes translation/explanation sloppy.
+  if (size == TextTutorChunkSize.small) {
+    final out = <TextTutorChunk>[];
+    for (final cue in cues) {
+      final text = cue.text.trim();
+      if (text.isEmpty) continue;
+      out.add(
+        TextTutorChunk(
+          index: out.length,
+          text: text,
+          startMs: cue.startMs,
+          endMs: cue.endMs,
+        ),
+      );
+    }
+    return out;
+  }
   final maxChars = switch (size) {
-    TextTutorChunkSize.small => 40,
     TextTutorChunkSize.normal => 100,
     TextTutorChunkSize.big => 200,
     TextTutorChunkSize.huge => 400,
+    _ => 100,
   };
   final maxMs = switch (size) {
-    TextTutorChunkSize.small => 12000,
     TextTutorChunkSize.normal => 20000,
     TextTutorChunkSize.big => 32000,
     TextTutorChunkSize.huge => 48000,
+    _ => 20000,
   };
   final minSentenceChars = switch (size) {
-    TextTutorChunkSize.small => 0,
     TextTutorChunkSize.normal => 20,
     TextTutorChunkSize.big => 40,
     TextTutorChunkSize.huge => 80,
+    _ => 20,
   };
 
   final chunks = <TextTutorChunk>[];

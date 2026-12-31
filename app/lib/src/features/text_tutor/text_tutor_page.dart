@@ -205,6 +205,8 @@ class _TextTutorPageState extends State<TextTutorPage> {
   bool _sessionsOpen = false;
   bool _settingsMenuOpen = false;
   TextTutorChunkSize _chunkSize = TextTutorChunkSize.small;
+  double _mainFontSize = kTextTutorMainFontSizeDefault;
+  double _toolFontSize = kTextTutorToolFontSizeDefault;
   int _autoRunGen = 0;
 
   TextTutorLookup? _lookup;
@@ -274,6 +276,18 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _chunkSize = TextTutorChunkSize.fromId(
         cfg?[kConfigTextTutorChunkSize] as String?,
       );
+      _mainFontSize = _readFontSize(
+        cfg?[kConfigTextTutorMainFontSize],
+        kTextTutorMainFontSizeDefault,
+        kTextTutorMainFontSizeMin,
+        kTextTutorMainFontSizeMax,
+      );
+      _toolFontSize = _readFontSize(
+        cfg?[kConfigTextTutorToolFontSize],
+        kTextTutorToolFontSizeDefault,
+        kTextTutorToolFontSizeMin,
+        kTextTutorToolFontSizeMax,
+      );
       if (!mounted) return;
       setState(() => _pair = pair);
 
@@ -314,6 +328,21 @@ class _TextTutorPageState extends State<TextTutorPage> {
     }
   }
 
+  static double _readFontSize(
+    Object? raw,
+    double fallback,
+    double min,
+    double max,
+  ) {
+    final value = raw is num
+        ? raw.toDouble()
+        : raw is String
+        ? double.tryParse(raw)
+        : null;
+    if (value == null || !value.isFinite) return fallback;
+    return value.clamp(min, max);
+  }
+
   void _notifyOverlayChanged() {
     widget.onOverlayOpenChanged?.call(_sessionsOpen || _settingsMenuOpen);
   }
@@ -338,6 +367,8 @@ class _TextTutorPageState extends State<TextTutorPage> {
       cfg[kConfigTextTutorAutoTranslate] = _autoTranslate;
       cfg[kConfigTextTutorAutoExplain] = _autoExplain;
       cfg[kConfigTextTutorChunkSize] = _chunkSize.id;
+      cfg[kConfigTextTutorMainFontSize] = _mainFontSize;
+      cfg[kConfigTextTutorToolFontSize] = _toolFontSize;
       final scratch = File('${file.path}.tmp');
       scratch.writeAsStringSync(jsonEncode(cfg), flush: true);
       if (file.existsSync()) file.deleteSync();
@@ -360,6 +391,37 @@ class _TextTutorPageState extends State<TextTutorPage> {
   void _setNewSessionChunkSize(TextTutorChunkSize size) {
     setState(() => _chunkSize = size);
     _persistConfig();
+  }
+
+  void _setFontSizes({required double main, required double tool}) {
+    final nextMain = main.clamp(
+      kTextTutorMainFontSizeMin,
+      kTextTutorMainFontSizeMax,
+    );
+    final nextTool = tool.clamp(
+      kTextTutorToolFontSizeMin,
+      kTextTutorToolFontSizeMax,
+    );
+    if (nextMain == _mainFontSize && nextTool == _toolFontSize) return;
+    setState(() {
+      _mainFontSize = nextMain;
+      _toolFontSize = nextTool;
+    });
+    _persistConfig();
+  }
+
+  /// Shifts this video session's subtitle timings by [offsetMs] and saves it on
+  /// the session so the adjustment stays when the session is reopened.
+  void _setSubtitleOffset(int offsetMs) {
+    final session = _session;
+    if (session == null || !session.hasMedia) return;
+    final clamped = offsetMs.clamp(-5000, 5000);
+    if (clamped == session.subtitleOffsetMs) return;
+    final updated = session.copyWithSubtitleOffset(clamped);
+    final i = _sessions.indexWhere((s) => s.id == updated.id);
+    if (i >= 0) _sessions[i] = updated;
+    setState(() {});
+    unawaited(_persist());
   }
 
   /// Asks for confirmation, then replaces this session with a fresh one built
@@ -422,10 +484,22 @@ class _TextTutorPageState extends State<TextTutorPage> {
     _abortPendingWork();
     _chunkSize = size;
     final replacement = old.video != null
-        ? _textTutorStore.createVideo(old.video!, chunkSize: size)
+        ? _textTutorStore.createVideo(
+            old.video!,
+            chunkSize: size,
+            subtitleOffsetMs: old.subtitleOffsetMs,
+          )
         : old.localVideo != null
-        ? _textTutorStore.createLocalVideo(old.localVideo!, chunkSize: size)
-        : _textTutorStore.create(old.text, chunkSize: size);
+        ? _textTutorStore.createLocalVideo(
+            old.localVideo!,
+            chunkSize: size,
+            subtitleOffsetMs: old.subtitleOffsetMs,
+          )
+        : _textTutorStore.create(
+            old.text,
+            chunkSize: size,
+            subtitleOffsetMs: old.subtitleOffsetMs,
+          );
     setState(() {
       final idx = _sessions.indexWhere((s) => s.id == old.id);
       if (idx >= 0) {
@@ -1942,6 +2016,43 @@ class _TextTutorPageState extends State<TextTutorPage> {
           onChanged: (v) => _applySettings(_ttsOn, _autoTranslate, v),
         ),
       ),
+      if (_session?.hasMedia ?? false) ...[
+        const PopupMenuDivider(),
+        PopupMenuItem<String>(
+          enabled: false,
+          height: 140,
+          child: _SubtitleOffsetSlider(
+            value: _session!.subtitleOffsetMs,
+            onChanged: _setSubtitleOffset,
+          ),
+        ),
+      ],
+      const PopupMenuDivider(),
+      PopupMenuItem<String>(
+        enabled: false,
+        height: 88,
+        child: _FontSizeSlider(
+          sliderKey: const ValueKey('text-tutor-main-font-slider'),
+          title: 'Chunk text size',
+          value: _mainFontSize,
+          min: kTextTutorMainFontSizeMin,
+          max: kTextTutorMainFontSizeMax,
+          onChanged: (v) => _setFontSizes(main: v, tool: _toolFontSize),
+        ),
+      ),
+      PopupMenuItem<String>(
+        enabled: false,
+        height: 88,
+        child: _FontSizeSlider(
+          sliderKey: const ValueKey('text-tutor-tool-font-slider'),
+          title: 'Tool text size',
+          subtitle: 'Translate, chat, explain',
+          value: _toolFontSize,
+          min: kTextTutorToolFontSizeMin,
+          max: kTextTutorToolFontSizeMax,
+          onChanged: (v) => _setFontSizes(main: _mainFontSize, tool: v),
+        ),
+      ),
       const PopupMenuDivider(),
       const PopupMenuItem<String>(
         key: ValueKey('text-tutor-global-settings'),
@@ -2326,6 +2437,8 @@ class _TextTutorPageState extends State<TextTutorPage> {
                             onSelected: _selectChunk,
                             textBuilder: (text, style, _) =>
                                 _lookable(text, style),
+                            mainFontSize: _mainFontSize,
+                            toolFontSize: _toolFontSize,
                           ),
                         ),
                         _buildReelFooter(),
@@ -2432,7 +2545,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         padding: const EdgeInsets.all(18),
         child: _lookable(
           chunk.text,
-          TextStyle(fontSize: 20, height: 1.5, color: cs.onSurface),
+          TextStyle(fontSize: _mainFontSize, height: 1.5, color: cs.onSurface),
         ),
       ),
     );
@@ -2605,7 +2718,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         child: _SelectableScrollText(
           text: text,
           maxHeight: 220,
-          style: TextStyle(fontSize: 14, color: cs.onSurface),
+          style: TextStyle(fontSize: _toolFontSize, color: cs.onSurface),
         ),
       ),
     );
@@ -2638,13 +2751,20 @@ class _TextTutorPageState extends State<TextTutorPage> {
         ),
       );
     }
-    return ExplainBubble(
-      text: text,
-      minimized: false,
-      collapseToHeader: false,
-      showHeaderToggle: false,
-      maxBodyHeight: 320,
-      onToggleMinimize: () {},
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        textScaler: TextScaler.linear(
+          _toolFontSize / kTextTutorToolFontSizeDefault,
+        ),
+      ),
+      child: ExplainBubble(
+        text: text,
+        minimized: false,
+        collapseToHeader: false,
+        showHeaderToggle: false,
+        maxBodyHeight: 320,
+        onToggleMinimize: () {},
+      ),
     );
   }
 
@@ -2666,10 +2786,21 @@ class _TextTutorPageState extends State<TextTutorPage> {
                 borderRadius: BorderRadius.circular(16),
               ),
               child: isUser
-                  ? Text(turn.text, style: TextStyle(color: cs.onPrimary))
+                  ? Text(
+                      turn.text,
+                      style: TextStyle(
+                        color: cs.onPrimary,
+                        fontSize: _toolFontSize,
+                        height: 1.4,
+                      ),
+                    )
                   : _lookable(
                       turn.text,
-                      TextStyle(color: cs.onSurface, fontSize: 14, height: 1.4),
+                      TextStyle(
+                        color: cs.onSurface,
+                        fontSize: _toolFontSize,
+                        height: 1.4,
+                      ),
                     ),
             ),
           ),
@@ -2900,6 +3031,203 @@ class _TutorSettingSwitch extends StatelessWidget {
         value: enabled,
         onChanged: onChanged,
       ),
+    );
+  }
+}
+
+/// One of the two font-size sliders in TextTutor's gear menu. Keeps its own
+/// slider position while dragging so the popup updates live as the page
+/// rebuilds underneath it.
+class _FontSizeSlider extends StatefulWidget {
+  const _FontSizeSlider({
+    required this.sliderKey,
+    required this.title,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.onChanged,
+    this.subtitle,
+  });
+
+  final Key sliderKey;
+  final String title;
+  final String? subtitle;
+  final double value;
+  final double min;
+  final double max;
+  final ValueChanged<double> onChanged;
+
+  @override
+  State<_FontSizeSlider> createState() => _FontSizeSliderState();
+}
+
+class _FontSizeSliderState extends State<_FontSizeSlider> {
+  late double _value = widget.value;
+
+  @override
+  void didUpdateWidget(covariant _FontSizeSlider old) {
+    super.didUpdateWidget(old);
+    _value = widget.value;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              widget.title,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: cs.onSurface,
+              ),
+            ),
+            const Spacer(),
+            Text(
+              '${_value.round()}',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            ),
+          ],
+        ),
+        if (widget.subtitle != null)
+          Text(
+            widget.subtitle!,
+            style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+          ),
+        Slider(
+          key: widget.sliderKey,
+          value: _value,
+          min: widget.min,
+          max: widget.max,
+          divisions: (widget.max - widget.min).round(),
+          label: '${_value.round()}',
+          onChanged: (v) {
+            setState(() => _value = v);
+            widget.onChanged(v);
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// Per-session subtitle timing shift for video lessons. Positive delays the
+/// captions (they came too early), negative brings them forward (too late).
+class _SubtitleOffsetSlider extends StatefulWidget {
+  const _SubtitleOffsetSlider({
+    required this.value,
+    required this.onChanged,
+  });
+
+  final int value;
+  final ValueChanged<int> onChanged;
+
+  @override
+  State<_SubtitleOffsetSlider> createState() => _SubtitleOffsetSliderState();
+}
+
+class _SubtitleOffsetSliderState extends State<_SubtitleOffsetSlider> {
+  late int _value = widget.value;
+
+  @override
+  void didUpdateWidget(covariant _SubtitleOffsetSlider old) {
+    super.didUpdateWidget(old);
+    _value = widget.value;
+  }
+
+  String _describe(int ms) {
+    final seconds = (ms.abs() / 1000).toStringAsFixed(1);
+    if (ms > 0) return 'Subtitles $seconds s later';
+    if (ms < 0) return 'Subtitles $seconds s earlier';
+    return 'Subtitle timing (0.0 s)';
+  }
+
+  void _set(int ms) {
+    final next = ms.clamp(-5000, 5000);
+    setState(() => _value = next);
+    widget.onChanged(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.timer_outlined, size: 18),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Subtitle timing',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: cs.onSurface,
+                ),
+              ),
+            ),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.only(left: 26),
+          child: Text(
+            _describe(_value),
+            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+          ),
+        ),
+        Slider(
+          key: const ValueKey('text-tutor-subtitle-offset-slider'),
+          value: _value.toDouble(),
+          min: -5000,
+          max: 5000,
+          divisions: 100,
+          label: _describe(_value),
+          onChanged: (v) => _set(v.round()),
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  textStyle: const TextStyle(fontSize: 12),
+                ),
+                onPressed: () => _set(_value - 100),
+                child: const Text('-0.1 s'),
+              ),
+            ),
+            Expanded(
+              child: TextButton(
+                key: const ValueKey('text-tutor-subtitle-offset-reset'),
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  textStyle: const TextStyle(fontSize: 12),
+                ),
+                onPressed: () => _set(0),
+                child: const Text('Reset'),
+              ),
+            ),
+            Expanded(
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  textStyle: const TextStyle(fontSize: 12),
+                ),
+                onPressed: () => _set(_value + 100),
+                child: const Text('+0.1 s'),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
