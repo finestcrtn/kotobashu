@@ -2033,7 +2033,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         height: 88,
         child: _FontSizeSlider(
           sliderKey: const ValueKey('text-tutor-main-font-slider'),
-          title: 'Chunk text size',
+          title: 'Chunk font size',
           value: _mainFontSize,
           min: kTextTutorMainFontSizeMin,
           max: kTextTutorMainFontSizeMax,
@@ -2045,7 +2045,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         height: 88,
         child: _FontSizeSlider(
           sliderKey: const ValueKey('text-tutor-tool-font-slider'),
-          title: 'Tool text size',
+          title: 'Tool font size',
           subtitle: 'Translate, chat, explain',
           value: _toolFontSize,
           min: kTextTutorToolFontSizeMin,
