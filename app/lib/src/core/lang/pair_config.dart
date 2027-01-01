@@ -89,6 +89,10 @@ const String kConfigTextTutorSpeakAnswers = 'textTutorSpeakAnswers';
 const String kConfigTextTutorAutoTranslate = 'textTutorAutoTranslate';
 const String kConfigTextTutorAutoExplain = 'textTutorAutoExplain';
 
+/// Japanese-target only: remove non-Japanese text from YouTube subtitle cues
+/// (mix of English lines in Japanese subs). Off by default.
+const String kConfigTextTutorHideOtherLanguages = 'textTutorHideOtherLanguages';
+
 /// Remembered chunk-size preset for the NEXT new TextTutor session
 /// (`small` / `normal` / `big` / `huge`). Existing sessions keep their own
 /// stored preset.

@@ -197,6 +197,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   final ValueNotifier<bool> _speakAnswersNotifier = ValueNotifier(false);
   final ValueNotifier<bool> _autoTranslateNotifier = ValueNotifier(false);
   final ValueNotifier<bool> _autoExplainNotifier = ValueNotifier(false);
+  final ValueNotifier<bool> _hideOtherLanguagesNotifier = ValueNotifier(false);
   bool get _ttsOn => _speakAnswersNotifier.value;
   bool get _autoTranslate => _autoTranslateNotifier.value;
   bool get _autoExplain => _autoExplainNotifier.value;
@@ -284,6 +285,8 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _autoTranslateNotifier.value =
           cfg?[kConfigTextTutorAutoTranslate] == true;
       _autoExplainNotifier.value = cfg?[kConfigTextTutorAutoExplain] == true;
+      _hideOtherLanguagesNotifier.value =
+          cfg?[kConfigTextTutorHideOtherLanguages] == true;
       _chunkSize = TextTutorChunkSize.fromId(
         cfg?[kConfigTextTutorChunkSize] as String?,
       );
@@ -307,6 +310,24 @@ class _TextTutorPageState extends State<TextTutorPage> {
       _tutors.clear();
       _textTutorStore = TextTutorStore(_storage.path);
       _sessions = await _textTutorStore.load();
+      if (_hideOtherLanguagesNotifier.value &&
+          pair.target.toLowerCase() == 'ja') {
+        _sessions = [
+          for (final session in _sessions)
+            if (session.video != null &&
+                !_sameCues(
+                  session.video!.cues,
+                  session.video!.withFilteredCues(true).cues,
+                ))
+              _textTutorStore.createVideo(
+                session.video!.withFilteredCues(true),
+                chunkSize: session.chunkSize,
+                subtitleOffsetMs: session.subtitleOffsetMs,
+              )
+            else
+              session,
+        ];
+      }
       if (_sessions.isNotEmpty) {
         _activeId = _sessions.first.id;
         _chunkIndex = _resumeChunkIndex(_sessions.first);
@@ -381,6 +402,8 @@ class _TextTutorPageState extends State<TextTutorPage> {
       cfg[kConfigTextTutorSpeakAnswers] = _ttsOn;
       cfg[kConfigTextTutorAutoTranslate] = _autoTranslate;
       cfg[kConfigTextTutorAutoExplain] = _autoExplain;
+      cfg[kConfigTextTutorHideOtherLanguages] =
+          _hideOtherLanguagesNotifier.value;
       cfg[kConfigTextTutorChunkSize] = _chunkSize.id;
       cfg[kConfigTextTutorMainFontSize] = _mainFontSize;
       cfg[kConfigTextTutorToolFontSize] = _toolFontSize;
@@ -401,6 +424,86 @@ class _TextTutorPageState extends State<TextTutorPage> {
     setState(() {});
     _persistConfig();
     if (turnedOn) _autoRunForCurrentChunk();
+  }
+
+  void _setHideOtherLanguages(bool value) {
+    if (_hideOtherLanguagesNotifier.value == value) return;
+    _hideOtherLanguagesNotifier.value = value;
+    _persistConfig();
+    _regenerateYoutubeSessionsForSubtitleFilter();
+  }
+
+  /// Rebuilds YouTube sessions after the hide-other-languages toggle changes.
+  /// Each session is regenerated from its saved raw cues (new chunk ids and no
+  /// stale translations/chat), and the full cues return when toggling off.
+  void _regenerateYoutubeSessionsForSubtitleFilter() {
+    final apply = _hideOtherLanguagesNotifier.value &&
+        _pair.target.toLowerCase() == 'ja';
+    final activeId = _activeId;
+    final replacements = <String, TextTutorSession>{};
+    final next = <TextTutorSession>[];
+    var anyChanged = false;
+    for (final session in _sessions) {
+      final video = session.video;
+      if (video == null) {
+        next.add(session);
+        continue;
+      }
+      final filtered = video.withFilteredCues(apply);
+      if (_sameCues(video.cues, filtered.cues)) {
+        next.add(session);
+        continue;
+      }
+      final replacement = _textTutorStore.createVideo(
+        filtered,
+        chunkSize: session.chunkSize,
+        subtitleOffsetMs: session.subtitleOffsetMs,
+      );
+      replacements[session.id] = replacement;
+      next.add(replacement);
+      anyChanged = true;
+    }
+    if (!anyChanged) return;
+    if (replacements.isNotEmpty) {
+      _dismissLookup();
+      _stopVideoPlayback();
+      _abortPendingWork();
+    }
+    setState(() {
+      _sessions = next;
+      if (activeId != null && replacements.containsKey(activeId)) {
+        _activeId = replacements[activeId]!.id;
+        _chunkIndex = 0;
+        _tutors.clear();
+        _showTranslation = true;
+        _panel = _TextTutorPanel.none;
+        _status = null;
+        _statusIsError = true;
+        _sessionsOpen = false;
+        _videoHidden = false;
+        _videoViewMode = false;
+        _videoPlayNonce++;
+      }
+    });
+    _notifyOverlayChanged();
+    unawaited(_persist());
+    _autoRunForCurrentChunk();
+  }
+
+  static bool _sameCues(
+    List<TextTutorCue> a,
+    List<TextTutorCue> b,
+  ) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].text != b[i].text ||
+          a[i].startMs != b[i].startMs ||
+          a[i].endMs != b[i].endMs) {
+        return false;
+      }
+    }
+    return true;
   }
 
   void _setNewSessionChunkSize(TextTutorChunkSize size) {
@@ -1285,8 +1388,12 @@ class _TextTutorPageState extends State<TextTutorPage> {
           widget.youtubeFetcher ??
           (String id, String target) =>
               TextTutorYoutube.fetch(id, targetLanguage: target);
-      final video = await fetcher(videoId, _pair.target);
+      final fetched = await fetcher(videoId, _pair.target);
       if (!mounted) return;
+      final video = fetched.withFilteredCues(
+        _hideOtherLanguagesNotifier.value &&
+            _pair.target.toLowerCase() == 'ja',
+      );
       final session = _textTutorStore.createVideo(video, chunkSize: _chunkSize);
       _stopVideoPlayback();
       _abortPendingWork();
@@ -1350,23 +1457,34 @@ class _TextTutorPageState extends State<TextTutorPage> {
   }
 
   Future<void> _deleteSession(String id) async {
-    if (id == _activeId) _stopVideoPlayback();
-    _abortPendingWork();
+    final deletingActive = id == _activeId;
+    final hadMedia = _session?.hasMedia ?? false;
+    if (deletingActive) {
+      _dismissLookup();
+      _stopVideoPlayback();
+      _abortPendingWork();
+    }
     setState(() {
       _sessions.removeWhere((s) => s.id == id);
-      if (_activeId == id) {
-        _activeId = _sessions.isNotEmpty ? _sessions.first.id : null;
-        _chunkIndex = _sessions.isNotEmpty
-            ? _resumeChunkIndex(_sessions.first)
-            : 0;
+      if (deletingActive) {
+        // Closing the active session goes to the New session page. Other
+        // sessions stay in the list, inactive; nothing keeps playing behind.
+        _activeId = null;
+        _chunkIndex = 0;
         _tutors.clear();
+        _showTranslation = true;
+        _panel = _TextTutorPanel.none;
+        _status = null;
+        _statusIsError = true;
+        _sessionsOpen = false;
         _videoHidden = false;
         _videoViewMode = false;
-        if (_session?.hasMedia ?? false) _videoPlayNonce++;
+        if (hadMedia) _videoPlayNonce++;
       }
     });
+    if (deletingActive) _notifyOverlayChanged();
     await _persist();
-    _autoRunForCurrentChunk();
+    if (!deletingActive) _autoRunForCurrentChunk();
   }
 
   void _goChunk(int delta) {
@@ -2028,6 +2146,20 @@ class _TextTutorPageState extends State<TextTutorPage> {
           onChanged: (v) => _applySettings(_ttsOn, _autoTranslate, v),
         ),
       ),
+      if (_pair.target.toLowerCase() == 'ja')
+        PopupMenuItem<String>(
+          enabled: false,
+          height: 62,
+          child: _TutorSettingSwitch(
+            switchKey: const ValueKey(
+              'text-tutor-setting-hide-other-languages',
+            ),
+            value: _hideOtherLanguagesNotifier,
+            title: 'Hide other languages',
+            icon: Icons.translate_rounded,
+            onChanged: _setHideOtherLanguages,
+          ),
+        ),
       if (_session?.hasMedia ?? false) ...[
         const PopupMenuDivider(),
         PopupMenuItem<String>(
@@ -2885,6 +3017,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
     _speakAnswersNotifier.dispose();
     _autoTranslateNotifier.dispose();
     _autoExplainNotifier.dispose();
+    _hideOtherLanguagesNotifier.dispose();
     _lookup?.dispose();
     try {
       _srs?.close();

@@ -34,6 +34,8 @@ enum PromptId {
   customDrillStory,
   customDrillConjugation,
   customDrillCourse,
+  customDrillTranslate,
+  customDrillTokenize,
 }
 
 enum InjectionScope { common, targetLanguage, nativeLanguage }
@@ -119,27 +121,7 @@ const String _kWordLookup = 'You translate ONE clicked word using the sentence i
 const String _kJapaneseReadingInjector = 'JAPANESE READINGS:\n- Always add one extra line at the very end:\nREADING: <the reading of the clicked word in HIRAGANA>\n- Write it even when the word is already kana. Never use romaji in READING.\n- This is a pronunciation helper, not a translation. Keep the meaning in the native language.';
 const String _kTtScriptRules = 'No romaji. No readings in ( ) or [ ].';
 const String _kTtExplainExample = '\nExample:\nIN: 今日はいい天気ですね。\nOUT:\n今日は - today; topic marked by は\nいい天気 - good weather; いい modifies 天気\nですね - isn\'t it; polite です + ね seeking agreement';
-const String _kCdSentenceRules = 'Rules for Japanese sentences:\n'
-    '- Use kana and kanji only, never romaji.\n'
-    '- Every Japanese line must be natural, grammatically correct Japanese — not just vocabulary words glued together. Use the right particles (は, が, を, に, で, と, の).\n'
-    '- Connect two nouns with の: 漫画 / の / 主人公, 漫画 / の / キャラクター. Never write 漫画 / 主人公 or 漫画 / キャラクター without の. Never omit が or の from adjective/noun phrases.\n'
-    '- Keep words separate: write 面白い / です, never 面白いです; write 個性的 / です, never 個性的です.\n'
-    '- Use simple polite forms consistently: です/ます in the present, でした/ました in the past. A past-time word like 昨日 must take a past verb like 読みました, never 読みます. Never put a dictionary-form verb directly before です; use its ます form (感動します, not 感動するです).\n'
-    '- Use が with 好き, 嫌い and 上手: 漫画 / が / 好き / です. Never write を好き.\n'
-    '- Write each word as its own token and each particle as a separate token. Never split a word or verb into pieces with spaces; never put spaces inside a token.\n'
-    '- Separate the tokens on the target side with " / " so the line can be split into word tiles. Joining the tokens without spaces equals the Japanese sentence.\n'
-    '- Put " ||| " after the final punctuation and then the translation. Never use " / " as the separator between the Japanese line and its translation.\n'
-    '- End every sentence with a punctuation token (。 or ？).\n'
-    '- The {native} translation must be natural and match the exact tense and meaning of the Japanese sentence. Do not add or omit subjects, opinions, or tense; never invent words that are not in the Japanese.\n'
-    '- Never use placeholder names like XX or 〇〇. Use concrete details about the topic.';
-const String _kCdSentenceExample = 'Natural Japanese examples (tokens only — every output line also needs " ||| " and the {native} translation):\n'
-    'この / 本 / の / 主人公 / は / とても / かっこいい / です / 。\n'
-    '映画 / の / キャラクター / は / 個性的 / です / 。\n'
-    '昨日 / は / 本 / を / 読みました / 。\n'
-    'この / 本 / は / とても / 面白い / です / 。\n'
-    '私 / は / 水 / を / 飲みます / 。';
 const String _kCdConjRules = '- Write the conjugated form in kana and kanji only, never romaji.\n- Use a common polite form a beginner can use in conversation.';
-const String _kCdConjExample = 'Example: [["食べる","食べます","polite present","to eat"]]';
 const String _kCdCourse = 'You are designing a sequential {target} course for a learner who speaks {native}.\nCourse topic: "{topic}" ({level} level).\nSuggest {count} distinct lesson subtopics that belong in this course, ordered from concrete basics to richer conversation situations.\nRules:\n- Each subtopic is a short NOUN PHRASE in {native} (1-4 words) naming an area of the topic, such as people, places, objects, activities or situations.\n- Never write full sentences, commands or opinions like "I like...", "Watch...", "Good story".\n- Cover different aspects of "{topic}", not four near-identical examples; never use "{topic}" itself or generic filler like "Introduction" or "Review".\nOutput ONLY a JSON array of {count} strings.\nNo numbering, no extra text, no markdown fences.';
 
 const Map<String, String> _explainNativeAnchors = {
@@ -240,66 +222,65 @@ class PromptRegistry {
       '- Never use braces or brackets around words.';
 
   static const String customDrillWordBase =
-      'You are a native {target} speaker helping a learner who speaks {native} prepare for a real conversation about "{topic}".\n'
-      'Choose {count} useful {target} words or short phrases for that conversation. Include specific people, objects, actions and opinions — not generic filler — and never use the topic word itself.\n'
-      'Prefer single words or very short phrases (1–3 words). Never write full sentences or clauses. For verbs, give the dictionary/base form (infinitive), not a conjugated sentence.\n'
+      'You choose useful {target} vocabulary for a learner who speaks {native} preparing to talk about "{topic}".\n'
+      'Read the {target} lines in the user message. Pick {count} useful words or short phrases for this topic. Prefer words that actually appear in the lines (an inflected form is fine for a verb). For verbs, use the dictionary/infinitive form even when the line uses a conjugated form.\n'
+      'Do not choose the topic word itself. Prefer single words or short phrases (1–3 words), never full sentences.\n'
       'Include a mix of parts of speech: 2–3 nouns, at least 1 verb and 1–2 adjectives/adverbs/expressions.\n'
       '{avoid_block}\n'
       'Write one entry per line as simple plain text — no JSON, no quotes, no markdown:\n'
-      '{target} word | {native} translation | part of speech\n'
-      'Part of speech: noun, verb, adjective, adverb, or expression.\n'
-      'The translation must be the real, accurate {native} meaning of that exact {target} word or phrase — never a different word, never a reading, never a transliteration, and never mixed with {target} words.\n'
+      '{word_line_format}\n'
+      'Every line MUST contain every field separated by " | ", and the last field MUST be one of: noun, verb, adjective, adverb, expression. Never omit the part of speech.\n'
+      'The translation must be the real, accurate {native} meaning of that exact {target} word or phrase — never a reading, never a transliteration, never mixed with {target} words.\n'
       'No duplicates. Write only the lines, no numbering, no extra text.';
   static const String customDrillSentenceBase =
-      'Imagine a {target}-speaking friend is texting a learner who speaks {native} about "{topic}" ({level} level). Write exactly {count} short {target} messages they might send in that conversation:\n'
-      '- one sharing a specific detail or experience\n'
-      '- one asking the learner\'s opinion or a question\n'
-      '- one recommending or suggesting something\n'
-      '- one reacting with an opinion\n'
-      'Use these {target} words as much as possible: {words}\n'
+      'Write {count} short, natural {target} sentences a native speaker might say in a casual conversation about "{topic}" for a {native}-speaking learner ({level} level).\n'
+      'Make them useful everyday sentences on this topic: a detail or experience, a question, a suggestion or opinion, and a reaction.\n'
+      'Use natural, idiomatic {target}. Keep each sentence short and grammatically correct.\n'
       '{context_block}\n'
       '{avoid_block}\n'
-      'Make every message specific to "{topic}" — mention real details, people, things, actions, places or opinions. Avoid generic lines like "I like {topic}", "{topic} is interesting" or other empty praise such as "is amazing/fun". Each message must contain at least one word from the list. Do not repeat the same message pattern.\n'
-      'Keep every message short and natural with simple beginner grammar: one verb per sentence, no long clauses. Every {target} sentence must be grammatically correct and natural — not just vocabulary words glued together. The {native} translation must be natural and match the exact tense and meaning — never add or drop subjects, opinions or tense.\n'
-      'Write each message on ONE line with two parts separated by " ||| ":\n'
-      '<{target} {target_format}> ||| <{native} translation>\n'
-      'Every line MUST contain " ||| " between the {target} text and the {native} translation — never put the translation on a separate line.\n'
-      'Write the {native} translation in {native} only. Write natural complete {target} sentences.\n'
-      'No numbering, no extra text, no explanation.';
+      'Output ONLY the {target} sentences, one per line, no numbering, no quotes, no translations, no extra text.';
   static const String customDrillDialogueBase =
-      'Imagine two {target}-speaking friends are chatting about "{topic}" ({level} level), for a learner who speaks {native}. Write exactly {count} short messages as ONE connected conversation in one specific moment:\n'
-      '1. A: start with a concrete question or comment about a specific part of "{topic}".\n'
-      '2. B: answer line 1 directly with a specific detail, experience or opinion — if A asked a question, answer that exact question with a concrete fact, not a new subject.\n'
-      '3. A: react to line 2, then ask a natural follow-up about what B just said or add a related detail.\n'
-      '4. B: respond directly to line 3 with a concrete suggestion, plan or feeling.\n'
-      'Each line must make sense only after reading the previous line; never write four separate example sentences or empty replies like "That is good".\n'
-      'Use 2–4 of these {target} words naturally; do not force every word: {words}\n'
+      'Write a natural {count}-line {target} dialogue between two friends talking about "{topic}" for a {native}-speaking learner ({level} level).\n'
+      'A asks or comments, B answers directly, A reacts and follows up, B responds. Make the conversation flow naturally like real speech.\n'
+      'Use natural, idiomatic {target}. Keep each line short and grammatically correct. Do not use placeholder names.\n'
       '{avoid_block}\n'
-      'Short simple beginner grammar, one main verb per line, normal punctuation. Every {target} line must be grammatically correct and natural; the exact {native} translation must be natural and match the exact tense and meaning — never add or drop subjects, opinions or tense.\n'
-      'Write each line on ONE line:\n'
-      'A: <{target} {target_format}> ||| <exact {native} translation>\n'
+      'Output exactly {count} lines in this format:\n'
+      'A: ...\n'
       'B: ...\n'
-      'Every line MUST contain " ||| " between the {target} text and the {native} translation — never put the translation on a separate line.\n'
-      'Write the {native} translation in {native} only. Write natural complete {target} sentences.\n'
-      'No extra text, no numbering.';
+      'A: ...\n'
+      'B: ...\n'
+      'No translations, no numbering, no extra text.';
   static const String customDrillStoryBase =
-      'Write exactly {count} lines of a first-person {target} mini-story about a real-feeling experience with "{topic}" ({level} level) for a {native} speaker.\n'
-      'Start by naming a time or place, continue with the main event using 2–3 words from the bank, and end with the result or a feeling.\n'
-      'Use 2–4 of these {target} words naturally; do not force every word: {words}\n'
+      'Write a short, natural first-person {target} mini-story about "{topic}" for a {native}-speaking learner ({level} level).\n'
+      'Write exactly {count} short sentences, one per line, telling a real-feeling little experience: when or where it happened, what happened, and how it felt.\n'
+      'Use natural, idiomatic {target} that a native speaker would really say. Keep sentences short and simple, but grammatically correct.\n'
       '{avoid_block}\n'
-      'One continuous story, not disconnected sentences or fragments. Every line must be a complete, grammatically correct, natural {target} sentence with a subject and a verb. Short simple beginner grammar, normal punctuation. The exact {native} translation must be natural and match the exact tense and meaning — never add or drop subjects, opinions or tense.\n'
-      'Format each line on ONE line: <{target} {target_format}> ||| <exact {native} translation>\n'
-      'Every line MUST contain " ||| " between the {target} text and the {native} translation — never put the translation on a separate line.\n'
-      'Write the {native} translation in {native} only.\n'
-      'No extra text, no numbering.';
+      'Output ONLY the {target} sentences, one per line, no numbering, no quotes, no translations, no extra text.';
   static const String customDrillConjugationBase =
       'You are a {target} teacher helping a learner who speaks {native}.\n'
-      'For each {target} verb below, give one common conjugated form a beginner would use in conversation, plus a short grammar label.\n'
+      'For each {target} verb below, give one common conjugated form a beginner would use in conversation, plus a short grammar label and meaning in {native}.\n'
       'Verbs: {words}\n'
       '{avoid_block}\n'
-      'Output ONLY a JSON array. Each item has 4 strings: [dictionary verb, conjugated form, grammar label in {native}, {native} meaning].\n'
+      'Output ONLY one entry per line in exactly this format:\n'
+      'dictionary verb | conjugated form | grammar label in {native} | meaning in {native}\n'
       'The conjugated form must be different from the dictionary form. Write both forms in {target} script only, never a transliteration.\n'
-      'No extra text, no markdown fences.';
+      'No extra text, no numbering, no markdown fences, no JSON.';
+  static const String customDrillTranslateBase =
+      'You translate {target} lines into natural {native}. The lines come from a language lesson; translate each line accurately and naturally, keeping the exact meaning, tone, and tense.\n'
+      'The user message contains one {target} line per line. Output ONLY the {native} translations, one per line, in the same order. Prefer natural, idiomatic {native} phrasing rather than a word-for-word calque. Do not add line numbers, quotes, notes, or extra text.';
+  static const String customDrillTokenizeBase =
+      'Split each {target} line in the user message into word tokens separated by " / ".\n'
+      'Rules:\n'
+      '- Keep every particle (は, が, を, に, で, と, の, へ, や, も, か, ね, よ) as its own token.\n'
+      '- Keep punctuation (。 , 、 ？ ！) as its own token.\n'
+      '- Keep each word or verb form together as one token; do not change, add, or remove any word.\n'
+      '- Never add a speaker label to a line that does not already have one.\n'
+      '- Output ONLY the tokenized lines, same number and order as input.\n'
+      'Example:\n'
+      'IN: 最近、新しい漫画を読み始めたんだ。\n'
+      'OUT: 最近 / 、 / 新しい / 漫画 / を / 読み始めた / んだ / 。\n'
+      'IN: すごく面白いキャラクターがたくさん出てくるよ。\n'
+      'OUT: すごく / 面白い / キャラクター / が / たくさん / 出てくる / よ / 。';
   static const String customDrillCourseBase = _kCdCourse;
   static const String wordLookupBase = _kWordLookup;
 
@@ -428,7 +409,7 @@ class PromptRegistry {
     PromptId.customDrillWord: PromptDef(
       id: PromptId.customDrillWord,
       title: 'CustomDrill word list',
-      description: 'Generates topic vocabulary.',
+      description: 'Picks vocabulary from the generated lesson lines.',
       category: PromptCategory.customDrill,
       defaultText: customDrillWordBase,
       defaultInjections: ['ja_cd_word_rules'],
@@ -436,26 +417,26 @@ class PromptRegistry {
     PromptId.customDrillSentence: PromptDef(
       id: PromptId.customDrillSentence,
       title: 'CustomDrill sentences',
-      description: 'Generates short target-language sentences.',
+      description: 'Writes natural target-language sentences for a topic.',
       category: PromptCategory.customDrill,
       defaultText: customDrillSentenceBase,
-      defaultInjections: ['ja_cd_sentence_rules', 'ja_cd_sentence_example'],
+      defaultInjections: [],
     ),
     PromptId.customDrillDialogue: PromptDef(
       id: PromptId.customDrillDialogue,
       title: 'CustomDrill dialogue',
-      description: 'Generates a connected dialogue.',
+      description: 'Writes a natural connected dialogue for a topic.',
       category: PromptCategory.customDrill,
       defaultText: customDrillDialogueBase,
-      defaultInjections: ['ja_cd_sentence_rules', 'ja_cd_sentence_example'],
+      defaultInjections: [],
     ),
     PromptId.customDrillStory: PromptDef(
       id: PromptId.customDrillStory,
       title: 'CustomDrill story',
-      description: 'Generates a mini-story.',
+      description: 'Writes a natural short mini-story for a topic.',
       category: PromptCategory.customDrill,
       defaultText: customDrillStoryBase,
-      defaultInjections: ['ja_cd_sentence_rules', 'ja_cd_sentence_example'],
+      defaultInjections: [],
     ),
     PromptId.customDrillConjugation: PromptDef(
       id: PromptId.customDrillConjugation,
@@ -463,7 +444,7 @@ class PromptRegistry {
       description: 'Generates conjugated verb forms.',
       category: PromptCategory.customDrill,
       defaultText: customDrillConjugationBase,
-      defaultInjections: ['ja_cd_conj_rules', 'ja_cd_conj_example'],
+      defaultInjections: ['ja_cd_conj_rules'],
     ),
     PromptId.customDrillCourse: PromptDef(
       id: PromptId.customDrillCourse,
@@ -471,6 +452,22 @@ class PromptRegistry {
       description: 'Generates a multi-lesson course outline.',
       category: PromptCategory.customDrill,
       defaultText: customDrillCourseBase,
+      defaultInjections: [],
+    ),
+    PromptId.customDrillTranslate: PromptDef(
+      id: PromptId.customDrillTranslate,
+      title: 'CustomDrill translation',
+      description: 'Translates generated lesson lines into the native language.',
+      category: PromptCategory.customDrill,
+      defaultText: customDrillTranslateBase,
+      defaultInjections: [],
+    ),
+    PromptId.customDrillTokenize: PromptDef(
+      id: PromptId.customDrillTokenize,
+      title: 'CustomDrill word tokens',
+      description: 'Splits Japanese lesson lines into word tokens.',
+      category: PromptCategory.customDrill,
+      defaultText: customDrillTokenizeBase,
       defaultInjections: [],
     ),
   };
@@ -580,25 +577,11 @@ class PromptRegistry {
     'ja_cd_word_rules': PromptInjection(
       id: 'ja_cd_word_rules',
       name: 'Japanese — CustomDrill words rules',
-      description: 'Kana/kanji only and four fields with kana reading.',
+      description: 'Kana/kanji word, hiragana reading, four fields.',
       text:
-          'For Japanese, use exactly four fields per line instead of three: {target} word | reading in kana | {native} translation | part of speech. Write the word in kana and kanji only, never romaji; write the reading in kana only, never romaji.',
-      scope: InjectionScope.targetLanguage,
-      language: 'ja',
-    ),
-    'ja_cd_sentence_rules': PromptInjection(
-      id: 'ja_cd_sentence_rules',
-      name: 'Japanese — CustomDrill sentence rules',
-      description: 'Tokenised Japanese sentences, polite forms, no romaji.',
-      text: _kCdSentenceRules,
-      scope: InjectionScope.targetLanguage,
-      language: 'ja',
-    ),
-    'ja_cd_sentence_example': PromptInjection(
-      id: 'ja_cd_sentence_example',
-      name: 'Japanese — CustomDrill sentence example',
-      description: 'One tokenised sentence example.',
-      text: _kCdSentenceExample,
+          'For Japanese: write the word in kana and kanji only, never romaji. Write the reading in hiragana only, never romaji. Put the four fields on every line, separated by " | ". Never omit the part of speech.\n'
+          'Example: 面白い | おもしろい | interesting | adjective\n'
+          'Example verb: 見つける | みつける | to find | verb',
       scope: InjectionScope.targetLanguage,
       language: 'ja',
     ),
@@ -607,14 +590,6 @@ class PromptRegistry {
       name: 'Japanese — CustomDrill conjugation rules',
       description: 'Kana/kanji only, common polite form.',
       text: _kCdConjRules,
-      scope: InjectionScope.targetLanguage,
-      language: 'ja',
-    ),
-    'ja_cd_conj_example': PromptInjection(
-      id: 'ja_cd_conj_example',
-      name: 'Japanese — CustomDrill conjugation example',
-      description: 'One conjugation array example.',
-      text: _kCdConjExample,
       scope: InjectionScope.targetLanguage,
       language: 'ja',
     ),

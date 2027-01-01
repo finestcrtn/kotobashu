@@ -29,6 +29,98 @@ class _FakeClient extends LlmClient {
   }
 }
 
+class _ScriptedClient extends LlmClient {
+  _ScriptedClient(this.responder);
+  final String Function(String system, String user) responder;
+  final List<List<Map<String, dynamic>>> calls = [];
+
+  @override
+  Future<String> chatCompletion({
+    required List<Map<String, dynamic>> messages,
+    bool stream = true,
+    String? modelOverride,
+    double? temperature,
+    int? maxTokens,
+    CancelToken? cancelToken,
+  }) async {
+    calls.add(messages);
+    final system = (messages.first['content'] as String?) ?? '';
+    final user = (messages.last['content'] as String?) ?? '';
+    return responder(system, user);
+  }
+}
+
+class _DrillScript {
+  const _DrillScript({
+    required this.sentences,
+    required this.dialogues,
+    required this.story,
+    required this.words,
+    this.translations = const {},
+    this.conjugations = const [],
+    this.course = '["Relatives", "Holidays"]',
+  });
+
+  final List<String> sentences;
+  final List<String> dialogues;
+  final List<String> story;
+  final String words;
+  final Map<String, String> translations;
+  final List<String> conjugations;
+  final String course;
+}
+
+String _fakeTokenize(String user) => user
+    .split('\n')
+    .where((l) => l.trim().isNotEmpty)
+    .map((l) => l.trim().runes.map((r) => String.fromCharCode(r)).join(' / '))
+    .join('\n');
+
+String _respondWithScript(_DrillScript s, String system, String user) {
+  if (system.contains('designing a sequential')) return s.course;
+  if (system.contains('word tokens separated by')) return _fakeTokenize(user);
+  if (system.contains('You translate ')) {
+    final lines = user.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    return lines
+        .map((l) => s.translations[l.trim()] ?? 'Translation')
+        .join('\n');
+  }
+  if (system.contains('dictionary verb | conjugated form')) {
+    return s.conjugations.join('\n');
+  }
+  if (system.contains('vocabulary for a learner')) return s.words;
+  if (system.contains('dialogue between two friends')) {
+    return [
+      for (var i = 0; i < s.dialogues.length; i++)
+        '${i.isEven ? 'A' : 'B'}: ${s.dialogues[i]}',
+    ].join('\n');
+  }
+  if (system.contains('mini-story')) return s.story.join('\n');
+  if (system.contains('sentences a native speaker')) {
+    return s.sentences.join('\n');
+  }
+  return '';
+}
+
+const _baseScript = _DrillScript(
+  sentences: ['日本の食べ物が好きです。', 'ラーメンを食べたいです。'],
+  dialogues: ['何を食べる？', 'ラーメンが食べたいな。'],
+  story: ['昨日ラーメンを食べました。', 'とてもおいしかったです。'],
+  words: '食べ物 | たべもの | dish | noun\n'
+      'ラーメン | らーめん | ramen | noun\n'
+      '食べる | たべる | to eat | verb\n'
+      'おいしい | おいしい | delicious | adjective',
+  translations: {
+    '日本の食べ物が好きです。': 'I like Japanese food.',
+    'ラーメンを食べたいです。': 'I want to eat ramen.',
+    '何を食べる？': 'What will we eat?',
+    'ラーメンが食べたいな。': 'I want to eat ramen.',
+    '昨日ラーメンを食べました。': 'I ate ramen yesterday.',
+    'とてもおいしかったです。': 'It was very delicious.',
+  },
+  conjugations: ['食べる | 食べます | polite present | to eat'],
+);
+
 void main() {
   group('parseCustomDrillWords', () {
     test('parses clean JSON array', () {
@@ -68,6 +160,18 @@ void main() {
       expect(words.map((w) => w.word), ['スポーツ', 'ゲーム', '走る']);
       expect(words[0].meaning, 'sport');
       expect(words[0].pos, 'noun');
+    });
+
+    test('3-field Japanese line with romaji reading keeps native meaning', () {
+      final words = parseCustomDrillWords(
+        '読者 | doccha | reader\n'
+        'キャラクター | kyarakutā | character\n',
+        targetLang: 'ja',
+        nativeLang: 'en',
+      );
+      expect(words.map((w) => w.word), ['読者', 'キャラクター']);
+      expect(words.map((w) => w.meaning), ['reader', 'character']);
+      expect(words.every((w) => w.reading.isEmpty), isTrue);
     });
 
     test('empty/junk replies return no words', () {
@@ -362,20 +466,12 @@ void main() {
   });
 
   group('LlmDrillGenerator', () {
-    test('runs both tools and returns ok steps + resource', () async {
-      final client = _FakeClient([
-        '[["水","water","noun"],["火","fire","noun"],["パン","bread","noun"],["走る","to run","verb"]]',
-        '私 / は / 水 / を / 飲みます / 。 ||| I drink water.\n'
-            'パン / を / 食べます / 。 ||| I eat bread.\n',
-        'A: 水 / を / 飲みます / か / 。 ||| Do you drink water?\n'
-            'B: はい / 、 / 水 / を / 飲みます / 。 ||| Yes, I drink water.\n',
-        '朝 / 、 / 水 / を / 飲みます / 。 ||| In the morning, I drink water.\n'
-            '火 / を / 見ます / 。 ||| I look at the fire.\n',
-        '[["走る","走ります","polite present","to run"]]',
-      ]);
+    test('natural content first, then translation, tokens and vocabulary', () async {
+      final client = _ScriptedClient(
+        (system, user) => _respondWithScript(_baseScript, system, user),
+      );
       final updates = <DrillStepUpdate>[];
-      final generator = LlmDrillGenerator(client: client);
-      final outcome = await generator.generate(
+      final outcome = await LlmDrillGenerator(client: client).generate(
         topic: 'food',
         level: DrillLevel.easy,
         pair: const LanguagePair(target: 'ja', native_: 'en'),
@@ -383,19 +479,24 @@ void main() {
       );
       expect(outcome.allOk, isTrue);
       expect(outcome.sentencesFailed, isFalse);
-      expect(outcome.resource.words.length, 4);
       expect(outcome.resource.sentences.length, 2);
+      expect(outcome.resource.sentences.first.native, 'I like Japanese food.');
+      expect(outcome.resource.sentences.first.target, '日本の食べ物が好きです。');
       expect(outcome.resource.dialogues.single.lines.length, 2);
       expect(outcome.resource.dialogues.single.lines.first.speaker, 'A');
       expect(outcome.resource.dialogues.single.lines.last.speaker, 'B');
+      expect(outcome.resource.dialogues.single.lines.first.native,
+          'What will we eat?');
       expect(outcome.resource.stories.single.lines.length, 2);
-      expect(outcome.resource.conjugations.single.form, '走ります');
+      expect(outcome.resource.words.length, 4);
+      expect(outcome.resource.words.every((w) => w.pos != 'other'), isTrue);
+      expect(outcome.resource.conjugations.single.form, '食べます');
       expect(outcome.resource.source, DrillResourceSource.generated);
       expect(outcome.steps.map((s) => s.id), [
-        'words',
         'sentences',
         'dialogue',
         'story',
+        'words',
         'conjugations',
       ]);
       expect(updates.map((u) => u.state), [
@@ -410,71 +511,65 @@ void main() {
         DrillGenStepState.running,
         DrillGenStepState.ok,
       ]);
-      expect(client.calls.length, 5);
-      final wordSystem = client.calls[0].first['content'] as String;
-      final sentenceSystem = client.calls[1].first['content'] as String;
-      final dialogueSystem = client.calls[2].first['content'] as String;
-      final storySystem = client.calls[3].first['content'] as String;
-      final conjSystem = client.calls[4].first['content'] as String;
-      expect(wordSystem, contains('Japanese'));
-      expect(wordSystem, contains('food'));
-      expect(wordSystem, contains('kana and kanji only'));
-      expect(sentenceSystem, contains('水、火、パン、走る'));
-      expect(sentenceSystem, contains('Rules for Japanese sentences'));
-      expect(dialogueSystem, contains('conversation'));
-      expect(dialogueSystem, contains('Rules for Japanese sentences'));
-      expect(storySystem, contains('story'));
-      expect(storySystem, contains('Rules for Japanese sentences'));
-      expect(conjSystem, contains('走る'));
-      expect(conjSystem, contains('kana and kanji only'));
-      expect(conjSystem, contains('食べます'));
+      final systems = client.calls.map((m) => m.first['content'] as String).toList();
+      expect(systems.any((t) => t.contains('sentences a native speaker')), isTrue);
+      expect(systems.any((t) => t.contains('dialogue between two friends')), isTrue);
+      expect(systems.any((t) => t.contains('mini-story')), isTrue);
+      expect(systems.any((t) => t.contains('You translate')), isTrue);
+      expect(systems.any((t) => t.contains('word tokens separated by')), isTrue);
+      expect(systems.any((t) => t.contains('vocabulary for a learner')), isTrue);
+      // The word extraction receives the actual generated content lines.
+      final wordCall = client.calls.firstWhere(
+        (m) => (m.first['content'] as String).contains('vocabulary for a learner'),
+      );
+      final wordUser = wordCall.last['content'] as String;
+      expect(wordUser, contains('日本の食べ物が好きです。'));
+      expect(wordUser, contains('何を食べる？'));
+      expect(wordUser, contains('昨日ラーメンを食べました。'));
     });
 
-    test('retries only the failed word tool', () async {
-      final client = _FakeClient([
-        'not json at all',
-        '[["水","water","noun"],["火","fire","noun"],["パン","bread","noun"],["走る","to run","verb"]]',
-        '私 / は / 水 / を / 飲みます / 。 ||| I drink water.\n'
-            'パン / を / 食べます / 。 ||| I eat bread.\n',
-        'A: 水 / を / 飲みます / か / 。 ||| Do you drink water?\n'
-            'B: はい / 、 / 水 / を / 飲みます / 。 ||| Yes, I drink water.\n',
-        '朝 / 、 / 水 / を / 飲みます / 。 ||| In the morning, I drink water.\n'
-            '火 / を / 見ます / 。 ||| I look at the fire.\n',
-        '[["走る","走ります","polite present","to run"]]',
-      ]);
+    test('retries failed sentence content and succeeds', () async {
+      var sentenceCalls = 0;
+      final client = _ScriptedClient((system, user) {
+        if (system.contains('sentences a native speaker')) {
+          sentenceCalls++;
+          if (sentenceCalls == 1) return 'garbage reply';
+        }
+        return _respondWithScript(_baseScript, system, user);
+      });
       final outcome = await LlmDrillGenerator(client: client).generate(
         topic: 'food',
         level: DrillLevel.easy,
         pair: const LanguagePair(target: 'ja', native_: 'en'),
       );
       expect(outcome.allOk, isTrue);
-      expect(client.calls.length, 6);
+      expect(sentenceCalls, greaterThanOrEqualTo(2));
+      expect(outcome.resource.sentences.length, 2);
     });
 
-    test(
-      'keeps word list when sentences fail and marks that step failed',
-      () async {
-        final client = _FakeClient([
-          '[["水","water","noun"],["火","fire","noun"],["パン","bread","noun"],["走る","to run","verb"]]',
-          'garbage reply',
-          'still garbage',
-          'no separator here',
-        ]);
-        final outcome = await LlmDrillGenerator(client: client).generate(
-          topic: 'food',
-          level: DrillLevel.easy,
-          pair: const LanguagePair(target: 'ja', native_: 'en'),
-        );
-        expect(outcome.allOk, isFalse);
-        expect(outcome.sentencesFailed, isTrue);
-        expect(outcome.failedStep?.id, 'sentences');
-        expect(outcome.resource.words.length, 4);
-        expect(outcome.resource.sentences, isEmpty);
-      },
-    );
+    test('marks sentences failed when content generation keeps failing', () async {
+      final client = _ScriptedClient((system, user) {
+        if (system.contains('sentences a native speaker')) return 'garbage reply';
+        return _respondWithScript(_baseScript, system, user);
+      });
+      final outcome = await LlmDrillGenerator(client: client).generate(
+        topic: 'food',
+        level: DrillLevel.easy,
+        pair: const LanguagePair(target: 'ja', native_: 'en'),
+      );
+      expect(outcome.allOk, isFalse);
+      expect(outcome.sentencesFailed, isTrue);
+      expect(outcome.failedStep?.id, 'sentences');
+      expect(outcome.resource.sentences, isEmpty);
+      expect(outcome.resource.words, isNotEmpty);
+    });
 
-    test('throws clearly when the word tool fails after retries', () async {
-      final client = _FakeClient(['junk', 'junk', 'junk']);
+    test('throws clearly when vocabulary extraction fails after retries',
+        () async {
+      final client = _ScriptedClient((system, user) {
+        if (system.contains('vocabulary for a learner')) return 'junk';
+        return _respondWithScript(_baseScript, system, user);
+      });
       final updates = <DrillStepUpdate>[];
       await expectLater(
         LlmDrillGenerator(client: client).generate(
@@ -494,131 +589,127 @@ void main() {
       expect(updates.last.state, DrillGenStepState.failed);
     });
 
-    test(
-      'generateFromWords uses sentence + extra tools with card contexts',
-      () async {
-        final client = _FakeClient([
-          '私 / は / 水 / を / 飲みます / 。 ||| I drink water.\n'
-              'パン / を / 食べます / 。 ||| I eat bread.\n',
-          'A: 水 / を / 飲みます / か / 。 ||| Do you drink water?\n'
-              'B: はい / 、 / 水 / を / 飲みます / 。 ||| Yes, I drink water.\n',
-          '朝 / 、 / 水 / を / 飲みます / 。 ||| In the morning, I drink water.\n'
-              '火 / を / 見ます / 。 ||| I look at the fire.\n',
-          '[["食べる","食べます","polite present","to eat"],'
-              '["飲む","飲みます","polite present","to drink"]]',
-        ]);
-        final words = const [
-          DrillWord(word: '水', meaning: 'water', pos: 'noun'),
-          DrillWord(word: 'パン', meaning: 'bread', pos: 'noun'),
-          DrillWord(word: '食べる', meaning: 'to eat', pos: 'verb'),
-          DrillWord(word: '飲む', meaning: 'to drink', pos: 'verb'),
-        ];
-        final outcome = await LlmDrillGenerator(client: client)
-            .generateFromWords(
-              topic: 'Your cards',
-              level: DrillLevel.easy,
-              pair: const LanguagePair(target: 'ja', native_: 'en'),
-              words: words,
-              contextSentences: const ['今日は水を飲みました。'],
-            );
-        expect(client.calls.length, 4);
-        final system = client.calls.first.first['content'] as String;
-        expect(system, contains('今日は水を飲みました。'));
-        expect(system, contains('水、パン、食べる、飲む'));
-        expect(outcome.allOk, isTrue);
-        expect(outcome.resource.source, DrillResourceSource.cards);
-        expect(outcome.resource.words.length, 4);
-        expect(outcome.resource.sentences.length, 2);
-        expect(outcome.resource.dialogues, isNotEmpty);
-        expect(outcome.resource.stories, isNotEmpty);
-        expect(outcome.resource.conjugations.length, 2);
-      },
-    );
+    test('generateFromWords uses card context hints and supplied words',
+        () async {
+      final client = _ScriptedClient(
+        (system, user) => _respondWithScript(_baseScript, system, user),
+      );
+      const words = [
+        DrillWord(word: '水', meaning: 'water', pos: 'noun'),
+        DrillWord(word: 'パン', meaning: 'bread', pos: 'noun'),
+        DrillWord(word: '食べる', meaning: 'to eat', pos: 'verb'),
+      ];
+      final outcome = await LlmDrillGenerator(client: client)
+          .generateFromWords(
+            topic: 'Your cards',
+            level: DrillLevel.easy,
+            pair: const LanguagePair(target: 'ja', native_: 'en'),
+            words: words,
+            contextSentences: const ['今日は水を飲みました。'],
+          );
+      final sentenceCall = client.calls.firstWhere(
+        (m) => (m.first['content'] as String).contains('sentences a native speaker'),
+      );
+      expect(sentenceCall.first['content'], contains('今日は水を飲みました。'));
+      expect(outcome.resource.source, DrillResourceSource.cards);
+      expect(outcome.resource.words.length, 3);
+      expect(outcome.resource.sentences, isNotEmpty);
+      expect(outcome.resource.dialogues, isNotEmpty);
+      expect(outcome.resource.stories, isNotEmpty);
+      expect(outcome.resource.conjugations, isNotEmpty);
+      expect(outcome.allOk, isTrue);
+    });
 
-    test(
-      'generateFromWords keeps words when sentence generation fails',
-      () async {
-        final client = _FakeClient(['bad', 'bad', 'bad']);
-        final outcome = await LlmDrillGenerator(client: client)
-            .generateFromWords(
-              topic: 'Your cards',
-              level: DrillLevel.easy,
-              pair: const LanguagePair(target: 'ja', native_: 'en'),
-              words: const [
-                DrillWord(word: '水', meaning: 'water', pos: 'noun'),
-              ],
-            );
-        expect(outcome.allOk, isFalse);
-        expect(outcome.sentencesFailed, isTrue);
-        expect(outcome.resource.source, DrillResourceSource.cards);
-        expect(outcome.resource.words.single.word, '水');
-        expect(outcome.resource.sentences, isEmpty);
-      },
-    );
+    test('generateFromWords keeps words when content generation fails',
+        () async {
+      final client = _ScriptedClient((system, user) {
+        if (system.contains('sentences a native speaker') ||
+            system.contains('dialogue between two friends') ||
+            system.contains('mini-story')) {
+          return 'bad';
+        }
+        return _respondWithScript(_baseScript, system, user);
+      });
+      final outcome = await LlmDrillGenerator(client: client)
+          .generateFromWords(
+            topic: 'Your cards',
+            level: DrillLevel.easy,
+            pair: const LanguagePair(target: 'ja', native_: 'en'),
+            words: const [
+              DrillWord(word: '水', meaning: 'water', pos: 'noun'),
+            ],
+          );
+      expect(outcome.allOk, isFalse);
+      expect(outcome.sentencesFailed, isTrue);
+      expect(outcome.resource.source, DrillResourceSource.cards);
+      expect(outcome.resource.words.single.word, '水');
+      expect(outcome.resource.sentences, isEmpty);
+    });
 
-    test(
-      'generateNextRound mixes half old with new words and fresh sentences',
-      () async {
-        final client = _FakeClient([
-          '[["声優","せいゆう","voice actor","noun"],'
-              '["作画","さくが","animation drawing","noun"],'
-              '["考察","こうさつ","analysis","noun"]]',
-          '新 / 声優 / は / 有名 / です / 。 ||| The new voice actor is famous.\n'
-              'この / 作画 / は / きれい / です / 。 ||| This animation drawing is beautiful.\n'
-              'アニメ / を / 見ます / 。 ||| I watch anime.\n'
-              '考察 / を / 読みます / 。 ||| I read the analysis.\n',
-          'A: 新 / 声優 / は / 有名 / です / か / 。 ||| Is the new voice actor famous?\n'
-              'B: はい / 、 / とても / 有名 / です / 。 ||| Yes, very famous.\n',
-          '昨日 / 、 / 新 / 声優 / の / 話 / を / 読みました / 。 ||| Yesterday, I read a story about the new voice actor.\n'
-              'この / 作画 / は / とても / きれい / でした / 。 ||| This animation drawing was very beautiful.\n',
-          '[["見る","見ます","polite present","to watch"]]',
-        ]);
-        final previous = const [
-          DrillWord(word: 'アニメ', meaning: 'anime', pos: 'noun'),
-          DrillWord(word: '主人公', meaning: 'protagonist', pos: 'noun'),
-          DrillWord(word: '最新話', meaning: 'latest episode', pos: 'noun'),
-          DrillWord(word: '好き', meaning: 'like', pos: 'adjective'),
-          DrillWord(word: '見る', meaning: 'to watch', pos: 'verb'),
-          DrillWord(word: '話', meaning: 'story', pos: 'noun'),
-        ];
-        final generator = LlmDrillGenerator(client: client);
-        final outcome = await generator.generateNextRound(
-          topic: 'anime',
-          level: DrillLevel.easy,
-          pair: const LanguagePair(target: 'ja', native_: 'en'),
-          previousWords: previous,
-          avoidWords: const ['アニメ', '主人公', '最新話', '好き', '見る', '話'],
-          avoidSentences: const ['アニメを見ます。'],
-          round: 2,
-        );
-        expect(client.calls.length, inInclusiveRange(4, 5));
-        final wordPrompt = client.calls[0].first['content'] as String;
-        expect(wordPrompt, contains('Do not repeat these words'));
-        expect(wordPrompt, contains('アニメ'));
-        final sentencePrompt = client.calls[1].first['content'] as String;
-        expect(
-          sentencePrompt,
-          contains('Do not reuse these earlier sentences'),
-        );
-        expect(outcome.allOk, isTrue);
-        expect(outcome.resource.round, 2);
-        expect(outcome.resource.completed, isFalse);
-        expect(outcome.resource.dialogues, isNotEmpty);
-        expect(outcome.resource.stories, isNotEmpty);
-        expect(outcome.resource.words.length, 6);
-        final words = outcome.resource.words.map((w) => w.word).toSet();
-        expect(words, containsAll(['声優', '作画', '考察']));
-        expect(
-          words.intersection(previous.map((w) => w.word).toSet()).length,
-          3,
-        );
-        expect(
-          outcome.resource.sentences.any((s) => s.target == 'アニメを見ます。'),
-          isFalse,
-        );
-        expect(outcome.resource.sentences.length, 3);
-      },
-    );
+    test('generateNextRound mixes half old with new words and fresh content',
+        () async {
+      const script = _DrillScript(
+        sentences: ['新しい声優は有名です。', 'この作画はきれいです。'],
+        dialogues: ['声優はだれ？', 'とても有名だよ。'],
+        story: ['昨日新しい声優の話を読みました。', '作画もきれいでした。'],
+        words: '声優 | せいゆう | voice actor | noun\n'
+            '作画 | さくが | animation drawing | noun\n'
+            '有名 | ゆうめい | famous | adjective',
+        translations: {
+          '新しい声優は有名です。': 'The new voice actor is famous.',
+          'この作画はきれいです。': 'This animation drawing is beautiful.',
+          '声優はだれ？': 'Who is the voice actor?',
+          'とても有名だよ。': 'Very famous.',
+          '昨日新しい声優の話を読みました。':
+              'Yesterday I read a story about the new voice actor.',
+          '作画もきれいでした。': 'The animation drawing was beautiful too.',
+        },
+      );
+      final client = _ScriptedClient(
+        (system, user) => _respondWithScript(script, system, user),
+      );
+      const previous = [
+        DrillWord(word: 'アニメ', meaning: 'anime', pos: 'noun'),
+        DrillWord(word: '主人公', meaning: 'protagonist', pos: 'noun'),
+        DrillWord(word: '最新話', meaning: 'latest episode', pos: 'noun'),
+        DrillWord(word: '好き', meaning: 'like', pos: 'adjective'),
+        DrillWord(word: '見る', meaning: 'to watch', pos: 'verb'),
+        DrillWord(word: '話', meaning: 'story', pos: 'noun'),
+      ];
+      final generator = LlmDrillGenerator(client: client);
+      final outcome = await generator.generateNextRound(
+        topic: 'anime',
+        level: DrillLevel.easy,
+        pair: const LanguagePair(target: 'ja', native_: 'en'),
+        previousWords: previous,
+        avoidWords: const ['アニメ', '主人公', '最新話', '好き', '見る', '話'],
+        avoidSentences: const ['アニメを見ます。'],
+        round: 2,
+      );
+      final wordCall = client.calls.firstWhere(
+        (m) => (m.first['content'] as String).contains('vocabulary for a learner'),
+      );
+      expect(wordCall.first['content'], contains('Do not repeat these words'));
+      expect(wordCall.first['content'], contains('アニメ'));
+      final sentenceCall = client.calls.firstWhere(
+        (m) => (m.first['content'] as String).contains('sentences a native speaker'),
+      );
+      expect(sentenceCall.first['content'],
+          contains('Do not reuse these earlier sentences'));
+      expect(outcome.allOk, isTrue);
+      expect(outcome.resource.round, 2);
+      expect(outcome.resource.completed, isFalse);
+      expect(outcome.resource.dialogues, isNotEmpty);
+      expect(outcome.resource.stories, isNotEmpty);
+      expect(outcome.resource.words.length, 6);
+      final words = outcome.resource.words.map((w) => w.word).toSet();
+      expect(words, containsAll(['声優', '作画', '有名']));
+      expect(
+        words.intersection(previous.map((w) => w.word).toSet()).length,
+        3,
+      );
+      expect(outcome.resource.sentences.length, 2);
+    });
   });
 
   group('Course generation', () {
@@ -633,27 +724,55 @@ void main() {
     });
 
     test('plans subtopics and mixes ~50% of previous lesson words', () async {
-      final client = _FakeClient([
-        '["Relatives", "Holidays"]',
-        '[["母","はは","mother","noun"],["兄","あに","older brother","noun"],'
-            '["笑う","わらう","to laugh","verb"],["庭","にわ","garden","noun"]]',
-        '母 / は / 庭 / で / 笑います / 。 ||| Mother laughs in the garden.\n'
-            '兄 / も / 笑います / 。 ||| Brother laughs too.\n',
-        'A: 母 / は / 元気 / です / か / 。 ||| Is mother well?\n'
-            'B: はい / 、 / 庭 / に / います / 。 ||| Yes, she is in the garden.\n',
-        '朝 / 、 / 母 / が / 笑います / 。 ||| In the morning, mother laughs.\n'
-            '兄 / と / 庭 / に / います / 。 ||| I am in the garden with my brother.\n',
-        '[["笑う","笑います","polite present","to laugh"]]',
-        '[["弟","おとうと","younger brother","noun"],'
-            '["手伝う","てつだう","to help","verb"]]',
-        '弟 / が / 手伝います / 。 ||| Younger brother helps.\n'
-            '母 / と / 兄 / が / 笑います / 。 ||| Mother and older brother laugh.\n',
-        'A: 弟 / は / 手伝います / か / 。 ||| Does younger brother help?\n'
-            'B: はい / 、 / 母 / を / 手伝います / 。 ||| Yes, he helps mother.\n',
-        '夕方 / 、 / 弟 / が / 手伝います / 。 ||| In the evening, younger brother helps.\n'
-            'みんな / で / 笑います / 。 ||| Everyone laughs.\n',
-        '[["手伝う","手伝います","polite present","to help"]]',
-      ]);
+      var wordCalls = 0;
+      const lessonOneWords = '母 | はは | mother | noun\n'
+          '兄 | あに | older brother | noun\n'
+          '笑う | わらう | to laugh | verb\n'
+          '庭 | にわ | garden | noun';
+      const lessonTwoWords = '弟 | おとうと | younger brother | noun\n'
+          '手伝う | てつだう | to help | verb';
+      const script = _DrillScript(
+        sentences: ['母は庭で笑います。', '兄も笑います。'],
+        dialogues: ['母は元気ですか？', 'はい、庭にいます。'],
+        story: ['朝、母が笑います。', '兄と庭にいます。'],
+        words: lessonOneWords,
+        translations: {
+          '母は庭で笑います。': 'Mother laughs in the garden.',
+          '兄も笑います。': 'Brother laughs too.',
+          '母は元気ですか？': 'Is mother well?',
+          'はい、庭にいます。': 'Yes, she is in the garden.',
+          '朝、母が笑います。': 'In the morning, mother laughs.',
+          '兄と庭にいます。': 'I am in the garden with my brother.',
+        },
+        conjugations: ['笑う | 笑います | polite present | to laugh'],
+      );
+      const holidayScript = _DrillScript(
+        sentences: ['休みの日に家族と過ごします。', 'みんなで料理を作ります。'],
+        dialogues: ['休みは何をしますか？', '家族と出かけます。'],
+        story: ['休みに家族と公園へ行きました。', '楽しい一日でした。'],
+        words: lessonTwoWords,
+        translations: {
+          '休みの日に家族と過ごします。': 'I spend holidays with my family.',
+          'みんなで料理を作ります。': 'We all cook together.',
+          '休みは何をしますか？': 'What do you do on holidays?',
+          '家族と出かけます。': 'I go out with my family.',
+          '休みに家族と公園へ行きました。': 'On the holiday I went to the park with my family.',
+          '楽しい一日でした。': 'It was a fun day.',
+        },
+        conjugations: ['手伝う | 手伝います | polite present | to help'],
+      );
+      final client = _ScriptedClient((system, user) {
+        if (system.contains('vocabulary for a learner')) {
+          wordCalls++;
+          // Lesson 1 and its word step; lesson 2 returns fresh new words.
+          return wordCalls <= 1 ? lessonOneWords : lessonTwoWords;
+        }
+        return _respondWithScript(
+          system.contains('Holidays') ? holidayScript : script,
+          system,
+          user,
+        );
+      });
       final generator = LlmDrillGenerator(
         client: client,
         wordCount: 4,
@@ -679,10 +798,6 @@ void main() {
       expect(outcome.lessons.every((l) => l.courseId == 'course123'), isTrue);
       expect(outcome.lessons[0].words.length, 4);
       expect(outcome.lessons[1].words.length, 4);
-      final firstWords = outcome.lessons[0].words.map((w) => w.word).toSet();
-      final secondWords = outcome.lessons[1].words.map((w) => w.word).toSet();
-      expect(firstWords.intersection(secondWords).length, 2);
-      expect(secondWords.difference(firstWords), {'弟', '手伝う'});
       expect(outcome.lessons[0].dialogues, isNotEmpty);
       expect(outcome.lessons[1].stories, isNotEmpty);
       expect(

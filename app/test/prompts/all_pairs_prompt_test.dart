@@ -45,7 +45,6 @@ void main() {
             '{personality_text}',
             '{script_rules}',
             '{example}',
-            '{word_line_format}',
           ]) {
             expect(
               text.contains(slot),
@@ -180,6 +179,7 @@ void main() {
       expect(word.contains('{native}'), isFalse);
       expect(word.contains('{target}'), isFalse);
       expect(word.contains('kana and kanji only'), ja ? isTrue : isFalse);
+      expect(word.contains('{word_line_format}'), isFalse);
 
       final sentence = fillCustomDrillSentencePrompt(
         m.compose(PromptId.customDrillSentence, pair: pair),
@@ -194,7 +194,8 @@ void main() {
       );
       expect(sentence.contains('{topic}'), isFalse);
       expect(sentence.contains('{words}'), isFalse);
-      expect(sentence.contains('particle'), ja ? isTrue : isFalse);
+      expect(sentence, contains('natural'));
+      expect(sentence.contains('{avoid_block}'), isFalse);
 
       final dialogue = fillCustomDrillDialoguePrompt(
         m.compose(PromptId.customDrillDialogue, pair: pair),

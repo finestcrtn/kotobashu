@@ -20,7 +20,7 @@ void main() {
     expect(
       jp,
       contains(
-        'Japanese word | reading in kana | English translation | part of speech',
+        'Japanese word | reading in hiragana | English translation | part of speech',
       ),
     );
     expect(jp, contains('simple plain text'));
@@ -43,7 +43,7 @@ void main() {
     );
     expect(es, contains('Spanish'));
     expect(es, contains('Spanish word | English translation | part of speech'));
-    expect(es, isNot(contains('reading in kana')));
+    expect(es, isNot(contains('reading in hiragana')));
     expect(es, isNot(contains('kana and kanji')));
     expect(es, isNot(contains('水')));
     expect(es, isNot(contains('{script_rules}')));

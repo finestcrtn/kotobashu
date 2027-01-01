@@ -177,7 +177,7 @@ String fillCustomDrillWordPrompt(
       ? ''
       : 'Do not repeat these words or phrases: ${avoided.join('、')}.';
   final lineFormat = japanese
-      ? '{target} word | reading in kana | {native} translation | part of speech'
+      ? '{target} word | reading in hiragana | {native} translation | part of speech'
       : '{target} word | {native} translation | part of speech';
   final filled = template
       .replaceAll('{word_line_format}', lineFormat)

@@ -185,13 +185,43 @@ class LlmDrillGenerator implements DrillGenerator {
     final cleanTopic = topic.trim();
     final steps = <DrillGenerationStep>[];
 
-    // ---- Tool 1: word list -------------------------------------------
+    // Natural content first: sentences, dialogue and story are written in the
+    // target language without a forced word bank, then translated separately.
+    final sentenceResult = await _runSentenceStep(
+      topic: cleanTopic,
+      level: level,
+      pair: pair,
+      contextSentences: const [],
+      avoidSentences: const [],
+      onUpdate: onUpdate,
+      cancelToken: cancelToken,
+    );
+    steps.add(sentenceResult.step);
+
+    final extras = await _runExtrasContent(
+      topic: cleanTopic,
+      level: level,
+      pair: pair,
+      avoidSentences: [for (final s in sentenceResult.sentences) s.target],
+      onUpdate: onUpdate,
+      cancelToken: cancelToken,
+    );
+    steps.addAll(extras.steps);
+
+    final contentLines = <String>[
+      for (final s in sentenceResult.sentences) s.target,
+      ...extras.targetLines,
+    ];
+
+    // Vocabulary is now picked from the natural content, so every lesson word
+    // is actually used in the lesson's sentences/stories.
     final wordResult = await _runWordStep(
       topic: cleanTopic,
       level: level,
       pair: pair,
       count: wordCount,
       minWords: wordCount >= 6 ? 4 : wordCount,
+      sourceLines: contentLines,
       onUpdate: onUpdate,
       cancelToken: cancelToken,
       label: 'Finding words',
@@ -215,28 +245,15 @@ class LlmDrillGenerator implements DrillGenerator {
       ),
     );
 
-    // ---- Tool 2: sentences (takes the word list) ----------------------
-    final sentenceResult = await _runSentenceStep(
+    final conjResult = await _maybeRunConjugations(
       topic: cleanTopic,
       level: level,
       pair: pair,
       words: selectedWords,
-      contextSentences: const [],
       onUpdate: onUpdate,
       cancelToken: cancelToken,
     );
-    steps.add(sentenceResult.step);
-
-    final extras = await _runExtrasSteps(
-      topic: cleanTopic,
-      level: level,
-      pair: pair,
-      words: selectedWords,
-      avoidSentences: [for (final s in sentenceResult.sentences) s.target],
-      onUpdate: onUpdate,
-      cancelToken: cancelToken,
-    );
-    steps.addAll(extras.steps);
+    if (conjResult != null) steps.add(conjResult.step);
 
     final resource = DrillResource(
       topic: cleanTopic,
@@ -248,13 +265,13 @@ class LlmDrillGenerator implements DrillGenerator {
       sentences: sentenceResult.sentences,
       dialogues: extras.dialogues,
       stories: extras.stories,
-      conjugations: extras.conjugations,
+      conjugations: conjResult?.items ?? const [],
     );
     return DrillGenerationOutcome(resource: resource, steps: steps);
   }
 
-  /// Used by "Learn from cards": words are already chosen, only the sentence
-  /// tool runs (with the cards' context sentences offered as hints).
+  /// Used by "Learn from cards": words are already chosen, so only the natural
+  /// lesson content is generated (with the cards' saved sentences as hints).
   @override
   Future<DrillGenerationOutcome> generateFromWords({
     required String topic,
@@ -270,17 +287,24 @@ class LlmDrillGenerator implements DrillGenerator {
       topic: cleanTopic,
       level: level,
       pair: pair,
-      words: words,
       contextSentences: contextSentences,
+      avoidSentences: const [],
       onUpdate: onUpdate,
       cancelToken: cancelToken,
     );
-    final extras = await _runExtrasSteps(
+    final extras = await _runExtrasContent(
+      topic: cleanTopic,
+      level: level,
+      pair: pair,
+      avoidSentences: [for (final s in sentenceResult.sentences) s.target],
+      onUpdate: onUpdate,
+      cancelToken: cancelToken,
+    );
+    final conjResult = await _maybeRunConjugations(
       topic: cleanTopic,
       level: level,
       pair: pair,
       words: words,
-      avoidSentences: [for (final s in sentenceResult.sentences) s.target],
       onUpdate: onUpdate,
       cancelToken: cancelToken,
     );
@@ -294,7 +318,7 @@ class LlmDrillGenerator implements DrillGenerator {
       sentences: sentenceResult.sentences,
       dialogues: extras.dialogues,
       stories: extras.stories,
-      conjugations: extras.conjugations,
+      conjugations: conjResult?.items ?? const [],
     );
     return DrillGenerationOutcome(
       resource: resource,
@@ -307,12 +331,13 @@ class LlmDrillGenerator implements DrillGenerator {
         ),
         sentenceResult.step,
         ...extras.steps,
+        if (conjResult != null) conjResult.step,
       ],
     );
   }
 
-  /// Deepen an existing topic: mix half old words with half new ones and
-  /// generate a completely new set of sentences from that mixed bank.
+  /// Deepen an existing topic: mix half old words with half new words and
+  /// generate a completely new set of natural content from the topic.
   @override
   Future<DrillGenerationOutcome> generateNextRound({
     required String topic,
@@ -336,6 +361,36 @@ class LlmDrillGenerator implements DrillGenerator {
     }..removeWhere((w) => w.isEmpty);
 
     final steps = <DrillGenerationStep>[];
+
+    final sentenceResult = await _runSentenceStep(
+      topic: cleanTopic,
+      level: level,
+      pair: pair,
+      contextSentences: const [],
+      avoidSentences: avoidSentences,
+      onUpdate: onUpdate,
+      cancelToken: cancelToken,
+    );
+    steps.add(sentenceResult.step);
+
+    final extras = await _runExtrasContent(
+      topic: cleanTopic,
+      level: level,
+      pair: pair,
+      avoidSentences: [
+        ...avoidSentences,
+        for (final s in sentenceResult.sentences) s.target,
+      ],
+      onUpdate: onUpdate,
+      cancelToken: cancelToken,
+    );
+    steps.addAll(extras.steps);
+
+    final contentLines = <String>[
+      for (final s in sentenceResult.sentences) s.target,
+      ...extras.targetLines,
+    ];
+
     var newWords = <DrillWord>[];
     if (newCount > 0) {
       final wordResult = await _runWordStep(
@@ -345,6 +400,7 @@ class LlmDrillGenerator implements DrillGenerator {
         count: newCount,
         minWords: newCount,
         avoidWords: avoid.toList(),
+        sourceLines: contentLines,
         onUpdate: onUpdate,
         cancelToken: cancelToken,
         label: 'Finding new words',
@@ -387,31 +443,15 @@ class LlmDrillGenerator implements DrillGenerator {
       ),
     );
 
-    final sentenceResult = await _runSentenceStep(
+    final conjResult = await _maybeRunConjugations(
       topic: cleanTopic,
       level: level,
       pair: pair,
       words: mixed,
-      contextSentences: const [],
-      avoidSentences: avoidSentences,
       onUpdate: onUpdate,
       cancelToken: cancelToken,
     );
-    steps.add(sentenceResult.step);
-
-    final extras = await _runExtrasSteps(
-      topic: cleanTopic,
-      level: level,
-      pair: pair,
-      words: mixed,
-      avoidSentences: [
-        ...avoidSentences,
-        for (final s in sentenceResult.sentences) s.target,
-      ],
-      onUpdate: onUpdate,
-      cancelToken: cancelToken,
-    );
-    steps.addAll(extras.steps);
+    if (conjResult != null) steps.add(conjResult.step);
 
     final resource = DrillResource(
       topic: cleanTopic,
@@ -423,7 +463,7 @@ class LlmDrillGenerator implements DrillGenerator {
       sentences: sentenceResult.sentences,
       dialogues: extras.dialogues,
       stories: extras.stories,
-      conjugations: extras.conjugations,
+      conjugations: conjResult?.items ?? const [],
       round: round,
     );
     return DrillGenerationOutcome(resource: resource, steps: steps);
@@ -483,8 +523,6 @@ class LlmDrillGenerator implements DrillGenerator {
       );
       _throwIfCancelled(cancelToken);
 
-      // ~50% of the previous lesson's words return here; the rest are new
-      // words that avoid every word already used earlier in the course.
       final previousWords = lessons.isEmpty
           ? <DrillWord>[]
           : lessons.last.words;
@@ -494,6 +532,49 @@ class LlmDrillGenerator implements DrillGenerator {
           .toList();
       final newCount = wordCount - reused.length;
       final avoidLower = {for (final w in allUsedWords) w.trim().toLowerCase()};
+
+      final avoidSentences = <String>[];
+      for (final l in lessons) {
+        for (final s in l.sentences) {
+          avoidSentences.add(s.target);
+        }
+        for (final d in l.dialogues) {
+          for (final line in d.lines) {
+            avoidSentences.add(line.target);
+          }
+        }
+        for (final st in l.stories) {
+          for (final line in st.lines) {
+            avoidSentences.add(line.target);
+          }
+        }
+      }
+
+      final sentenceResult = await _runSentenceStep(
+        topic: subtopic,
+        level: level,
+        pair: pair,
+        contextSentences: const [],
+        avoidSentences: avoidSentences,
+        onUpdate: lessonUpdate,
+        cancelToken: cancelToken,
+      );
+      final extras = await _runExtrasContent(
+        topic: subtopic,
+        level: level,
+        pair: pair,
+        avoidSentences: [
+          ...avoidSentences,
+          ...sentenceResult.sentences.map((s) => s.target),
+        ],
+        onUpdate: lessonUpdate,
+        cancelToken: cancelToken,
+      );
+      final contentLines = <String>[
+        for (final s in sentenceResult.sentences) s.target,
+        ...extras.targetLines,
+      ];
+
       var newWords = <DrillWord>[];
       if (newCount > 0) {
         try {
@@ -502,11 +583,9 @@ class LlmDrillGenerator implements DrillGenerator {
             level: level,
             pair: pair,
             count: newCount,
-            // Accept even one usable new word; any shortfall is filled by
-            // reusing more words from the previous lesson below so a model
-            // repeating old words never aborts a whole course.
             minWords: 1,
             avoidWords: allUsedWords.toList(),
+            sourceLines: contentLines,
             onUpdate: lessonUpdate,
             cancelToken: cancelToken,
             label: 'Finding words',
@@ -530,29 +609,6 @@ class LlmDrillGenerator implements DrillGenerator {
         }
       }
       final mixed = [...reused, ...newWords];
-      if (mixed.length < wordCount) {
-        try {
-          final fallback = await _runWordStep(
-            topic: subtopic,
-            level: level,
-            pair: pair,
-            count: wordCount - mixed.length,
-            minWords: 1,
-            avoidWords: const [],
-            onUpdate: lessonUpdate,
-            cancelToken: cancelToken,
-            label: 'Finding words',
-            stepId: 'words',
-          );
-          final existing = {for (final w in mixed) w.word.trim().toLowerCase()};
-          for (final w in fallback.words) {
-            if (mixed.length >= wordCount) break;
-            if (existing.add(w.word.trim().toLowerCase())) mixed.add(w);
-          }
-        } on DrillGenerationException {
-          // Keep whatever words we already have if at least two exist.
-        }
-      }
       if (mixed.length < 2) {
         lessonUpdate(
           const DrillStepUpdate(
@@ -576,29 +632,11 @@ class LlmDrillGenerator implements DrillGenerator {
           detail: '${reused.length} review + ${newWords.length} new',
         ),
       );
-      final avoidSentences = <String>[
-        for (final l in lessons)
-          for (final s in l.sentences) s.target,
-      ];
-      final sentenceResult = await _runSentenceStep(
+      final conjResult = await _maybeRunConjugations(
         topic: subtopic,
         level: level,
         pair: pair,
         words: mixed,
-        contextSentences: const [],
-        avoidSentences: avoidSentences,
-        onUpdate: lessonUpdate,
-        cancelToken: cancelToken,
-      );
-      final extras = await _runExtrasSteps(
-        topic: subtopic,
-        level: level,
-        pair: pair,
-        words: mixed,
-        avoidSentences: [
-          ...avoidSentences,
-          ...sentenceResult.sentences.map((s) => s.target),
-        ],
         onUpdate: lessonUpdate,
         cancelToken: cancelToken,
       );
@@ -612,7 +650,7 @@ class LlmDrillGenerator implements DrillGenerator {
         sentences: sentenceResult.sentences,
         dialogues: extras.dialogues,
         stories: extras.stories,
-        conjugations: extras.conjugations,
+        conjugations: conjResult?.items ?? const [],
         courseId: courseId,
         round: lessonNumber,
       );
@@ -728,12 +766,422 @@ class LlmDrillGenerator implements DrillGenerator {
     );
   }
 
+  Future<({List<DrillConjugation> items, DrillGenerationStep step})?>
+  _maybeRunConjugations({
+    required String topic,
+    required DrillLevel level,
+    required LanguagePair pair,
+    required List<DrillWord> words,
+    void Function(DrillStepUpdate update)? onUpdate,
+    CancelToken? cancelToken,
+  }) async {
+    final verbs = words
+        .where(
+          (w) =>
+              w.pos == 'verb' &&
+              w.word.trim().isNotEmpty &&
+              !w.word.contains(' '),
+        )
+        .take(4)
+        .toList();
+    if (verbs.isEmpty) return null;
+    return _runConjugationStep(
+      topic: topic,
+      level: level,
+      pair: pair,
+      verbs: verbs,
+      onUpdate: onUpdate,
+      cancelToken: cancelToken,
+    );
+  }
+
+  String _contentPrompt({
+    required PromptId promptId,
+    required LanguagePair pair,
+    required String topic,
+    required DrillLevel level,
+    required int count,
+    List<String> contextSentences = const [],
+    List<String> avoidSentences = const [],
+  }) {
+    final native = LanguagePair.nameOf(pair.native_);
+    final target = LanguagePair.nameOf(pair.target);
+    switch (promptId) {
+      case PromptId.customDrillSentence:
+        return fillCustomDrillSentencePrompt(
+          _compose(promptId, pair),
+          nativeLanguage: native,
+          targetLanguage: target,
+          targetCode: pair.target,
+          nativeCode: pair.native_,
+          topic: topic,
+          level: level.id,
+          words: '',
+          count: count,
+          contextSentences: contextSentences,
+          avoidSentences: avoidSentences,
+        );
+      case PromptId.customDrillDialogue:
+        return fillCustomDrillDialoguePrompt(
+          _compose(promptId, pair),
+          nativeLanguage: native,
+          targetLanguage: target,
+          targetCode: pair.target,
+          nativeCode: pair.native_,
+          topic: topic,
+          level: level.id,
+          words: '',
+          count: count,
+          avoidSentences: avoidSentences,
+        );
+      case PromptId.customDrillStory:
+        return fillCustomDrillStoryPrompt(
+          _compose(promptId, pair),
+          nativeLanguage: native,
+          targetLanguage: target,
+          targetCode: pair.target,
+          nativeCode: pair.native_,
+          topic: topic,
+          level: level.id,
+          words: '',
+          count: count,
+          avoidSentences: avoidSentences,
+        );
+      default:
+        return _compose(promptId, pair);
+    }
+  }
+
+  Future<List<String>> _generateNaturalLines({
+    required PromptId promptId,
+    required String topic,
+    required DrillLevel level,
+    required LanguagePair pair,
+    required int count,
+    required int minLines,
+    required bool dialogue,
+    List<String> contextSentences = const [],
+    List<String> avoidSentences = const [],
+    CancelToken? cancelToken,
+  }) async {
+    final avoidKeys = {
+      for (final s in avoidSentences)
+        if (s.trim().isNotEmpty) _normalizeSentenceKey(s),
+    };
+    var best = <String>[];
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      _throwIfCancelled(cancelToken);
+      try {
+        final system = _contentPrompt(
+          promptId: promptId,
+          pair: pair,
+          topic: topic,
+          level: level,
+          count: count,
+          contextSentences: contextSentences,
+          avoidSentences: avoidSentences,
+        );
+        final raw = await client.chatCompletion(
+          messages: [
+            {'role': 'system', 'content': system},
+            {'role': 'user', 'content': topic},
+          ],
+          stream: false,
+          temperature: promptId == PromptId.customDrillSentence ? 0.3 : 0.4,
+          maxTokens: 500,
+          cancelToken: cancelToken,
+        );
+        _logRawReply('DRILL-${promptId.name.toUpperCase()}-RAW', raw);
+        final parsed = _parseNaturalTargetLines(
+              raw,
+              pair: pair,
+              dialogue: dialogue,
+            )
+            .where((line) => !avoidKeys.contains(_normalizeSentenceKey(line)))
+            .toList();
+        DebugLog.log(
+          'DRILL-CONTENT',
+          '${promptId.name} attempt=$attempt lines=${parsed.length}',
+        );
+        if (parsed.length > best.length) best = parsed;
+        if (best.length >= minLines) break;
+      } on LlmCancelledException {
+        rethrow;
+      } catch (e) {
+        DebugLog.log(
+          'DRILL-CONTENT',
+          '${promptId.name} attempt=$attempt failed: $e',
+        );
+      }
+    }
+    return best.take(count).toList();
+  }
+
+  List<String> _parseNaturalTargetLines(
+    String raw, {
+    required LanguagePair pair,
+    required bool dialogue,
+  }) {
+    var text = raw.trim();
+    if (text.startsWith('```')) {
+      final firstBreak = text.indexOf('\n');
+      if (firstBreak > 0) text = text.substring(firstBreak + 1);
+      final fence = text.lastIndexOf('```');
+      if (fence >= 0) text = text.substring(0, fence);
+      text = text.trim();
+    }
+    final out = <String>[];
+    for (final rawLine in text.split('\n')) {
+      var line = rawLine.trim();
+      if (line.isEmpty) continue;
+      line = line.replaceFirst(RegExp(r'^(?:[-*•]|\d+[.)])\s+'), '');
+      if (dialogue) {
+        line = line.replaceFirst(
+          RegExp(r'^[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё0-9 ]{0,12}\s*[:：]\s*'),
+          '',
+        );
+      } else {
+        line = line.replaceFirst(RegExp(r'^[A-Za-z]\s*[:：]\s*'), '');
+      }
+      line = _stripQuotes(line.trim());
+      if (line.isEmpty) continue;
+      if (line.startsWith('(') || line.startsWith('（')) continue;
+      if (line.contains('|||') || line.contains('|')) continue;
+      if (_hasPlaceholderText(line)) continue;
+      if (!_isValidTargetLine(line, pair)) continue;
+      if (out.contains(line)) continue;
+      out.add(line);
+    }
+    return out;
+  }
+
+  bool _isValidTargetLine(String line, LanguagePair pair) {
+    if (line.trim().isEmpty || line.length > 220) return false;
+    final tl = pair.target.trim().toLowerCase();
+    if (tl == 'ja') {
+      if (!containsJapanese(line)) return false;
+      if (RegExp(r'[A-Za-z]').hasMatch(line)) return false;
+      return true;
+    }
+    if (containsJapanese(line)) return false;
+    if (!_hasScript(line, tl)) return false;
+    return true;
+  }
+
+  Future<List<String>> _translateLines(
+    List<String> lines,
+    LanguagePair pair, {
+    CancelToken? cancelToken,
+  }) async {
+    if (lines.isEmpty) return const [];
+    final system = _compose(PromptId.customDrillTranslate, pair);
+    final user = lines.join('\n');
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      _throwIfCancelled(cancelToken);
+      try {
+        final raw = await client.chatCompletion(
+          messages: [
+            {'role': 'system', 'content': system},
+            {'role': 'user', 'content': user},
+          ],
+          stream: false,
+          temperature: 0.1,
+          maxTokens: 300 + lines.length * 60,
+          cancelToken: cancelToken,
+        );
+        _logRawReply('DRILL-TRANSLATE-RAW', raw);
+        final parsed = _parseTranslationLines(
+          raw,
+          targets: lines,
+          pair: pair,
+        );
+        if (parsed != null) return parsed;
+      } on LlmCancelledException {
+        rethrow;
+      } catch (e) {
+        DebugLog.log('DRILL-TRANSLATE', 'attempt=$attempt failed: $e');
+      }
+    }
+    // Fallback: translate one line at a time.
+    final out = <String>[];
+    for (final line in lines) {
+      var translated = '';
+      for (var attempt = 0; attempt < maxAttempts; attempt++) {
+        _throwIfCancelled(cancelToken);
+        try {
+          final raw = await client.chatCompletion(
+            messages: [
+              {'role': 'system', 'content': system},
+              {'role': 'user', 'content': line},
+            ],
+            stream: false,
+            temperature: 0.1,
+            maxTokens: 180,
+            cancelToken: cancelToken,
+          );
+          final parsed = _parseTranslationLines(
+            raw,
+            targets: [line],
+            pair: pair,
+          );
+          if (parsed != null) {
+            translated = parsed.single;
+            break;
+          }
+        } on LlmCancelledException {
+          rethrow;
+        } catch (e) {
+          DebugLog.log('DRILL-TRANSLATE-1', 'attempt=$attempt failed: $e');
+        }
+      }
+      out.add(translated.isEmpty ? line : translated);
+    }
+    return out;
+  }
+
+  List<String>? _parseTranslationLines(
+    String raw, {
+    required List<String> targets,
+    required LanguagePair pair,
+  }) {
+    var text = raw.trim();
+    if (text.startsWith('```')) {
+      final firstBreak = text.indexOf('\n');
+      if (firstBreak > 0) text = text.substring(firstBreak + 1);
+      final fence = text.lastIndexOf('```');
+      if (fence >= 0) text = text.substring(0, fence);
+      text = text.trim();
+    }
+    final lines = <String>[];
+    for (final rawLine in text.split('\n')) {
+      var line = _stripBullet(rawLine.trim());
+      if (line.isEmpty) continue;
+      line = _stripQuotes(line.trim());
+      lines.add(line);
+    }
+    if (lines.length != targets.length) return null;
+    for (var i = 0; i < targets.length; i++) {
+      if (lines[i].isEmpty) return null;
+      if (!_validPairText(
+        targets[i],
+        lines[i],
+        pair.target,
+        pair.native_,
+      )) {
+        return null;
+      }
+    }
+    return lines;
+  }
+
+  Future<List<List<String>>> _tokenizeLines(
+    List<String> lines,
+    LanguagePair pair, {
+    CancelToken? cancelToken,
+  }) async {
+    if (lines.isEmpty) return const [];
+    if (pair.target.trim().toLowerCase() != 'ja') {
+      return [for (final line in lines) _splitTargetTokens(line, pair.target)];
+    }
+    final system = _compose(PromptId.customDrillTokenize, pair);
+    final user = lines.join('\n');
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      _throwIfCancelled(cancelToken);
+      try {
+        final raw = await client.chatCompletion(
+          messages: [
+            {'role': 'system', 'content': system},
+            {'role': 'user', 'content': user},
+          ],
+          stream: false,
+          temperature: 0.1,
+          maxTokens: 300 + lines.length * 90,
+          cancelToken: cancelToken,
+        );
+        _logRawReply('DRILL-TOKENIZE-RAW', raw);
+        final parsed = _parseTokenizedLines(raw, targets: lines);
+        if (parsed != null) return parsed;
+      } on LlmCancelledException {
+        rethrow;
+      } catch (e) {
+        DebugLog.log('DRILL-TOKENIZE', 'attempt=$attempt failed: $e');
+      }
+    }
+    final out = <List<String>>[];
+    for (final line in lines) {
+      var tokens = <String>[];
+      for (var attempt = 0; attempt < maxAttempts; attempt++) {
+        _throwIfCancelled(cancelToken);
+        try {
+          final raw = await client.chatCompletion(
+            messages: [
+              {'role': 'system', 'content': system},
+              {'role': 'user', 'content': line},
+            ],
+            stream: false,
+            temperature: 0.1,
+            maxTokens: 220,
+            cancelToken: cancelToken,
+          );
+          final parsed = _parseTokenizedLines(raw, targets: [line]);
+          if (parsed != null) {
+            tokens = parsed.single;
+            break;
+          }
+        } on LlmCancelledException {
+          rethrow;
+        } catch (e) {
+          DebugLog.log('DRILL-TOKENIZE-1', 'attempt=$attempt failed: $e');
+        }
+      }
+      if (tokens.isEmpty) tokens = _splitTargetTokens(line, pair.target);
+      out.add(tokens);
+    }
+    return out;
+  }
+
+  List<List<String>>? _parseTokenizedLines(
+    String raw, {
+    required List<String> targets,
+  }) {
+    var text = raw.trim();
+    if (text.startsWith('```')) {
+      final firstBreak = text.indexOf('\n');
+      if (firstBreak > 0) text = text.substring(firstBreak + 1);
+      final fence = text.lastIndexOf('```');
+      if (fence >= 0) text = text.substring(0, fence);
+      text = text.trim();
+    }
+    final rawLines = text
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    if (rawLines.length != targets.length) return null;
+    final out = <List<String>>[];
+    for (var i = 0; i < rawLines.length; i++) {
+      var line = rawLines[i].replaceFirst(RegExp(r'^[A-Za-z]\s*[:：]\s*'), '');
+      final tokens = line
+          .split(RegExp(r'\s*[/／]\s*'))
+          .map((t) => t.trim().replaceAll(RegExp(r'\s+'), ''))
+          .where((t) => t.isNotEmpty)
+          .toList();
+      if (tokens.isEmpty || tokens.length < 2) return null;
+      final joined = tokens.join();
+      final expected = targets[i].replaceAll(RegExp(r'\s+'), '');
+      if (joined != expected) return null;
+      out.add(tokens);
+    }
+    return out;
+  }
+
   Future<({List<DrillWord> words})> _runWordStep({
     required String topic,
     required DrillLevel level,
     required LanguagePair pair,
     required int count,
     required int minWords,
+    required List<String> sourceLines,
     required String label,
     required String stepId,
     List<String> avoidWords = const [],
@@ -749,6 +1197,7 @@ class LlmDrillGenerator implements DrillGenerator {
     );
     var best = <DrillWord>[];
     String? wordError;
+    final userMessage = sourceLines.isEmpty ? topic : sourceLines.join('\n');
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
       _throwIfCancelled(cancelToken);
       try {
@@ -760,18 +1209,16 @@ class LlmDrillGenerator implements DrillGenerator {
           nativeCode: pair.native_,
           topic: topic,
           level: level.id,
-          // Ask for one extra: the topic word itself is filtered out below if
-          // the model still includes it despite the instruction.
           count: count + 1,
           avoidWords: avoidWords,
         );
         final raw = await client.chatCompletion(
           messages: [
             {'role': 'system', 'content': system},
-            {'role': 'user', 'content': topic},
+            {'role': 'user', 'content': userMessage},
           ],
           stream: false,
-          temperature: 0.15,
+          temperature: 0.1,
           maxTokens: 650,
           cancelToken: cancelToken,
         );
@@ -822,72 +1269,74 @@ class LlmDrillGenerator implements DrillGenerator {
     required String topic,
     required DrillLevel level,
     required LanguagePair pair,
-    required List<DrillWord> words,
     required List<String> contextSentences,
     List<String> avoidSentences = const [],
     void Function(DrillStepUpdate update)? onUpdate,
     CancelToken? cancelToken,
   }) async {
+    const id = _sentenceStep;
+    const label = 'Writing sentences';
     onUpdate?.call(
       const DrillStepUpdate(
-        id: _sentenceStep,
-        label: 'Writing sentences',
+        id: id,
+        label: label,
         state: DrillGenStepState.running,
       ),
     );
     var bestSentences = <DrillSentence>[];
     String? sentenceError;
-    final wordList = words.map((w) => w.word).join('、');
-    final avoidKeys = {
-      for (final s in avoidSentences)
-        if (s.trim().isNotEmpty) _normalizeSentenceKey(s),
-    };
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
       _throwIfCancelled(cancelToken);
       try {
-        final system = fillCustomDrillSentencePrompt(
-          _compose(PromptId.customDrillSentence, pair),
-          nativeLanguage: LanguagePair.nameOf(pair.native_),
-          targetLanguage: LanguagePair.nameOf(pair.target),
-          targetCode: pair.target,
-          nativeCode: pair.native_,
+        final lines = await _generateNaturalLines(
+          promptId: PromptId.customDrillSentence,
           topic: topic,
-          level: level.id,
-          words: wordList,
+          level: level,
+          pair: pair,
           count: sentenceCount,
+          minLines: 2,
+          dialogue: false,
           contextSentences: contextSentences,
           avoidSentences: avoidSentences,
-        );
-        final raw = await client.chatCompletion(
-          messages: [
-            {'role': 'system', 'content': system},
-            {'role': 'user', 'content': topic},
-          ],
-          stream: false,
-          temperature: 0.2,
-          maxTokens: 750,
           cancelToken: cancelToken,
         );
-        _logRawReply('DRILL-SENTENCES-RAW', raw);
-        final parsed =
-            parseCustomDrillSentences(
-                  raw,
-                  targetLang: pair.target,
-                  nativeLang: pair.native_,
-                )
-                .where(
-                  (s) => !avoidKeys.contains(_normalizeSentenceKey(s.target)),
-                )
-                .toList();
-        DebugLog.log(
-          'DRILL-SENTENCES',
-          'attempt=$attempt parsed=${parsed.length}',
+        if (lines.isEmpty) {
+          sentenceError = 'No usable sentences in the reply';
+          continue;
+        }
+        final translations = await _translateLines(
+          lines,
+          pair,
+          cancelToken: cancelToken,
         );
-        if (parsed.length > bestSentences.length) bestSentences = parsed;
+        final tokens = await _tokenizeLines(
+          lines,
+          pair,
+          cancelToken: cancelToken,
+        );
+        final built = <DrillSentence>[];
+        for (var i = 0; i < lines.length && i < tokens.length; i++) {
+          if (tokens[i].length < 2) continue;
+          if (i >= translations.length) continue;
+          if (!_validPairText(
+            lines[i],
+            translations[i],
+            pair.target,
+            pair.native_,
+          )) {
+            continue;
+          }
+          built.add(
+            DrillSentence(
+              target: lines[i],
+              native: translations[i],
+              tokens: tokens[i],
+            ),
+          );
+        }
+        if (built.length > bestSentences.length) bestSentences = built;
         if (bestSentences.length >= 2) break;
-        sentenceError = parsed.isEmpty
-            ? 'No usable sentences in the reply${_replySnippet(raw)}'
-            : 'Only ${parsed.length} usable sentence${_replySnippet(raw)}';
+        sentenceError = 'Only ${built.length} usable sentence(s)';
       } on LlmCancelledException {
         rethrow;
       } catch (e) {
@@ -901,8 +1350,8 @@ class LlmDrillGenerator implements DrillGenerator {
           sentenceError ?? 'The model did not return usable sentences';
       onUpdate?.call(
         DrillStepUpdate(
-          id: _sentenceStep,
-          label: 'Writing sentences',
+          id: id,
+          label: label,
           state: DrillGenStepState.failed,
           detail: detail,
         ),
@@ -910,8 +1359,8 @@ class LlmDrillGenerator implements DrillGenerator {
       return (
         sentences: sentences,
         step: DrillGenerationStep(
-          id: _sentenceStep,
-          label: 'Writing sentences',
+          id: id,
+          label: label,
           ok: false,
           detail: detail,
         ),
@@ -919,8 +1368,8 @@ class LlmDrillGenerator implements DrillGenerator {
     }
     onUpdate?.call(
       DrillStepUpdate(
-        id: _sentenceStep,
-        label: 'Writing sentences',
+        id: id,
+        label: label,
         state: DrillGenStepState.ok,
         detail: '${sentences.length} sentences',
       ),
@@ -928,8 +1377,8 @@ class LlmDrillGenerator implements DrillGenerator {
     return (
       sentences: sentences,
       step: DrillGenerationStep(
-        id: _sentenceStep,
-        label: 'Writing sentences',
+        id: id,
+        label: label,
         ok: true,
         detail: '${sentences.length} sentences',
       ),
@@ -940,93 +1389,65 @@ class LlmDrillGenerator implements DrillGenerator {
     ({
       List<DrillDialogue> dialogues,
       List<DrillStory> stories,
-      List<DrillConjugation> conjugations,
       List<DrillGenerationStep> steps,
+      List<String> targetLines,
     })
   >
-  _runExtrasSteps({
+  _runExtrasContent({
     required String topic,
     required DrillLevel level,
     required LanguagePair pair,
-    required List<DrillWord> words,
     required List<String> avoidSentences,
     void Function(DrillStepUpdate update)? onUpdate,
     CancelToken? cancelToken,
   }) async {
-    final wordList = words.map((w) => w.word).join('、');
+    final extrasTopic = topic.trim().toLowerCase() == 'your cards'
+        ? 'daily life'
+        : topic;
+    final steps = <DrillGenerationStep>[];
+    final dialogues = <DrillDialogue>[];
+    final stories = <DrillStory>[];
+    final targetLines = <String>[];
     final avoid = <String>[];
     for (final s in avoidSentences) {
       final cleaned = s.trim();
       if (cleaned.isNotEmpty && !avoid.contains(cleaned)) avoid.add(cleaned);
     }
-    final steps = <DrillGenerationStep>[];
-    final dialogues = <DrillDialogue>[];
-    final stories = <DrillStory>[];
-    final conjugations = <DrillConjugation>[];
-    // "Your cards" is a UI label, not a conversation topic. The small model
-    // takes the topic literally ("I eat cards"), so use a neutral real-life
-    // topic for the dialogue/story prompts in card lessons.
-    final extrasTopic = topic.trim().toLowerCase() == 'your cards'
-        ? 'daily life'
-        : topic;
-
     final dialogueResult = await _runDialogueStep(
       topic: extrasTopic,
       level: level,
       pair: pair,
-      wordList: wordList,
       avoidSentences: avoid,
       onUpdate: onUpdate,
       cancelToken: cancelToken,
     );
     if (dialogueResult.dialogue != null) {
       dialogues.add(dialogueResult.dialogue!);
+      for (final l in dialogueResult.dialogue!.lines) {
+        targetLines.add(l.target);
+      }
     }
     steps.add(dialogueResult.step);
-
-    final storyAvoid = <String>[
-      ...avoid,
-      if (dialogueResult.dialogue != null)
-        for (final l in dialogueResult.dialogue!.lines) l.target,
-    ];
     final storyResult = await _runStoryStep(
       topic: extrasTopic,
       level: level,
       pair: pair,
-      wordList: wordList,
-      avoidSentences: storyAvoid,
+      avoidSentences: [...avoid, ...targetLines],
       onUpdate: onUpdate,
       cancelToken: cancelToken,
     );
-    if (storyResult.story != null) stories.add(storyResult.story!);
-    steps.add(storyResult.step);
-
-    final verbs = words
-        .where(
-          (w) =>
-              w.pos == 'verb' &&
-              w.word.trim().isNotEmpty &&
-              !w.word.contains(' '),
-        )
-        .take(4)
-        .toList();
-    if (verbs.isNotEmpty) {
-      final conjResult = await _runConjugationStep(
-        topic: topic,
-        level: level,
-        pair: pair,
-        verbs: verbs,
-        onUpdate: onUpdate,
-        cancelToken: cancelToken,
-      );
-      conjugations.addAll(conjResult.items);
-      steps.add(conjResult.step);
+    if (storyResult.story != null) {
+      stories.add(storyResult.story!);
+      for (final l in storyResult.story!.lines) {
+        targetLines.add(l.target);
+      }
     }
+    steps.add(storyResult.step);
     return (
       dialogues: dialogues,
       stories: stories,
-      conjugations: conjugations,
       steps: steps,
+      targetLines: targetLines,
     );
   }
 
@@ -1035,7 +1456,6 @@ class LlmDrillGenerator implements DrillGenerator {
     required String topic,
     required DrillLevel level,
     required LanguagePair pair,
-    required String wordList,
     required List<String> avoidSentences,
     void Function(DrillStepUpdate update)? onUpdate,
     CancelToken? cancelToken,
@@ -1051,74 +1471,59 @@ class LlmDrillGenerator implements DrillGenerator {
     );
     DrillDialogue? best;
     String? error;
-    final attempts = maxAttempts;
-    for (var attempt = 0; attempt < attempts; attempt++) {
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
       _throwIfCancelled(cancelToken);
       try {
-        final system = fillCustomDrillDialoguePrompt(
-          _compose(PromptId.customDrillDialogue, pair),
-          nativeLanguage: LanguagePair.nameOf(pair.native_),
-          targetLanguage: LanguagePair.nameOf(pair.target),
-          targetCode: pair.target,
-          nativeCode: pair.native_,
+        final lines = await _generateNaturalLines(
+          promptId: PromptId.customDrillDialogue,
           topic: topic,
-          level: level.id,
-          words: wordList,
+          level: level,
+          pair: pair,
           count: 4,
-          // Deliberately not put in the prompt: showing the existing
-          // sentences makes the small model copy them into the dialogue.
-        );
-        final raw = await client.chatCompletion(
-          messages: [
-            {'role': 'system', 'content': system},
-            {'role': 'user', 'content': topic},
-          ],
-          stream: false,
-          temperature: 0.3,
-          maxTokens: 650,
+          minLines: 2,
+          dialogue: true,
+          avoidSentences: avoidSentences,
           cancelToken: cancelToken,
         );
-        _logRawReply('DRILL-DIALOGUE-RAW', raw);
-        var parsed = parseCustomDrillDialogue(
-          raw,
-          targetLang: pair.target,
-          nativeLang: pair.native_,
-        );
-        final avoidKeys = {
-          for (final s in avoidSentences)
-            if (s.trim().isNotEmpty) _normalizeSentenceKey(s),
-        };
-        if (parsed != null) {
-          final fresh = parsed.lines
-              .where(
-                (l) =>
-                    !avoidKeys.contains(_normalizeSentenceKey(l.target)) &&
-                    !_looksLikeBrokenLine(l),
-              )
-              .toList();
-          parsed = fresh.length >= 2
-              ? DrillDialogue(
-                  lines: [
-                    for (var i = 0; i < fresh.length; i++)
-                      DrillSentence(
-                        target: fresh[i].target,
-                        native: fresh[i].native,
-                        tokens: fresh[i].tokens,
-                        speaker: i.isEven ? 'A' : 'B',
-                      ),
-                  ],
-                )
-              : null;
+        if (lines.isEmpty) {
+          error = 'No usable dialogue in the reply';
+          continue;
         }
-        DebugLog.log(
-          'DRILL-DIALOGUE',
-          'attempt=$attempt lines=${parsed?.lines.length ?? 0}',
+        final translations = await _translateLines(
+          lines,
+          pair,
+          cancelToken: cancelToken,
         );
-        if (parsed != null &&
-            (best == null || parsed.lines.length > best.lines.length)) {
-          best = parsed;
+        final tokens = await _tokenizeLines(
+          lines,
+          pair,
+          cancelToken: cancelToken,
+        );
+        final built = <DrillSentence>[];
+        for (var i = 0; i < lines.length && i < tokens.length; i++) {
+          if (tokens[i].isEmpty) continue;
+          if (i >= translations.length) continue;
+          if (!_validPairText(
+            lines[i],
+            translations[i],
+            pair.target,
+            pair.native_,
+          )) {
+            continue;
+          }
+          built.add(
+            DrillSentence(
+              target: lines[i],
+              native: translations[i],
+              tokens: tokens[i],
+              speaker: built.length.isEven ? 'A' : 'B',
+            ),
+          );
         }
-        if (best != null && best.lines.length >= 2) break;
+        if (built.length >= 2) {
+          best = DrillDialogue(lines: built.take(6).toList());
+          break;
+        }
         error = 'No usable dialogue in the reply';
       } on LlmCancelledException {
         rethrow;
@@ -1173,7 +1578,6 @@ class LlmDrillGenerator implements DrillGenerator {
     required String topic,
     required DrillLevel level,
     required LanguagePair pair,
-    required String wordList,
     required List<String> avoidSentences,
     void Function(DrillStepUpdate update)? onUpdate,
     CancelToken? cancelToken,
@@ -1189,62 +1593,58 @@ class LlmDrillGenerator implements DrillGenerator {
     );
     DrillStory? best;
     String? error;
-    final attempts = maxAttempts;
-    for (var attempt = 0; attempt < attempts; attempt++) {
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
       _throwIfCancelled(cancelToken);
       try {
-        final system = fillCustomDrillStoryPrompt(
-          _compose(PromptId.customDrillStory, pair),
-          nativeLanguage: LanguagePair.nameOf(pair.native_),
-          targetLanguage: LanguagePair.nameOf(pair.target),
-          targetCode: pair.target,
-          nativeCode: pair.native_,
+        final lines = await _generateNaturalLines(
+          promptId: PromptId.customDrillStory,
           topic: topic,
-          level: level.id,
-          words: wordList,
+          level: level,
+          pair: pair,
           count: 3,
-          // Like the dialogue, keep the earlier sentences out of the prompt
-          // so the model writes a connected story instead of copying them.
-        );
-        final raw = await client.chatCompletion(
-          messages: [
-            {'role': 'system', 'content': system},
-            {'role': 'user', 'content': topic},
-          ],
-          stream: false,
-          temperature: 0.3,
-          maxTokens: 500,
+          minLines: 2,
+          dialogue: false,
+          avoidSentences: avoidSentences,
           cancelToken: cancelToken,
         );
-        _logRawReply('DRILL-STORY-RAW', raw);
-        var parsed = parseCustomDrillStory(
-          raw,
-          targetLang: pair.target,
-          nativeLang: pair.native_,
-        );
-        final avoidKeys = {
-          for (final s in avoidSentences)
-            if (s.trim().isNotEmpty) _normalizeSentenceKey(s),
-        };
-        if (parsed != null) {
-          final fresh = parsed.lines
-              .where(
-                (l) =>
-                    !avoidKeys.contains(_normalizeSentenceKey(l.target)) &&
-                    !_looksLikeBrokenLine(l),
-              )
-              .toList();
-          parsed = fresh.length >= 2 ? DrillStory(lines: fresh) : null;
+        if (lines.isEmpty) {
+          error = 'No usable story in the reply';
+          continue;
         }
-        DebugLog.log(
-          'DRILL-STORY',
-          'attempt=$attempt lines=${parsed?.lines.length ?? 0}',
+        final translations = await _translateLines(
+          lines,
+          pair,
+          cancelToken: cancelToken,
         );
-        if (parsed != null &&
-            (best == null || parsed.lines.length > best.lines.length)) {
-          best = parsed;
+        final tokens = await _tokenizeLines(
+          lines,
+          pair,
+          cancelToken: cancelToken,
+        );
+        final built = <DrillSentence>[];
+        for (var i = 0; i < lines.length && i < tokens.length; i++) {
+          if (tokens[i].isEmpty) continue;
+          if (i >= translations.length) continue;
+          if (!_validPairText(
+            lines[i],
+            translations[i],
+            pair.target,
+            pair.native_,
+          )) {
+            continue;
+          }
+          built.add(
+            DrillSentence(
+              target: lines[i],
+              native: translations[i],
+              tokens: tokens[i],
+            ),
+          );
         }
-        if (best != null && best.lines.length >= 2) break;
+        if (built.length >= 2) {
+          best = DrillStory(lines: built.take(4).toList());
+          break;
+        }
         error = 'No usable story in the reply';
       } on LlmCancelledException {
         rethrow;
@@ -1472,30 +1872,18 @@ List<String> parseCustomDrillCourseTopics(
 /// A translation with slashes or pipes is almost always the small model
 /// translating word-by-word ("Anime / animation / latest episode / is.")
 /// instead of writing a real sentence.
-bool _looksLikeBrokenLine(DrillSentence line) =>
-    line.native.contains('/') ||
-    line.native.contains('／') ||
-    line.native.contains('|');
-
-bool _meaningIsTopic(String meaning, String topic) {
-  String norm(String s) => s
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^\p{L}\p{N} ]+', unicode: true), ' ')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
-  final m = norm(meaning);
-  final t = norm(topic);
-  if (m.isEmpty || t.isEmpty) return false;
-  if (m == t) return true;
-  // Simple singular/plural tolerance ("sports" vs "sport").
-  if (m == '${t}s' || t == '${m}s') return true;
-  return false;
-}
 
 /// Parses the word tool's reply. Tolerant of fences, surrounding prose,
 /// object-shaped items, extra reading fields and simple pipe-separated lines;
 /// invalid/duplicate entries (including romaji/reading used as the meaning)
 /// are dropped.
+bool _meaningIsTopic(String meaning, String topic) {
+  final m = meaning.trim().toLowerCase();
+  final t = topic.trim().toLowerCase();
+  if (m.isEmpty || t.isEmpty) return false;
+  return m == t || m == '$t (noun)' || m == '$t (verb)';
+}
+
 String? _scriptFamilyOf(String lang) =>
     LanguagePair.scriptFamily[lang.trim().toLowerCase()];
 
@@ -1821,6 +2209,12 @@ List<DrillWord> parseCustomDrillWords(
           add(fields[0], parsedLast.text, parsedLast.pos ?? 'other', fields[1]);
         } else if (_looksLikePos(fields[2]) || parsedLast.pos != null) {
           add(fields[0], fields[1], fields[2], '');
+        } else if (jaTarget &&
+            _isLatinOnlyText(fields[1]) &&
+            _isLatinOnlyText(fields[2])) {
+          // A model that omitted the POS sometimes writes
+          // `word | romaji | translation`; keep the translation as meaning.
+          add(fields[0], fields[2], 'other');
         } else {
           final parsedSecond = _stripTrailingPos(fields[1]);
           add(
@@ -2146,6 +2540,13 @@ const Set<String> _englishLoanwordsFromJapanese = {
   'yakitori',
   'bento',
 };
+
+bool _isLatinOnlyText(String text) {
+  final t = text.trim();
+  if (t.isEmpty) return false;
+  if (containsJapanese(t)) return false;
+  return RegExp(r'^[A-Za-z\u00C0-\u024F\s.,/;:!?\-]+$').hasMatch(t);
+}
 
 bool _looksLikeRomajiMeaning(String meaning, String reading, String word) {
   final m = _normalizeRomaji(meaning);
