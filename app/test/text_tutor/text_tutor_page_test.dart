@@ -227,7 +227,12 @@ void main() {
     expect(find.text('Explain'), findsOneWidget);
     expect(find.text('Speak answers'), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('text-tutor-reel-chunk-1')));
+    // The default 28pt font makes a long next chunk taller than the test
+    // viewport; a swipe advances to the next chunk (the real gesture path).
+    await tester.drag(
+      find.byKey(const ValueKey('text-tutor-chunk-reel')),
+      const Offset(0, -300),
+    );
     await settle(tester);
     expect(activeReelIndex(tester), 1);
 
@@ -443,6 +448,8 @@ void main() {
     final toolSlider = tester.widget<Slider>(
       find.byKey(const ValueKey('text-tutor-tool-font-slider')),
     );
+    expect(mainSlider.value, 28);
+    expect(toolSlider.value, 20);
     mainSlider.onChanged!(28);
     toolSlider.onChanged!(18);
     await settle(tester);

@@ -243,10 +243,15 @@ void main() {
     expect(find.text('English only'), findsOneWidget);
     expect(find.byKey(const ValueKey('injection-row-ja_master')), findsNothing);
 
-    // French native + Russian target: native section title is French only.
+    // French native + Russian target: target rules are Russian only and
+    // native section title is French only.
     await pump(tester, const LanguagePair(target: 'ru', native_: 'fr'));
-    expect(find.byKey(const ValueKey('injections-section-target')), findsNothing);
+    expect(find.byKey(const ValueKey('injections-section-target')), findsOneWidget);
+    expect(find.text('Russian only'), findsOneWidget);
     expect(find.text('French only'), findsOneWidget);
+    expect(find.byKey(const ValueKey('injection-row-ru_cd_word_rules')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('injection-row-ja_master')), findsNothing);
     expect(find.byKey(const ValueKey('injection-row-explain_native_fr')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('injection-row-explain_native_en')),

@@ -165,17 +165,19 @@ abstract class DrillGenerator {
 class LlmDrillGenerator implements DrillGenerator {
   LlmDrillGenerator({
     required this.client,
-    this.wordCount = 6,
-    this.sentenceCount = 4,
+    int? wordCount,
+    int? sentenceCount,
     this.courseLessonCount = 4,
     this.maxAttempts = 3,
     Random? random,
     this.prompts,
-  }) : _random = random ?? Random();
+  }) : _wordCountOverride = wordCount,
+       _sentenceCountOverride = sentenceCount,
+       _random = random ?? Random();
 
   final LlmClient client;
-  final int wordCount;
-  final int sentenceCount;
+  final int? _wordCountOverride;
+  final int? _sentenceCountOverride;
   final int courseLessonCount;
   final int maxAttempts;
   final Random _random;
@@ -185,6 +187,34 @@ class LlmDrillGenerator implements DrillGenerator {
 
   String _compose(PromptId id, LanguagePair pair) =>
       (prompts ?? _defaultPrompts).compose(id, pair: pair);
+
+  int _wordCountFor(DrillLevel level) =>
+      _wordCountOverride ?? level.wordCount;
+
+  int _sentenceCountFor(DrillLevel level) =>
+      _sentenceCountOverride ?? level.sentenceCount;
+
+  PromptId _levelPromptId(DrillLevel level) => switch (level) {
+    DrillLevel.beginner => PromptId.customDrillLevelBeginner,
+    DrillLevel.normal => PromptId.customDrillLevelNormal,
+    DrillLevel.intermediate => PromptId.customDrillLevelIntermediate,
+    DrillLevel.advanced => PromptId.customDrillLevelAdvanced,
+  };
+
+  String _levelRules(DrillLevel level, LanguagePair pair) =>
+      _compose(_levelPromptId(level), pair);
+
+  String _levelName(DrillLevel level) => level.label.toLowerCase();
+
+  int _contentMaxTokens(DrillLevel level, int count) {
+    final perLine = switch (level) {
+      DrillLevel.beginner => 70,
+      DrillLevel.normal => 90,
+      DrillLevel.intermediate => 115,
+      DrillLevel.advanced => 150,
+    };
+    return (240 + count * perLine).clamp(420, 1500);
+  }
 
   static const _wordStep = 'words';
   static const _sentenceStep = 'sentences';
@@ -230,19 +260,20 @@ class LlmDrillGenerator implements DrillGenerator {
 
     // Vocabulary is now picked from the natural content, so every lesson word
     // is actually used in the lesson's sentences/stories.
+    final targetWordCount = _wordCountFor(level);
     final wordResult = await _runWordStep(
       topic: cleanTopic,
       level: level,
       pair: pair,
-      count: wordCount,
-      minWords: wordCount >= 6 ? 4 : wordCount,
+      count: targetWordCount,
+      minWords: min(4, targetWordCount),
       sourceLines: contentLines,
       onUpdate: onUpdate,
       cancelToken: cancelToken,
       label: 'Finding words',
       stepId: _wordStep,
     );
-    final selectedWords = wordResult.words.take(wordCount).toList();
+    final selectedWords = wordResult.words.take(targetWordCount).toList();
     steps.add(
       DrillGenerationStep(
         id: _wordStep,
@@ -395,19 +426,21 @@ class LlmDrillGenerator implements DrillGenerator {
   }) async {
     final cleanTopic = topic.trim();
     final steps = <DrillGenerationStep>[];
-    final oldCount = min(previousWords.length, wordCount ~/ 2);
-    final newCount = max(0, wordCount - oldCount);
+    final targetWordCount = _wordCountFor(level);
+    final targetSentenceCount = _sentenceCountFor(level);
+    final oldCount = min(previousWords.length, targetWordCount ~/ 2);
+    final newCount = max(0, targetWordCount - oldCount);
 
     final reusedSentences = _pickReusedSentences(
       previousSentences,
-      max(1, sentenceCount ~/ 2),
+      max(1, targetSentenceCount ~/ 2),
     );
     final reusedKeys = {
       for (final s in reusedSentences) _normalizeSentenceKey(s.target),
     };
     final freshSentenceCount = max(
       1,
-      sentenceCount - reusedSentences.length,
+      targetSentenceCount - reusedSentences.length,
     );
 
     final sentenceResult = await _runSentenceStep(
@@ -642,6 +675,8 @@ class LlmDrillGenerator implements DrillGenerator {
       );
       _throwIfCancelled(cancelToken);
 
+      final targetWordCount = _wordCountFor(level);
+      final targetSentenceCount = _sentenceCountFor(level);
       final previousWords = lessons.isEmpty
           ? <DrillWord>[]
           : lessons.last.words;
@@ -650,14 +685,14 @@ class LlmDrillGenerator implements DrillGenerator {
           : lessons.last.sentences;
       final reusedSentences = _pickReusedSentences(
         previousSentences,
-        max(1, sentenceCount ~/ 2),
+        max(1, targetSentenceCount ~/ 2),
       );
       final reusedSentenceKeys = {
         for (final s in reusedSentences) _normalizeSentenceKey(s.target),
       };
       final freshSentenceCount = max(
         1,
-        sentenceCount - reusedSentences.length,
+        targetSentenceCount - reusedSentences.length,
       );
       final oldPool = [...previousWords]..shuffle(_random);
       final appearingWords = <DrillWord>[];
@@ -670,9 +705,9 @@ class LlmDrillGenerator implements DrillGenerator {
         }
       }
       final reused = [...appearingWords, ...restWords]
-          .take(min(previousWords.length, wordCount ~/ 2))
+          .take(min(previousWords.length, targetWordCount ~/ 2))
           .toList();
-      final newCount = wordCount - reused.length;
+      final newCount = targetWordCount - reused.length;
       final avoidLower = {for (final w in allUsedWords) w.trim().toLowerCase()};
 
       final avoidSentences = <String>[];
@@ -758,7 +793,7 @@ class LlmDrillGenerator implements DrillGenerator {
           for (final w in [...reused, ...newWords]) w.word.trim().toLowerCase(),
         };
         for (final w in oldPool) {
-          if (reused.length + newWords.length >= wordCount) break;
+          if (reused.length + newWords.length >= targetWordCount) break;
           if (usedKeys.add(w.word.trim().toLowerCase())) reused.add(w);
         }
       }
@@ -985,7 +1020,8 @@ class LlmDrillGenerator implements DrillGenerator {
           targetCode: pair.target,
           nativeCode: pair.native_,
           topic: topic,
-          level: level.id,
+          level: _levelName(level),
+          levelRules: _levelRules(level, pair),
           words: words,
           count: count,
           contextSentences: contextSentences,
@@ -999,7 +1035,8 @@ class LlmDrillGenerator implements DrillGenerator {
           targetCode: pair.target,
           nativeCode: pair.native_,
           topic: topic,
-          level: level.id,
+          level: _levelName(level),
+          levelRules: _levelRules(level, pair),
           words: words,
           count: count,
           avoidSentences: avoidSentences,
@@ -1012,7 +1049,8 @@ class LlmDrillGenerator implements DrillGenerator {
           targetCode: pair.target,
           nativeCode: pair.native_,
           topic: topic,
-          level: level.id,
+          level: _levelName(level),
+          levelRules: _levelRules(level, pair),
           words: words,
           count: count,
           avoidSentences: avoidSentences,
@@ -1053,14 +1091,15 @@ class LlmDrillGenerator implements DrillGenerator {
           contextSentences: contextSentences,
           avoidSentences: avoidSentences,
         );
+        final baseTemp = promptId == PromptId.customDrillSentence ? 0.3 : 0.4;
         final raw = await client.chatCompletion(
           messages: [
             {'role': 'system', 'content': system},
             {'role': 'user', 'content': topic},
           ],
           stream: false,
-          temperature: promptId == PromptId.customDrillSentence ? 0.3 : 0.4,
-          maxTokens: 500,
+          temperature: level == DrillLevel.beginner ? 0.25 : baseTemp,
+          maxTokens: _contentMaxTokens(level, count),
           cancelToken: cancelToken,
         );
         _logRawReply('DRILL-${promptId.name.toUpperCase()}-RAW', raw);
@@ -1116,6 +1155,9 @@ class LlmDrillGenerator implements DrillGenerator {
         line = line.replaceFirst(RegExp(r'^[A-Za-z]\s*[:：]\s*'), '');
       }
       line = _stripQuotes(line.trim());
+      if (pair.target.trim().toLowerCase() == 'ja') {
+        line = line.replaceAll(RegExp(r'\s+'), '');
+      }
       if (line.isEmpty) continue;
       if (line.startsWith('(') || line.startsWith('（')) continue;
       if (line.contains('|||') || line.contains('|')) continue;
@@ -1380,7 +1422,8 @@ class LlmDrillGenerator implements DrillGenerator {
           targetCode: pair.target,
           nativeCode: pair.native_,
           topic: topic,
-          level: level.id,
+          level: _levelName(level),
+          levelRules: _levelRules(level, pair),
           count: count + 1,
           avoidWords: avoidWords,
         );
@@ -1391,7 +1434,7 @@ class LlmDrillGenerator implements DrillGenerator {
           ],
           stream: false,
           temperature: 0.1,
-          maxTokens: 650,
+          maxTokens: 800,
           cancelToken: cancelToken,
         );
         _logRawReply('DRILL-WORDS-RAW', raw);
@@ -1405,7 +1448,9 @@ class LlmDrillGenerator implements DrillGenerator {
                 .where(
                   (w) =>
                       !avoidLower.contains(w.word.trim().toLowerCase()) &&
-                      !_meaningIsTopic(w.meaning, topic),
+                      !_meaningIsTopic(w.meaning, topic) &&
+                      !(w.pos == 'verb' && w.word.trim().contains(' ')) &&
+                      !_isConjugatedJaWord(w, pair.target),
                 )
                 .toList();
         DebugLog.log('DRILL-WORDS', 'attempt=$attempt parsed=${parsed.length}');
@@ -1449,7 +1494,7 @@ class LlmDrillGenerator implements DrillGenerator {
     void Function(DrillStepUpdate update)? onUpdate,
     CancelToken? cancelToken,
   }) async {
-    final wanted = (lineCount ?? sentenceCount).clamp(1, 8);
+    final wanted = (lineCount ?? _sentenceCountFor(level)).clamp(1, 10);
     const id = _sentenceStep;
     const label = 'Writing sentences';
     onUpdate?.call(
@@ -1470,7 +1515,7 @@ class LlmDrillGenerator implements DrillGenerator {
           level: level,
           pair: pair,
           count: wanted,
-          minLines: min(2, wanted),
+          minLines: minLines ?? wanted,
           dialogue: false,
           words: words,
           contextSentences: contextSentences,
@@ -1589,9 +1634,15 @@ class LlmDrillGenerator implements DrillGenerator {
     final stories = <DrillStory>[];
     final targetLines = <String>[];
     final avoid = <String>[];
-    for (final s in avoidSentences) {
-      final cleaned = s.trim();
-      if (cleaned.isNotEmpty && !avoid.contains(cleaned)) avoid.add(cleaned);
+    // Absolute-beginner dialogue/story stay much more natural without the
+    // practice sentences listed as "do not reuse" examples (the small model
+    // copies them or writes awkward avoidance lines). Repeating a simple
+    // phrase across sections is fine at this level.
+    if (level != DrillLevel.beginner) {
+      for (final s in avoidSentences) {
+        final cleaned = s.trim();
+        if (cleaned.isNotEmpty && !avoid.contains(cleaned)) avoid.add(cleaned);
+      }
     }
     final dialogueResult = await _runDialogueStep(
       topic: extrasTopic,
@@ -1654,6 +1705,7 @@ class LlmDrillGenerator implements DrillGenerator {
     );
     DrillDialogue? best;
     String? error;
+    final wantedLines = level.dialogueLines;
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
       _throwIfCancelled(cancelToken);
       try {
@@ -1662,8 +1714,8 @@ class LlmDrillGenerator implements DrillGenerator {
           topic: topic,
           level: level,
           pair: pair,
-          count: 4,
-          minLines: 2,
+          count: wantedLines,
+          minLines: wantedLines,
           dialogue: true,
           words: words,
           avoidSentences: avoidSentences,
@@ -1705,7 +1757,7 @@ class LlmDrillGenerator implements DrillGenerator {
           );
         }
         if (built.length >= 2) {
-          best = DrillDialogue(lines: built.take(6).toList());
+          best = DrillDialogue(lines: built.take(wantedLines).toList());
           break;
         }
         error = 'No usable dialogue in the reply';
@@ -1778,6 +1830,7 @@ class LlmDrillGenerator implements DrillGenerator {
     );
     DrillStory? best;
     String? error;
+    final wantedLines = level.storyLines;
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
       _throwIfCancelled(cancelToken);
       try {
@@ -1786,8 +1839,8 @@ class LlmDrillGenerator implements DrillGenerator {
           topic: topic,
           level: level,
           pair: pair,
-          count: 3,
-          minLines: 2,
+          count: wantedLines,
+          minLines: wantedLines,
           dialogue: false,
           words: words,
           avoidSentences: avoidSentences,
@@ -1828,7 +1881,7 @@ class LlmDrillGenerator implements DrillGenerator {
           );
         }
         if (built.length >= 2) {
-          best = DrillStory(lines: built.take(4).toList());
+          best = DrillStory(lines: built.take(wantedLines).toList());
           break;
         }
         error = 'No usable story in the reply';
@@ -2457,6 +2510,15 @@ class LlmDrillGenerator implements DrillGenerator {
           ),
       ],
     );
+  }
+
+  bool _isConjugatedJaWord(DrillWord word, String targetLang) {
+    if (targetLang.trim().toLowerCase() != 'ja') return false;
+    final w = word.word.trim();
+    if (w.isEmpty) return true;
+    // Reject polite/conjugated forms and question phrases; vocabulary must be
+    // dictionary headwords, not forms copied from the lesson lines.
+    return RegExp(r'(ですか|ますか|でした|ました|ません|です|ます)$').hasMatch(w);
   }
 
   static String _replySnippet(String raw) {

@@ -11,6 +11,8 @@
 // returned as the translation.
 library;
 
+import '../../core/prompts/prompt_system.dart';
+
 /// Japanese-only rules for the word-list tool (injected only for target=ja).
 const String customDrillJapaneseWordRules =
     '- Japanese word: kana and kanji only, never romaji.\n'
@@ -162,6 +164,7 @@ String fillCustomDrillWordPrompt(
   required String level,
   required int count,
   List<String> avoidWords = const [],
+  String? levelRules,
 }) {
   final japanese = targetCode.trim().toLowerCase() == 'ja';
   final englishNative = nativeCode.trim().toLowerCase() == 'en';
@@ -180,6 +183,7 @@ String fillCustomDrillWordPrompt(
       ? '{target} word | reading in hiragana | {native} translation | part of speech'
       : '{target} word | {native} translation | part of speech';
   final filled = template
+      .replaceAll('{level_rules}', levelRules ?? customDrillLevelRulesFor(level))
       .replaceAll('{word_line_format}', lineFormat)
       .replaceAll('{native}', nativeLanguage)
       .replaceAll('{target}', targetLanguage)
@@ -206,6 +210,7 @@ String fillCustomDrillSentencePrompt(
   required int count,
   List<String> contextSentences = const [],
   List<String> avoidSentences = const [],
+  String? levelRules,
 }) {
   final japanese = targetCode.trim().toLowerCase() == 'ja';
   final englishNative = nativeCode.trim().toLowerCase() == 'en';
@@ -235,6 +240,7 @@ String fillCustomDrillSentencePrompt(
     contextBlock: contextBlock,
     avoidSentences: avoidSentences,
     targetFormat: japanese ? 'words separated by " / "' : 'sentence',
+    levelRules: levelRules,
   );
 }
 
@@ -251,6 +257,7 @@ String fillCustomDrillDialoguePrompt(
   required String words,
   required int count,
   List<String> avoidSentences = const [],
+  String? levelRules,
 }) {
   final japanese = targetCode.trim().toLowerCase() == 'ja';
   final englishNative = nativeCode.trim().toLowerCase() == 'en';
@@ -269,6 +276,8 @@ String fillCustomDrillDialoguePrompt(
     contextBlock: '',
     avoidSentences: avoidSentences,
     targetFormat: japanese ? 'words separated by " / "' : 'sentence',
+    levelRules: levelRules,
+    toolRules: customDrillDialoguePatternFor(level),
   );
 }
 
@@ -284,6 +293,7 @@ String fillCustomDrillStoryPrompt(
   required String words,
   required int count,
   List<String> avoidSentences = const [],
+  String? levelRules,
 }) {
   final japanese = targetCode.trim().toLowerCase() == 'ja';
   final englishNative = nativeCode.trim().toLowerCase() == 'en';
@@ -302,6 +312,8 @@ String fillCustomDrillStoryPrompt(
     contextBlock: '',
     avoidSentences: avoidSentences,
     targetFormat: japanese ? 'words separated by " / "' : 'sentence',
+    levelRules: levelRules,
+    toolRules: customDrillStoryPatternFor(level),
   );
 }
 
@@ -357,6 +369,8 @@ String _fillLinePrompt(
   required String contextBlock,
   required List<String> avoidSentences,
   String targetFormat = 'sentence',
+  String? levelRules,
+  String toolRules = '',
 }) {
   final avoided = avoidSentences
       .map((s) => s.trim())
@@ -364,7 +378,7 @@ String _fillLinePrompt(
       .toList();
   final avoidBlock = avoided.isEmpty
       ? ''
-      : 'Do not reuse these earlier sentences:\n'
+      : 'Do not reuse these earlier sentences (do not copy or lightly rephrase them — write completely new lines with different details):\n'
             '${avoided.map((s) => '- $s').join('\n')}';
   final cleanWords = words.trim();
   final wordsBlock = cleanWords.isEmpty
@@ -374,6 +388,8 @@ String _fillLinePrompt(
             'Use at least half of these words across your lines, using the exact word or a natural conjugated/inflected form. '
             'Write about everyday situations where these words naturally belong, not about cards, lists or studying.';
   final filled = template
+      .replaceAll('{tool_rules}', toolRules)
+      .replaceAll('{level_rules}', levelRules ?? customDrillLevelRulesFor(level))
       .replaceAll('{native}', nativeLanguage)
       .replaceAll('{target}', targetLanguage)
       .replaceAll('{level}', level)

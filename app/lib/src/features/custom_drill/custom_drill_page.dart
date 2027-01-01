@@ -128,7 +128,7 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
   final ValueNotifier<bool> _cardsProgressOpen = ValueNotifier<bool>(false);
 
   final TextEditingController _topicController = TextEditingController();
-  DrillLevel _level = DrillLevel.easy;
+  DrillLevel _level = DrillLevel.normal;
   bool _generating = false;
   CancelToken? _genCancel;
   final Map<String, DrillStepUpdate> _stepUpdates = {};

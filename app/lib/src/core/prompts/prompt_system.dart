@@ -40,6 +40,10 @@ enum PromptId {
   customDrillWrongTarget,
   customDrillWrongWordMeanings,
   customDrillWrongWords,
+  customDrillLevelBeginner,
+  customDrillLevelNormal,
+  customDrillLevelIntermediate,
+  customDrillLevelAdvanced,
 }
 
 enum InjectionScope { common, targetLanguage, nativeLanguage }
@@ -225,11 +229,38 @@ class PromptRegistry {
       '- Write {target} only in its normal script; never add pronunciation helpers.\n'
       '- Never use braces or brackets around words.';
 
+  static const String customDrillLevelBeginnerBase =
+      'LEVEL: BEGINNER (absolute beginner, CEFR A1) for a {native}-speaking learner of {target}.\n'
+      'Follow these rules strictly.\n'
+      '- Vocabulary: use only very common everyday words (people, family, home, food, water, book, day, good, bad, big, small, new, old, like, want, have, go, come, eat, drink, see, read, speak, live, be) and the simplest concrete words for the topic. Never use slang, idioms, rare or abstract words.\n'
+      '- For vocabulary lists: output dictionary/citation forms only — verbs in the infinitive/dictionary form with no subject pronoun, nouns in the basic singular form. Never copy a conjugated or inflected form from a sentence.\n'
+      '- Sentences: very short, about 3-6 words, ONE idea, exactly ONE verb (or "to be"), simple present tense only. Use only these basic patterns: A is B, A has B, A does B, A is in/at/on B, or a simple question.\n'
+      '- Never combine two verbs: no "like to travel", "want to go", "can see", no infinitive or gerund after another verb. No past, future, perfect, passive, conditional or relative clauses.\n'
+      '- Every line must be complete, natural and sensible in the real world; never write a fragment or omit a needed object. After see, read, eat, drink, like or have, include the thing (I see a cat, I read a book).\n'
+      '- Dialogue: very short 3-6 word lines using only the same basic patterns, one verb per line. Every line is complete and directly answers or reacts to the previous line.\n'
+      '- Story: very short 3-6 word lines with one verb each and simple present tense only. Tell one simple sequence of events with a simple feeling at the end. Use only complete, natural sentences.';
+  static const String customDrillLevelNormalBase =
+      'LEVEL: NORMAL (false beginner, CEFR A2) for a {native}-speaking learner of {target}.\n'
+      '- Vocabulary: common everyday words plus simple topic words a learner meets early on. Prefer concrete words and simple actions. Avoid rare, formal, literary, technical words, slang and idioms. For vocabulary lists use dictionary/citation forms only.\n'
+      '- Sentences: short, natural everyday sentences of about 6-10 words. Mostly one main verb per sentence; simple clauses are fine, but no long complex sentences or rare grammar. Use simple present, past and future forms naturally with everyday casual wording. Make the set varied: a detail, a question, an opinion or suggestion, and a reaction.\n'
+      '- Dialogue: short natural lines of about 5-10 words with direct reactions and questions; simple everyday grammar and common casual forms. No long complex lines or idioms.\n'
+      '- Story: a connected simple mini-story with a clear time or place, one simple event and a simple feeling or result. Short simple sentences, simple past or present, basic connectors (and, but, then, because).';
+  static const String customDrillLevelIntermediateBase =
+      'LEVEL: INTERMEDIATE (CEFR B1-B2) for a {native}-speaking learner of {target}.\n'
+      '- Vocabulary: broader everyday vocabulary, common collocations, useful topic-specific words and a few natural expressions. Avoid rare, academic or archaic words. For vocabulary lists use dictionary/citation forms only.\n'
+      '- Sentences: natural sentences of about 8-15 words, mixing simple and connected sentences. At least half join two ideas with a common connector (because, so, but, when, if, after, although, that/which/who/where) or a natural relative clause. Vary tenses and structures naturally (present, past, future, present perfect or equivalent, modals like can/should/might) and keep the grammar correct and practical. Avoid repeating the same pattern; include a question, an opinion with a reason, and a reaction.\n'
+      '- Dialogue: natural conversational lines of about 7-14 words that react to the previous line with a reason, opinion, detail or follow-up question. Use a few longer connected sentences; sound like real speech with natural connectors, not textbook lines. Do not copy or lightly rephrase the practice sentences; write a fresh conversation.\n'
+      '- Story: a connected mini-story where each line is about 9-16 words, with a clear setting, a main event, a complication or detail, and a feeling or result. Use narrative past or present consistently and two or three connectors or subordinate clauses.';
+  static const String customDrillLevelAdvancedBase =
+      'LEVEL: ADVANCED (CEFR C1) for a {native}-speaking learner of {target}.\n'
+      '- Vocabulary: rich, precise, idiomatic vocabulary and natural collocations, including nuanced topic-specific words a fluent speaker would really use. Choose natural words a fluent speaker actually says or writes; avoid obscure, archaic, flowery, poetic or overly dramatic words used just to sound advanced (e.g. avoid "utterly captivated my entire being", "profound introspection", "unparalleled personal discovery"). For vocabulary lists use dictionary/citation forms only.\n'
+      '- Sentences: natural, fluent sentences of about 10-20 words with varied length. Use advanced but natural grammar: subordinate and relative clauses, conditionals, passive or impersonal structures, gerunds/participles, perfect/continuous and nuanced tense/aspect where natural, and varied connectors (although, unless, whereas, so that, despite). Avoid textbook stiffness and repeated openings; include shades of meaning (opinion, doubt, suggestion, contrast, cause/effect). Keep the wording clear, concrete and natural, not ornate, dramatic or essay-like; avoid stiff phrases like "one must".\n'
+      '- Dialogue: natural idiomatic conversational lines of about 8-18 words. Make speakers react, disagree or build on each other, with follow-up questions, reasons, reservations and natural discourse markers or contractions. Mix short reactions with longer connected turns and sound like real fluent speech. Use real spoken style — contractions, short reactions, concrete details and natural idioms — not essay wording such as "one must", "it is essential to" or dramatic phrases. Do not copy or lightly rephrase the practice sentences; write a fresh conversation.\n'
+      '- Story: a vivid, cohesive mini-story where each line is about 10-20 words. Use varied narrative structures, natural temporal/causal/purpose clauses, concrete sensory or emotional detail, and consistent narrative tenses. Keep it clear and natural, not melodramatic or overloaded with rare words. Make it flow like a real short story, not disjointed sentences.';
   static const String customDrillWordBase =
-      'You choose useful {target} vocabulary for a learner who speaks {native} preparing to talk about "{topic}".\n'
-      'Read the {target} lines in the user message. Pick {count} useful words or short phrases for this topic. Prefer words that actually appear in the lines (an inflected form is fine for a verb). For verbs, use the dictionary/infinitive form even when the line uses a conjugated form.\n'
-      'Do not choose the topic word itself. Prefer single words or short phrases (1–3 words), never full sentences.\n'
-      'Include a mix of parts of speech: 2–3 nouns, at least 1 verb and 1–2 adjectives/adverbs/expressions.\n'
+      'You choose {count} useful {target} vocabulary words for a {native}-speaking learner preparing to talk about "{topic}".\n'
+      'Read the {target} lines in the user message. Pick words that actually appear in the lines. Use the dictionary/citation form of each word, not an inflected form copied from a line. Do not choose the topic word itself. Prefer single words or short phrases, never full sentences. Include a mix of parts of speech: 2-3 nouns, at least 1 verb and 1-2 adjectives/adverbs/expressions.\n'
+      '{level_rules}\n'
       '{avoid_block}\n'
       'Write one entry per line as simple plain text — no JSON, no quotes, no markdown:\n'
       '{word_line_format}\n'
@@ -237,31 +268,28 @@ class PromptRegistry {
       'The translation must be the real, accurate {native} meaning of that exact {target} word or phrase — never a reading, never a transliteration, never mixed with {target} words.\n'
       'No duplicates. Write only the lines, no numbering, no extra text.';
   static const String customDrillSentenceBase =
-      'Write {count} short, natural {target} sentences a native speaker might say in a casual conversation about "{topic}" for a {native}-speaking learner ({level} level).\n'
-      'Make them useful everyday sentences on this topic: a detail or experience, a question, a suggestion or opinion, and a reaction.\n'
-      'Use natural, idiomatic {target}. Keep each sentence short and grammatically correct.\n'
+      'Write {count} natural, useful {target} practice sentences about "{topic}" for a {native}-speaking learner.\n'
+      '{level_rules}\n'
       '{words_block}\n'
       '{context_block}\n'
       '{avoid_block}\n'
       'Output ONLY the {target} sentences, one per line, no numbering, no quotes, no translations, no extra text.';
   static const String customDrillDialogueBase =
-      'Write a natural {count}-line {target} dialogue between two friends talking about "{topic}" for a {native}-speaking learner ({level} level).\n'
-      'A asks or comments, B answers directly, A reacts and follows up, B responds. Make the conversation flow naturally like real speech.\n'
-      'Use natural, idiomatic {target}. Keep each line short and grammatically correct. Do not use placeholder names.\n'
+      'Write one connected {count}-line {target} dialogue between two friends about "{topic}" for a {native}-speaking learner. Start with A and alternate A and B. Every line must react to or answer the previous line; use no placeholder names.\n'
+      '{level_rules}\n'
       '{words_block}\n'
       '{avoid_block}\n'
+      '{tool_rules}\n'
       'Output exactly {count} lines in this format:\n'
-      'A: ...\n'
-      'B: ...\n'
       'A: ...\n'
       'B: ...\n'
       'No translations, no numbering, no extra text.';
   static const String customDrillStoryBase =
-      'Write a short, natural first-person {target} mini-story about "{topic}" for a {native}-speaking learner ({level} level).\n'
-      'Write exactly {count} short sentences, one per line, telling a real-feeling little experience: when or where it happened, what happened, and how it felt.\n'
-      'Use natural, idiomatic {target} that a native speaker would really say. Keep sentences short and simple, but grammatically correct.\n'
+      'Write one connected {count}-sentence first-person {target} mini-story about "{topic}" for a {native}-speaking learner. Tell one experience from start to end; every line is a complete natural sentence with a subject and a verb.\n'
+      '{level_rules}\n'
       '{words_block}\n'
       '{avoid_block}\n'
+      '{tool_rules}\n'
       'Output ONLY the {target} sentences, one per line, no numbering, no quotes, no translations, no extra text.';
   static const String customDrillConjugationBase =
       'You are a {target} teacher helping a learner who speaks {native}.\n'
@@ -273,7 +301,7 @@ class PromptRegistry {
       'The conjugated form must be different from the dictionary form. Write both forms in {target} script only, never a transliteration.\n'
       'No extra text, no numbering, no markdown fences, no JSON.';
   static const String customDrillTranslateBase =
-      'You translate {target} lines into natural {native}. The lines come from a language lesson; translate each line accurately and naturally, keeping the exact meaning, tone, and tense.\n'
+      'You translate {target} lines into natural {native}. The lines come from a language lesson; translate each line accurately and naturally, keeping the exact meaning, tone, tense, person, number and negation. Preserve the exact verb meaning: do not substitute a different verb or add or remove an idea.\n'
       'The user message contains one {target} line per line. Output ONLY the {native} translations, one per line, in the same order. Prefer natural, idiomatic {native} phrasing rather than a word-for-word calque. Do not add line numbers, quotes, notes, or extra text.';
   static const String customDrillTokenizeBase =
       'Split each {target} line in the user message into word tokens separated by " / ".\n'
@@ -568,6 +596,43 @@ class PromptRegistry {
           defaultText: customDrillWrongWordsBase,
           defaultInjections: [],
         ),
+    PromptId.customDrillLevelBeginner: PromptDef(
+      id: PromptId.customDrillLevelBeginner,
+      title: 'CustomDrill level — Beginner',
+      description: 'Level rules injected into lesson content for absolute beginners.',
+      category: PromptCategory.customDrill,
+      defaultText: customDrillLevelBeginnerBase,
+      defaultInjections: [
+        'ja_cd_level_rules',
+        'ja_cd_beginner_rules',
+        'ru_cd_beginner_rules',
+        'en_cd_beginner_rules',
+      ],
+    ),
+    PromptId.customDrillLevelNormal: PromptDef(
+      id: PromptId.customDrillLevelNormal,
+      title: 'CustomDrill level — Normal',
+      description: 'Level rules injected into lesson content for normal learners.',
+      category: PromptCategory.customDrill,
+      defaultText: customDrillLevelNormalBase,
+      defaultInjections: ['ja_cd_level_rules', 'ru_cd_word_rules'],
+    ),
+    PromptId.customDrillLevelIntermediate: PromptDef(
+      id: PromptId.customDrillLevelIntermediate,
+      title: 'CustomDrill level — Intermediate',
+      description: 'Level rules injected into lesson content for intermediate learners.',
+      category: PromptCategory.customDrill,
+      defaultText: customDrillLevelIntermediateBase,
+      defaultInjections: ['ja_cd_level_rules', 'ru_cd_word_rules'],
+    ),
+    PromptId.customDrillLevelAdvanced: PromptDef(
+      id: PromptId.customDrillLevelAdvanced,
+      title: 'CustomDrill level — Advanced',
+      description: 'Level rules injected into lesson content for advanced learners.',
+      category: PromptCategory.customDrill,
+      defaultText: customDrillLevelAdvancedBase,
+      defaultInjections: ['ja_cd_level_rules', 'ru_cd_word_rules'],
+    ),
   };
 
   static final Map<String, PromptInjection> injections = <String, PromptInjection>{
@@ -683,6 +748,74 @@ class PromptRegistry {
       scope: InjectionScope.targetLanguage,
       language: 'ja',
     ),
+    'ja_cd_level_rules': PromptInjection(
+      id: 'ja_cd_level_rules',
+      name: 'Japanese — CustomDrill level content rules',
+      description: 'Script, natural collocations, correct verb forms and no spaces for Japanese.',
+      text:
+          'For Japanese:\n'
+          '- Write natural Japanese in kana and kanji only, never romaji, never English words.\n'
+          '- Never put spaces between Japanese words or particles.\n'
+          '- Use correct, natural verb-object and topic collocations: 本やマンガを読む (not 見る), 映画やテレビを見る, ご飯を食べる, 水を飲む, 学校に行く, 家にいる, 公園に行く.\n'
+          '- Check every verb form carefully: 読む→読みます, 見る→見ます, 食べる→食べます, 行く→行きます, する→します, 来る→来ます. Never write a wrong form like 読まます.\n'
+          '- Use particles は, が, を, に, で, と, の correctly, and finish sentences with 。 or ？. Say 家にいます / 公園にいます (existence uses に, never 家でいます).\n'
+          '- When the level rules ask for simple present tense only, use consistent です/ます forms and end every sentence with です/ます or ですか/ますか. Never end a beginner sentence with a plain dictionary form like 読む, 見る or 行く. For other levels use natural casual or polite Japanese that fits the level.',
+      scope: InjectionScope.targetLanguage,
+      language: 'ja',
+    ),
+    'ja_cd_beginner_rules': PromptInjection(
+      id: 'ja_cd_beginner_rules',
+      name: 'Japanese — CustomDrill beginner rules',
+      description: 'Very simple polite Japanese for absolute beginners.',
+      text:
+          'For Japanese beginners:\n'
+          '- Use short polite です/ます sentences: マンガはいいです。 マンガを読みます。 本が好きです。 これは本です。\n'
+          '- Simple questions: マンガは好きですか。 本を読みますか。 これは何ですか。\n'
+          '- Never use advanced potential/causative/passive forms (not 読めます); use 読む/読みます.\n'
+          '- Use natural collocations: 本やマンガを読む, 映画やテレビを見る, 水を飲む, ご飯を食べる.\n'
+          '- In a simple dialogue, ask one simple question, answer it directly, then react or ask one simple follow-up. Do not repeat the same question. Use a comma after はい/いいえ: はい、〜です。',
+      scope: InjectionScope.targetLanguage,
+      language: 'ja',
+    ),
+    'ru_cd_word_rules': PromptInjection(
+      id: 'ru_cd_word_rules',
+      name: 'Russian — CustomDrill dictionary forms',
+      description: 'Dictionary forms in vocabulary and natural cases/collocations for Russian.',
+      text:
+          'For Russian vocabulary and content:\n'
+          '- In vocabulary lists always use dictionary/citation forms: verbs in the infinitive, nouns in nominative singular, adjectives in masculine nominative singular (открытый, терпеливый, весёлый, непринуждённый). Never list case forms like открытым, терпеливым, непринужденным or conjugated verbs like люблю, хочет.\n'
+          '- In sentences keep cases and agreement correct and natural; use natural collocations (читать книгу, смотреть фильм, слушать музыку, говорить по-русски).',
+      scope: InjectionScope.targetLanguage,
+      language: 'ru',
+    ),
+    'ru_cd_beginner_rules': PromptInjection(
+      id: 'ru_cd_beginner_rules',
+      name: 'Russian — CustomDrill beginner rules',
+      description: 'Very simple Russian forms and correct cases for absolute beginners.',
+      text:
+          'For Russian beginners:\n'
+          '- For vocabulary, use dictionary forms only: verbs in infinitive (любить, хотеть, читать, идти, пить), nouns in nominative singular (девушка, друг, город, кофе). Never list conjugated forms like люблю, любишь, хочет or case forms like девушку, человека.\n'
+          '- Write short complete sentences with one present-tense verb. Patterns are like: Я люблю музыку. Он хороший друг. Мы идём в парк. Use these only as grammar patterns, not as lines to copy: write new sentences about the topic and output only the requested number of lines.\n'
+          '- Keep cases correct. Prefer simple forms without adjectives when unsure of endings. After любить or видеть use the correct object: Я люблю тебя. Я вижу девушку. Never leave a verb without its object (not "Я люблю." or "Я хочу встретить.").\n'
+      '- Use natural verb-object pairs: читать книгу/журнал (never "смотреть книгу"), смотреть фильм, слушать музыку, пить воду/кофе, есть хлеб, идти в парк/кафе, говорить по-русски.\n'
+          '- Ask simple natural questions: Ты любишь кофе? Где ты? Что это? Avoid two-verb phrases like "хочешь встречаться" or "хочешь пойти" in beginner lines; use one-verb questions like "Ты любишь...?" or simple statements.',
+      scope: InjectionScope.targetLanguage,
+      language: 'ru',
+    ),
+    'en_cd_beginner_rules': PromptInjection(
+      id: 'en_cd_beginner_rules',
+      name: 'English — CustomDrill beginner rules',
+      description: 'Very simple correct English for absolute beginners.',
+      text:
+          'For English beginners:\n'
+          '- Use standard simple English. Each sentence has one main verb (a helping do/does/is/are in a question is fine) and 3-6 words.\n'
+          '- Never combine two verbs: no "I like to go", "I want to see", "I like to travel". Say "I go", "I see a city", "I travel", "I like the city".\n'
+          '- Questions need do/does/is/are: Do you like coffee? Does she like music? Is this a book? Never write "You like travel?".\n'
+          '- Always use a/an/the with singular nouns: a book, a big city, the city, the park. Never write "I like big city" or "We see new place". Use "I like the city/books/food" rather than "I like travel".\n'
+          '- Complete natural sentences only: after see/like/read/have include the object. Use simple present -s for he/she/it (He likes, She goes). Examples are patterns only: write new topic sentences and output only the requested number of lines.',
+      scope: InjectionScope.targetLanguage,
+      language: 'en',
+    ),
     'ja_cd_conj_rules': PromptInjection(
       id: 'ja_cd_conj_rules',
       name: 'Japanese — CustomDrill conjugation rules',
@@ -702,6 +835,52 @@ class PromptRegistry {
         language: e.key,
       ),
   };
+}
+
+/// Optional tool-specific guidance for dialogue/story prompts. Kept out of
+/// the shared level block so sentence generation never mimics dialogue
+/// examples (small models tend to copy the last example lines).
+String customDrillDialoguePatternFor(Object? level) {
+  final value = level is String ? level.trim().toLowerCase() : '';
+  if (value != 'beginner' && value != 'beginner level') return '';
+  return 'Simple dialogue pattern (translate naturally into {target} and adapt to one concrete thing from the topic):\n'
+      '- Line 1 (A): a simple yes/no question, e.g. "Do you like coffee?" or "Is the book good?"\n'
+      '- Line 2 (B): a direct answer starting with yes or no plus one simple fact, e.g. "Yes, I like coffee."\n'
+      '- Line 3 (A): one simple reaction to B\'s answer, e.g. "That is good." or "Me too." or a simple follow-up question.\n'
+      'Every line has exactly one verb and is complete, natural and connected to the line before it.';
+}
+
+String customDrillStoryPatternFor(Object? level) {
+  final value = level is String ? level.trim().toLowerCase() : '';
+  if (value != 'beginner' && value != 'beginner level') return '';
+  return 'Simple story pattern (translate naturally into {target} and adapt nouns to the topic):\n'
+      '- Line 1: a place or time with a simple fact, e.g. "I am at home." or "Today I go to the park."\n'
+      '- Line 2: what happens or what I see, e.g. "I see a friend." or "I read a book."\n'
+      '- Line 3: a simple feeling or result, e.g. "I am happy." or "It is good." or "I like it."\n'
+      'Every line has exactly one verb and is a complete, natural sentence.';
+}
+
+/// Default level rules for the CustomDrill content tools. Accepts current ids
+/// and old pre-rename ids/labels (old easy -> Normal).
+String customDrillLevelRulesFor(Object? raw) {
+  final value = raw is String ? raw.trim().toLowerCase() : '';
+  switch (value) {
+    case 'beginner':
+    case 'beginner level':
+      return PromptRegistry.customDrillLevelBeginnerBase;
+    case 'easy':
+    case 'normal':
+    case 'normal level':
+      return PromptRegistry.customDrillLevelNormalBase;
+    case 'intermediate':
+    case 'intermediate level':
+      return PromptRegistry.customDrillLevelIntermediateBase;
+    case 'advanced':
+    case 'advanced level':
+      return PromptRegistry.customDrillLevelAdvancedBase;
+    default:
+      return PromptRegistry.customDrillLevelNormalBase;
+  }
 }
 
 const String kPromptOverridesVersion = '1';

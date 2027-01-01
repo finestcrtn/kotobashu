@@ -103,8 +103,8 @@ const String kConfigTextTutorChunkSize = 'textTutorChunkSize';
 /// config.json; absent keys keep the original sizes for existing installs.
 const String kConfigTextTutorMainFontSize = 'textTutorMainFontSize';
 const String kConfigTextTutorToolFontSize = 'textTutorToolFontSize';
-const double kTextTutorMainFontSizeDefault = 20;
-const double kTextTutorToolFontSizeDefault = 14;
+const double kTextTutorMainFontSizeDefault = 28;
+const double kTextTutorToolFontSizeDefault = 20;
 const double kTextTutorMainFontSizeMin = 14;
 const double kTextTutorMainFontSizeMax = 32;
 const double kTextTutorToolFontSizeMin = 11;

@@ -66,7 +66,7 @@ void main() {
   test('distractor fields round-trip', () {
     const resource = DrillResource(
       topic: 'manga',
-      level: DrillLevel.easy,
+      level: DrillLevel.normal,
       targetLang: 'ja',
       nativeLang: 'en',
       source: DrillResourceSource.generated,
@@ -103,7 +103,7 @@ void main() {
   test('dialogues, stories and conjugations round-trip', () {
     const resource = DrillResource(
       topic: 'daily life',
-      level: DrillLevel.easy,
+      level: DrillLevel.normal,
       targetLang: 'ja',
       nativeLang: 'en',
       source: DrillResourceSource.generated,
@@ -160,7 +160,7 @@ void main() {
   test('cards source round-trips', () {
     const resource = DrillResource(
       topic: 'Your cards',
-      level: DrillLevel.easy,
+      level: DrillLevel.normal,
       targetLang: 'ja',
       nativeLang: 'en',
       source: DrillResourceSource.cards,
@@ -385,7 +385,7 @@ void main() {
   test('word-level focus words are distinct, so one word cannot dominate', () {
     final resource = DrillResource(
       topic: 'anime',
-      level: DrillLevel.easy,
+      level: DrillLevel.normal,
       targetLang: 'ja',
       nativeLang: 'en',
       source: DrillResourceSource.generated,
@@ -488,7 +488,7 @@ void main() {
   test('word-only resource still yields word drills', () {
     const resource = DrillResource(
       topic: 'numbers',
-      level: DrillLevel.easy,
+      level: DrillLevel.normal,
       targetLang: 'ja',
       nativeLang: 'en',
       source: DrillResourceSource.generated,
@@ -523,7 +523,7 @@ void main() {
       () {
     const resource = DrillResource(
       topic: 'manga',
-      level: DrillLevel.easy,
+      level: DrillLevel.normal,
       targetLang: 'ja',
       nativeLang: 'en',
       source: DrillResourceSource.generated,
@@ -692,6 +692,54 @@ void main() {
         }
       }
     }
+  });
+
+  test('levels are renamed and old stored levels migrate', () {
+    expect(DrillLevel.values.map((l) => l.label).toList(), [
+      'Beginner',
+      'Normal',
+      'Intermediate',
+      'Advanced',
+    ]);
+    expect(DrillLevel.beginner.wordCount, 5);
+    expect(DrillLevel.normal.wordCount, 6);
+    expect(DrillLevel.intermediate.wordCount, 7);
+    expect(DrillLevel.advanced.wordCount, 8);
+    expect(DrillLevel.beginner.sentenceCount, 3);
+    expect(DrillLevel.normal.sentenceCount, 4);
+    expect(DrillLevel.intermediate.sentenceCount, 5);
+    expect(DrillLevel.advanced.sentenceCount, 6);
+
+    Map<String, dynamic> legacy(String level) => {
+      'version': 1,
+      'topic': 'manga',
+      'level': level,
+      'targetLang': 'ja',
+      'nativeLang': 'en',
+      'source': 'generated',
+      'words': [
+        {'word': '水', 'meaning': 'water', 'pos': 'noun'},
+      ],
+      'sentences': [],
+    };
+    expect(DrillResource.tryParse(legacy('easy'))!.level, DrillLevel.normal);
+    expect(
+      DrillResource.tryParse(legacy('normal'))!.level,
+      DrillLevel.intermediate,
+    );
+    expect(
+      DrillResource.tryParse(legacy('advanced'))!.level,
+      DrillLevel.advanced,
+    );
+    // New version-2 files keep the new ids unchanged.
+    expect(DrillResource.tryParse(legacy('normal')!..['version'] = 2)!.level,
+        DrillLevel.normal);
+    expect(
+      DrillResource.tryParse(
+        legacy('beginner')!..['version'] = 2,
+      )!.level,
+      DrillLevel.beginner,
+    );
   });
 
   test('typed sentence ignores punctuation and spacing', () {

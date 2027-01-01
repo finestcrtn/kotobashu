@@ -36,8 +36,8 @@ class TextTutorChunkReel extends StatefulWidget {
     required this.showCurrentTranslation,
     required this.onSelected,
     required this.textBuilder,
-    this.mainFontSize = 20,
-    this.toolFontSize = 14,
+    this.mainFontSize = 28,
+    this.toolFontSize = 20,
   });
 
   final List<TextTutorChunk> chunks;

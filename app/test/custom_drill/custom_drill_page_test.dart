@@ -391,7 +391,7 @@ class _FakeGenerator implements DrillGenerator {
 
 DrillResource _resource({
   String topic = 'sport',
-  DrillLevel level = DrillLevel.easy,
+  DrillLevel level = DrillLevel.normal,
   LanguagePair pair = const LanguagePair(target: 'ja', native_: 'en'),
 }) => DrillResource(
   topic: topic,
@@ -517,7 +517,7 @@ void main() {
     expect(find.text('CustomDrill'), findsOneWidget);
     expect(find.text('Lessons (1)'), findsOneWidget);
     expect(find.text('Everyday life'), findsOneWidget);
-    expect(find.text('12 words · 8 sentences · Easy'), findsOneWidget);
+    expect(find.text('12 words · 8 sentences · Normal'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('custom-drill-cards-button')),
       findsOneWidget,
@@ -765,7 +765,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Lessons (1)'), findsOneWidget);
     expect(find.text('anime'), findsOneWidget);
-    expect(find.text('4 words · 4 sentences · Easy'), findsOneWidget);
+    expect(find.text('4 words · 4 sentences · Normal'), findsOneWidget);
   });
 
   testWidgets('drill menu defaults to all and filters the started lesson', (
@@ -1074,7 +1074,7 @@ void main() {
       );
       const mini = DrillResource(
         topic: 'Mini',
-        level: DrillLevel.easy,
+        level: DrillLevel.normal,
         targetLang: 'ja',
         nativeLang: 'en',
         source: DrillResourceSource.premade,
@@ -1133,7 +1133,7 @@ void main() {
       );
       final round1 = DrillResource(
         topic: 'anime',
-        level: DrillLevel.easy,
+        level: DrillLevel.normal,
         targetLang: 'ja',
         nativeLang: 'en',
         source: DrillResourceSource.generated,
@@ -1161,13 +1161,13 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('custom-drill-generated-anime-easy')),
+        find.byKey(const ValueKey('custom-drill-generated-anime-normal')),
         findsOneWidget,
       );
       // New topic: clicking starts directly, no round selector yet.
       await _tapVisible(
         tester,
-        find.byKey(const ValueKey('custom-drill-generated-anime-easy')),
+        find.byKey(const ValueKey('custom-drill-generated-anime-normal')),
       );
       expect(find.text('New words'), findsOneWidget);
       await completeMatchPairsLesson(tester);
@@ -1181,7 +1181,7 @@ void main() {
       // Completed topic now opens the drill-round selector.
       await _tapVisible(
         tester,
-        find.byKey(const ValueKey('custom-drill-generated-anime-easy')),
+        find.byKey(const ValueKey('custom-drill-generated-anime-normal')),
       );
       expect(find.byKey(const ValueKey('topic-learn-again')), findsOneWidget);
       expect(find.byKey(const ValueKey('topic-round-1')), findsOneWidget);
@@ -1206,12 +1206,12 @@ void main() {
       expect(stored.map((r) => r.round).toSet(), {1, 2});
       // Still a single topic card in the list (no "anime2").
       expect(
-        find.byKey(const ValueKey('custom-drill-generated-anime-easy')),
+        find.byKey(const ValueKey('custom-drill-generated-anime-normal')),
         findsOneWidget,
       );
       await _tapVisible(
         tester,
-        find.byKey(const ValueKey('custom-drill-generated-anime-easy')),
+        find.byKey(const ValueKey('custom-drill-generated-anime-normal')),
       );
       expect(find.byKey(const ValueKey('topic-round-1')), findsOneWidget);
       expect(find.byKey(const ValueKey('topic-round-2')), findsOneWidget);
@@ -1302,7 +1302,7 @@ void main() {
     );
     const round1 = DrillResource(
       topic: 'anime',
-      level: DrillLevel.easy,
+      level: DrillLevel.normal,
       targetLang: 'ja',
       nativeLang: 'en',
       source: DrillResourceSource.generated,
@@ -1330,7 +1330,7 @@ void main() {
     await tester.pumpAndSettle();
     await _tapVisible(
       tester,
-      find.byKey(const ValueKey('custom-drill-generated-anime-easy')),
+      find.byKey(const ValueKey('custom-drill-generated-anime-normal')),
     );
     await completeMatchPairsLesson(tester);
     expect(
@@ -1373,7 +1373,7 @@ void main() {
     Future<void> openLesson(String topic) async {
       await _tapVisible(
         tester,
-        find.byKey(ValueKey('custom-drill-generated-$topic-easy')),
+        find.byKey(ValueKey('custom-drill-generated-$topic-normal')),
       );
       final intro = find.byKey(const ValueKey('custom-drill-intro-continue'));
       if (intro.evaluate().isNotEmpty) {
@@ -1489,10 +1489,10 @@ void main() {
     expect(find.text('Lessons (0)'), findsOneWidget);
     expect(find.text('Courses (1)'), findsOneWidget);
     expect(
-      find.byKey(const ValueKey('custom-drill-course-family-easy')),
+      find.byKey(const ValueKey('custom-drill-course-family-normal')),
       findsOneWidget,
     );
-    expect(find.text('1 / 2 lessons completed · Easy'), findsOneWidget);
+    expect(find.text('1 / 2 lessons completed · Normal'), findsOneWidget);
 
     // Course progress survives a fresh page/app start.
     await tester.pumpWidget(const SizedBox());
@@ -1510,10 +1510,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('1 / 2 lessons completed · Easy'), findsOneWidget);
+    expect(find.text('1 / 2 lessons completed · Normal'), findsOneWidget);
     await _tapVisible(
       tester,
-      find.byKey(const ValueKey('custom-drill-course-family-easy')),
+      find.byKey(const ValueKey('custom-drill-course-family-normal')),
     );
     expect(find.text('2. family practice'), findsOneWidget);
     expect(find.text('2 words · 0 sentences'), findsOneWidget);
@@ -1529,7 +1529,7 @@ void main() {
     final course = DrillCourse(
       id: 'shared1',
       topic: 'family',
-      level: DrillLevel.easy,
+      level: DrillLevel.normal,
       targetLang: 'ja',
       nativeLang: 'en',
       lessonTopics: const ['Relatives', 'Holidays'],
@@ -1637,7 +1637,7 @@ void main() {
     );
     expect(find.text('Lessons (0)'), findsOneWidget);
     expect(find.text('Courses (1)'), findsOneWidget);
-    expect(find.text('1 / 2 lessons completed · Easy'), findsOneWidget);
+    expect(find.text('1 / 2 lessons completed · Normal'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
 
     importBytes = exportedFiles[lessonName]!;
@@ -1678,4 +1678,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Paired with English → German'), findsOneWidget);
   });
+
+  testWidgets('create sheet defaults to Normal level with four levels', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        CustomDrillPage(
+          storageRoot: tmp.path,
+          client: _FakeClient(),
+          pair: const LanguagePair(target: 'ja', native_: 'en'),
+          premadeLoader: () async => const [],
+          store: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openCreateSheet(tester);
+    for (final id in ['beginner', 'normal', 'intermediate', 'advanced']) {
+      expect(
+        find.byKey(ValueKey('custom-drill-level-$id')),
+        findsOneWidget,
+      );
+    }
+    final normalChip = tester.widget<ChoiceChip>(
+      find.byKey(const ValueKey('custom-drill-level-normal')),
+    );
+    final beginnerChip = tester.widget<ChoiceChip>(
+      find.byKey(const ValueKey('custom-drill-level-beginner')),
+    );
+    expect(normalChip.selected, isTrue);
+    expect(beginnerChip.selected, isFalse);
+  });
+
 }

@@ -24,7 +24,7 @@ Future<void> main(List<String> args) async {
   var modelId = 'gemma-4-e2b';
   var runs = 1;
   var topics = <String>['sport', 'food', 'travel'];
-  var level = DrillLevel.easy;
+  var level = DrillLevel.normal;
   var targetLang = 'ja';
   var nativeLang = 'en';
   var cardsMode = false;

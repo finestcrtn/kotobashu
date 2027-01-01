@@ -1,7 +1,7 @@
 {
-  "version": 1,
+  "version": 2,
   "topic": "Everyday life",
-  "level": "easy",
+  "level": "normal",
   "targetLang": "ja",
   "nativeLang": "en",
   "source": "premade",

@@ -12,7 +12,7 @@ import 'package:kotoba/src/features/custom_drill/custom_drill_resource.dart';
 
 DrillResource _resource() => const DrillResource(
   topic: 'test',
-  level: DrillLevel.easy,
+  level: DrillLevel.normal,
   targetLang: 'ja',
   nativeLang: 'en',
   source: DrillResourceSource.premade,

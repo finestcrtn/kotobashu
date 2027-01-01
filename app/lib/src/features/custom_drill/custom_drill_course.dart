@@ -20,8 +20,10 @@ class DrillCourse {
     required this.lessonTopics,
     this.completedLessons = const [],
     this.createdAt = 0,
+    this.version = 2,
   });
 
+  final int version;
   final String id;
   final String topic;
   final DrillLevel level;
@@ -48,6 +50,7 @@ class DrillCourse {
   int get lessonCount => lessonTopics.length;
 
   DrillCourse copyWith({
+    int? version,
     String? id,
     String? topic,
     DrillLevel? level,
@@ -57,6 +60,7 @@ class DrillCourse {
     List<int>? completedLessons,
     int? createdAt,
   }) => DrillCourse(
+    version: version ?? this.version,
     id: id ?? this.id,
     topic: topic ?? this.topic,
     level: level ?? this.level,
@@ -74,6 +78,7 @@ class DrillCourse {
   }
 
   Map<String, dynamic> toJson() => {
+    'version': version,
     'id': id,
     'topic': topic,
     'level': level.id,
@@ -113,8 +118,15 @@ class DrillCourse {
         }
       }
     }
-    final level = DrillLevel.fromId(raw['level']);
+    final storedVersion = raw['version'] is int
+        ? raw['version'] as int
+        : 1;
+    final level = DrillLevel.fromId(
+      raw['level'],
+      legacy: storedVersion < 2,
+    );
     return DrillCourse(
+      version: storedVersion >= 2 ? storedVersion : 2,
       id: clean(raw['id']).isNotEmpty
           ? clean(raw['id'])
           : courseIdFor(topic, level, target, native),

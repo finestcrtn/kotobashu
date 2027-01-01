@@ -11,20 +11,76 @@ library;
 import '../../core/stt/language_pair.dart';
 
 enum DrillLevel {
-  easy('easy', 'Easy'),
-  normal('normal', 'Normal'),
-  advanced('advanced', 'Advanced');
+  beginner(
+    'beginner',
+    'Beginner',
+    wordCount: 5,
+    sentenceCount: 3,
+    dialogueLines: 3,
+    storyLines: 3,
+  ),
+  normal(
+    'normal',
+    'Normal',
+    wordCount: 6,
+    sentenceCount: 4,
+    dialogueLines: 4,
+    storyLines: 3,
+  ),
+  intermediate(
+    'intermediate',
+    'Intermediate',
+    wordCount: 7,
+    sentenceCount: 5,
+    dialogueLines: 6,
+    storyLines: 4,
+  ),
+  advanced(
+    'advanced',
+    'Advanced',
+    wordCount: 8,
+    sentenceCount: 6,
+    dialogueLines: 6,
+    storyLines: 5,
+  );
 
-  const DrillLevel(this.id, this.label);
+  const DrillLevel(
+    this.id,
+    this.label, {
+    required this.wordCount,
+    required this.sentenceCount,
+    required this.dialogueLines,
+    required this.storyLines,
+  });
+
   final String id;
   final String label;
 
-  static DrillLevel fromId(Object? raw) {
+  /// Default number of lesson words for this level.
+  final int wordCount;
+
+  /// Default number of practice sentences for this level.
+  final int sentenceCount;
+  final int dialogueLines;
+  final int storyLines;
+
+  /// Parses a stored level id/label. [legacy] maps the pre-level-rename
+  /// values (old easy -> Normal, old normal -> Intermediate).
+  static DrillLevel fromId(Object? raw, {bool legacy = false}) {
     final value = raw is String ? raw.trim().toLowerCase() : '';
+    if (value.isEmpty) return DrillLevel.normal;
+    if (legacy) {
+      if (value == 'easy' || value == 'easy level') return DrillLevel.normal;
+      if (value == 'normal' || value == 'normal level') {
+        return DrillLevel.intermediate;
+      }
+      if (value == 'rapid') return DrillLevel.normal;
+    }
     for (final level in values) {
       if (level.id == value || level.label.toLowerCase() == value) return level;
     }
-    return DrillLevel.easy;
+    if (value == 'easy') return DrillLevel.normal;
+    return DrillLevel.normal;
   }
 }
 
@@ -353,7 +409,7 @@ class DrillConjugation {
 
 class DrillResource {
   const DrillResource({
-    this.version = 1,
+    this.version = 2,
     required this.topic,
     required this.level,
     required this.targetLang,
@@ -521,10 +577,14 @@ class DrillResource {
         if (c != null) conjugations.add(c);
       }
     }
+    final storedVersion = decoded['version'] is int
+        ? decoded['version'] as int
+        : 1;
+    final legacyLevel = storedVersion < 2;
     return DrillResource(
-      version: decoded['version'] is int ? decoded['version'] as int : 1,
+      version: storedVersion >= 2 ? storedVersion : 2,
       topic: topic,
-      level: DrillLevel.fromId(decoded['level']),
+      level: DrillLevel.fromId(decoded['level'], legacy: legacyLevel),
       targetLang: targetLang,
       nativeLang: nativeLang,
       source: DrillResourceSource.fromId(decoded['source']),

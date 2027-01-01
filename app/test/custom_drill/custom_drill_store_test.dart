@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/stt/language_pair.dart';
+import 'package:kotoba/src/features/custom_drill/custom_drill_course.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_resource.dart';
 import 'package:kotoba/src/features/custom_drill/custom_drill_store.dart';
 
@@ -22,7 +23,7 @@ void main() {
 
   DrillResource resource({
     String topic = 'sport',
-    DrillLevel level = DrillLevel.easy,
+    DrillLevel level = DrillLevel.normal,
     String target = 'ja',
     String native = 'en',
   }) => DrillResource(
@@ -48,7 +49,7 @@ void main() {
     await store.saveGenerated(
       DrillResource(
         topic: 'sport',
-        level: DrillLevel.easy,
+        level: DrillLevel.normal,
         targetLang: 'ja',
         nativeLang: 'en',
         source: DrillResourceSource.generated,
@@ -64,7 +65,7 @@ void main() {
     expect(loaded.length, 1);
     expect(loaded.single.words.length, 3);
 
-    await store.saveGenerated(resource(level: DrillLevel.normal));
+    await store.saveGenerated(resource(level: DrillLevel.beginner));
     await store.saveGenerated(resource(topic: 'food'));
     expect((await store.loadGenerated()).length, 3);
 
@@ -91,13 +92,38 @@ void main() {
       isNot(store.filePathFor(resource(topic: '料理'))),
     );
     expect(
-      store.filePathFor(resource(level: DrillLevel.easy)),
+      store.filePathFor(resource(level: DrillLevel.normal)),
+      isNot(store.filePathFor(resource(level: DrillLevel.intermediate))),
+    );
+    expect(
+      store.filePathFor(resource(level: DrillLevel.beginner)),
       isNot(store.filePathFor(resource(level: DrillLevel.normal))),
     );
     expect(
       store.filePathFor(resource(target: 'ja')),
       isNot(store.filePathFor(resource(target: 'es'))),
     );
+  });
+
+  test('migrates legacy level filenames on load', () async {
+    await store.saveGenerated(resource(level: DrillLevel.normal));
+    final newPath = store.filePathFor(resource(level: DrillLevel.normal));
+    expect(newPath, contains('_normal_'));
+    final legacyPath = newPath.replaceFirst('_normal_', '_easy_');
+    final newFile = File(newPath);
+    final legacyFile = File(legacyPath)..parent.createSync(recursive: true);
+    newFile.renameSync(legacyPath);
+    legacyFile.writeAsStringSync(
+      legacyFile.readAsStringSync().replaceFirst(
+        '"version":2',
+        '"version":1',
+      ).replaceFirst('"level":"normal"', '"level":"easy"'),
+    );
+
+    final loaded = await store.loadGenerated();
+    expect(loaded.single.level, DrillLevel.normal);
+    expect(File(newPath).existsSync(), isTrue);
+    expect(File(legacyPath).existsSync(), isFalse);
   });
 
   test('corrupt cache files are skipped', () async {
@@ -175,4 +201,28 @@ void main() {
     expect(stats.containsKey(drillCardStatKey(ja, '水')), isTrue);
     expect(stats.containsKey(drillCardStatKey(es, '水')), isFalse);
   });
+
+  test('legacy courses migrate old level names', () {
+    Map<String, dynamic> legacy(String level) => {
+      'id': 'legacy-id',
+      'topic': 'family',
+      'level': level,
+      'targetLang': 'ja',
+      'nativeLang': 'en',
+      'lessonTopics': ['People', 'Home'],
+      'completedLessons': [1],
+    };
+    expect(DrillCourse.tryParse(legacy('easy'))!.level, DrillLevel.normal);
+    expect(
+      DrillCourse.tryParse(legacy('normal'))!.level,
+      DrillLevel.intermediate,
+    );
+    expect(
+      DrillCourse.tryParse(legacy('advanced'))!.level,
+      DrillLevel.advanced,
+    );
+    final current = legacy('normal')..['version'] = 2;
+    expect(DrillCourse.tryParse(current)!.level, DrillLevel.normal);
+  });
+
 }

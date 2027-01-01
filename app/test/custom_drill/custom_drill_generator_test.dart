@@ -126,7 +126,10 @@ String _respondWithScript(_DrillScript s, String system, String user) {
       ],
     ].join('\n');
   }
-  if (system.contains('vocabulary for a learner')) return s.words;
+  if (system.contains('vocabulary words for a')) return s.words;
+  if (system.contains('practice sentences about')) {
+    return s.sentences.join('\n');
+  }
   if (system.contains('dialogue between two friends')) {
     return [
       for (var i = 0; i < s.dialogues.length; i++)
@@ -134,9 +137,6 @@ String _respondWithScript(_DrillScript s, String system, String user) {
     ].join('\n');
   }
   if (system.contains('mini-story')) return s.story.join('\n');
-  if (system.contains('sentences a native speaker')) {
-    return s.sentences.join('\n');
-  }
   return '';
 }
 
@@ -147,7 +147,8 @@ const _baseScript = _DrillScript(
   words: '食べ物 | たべもの | dish | noun\n'
       'ラーメン | らーめん | ramen | noun\n'
       '食べる | たべる | to eat | verb\n'
-      'おいしい | おいしい | delicious | adjective',
+      'おいしい | おいしい | delicious | adjective\n'
+      '好きですか | すきですか | like? | expression',
   translations: {
     '日本の食べ物が好きです。': 'I like Japanese food.',
     'ラーメンを食べたいです。': 'I want to eat ramen.',
@@ -511,7 +512,7 @@ void main() {
       final updates = <DrillStepUpdate>[];
       final outcome = await LlmDrillGenerator(client: client).generate(
         topic: 'food',
-        level: DrillLevel.easy,
+        level: DrillLevel.normal,
         pair: const LanguagePair(target: 'ja', native_: 'en'),
         onUpdate: updates.add,
       );
@@ -528,6 +529,10 @@ void main() {
       expect(outcome.resource.stories.single.lines.length, 2);
       expect(outcome.resource.words.length, 4);
       expect(outcome.resource.words.every((w) => w.pos != 'other'), isTrue);
+      expect(
+        outcome.resource.words.any((w) => w.word.contains('ですか')),
+        isFalse,
+      );
       expect(outcome.resource.conjugations.single.form, '食べます');
       expect(outcome.resource.source, DrillResourceSource.generated);
       expect(outcome.steps.map((s) => s.id), [
@@ -544,15 +549,15 @@ void main() {
       expect(outcome.resource.words.every((w) => w.meaningDistractors.isNotEmpty), isTrue);
       expect(outcome.resource.words.every((w) => w.targetDistractors.isNotEmpty), isTrue);
       final systems = client.calls.map((m) => m.first['content'] as String).toList();
-      expect(systems.any((t) => t.contains('sentences a native speaker')), isTrue);
+      expect(systems.any((t) => t.contains('practice sentences about')), isTrue);
       expect(systems.any((t) => t.contains('dialogue between two friends')), isTrue);
       expect(systems.any((t) => t.contains('mini-story')), isTrue);
       expect(systems.any((t) => t.contains('You translate')), isTrue);
       expect(systems.any((t) => t.contains('word tokens separated by')), isTrue);
-      expect(systems.any((t) => t.contains('vocabulary for a learner')), isTrue);
+      expect(systems.any((t) => t.contains('vocabulary words for a')), isTrue);
       // The word extraction receives the actual generated content lines.
       final wordCall = client.calls.firstWhere(
-        (m) => (m.first['content'] as String).contains('vocabulary for a learner'),
+        (m) => (m.first['content'] as String).contains('vocabulary words for a'),
       );
       final wordUser = wordCall.last['content'] as String;
       expect(wordUser, contains('日本の食べ物が好きです。'));
@@ -563,7 +568,7 @@ void main() {
     test('retries failed sentence content and succeeds', () async {
       var sentenceCalls = 0;
       final client = _ScriptedClient((system, user) {
-        if (system.contains('sentences a native speaker')) {
+        if (system.contains('practice sentences about')) {
           sentenceCalls++;
           if (sentenceCalls == 1) return 'garbage reply';
         }
@@ -571,7 +576,7 @@ void main() {
       });
       final outcome = await LlmDrillGenerator(client: client).generate(
         topic: 'food',
-        level: DrillLevel.easy,
+        level: DrillLevel.normal,
         pair: const LanguagePair(target: 'ja', native_: 'en'),
       );
       expect(outcome.allOk, isTrue);
@@ -581,12 +586,12 @@ void main() {
 
     test('marks sentences failed when content generation keeps failing', () async {
       final client = _ScriptedClient((system, user) {
-        if (system.contains('sentences a native speaker')) return 'garbage reply';
+        if (system.contains('practice sentences about')) return 'garbage reply';
         return _respondWithScript(_baseScript, system, user);
       });
       final outcome = await LlmDrillGenerator(client: client).generate(
         topic: 'food',
-        level: DrillLevel.easy,
+        level: DrillLevel.normal,
         pair: const LanguagePair(target: 'ja', native_: 'en'),
       );
       expect(outcome.allOk, isFalse);
@@ -599,14 +604,14 @@ void main() {
     test('throws clearly when vocabulary extraction fails after retries',
         () async {
       final client = _ScriptedClient((system, user) {
-        if (system.contains('vocabulary for a learner')) return 'junk';
+        if (system.contains('vocabulary words for a')) return 'junk';
         return _respondWithScript(_baseScript, system, user);
       });
       final updates = <DrillStepUpdate>[];
       await expectLater(
         LlmDrillGenerator(client: client).generate(
           topic: 'food',
-          level: DrillLevel.easy,
+          level: DrillLevel.normal,
           pair: const LanguagePair(target: 'ja', native_: 'en'),
           onUpdate: updates.add,
         ),
@@ -634,13 +639,13 @@ void main() {
       final outcome = await LlmDrillGenerator(client: client)
           .generateFromWords(
             topic: 'Your cards',
-            level: DrillLevel.easy,
+            level: DrillLevel.normal,
             pair: const LanguagePair(target: 'ja', native_: 'en'),
             words: words,
             contextSentences: const ['今日は水を飲みました。'],
           );
       final sentenceCall = client.calls.firstWhere(
-        (m) => (m.first['content'] as String).contains('sentences a native speaker'),
+        (m) => (m.first['content'] as String).contains('practice sentences about'),
       );
       expect(sentenceCall.first['content'], contains('今日は水を飲みました。'));
       expect(sentenceCall.first['content'], contains('水 - water'));
@@ -661,7 +666,7 @@ void main() {
     test('generateFromWords keeps words when content generation fails',
         () async {
       final client = _ScriptedClient((system, user) {
-        if (system.contains('sentences a native speaker') ||
+        if (system.contains('practice sentences about') ||
             system.contains('dialogue between two friends') ||
             system.contains('mini-story')) {
           return 'bad';
@@ -671,7 +676,7 @@ void main() {
       final outcome = await LlmDrillGenerator(client: client)
           .generateFromWords(
             topic: 'Your cards',
-            level: DrillLevel.easy,
+            level: DrillLevel.normal,
             pair: const LanguagePair(target: 'ja', native_: 'en'),
             words: const [
               DrillWord(word: '水', meaning: 'water', pos: 'noun'),
@@ -739,7 +744,7 @@ void main() {
       final generator = LlmDrillGenerator(client: client);
       final outcome = await generator.generateNextRound(
         topic: 'anime',
-        level: DrillLevel.easy,
+        level: DrillLevel.normal,
         pair: const LanguagePair(target: 'ja', native_: 'en'),
         previousWords: previous,
         previousSentences: previousSentences,
@@ -748,12 +753,12 @@ void main() {
         round: 2,
       );
       final wordCall = client.calls.firstWhere(
-        (m) => (m.first['content'] as String).contains('vocabulary for a learner'),
+        (m) => (m.first['content'] as String).contains('vocabulary words for a'),
       );
       expect(wordCall.first['content'], contains('Do not repeat these words'));
       expect(wordCall.first['content'], contains('アニメ'));
       final sentenceCall = client.calls.firstWhere(
-        (m) => (m.first['content'] as String).contains('sentences a native speaker'),
+        (m) => (m.first['content'] as String).contains('practice sentences about'),
       );
       expect(sentenceCall.first['content'],
           contains('Do not reuse these earlier sentences'));
@@ -836,7 +841,7 @@ void main() {
         conjugations: ['手伝う | 手伝います | polite present | to help'],
       );
       final client = _ScriptedClient((system, user) {
-        if (system.contains('vocabulary for a learner')) {
+        if (system.contains('vocabulary words for a')) {
           wordCalls++;
           // Lesson 1 and its word step; lesson 2 returns fresh new words.
           return wordCalls <= 1 ? lessonOneWords : lessonTwoWords;
@@ -858,7 +863,7 @@ void main() {
       final updates = <DrillStepUpdate>[];
       final outcome = await generator.generateCourse(
         topic: 'family',
-        level: DrillLevel.easy,
+        level: DrillLevel.normal,
         pair: const LanguagePair(target: 'ja', native_: 'en'),
         courseId: 'course123',
         lessonCount: 2,

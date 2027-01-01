@@ -187,7 +187,17 @@ class CustomDrillStore {
         final parsed = DrillResource.tryParse(decoded);
         if (parsed == null) continue;
         if (pair != null && !parsed.matchesPair(pair)) continue;
-        entries.add((resource: parsed, modified: entity.lastModifiedSync()));
+        final modified = entity.lastModifiedSync();
+        // Migrate old level ids (easy/normal) to the renamed levels so
+        // delete/mark-completed continue to find the same file.
+        try {
+          final expected = File(filePathFor(parsed));
+          if (expected.path != entity.path && !expected.existsSync()) {
+            expected.parent.createSync(recursive: true);
+            entity.renameSync(expected.path);
+          }
+        } catch (_) {}
+        entries.add((resource: parsed, modified: modified));
       } catch (_) {
         // Skip a corrupt cache file; the user can generate it again.
       }

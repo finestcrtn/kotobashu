@@ -180,6 +180,7 @@ void main() {
       expect(word.contains('{target}'), isFalse);
       expect(word.contains('kana and kanji only'), ja ? isTrue : isFalse);
       expect(word.contains('{word_line_format}'), isFalse);
+      expect(word.contains('{level_rules}'), isFalse);
 
       final sentence = fillCustomDrillSentencePrompt(
         m.compose(PromptId.customDrillSentence, pair: pair),
@@ -197,6 +198,8 @@ void main() {
       expect(sentence, contains('natural'));
       expect(sentence.contains('{avoid_block}'), isFalse);
       expect(sentence.contains('{words_block}'), isFalse);
+      expect(sentence.contains('{level_rules}'), isFalse);
+      expect(sentence, contains('LEVEL: NORMAL'));
 
       final dialogue = fillCustomDrillDialoguePrompt(
         m.compose(PromptId.customDrillDialogue, pair: pair),
@@ -249,5 +252,85 @@ void main() {
       expect(course.contains('{topic}'), isFalse);
       expect(course.contains('{count}'), isFalse);
     }
+  });
+
+  test('level prompt tools compose distinct rules and scoped injections', () {
+    final pm = PromptManager('');
+    const enJa = LanguagePair(target: 'ja', native_: 'en');
+    const enUk = LanguagePair(target: 'uk', native_: 'en');
+    expect(
+      pm.compose(PromptId.customDrillLevelBeginner, pair: enJa),
+      contains('LEVEL: BEGINNER'),
+    );
+    expect(
+      pm.compose(PromptId.customDrillLevelBeginner, pair: enJa),
+      contains('です/ます'),
+    );
+    expect(
+      pm.compose(PromptId.customDrillLevelBeginner, pair: enUk),
+      isNot(contains('Japanese')),
+    );
+    expect(
+      pm.compose(PromptId.customDrillLevelNormal, pair: enJa),
+      contains('LEVEL: NORMAL'),
+    );
+    expect(
+      pm.compose(PromptId.customDrillLevelIntermediate, pair: enJa),
+      contains('LEVEL: INTERMEDIATE'),
+    );
+    expect(
+      pm.compose(PromptId.customDrillLevelAdvanced, pair: enJa),
+      contains('LEVEL: ADVANCED'),
+    );
+    // Old level id still resolves to the renamed normal rules for helpers.
+    expect(customDrillLevelRulesFor('easy'), contains('LEVEL: NORMAL'));
+    expect(
+      customDrillLevelRulesFor('intermediate'),
+      contains('LEVEL: INTERMEDIATE'),
+    );
+    // Beginner dialogue/story get their simple pattern only in their own tool.
+    final beginnerSentence = fillCustomDrillSentencePrompt(
+      pm.compose(PromptId.customDrillSentence, pair: enJa),
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+      nativeCode: 'en',
+      topic: 'manga',
+      level: 'beginner',
+      levelRules: pm.compose(PromptId.customDrillLevelBeginner, pair: enJa),
+      words: '',
+      count: 3,
+    );
+    expect(beginnerSentence, contains('LEVEL: BEGINNER'));
+    expect(beginnerSentence, isNot(contains('Simple dialogue pattern')));
+    final beginnerDialogue = fillCustomDrillDialoguePrompt(
+      pm.compose(PromptId.customDrillDialogue, pair: enJa),
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+      nativeCode: 'en',
+      topic: 'manga',
+      level: 'beginner',
+      levelRules: pm.compose(PromptId.customDrillLevelBeginner, pair: enJa),
+      words: '',
+      count: 3,
+    );
+    expect(beginnerDialogue, contains('Simple dialogue pattern'));
+    expect(beginnerDialogue.contains('{tool_rules}'), isFalse);
+    expect(beginnerDialogue.contains('{target}'), isFalse);
+    final beginnerStory = fillCustomDrillStoryPrompt(
+      pm.compose(PromptId.customDrillStory, pair: enJa),
+      nativeLanguage: 'English',
+      targetLanguage: 'Japanese',
+      targetCode: 'ja',
+      nativeCode: 'en',
+      topic: 'manga',
+      level: 'beginner',
+      levelRules: pm.compose(PromptId.customDrillLevelBeginner, pair: enJa),
+      words: '',
+      count: 3,
+    );
+    expect(beginnerStory, contains('Simple story pattern'));
+    expect(beginnerSentence.contains('{tool_rules}'), isFalse);
   });
 }
