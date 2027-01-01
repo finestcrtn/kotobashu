@@ -36,6 +36,10 @@ enum PromptId {
   customDrillCourse,
   customDrillTranslate,
   customDrillTokenize,
+  customDrillWrongNative,
+  customDrillWrongTarget,
+  customDrillWrongWordMeanings,
+  customDrillWrongWords,
 }
 
 enum InjectionScope { common, targetLanguage, nativeLanguage }
@@ -236,6 +240,7 @@ class PromptRegistry {
       'Write {count} short, natural {target} sentences a native speaker might say in a casual conversation about "{topic}" for a {native}-speaking learner ({level} level).\n'
       'Make them useful everyday sentences on this topic: a detail or experience, a question, a suggestion or opinion, and a reaction.\n'
       'Use natural, idiomatic {target}. Keep each sentence short and grammatically correct.\n'
+      '{words_block}\n'
       '{context_block}\n'
       '{avoid_block}\n'
       'Output ONLY the {target} sentences, one per line, no numbering, no quotes, no translations, no extra text.';
@@ -243,6 +248,7 @@ class PromptRegistry {
       'Write a natural {count}-line {target} dialogue between two friends talking about "{topic}" for a {native}-speaking learner ({level} level).\n'
       'A asks or comments, B answers directly, A reacts and follows up, B responds. Make the conversation flow naturally like real speech.\n'
       'Use natural, idiomatic {target}. Keep each line short and grammatically correct. Do not use placeholder names.\n'
+      '{words_block}\n'
       '{avoid_block}\n'
       'Output exactly {count} lines in this format:\n'
       'A: ...\n'
@@ -254,6 +260,7 @@ class PromptRegistry {
       'Write a short, natural first-person {target} mini-story about "{topic}" for a {native}-speaking learner ({level} level).\n'
       'Write exactly {count} short sentences, one per line, telling a real-feeling little experience: when or where it happened, what happened, and how it felt.\n'
       'Use natural, idiomatic {target} that a native speaker would really say. Keep sentences short and simple, but grammatically correct.\n'
+      '{words_block}\n'
       '{avoid_block}\n'
       'Output ONLY the {target} sentences, one per line, no numbering, no quotes, no translations, no extra text.';
   static const String customDrillConjugationBase =
@@ -281,6 +288,61 @@ class PromptRegistry {
       'OUT: 最近 / 、 / 新しい / 漫画 / を / 読み始めた / んだ / 。\n'
       'IN: すごく面白いキャラクターがたくさん出てくるよ。\n'
       'OUT: すごく / 面白い / キャラクター / が / たくさん / 出てくる / よ / 。';
+  static const String customDrillWrongNativeBase =
+      'You write plausible wrong translations for a {native}-speaking learner of {target}.\n'
+      'The user message lists numbered {target} sentences. Each line has a {target} sentence, then " ||| ", then its correct {native} meaning.\n'
+      'For EVERY numbered item, write exactly 2 different wrong {native} answers that are clearly wrong but plausible:\n'
+      '- keep the same topic and similar length and grammar; do not write nonsense or unrelated things\n'
+      '- change the meaning clearly: opposite/negated idea, different person, number, object, action, place, or tense\n'
+      '- NEVER write a synonym, paraphrase, or a milder version that could still be accepted as correct\n'
+      '- never copy the correct answer and never translate another item\n'
+      '- write only in {native}, never use {target} words or script\n'
+      'Output one answer per line using the item number, like this:\n'
+      '1: wrong answer\n'
+      '1: wrong answer\n'
+      '2: wrong answer\n'
+      'No extra text, no numbering other than the item number, no quotes.';
+  static const String customDrillWrongTargetBase =
+      'You write plausible wrong {target} choices for a {native}-speaking learner.\n'
+      'The user message lists numbered {target} sentences. Each line has a correct {target} sentence, then " ||| ", then its {native} meaning.\n'
+      'For EVERY numbered item, write exactly 2 different wrong {target} sentences that are clearly wrong but plausible:\n'
+      '- change the meaning or make a real grammar mistake: different person, object, action, place, tense, negation, wrong word order, or wrong particle/form\n'
+      '- keep the topic and length similar, but the wrong sentence must NOT mean the same thing\n'
+      '- NEVER write a valid paraphrase, synonym swap, another natural sentence with the same meaning, or just a different ending/particle that still sounds natural\n'
+      '- if a native speaker could say the wrong line for the same meaning, it is not wrong enough: change an object, action, person, place, tense or negation instead\n'
+      '- never copy the correct line, never write {native} text, never write romaji or transliteration\n'
+      '- write only in natural {target} script\n'
+      'Output one line per answer using the item number, like this:\n'
+      '1: wrong line\n'
+      '1: wrong line\n'
+      '2: wrong line\n'
+      'No extra text, no quotes.';
+  static const String customDrillWrongWordMeaningsBase =
+      'You write wrong answer choices for a {native}-speaking learner of {target} vocabulary.\n'
+      'The user message lists numbered {target} words. Each line is the word, " ||| ", its correct {native} meaning, and its part of speech.\n'
+      'For EVERY numbered item, write exactly 2 other {native} meanings that are clearly WRONG for this word:\n'
+      '- use real, common {native} words from the same topic and the same part of speech\n'
+      '- the meaning must be clearly different from the correct meaning; opposites or different objects/actions are best\n'
+      '- NEVER use a synonym, near-synonym, paraphrase, related form, or any word that shares even one dictionary sense with the correct meaning\n'
+      '- never copy the correct meaning and write only in {native}, never {target} words or script\n'
+      'Output one answer per line using the item number, like this:\n'
+      '1: wrong meaning\n'
+      '1: wrong meaning\n'
+      '2: wrong meaning\n'
+      'No extra text, no quotes.';
+  static const String customDrillWrongWordsBase =
+      'You write wrong answer choices for a {native}-speaking learner of {target} vocabulary.\n'
+      'The user message lists numbered {target} words. Each line is the word, " ||| ", its {native} meaning, and its part of speech.\n'
+      'For EVERY numbered item, write exactly 2 other real {target} words that are clearly WRONG for this meaning:\n'
+      '- use the same part of speech and a similar topic (noun for noun, verb for verb, adjective for adjective)\n'
+      '- the word must have a clearly different or opposite meaning from the given word; opposites or different objects/actions are best\n'
+      '- NEVER use a synonym, near-synonym, paraphrase, inflection, or any word that shares even one dictionary sense with the given word\n'
+      '- write a single word or very short phrase, in natural {target} script only, never {native} and never romaji\n'
+      'Output one line per answer using the item number, like this:\n'
+      '1: wrong word\n'
+      '1: wrong word\n'
+      '2: wrong word\n'
+      'No extra text, no quotes.';
   static const String customDrillCourseBase = _kCdCourse;
   static const String wordLookupBase = _kWordLookup;
 
@@ -470,6 +532,42 @@ class PromptRegistry {
       defaultText: customDrillTokenizeBase,
       defaultInjections: [],
     ),
+    PromptId.customDrillWrongNative:
+        PromptDef(
+          id: PromptId.customDrillWrongNative,
+          title: 'CustomDrill wrong meanings',
+          description: 'Writes plausible wrong native answers for smarter choices.',
+          category: PromptCategory.customDrill,
+          defaultText: customDrillWrongNativeBase,
+          defaultInjections: [],
+        ),
+    PromptId.customDrillWrongTarget:
+        PromptDef(
+          id: PromptId.customDrillWrongTarget,
+          title: 'CustomDrill wrong target lines',
+          description: 'Writes plausible wrong target sentences.',
+          category: PromptCategory.customDrill,
+          defaultText: customDrillWrongTargetBase,
+          defaultInjections: [],
+        ),
+    PromptId.customDrillWrongWordMeanings:
+        PromptDef(
+          id: PromptId.customDrillWrongWordMeanings,
+          title: 'CustomDrill wrong word meanings',
+          description: 'Writes plausible wrong native meanings for vocabulary choices.',
+          category: PromptCategory.customDrill,
+          defaultText: customDrillWrongWordMeaningsBase,
+          defaultInjections: [],
+        ),
+    PromptId.customDrillWrongWords:
+        PromptDef(
+          id: PromptId.customDrillWrongWords,
+          title: 'CustomDrill wrong target words',
+          description: 'Writes plausible wrong target words for vocabulary choices.',
+          category: PromptCategory.customDrill,
+          defaultText: customDrillWrongWordsBase,
+          defaultInjections: [],
+        ),
   };
 
   static final Map<String, PromptInjection> injections = <String, PromptInjection>{

@@ -63,6 +63,43 @@ void main() {
     expect(parsed.sentences.single.native, 'I drink water.');
   });
 
+  test('distractor fields round-trip', () {
+    const resource = DrillResource(
+      topic: 'manga',
+      level: DrillLevel.easy,
+      targetLang: 'ja',
+      nativeLang: 'en',
+      source: DrillResourceSource.generated,
+      words: [
+        DrillWord(
+          word: '水',
+          meaning: 'water',
+          pos: 'noun',
+          meaningDistractors: ['fire', 'bread'],
+          targetDistractors: ['火', 'パン'],
+        ),
+      ],
+      sentences: [
+        DrillSentence(
+          target: '水を飲みます。',
+          native: 'I drink water.',
+          tokens: ['水', 'を', '飲みます', '。'],
+          nativeDistractors: ['I eat bread.', 'I drink tea.'],
+          targetDistractors: ['水を食べます。', 'お茶を飲みます。'],
+        ),
+      ],
+    );
+    final parsed = DrillResource.tryParse(
+      jsonDecode(jsonEncode(resource.toJson())),
+    )!;
+    expect(parsed.words.single.meaningDistractors, ['fire', 'bread']);
+    expect(parsed.words.single.targetDistractors, ['火', 'パン']);
+    expect(parsed.sentences.single.nativeDistractors,
+        ['I eat bread.', 'I drink tea.']);
+    expect(parsed.sentences.single.targetDistractors,
+        ['水を食べます。', 'お茶を飲みます。']);
+  });
+
   test('dialogues, stories and conjugations round-trip', () {
     const resource = DrillResource(
       topic: 'daily life',
@@ -187,8 +224,8 @@ void main() {
     expect(kinds.where((k) => k == DrillKind.matchPairs).length, 2);
     expect(kinds.where((k) => k == DrillKind.wordOrder).length, 3);
     expect(kinds.where((k) => k == DrillKind.wordBank).length, 1);
-    expect(kinds.where((k) => k == DrillKind.multipleChoice).length, 4);
-    expect(kinds.where((k) => k == DrillKind.cloze).length, 2);
+    expect(kinds.where((k) => k == DrillKind.multipleChoice).length, 3);
+    expect(kinds.where((k) => k == DrillKind.cloze).length, 1);
     expect(kinds.where((k) => k == DrillKind.errorCorrection).length, 1);
     expect(kinds.where((k) => k == DrillKind.typedTranslation).length, 1);
     expect(kinds.where((k) => k == DrillKind.typedSentence).length, 1);
@@ -197,7 +234,9 @@ void main() {
     expect(kinds.where((k) => k == DrillKind.particle).length, 1);
     expect(kinds.where((k) => k == DrillKind.conjugation).length, 1);
     expect(kinds.where((k) => k == DrillKind.listening).length, 2);
-    expect(kinds.where((k) => k == DrillKind.wordInSentence).length, 1);
+    expect(kinds.where((k) => k == DrillKind.meaningChoice).length, 1);
+    expect(kinds.where((k) => k == DrillKind.typedCloze).length, 1);
+    expect(kinds.where((k) => k == DrillKind.sentenceMatch).length, 1);
     expect(kinds.where((k) => k == DrillKind.grammarChoice).length, 1);
     expect(kinds.where((k) => k == DrillKind.listenTap).length, 1);
     expect(session.exercises.length, 25);
@@ -208,7 +247,9 @@ void main() {
       MultipleChoiceExercise e => e.isSentence ? 3 : 1,
       ListeningExercise e => e.isSentence ? 3 : 1,
       ClozeExercise() => 2,
-      WordInSentenceExercise() => 2,
+      MeaningChoiceExercise() => 1,
+      TypedClozeExercise() => 3,
+      SentenceMatchExercise() => 1,
       ConjugationExercise() => 3,
       GrammarChoiceExercise() => 3,
       StoryComprehensionExercise() => 3,
@@ -314,11 +355,17 @@ void main() {
           expect(e.options[e.correctIndex], isNotEmpty);
           expect(e.options.length, inInclusiveRange(2, 4));
           expect(e.options.toSet().length, e.options.length);
-        case WordInSentenceExercise e:
+        case MeaningChoiceExercise e:
           expect(e.word.word, isNotEmpty);
-          expect(e.options[e.correctIndex], isNotEmpty);
+          expect(e.options[e.correctIndex], e.word.word);
           expect(e.options.length, inInclusiveRange(2, 4));
           expect(e.options.toSet().length, e.options.length);
+        case TypedClozeExercise e:
+          expect(e.tokens[e.blankIndex], e.answer);
+          expect(e.isCorrect(e.answer), isTrue);
+          expect(e.isCorrect('definitely wrong'), isFalse);
+        case SentenceMatchExercise e:
+          expect(e.pairs.length, inInclusiveRange(2, 3));
         case GrammarChoiceExercise e:
           expect(e.prompt, isNotEmpty);
           expect(e.options[e.correctIndex], isNotEmpty);
@@ -460,6 +507,7 @@ void main() {
         (e) =>
             e.kind == DrillKind.matchPairs ||
             e.kind == DrillKind.multipleChoice ||
+            e.kind == DrillKind.meaningChoice ||
             e.kind == DrillKind.typedTranslation ||
             e.kind == DrillKind.listening,
       ),
@@ -469,6 +517,181 @@ void main() {
       session.exercises.where((e) => e.kind == DrillKind.wordOrder),
       isEmpty,
     );
+  });
+
+  test('generated distractors become smart choices and tasks are never repeated',
+      () {
+    const resource = DrillResource(
+      topic: 'manga',
+      level: DrillLevel.easy,
+      targetLang: 'ja',
+      nativeLang: 'en',
+      source: DrillResourceSource.generated,
+      words: [
+        DrillWord(
+          word: '水',
+          meaning: 'water',
+          pos: 'noun',
+          meaningDistractors: ['firewood', 'bread'],
+          targetDistractors: ['火', 'パン'],
+        ),
+        DrillWord(
+          word: '火',
+          meaning: 'fire',
+          pos: 'noun',
+          meaningDistractors: ['water', 'bread'],
+          targetDistractors: ['水', 'パン'],
+        ),
+        DrillWord(
+          word: 'パン',
+          meaning: 'bread',
+          pos: 'noun',
+          meaningDistractors: ['water', 'fire'],
+          targetDistractors: ['水', '火'],
+        ),
+        DrillWord(
+          word: '飲む',
+          meaning: 'to drink',
+          pos: 'verb',
+          meaningDistractors: ['to eat', 'to sleep'],
+          targetDistractors: ['食べる', '寝る'],
+        ),
+      ],
+      sentences: [
+        DrillSentence(
+          target: '水を飲みます。',
+          native: 'I drink water.',
+          tokens: ['水', 'を', '飲みます', '。'],
+          nativeDistractors: ['I eat bread.', 'I drink tea.'],
+          targetDistractors: ['水を食べます。', 'お茶を飲みます。'],
+        ),
+        DrillSentence(
+          target: '火を見ます。',
+          native: 'I look at the fire.',
+          tokens: ['火', 'を', '見ます', '。'],
+          nativeDistractors: ['I make a fire.', 'I look at the water.'],
+          targetDistractors: ['火を消します。', '水を見ます。'],
+        ),
+        DrillSentence(
+          target: 'パンを食べます。',
+          native: 'I eat bread.',
+          tokens: ['パン', 'を', '食べます', '。'],
+          nativeDistractors: ['I buy bread.', 'I eat rice.'],
+          targetDistractors: ['パンを買います。', 'ご飯を食べます。'],
+        ),
+      ],
+      dialogues: [
+        DrillDialogue(
+          lines: [
+            DrillSentence(
+              target: '何を飲みますか？',
+              native: 'What do you drink?',
+              tokens: ['何', 'を', '飲みます', 'か', '？'],
+              speaker: 'A',
+            ),
+            DrillSentence(
+              target: '水を飲みます。',
+              native: 'I drink water.',
+              tokens: ['水', 'を', '飲みます', '。'],
+              speaker: 'B',
+              targetDistractors: ['水を食べます。', 'お茶を飲みます。'],
+            ),
+          ],
+        ),
+      ],
+      stories: [
+        DrillStory(
+          lines: [
+            DrillSentence(
+              target: '朝、水を飲みます。',
+              native: 'In the morning, I drink water.',
+              tokens: ['朝', '、', '水', 'を', '飲みます', '。'],
+              targetDistractors: ['朝、水を食べます。'],
+            ),
+            DrillSentence(
+              target: 'パンを食べます。',
+              native: 'I eat bread.',
+              tokens: ['パン', 'を', '食べます', '。'],
+              targetDistractors: ['パンを飲みます。'],
+            ),
+          ],
+        ),
+      ],
+      conjugations: [
+        DrillConjugation(
+          word: '飲む',
+          form: '飲みます',
+          label: 'polite present',
+          meaning: 'to drink',
+        ),
+      ],
+    );
+    for (var seed = 0; seed < 15; seed++) {
+      final session = buildDrillSession(resource, random: Random(seed));
+      final signatures = <String>{};
+      for (final e in session.exercises) {
+        final key = switch (e) {
+          MatchPairsExercise x =>
+            'm:${x.pairs.map((w) => w.word).join(',')}',
+          SentenceMatchExercise x => 'sm:${x.pairs.length}',
+          WordOrderExercise x => 'wo:${x.target}',
+          MultipleChoiceExercise x => 'mc:${x.prompt}:${x.options[x.correctIndex]}',
+          MeaningChoiceExercise x => 'mcw:${x.word.word}',
+          ClozeExercise x => 'cl:${x.target}:${x.answer}',
+          TypedClozeExercise x => 'tcl:${x.target}:${x.answer}',
+          ErrorCorrectionExercise x => 'ec:${x.target}:${x.wrongToken}',
+          TypedTranslationExercise x => 'tt:${x.word.word}',
+          TypedSentenceExercise x => 'ts:${x.target}',
+          DialogueExercise x => 'dl:${x.answer}',
+          StoryFillExercise x => 'sf:${x.answer}',
+          StoryComprehensionExercise x => 'sc:${x.answer}',
+          ParticleExercise x => 'pa:${x.target}:${x.answer}',
+          ConjugationExercise x => 'cj:${x.word.word}:${x.form}',
+          ListeningExercise x => 'li:${x.prompt}',
+          GrammarChoiceExercise x => 'gr:${x.prompt}:${x.options[x.correctIndex]}',
+          ListenTapExercise x => 'lt:${x.target}',
+        };
+        expect(signatures.add(key), isTrue,
+            reason: 'duplicate task at seed=$seed: $key');
+      }
+      // Smart generated distractors are preferred over unrelated lesson text.
+      for (final e in session.exercises) {
+        if (e is MultipleChoiceExercise && !e.isSentence) {
+          final word = resource.words.firstWhere((w) => w.word == e.prompt);
+          expect(
+            e.options.any(word.meaningDistractors.contains),
+            isTrue,
+            reason: word.word,
+          );
+        }
+        if (e is MeaningChoiceExercise) {
+          expect(
+            e.options.any(e.word.targetDistractors.contains),
+            isTrue,
+            reason: e.word.word,
+          );
+        }
+        if (e is MultipleChoiceExercise && e.isSentence) {
+          final sentence =
+              resource.sentences.firstWhere((s) => s.target == e.prompt);
+          expect(
+            e.options.any(sentence.nativeDistractors.contains),
+            isTrue,
+            reason: e.prompt,
+          );
+        }
+        if (e is GrammarChoiceExercise) {
+          final correct = e.options[e.correctIndex];
+          final sentence =
+              resource.sentences.firstWhere((s) => s.target == correct);
+          expect(
+            e.options.any(sentence.targetDistractors.contains),
+            isTrue,
+            reason: correct,
+          );
+        }
+      }
+    }
   });
 
   test('typed sentence ignores punctuation and spacing', () {

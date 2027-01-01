@@ -269,7 +269,7 @@ class _TextTutorChunkReelState extends State<TextTutorChunkReel> {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
           side: isCurrent
-              ? BorderSide(color: cs.outlineVariant.withValues(alpha: 0.75))
+              ? BorderSide(color: cs.primary, width: 2)
               : BorderSide.none,
         ),
         clipBehavior: Clip.antiAlias,

@@ -366,6 +366,13 @@ String _fillLinePrompt(
       ? ''
       : 'Do not reuse these earlier sentences:\n'
             '${avoided.map((s) => '- $s').join('\n')}';
+  final cleanWords = words.trim();
+  final wordsBlock = cleanWords.isEmpty
+      ? ''
+      : 'The learner\'s saved words for this lesson are:\n'
+            '${cleanWords.split(RegExp(r'[\n,、]+')).map((w) => w.trim()).where((w) => w.isNotEmpty).map((w) => '- $w').join('\n')}\n'
+            'Use at least half of these words across your lines, using the exact word or a natural conjugated/inflected form. '
+            'Write about everyday situations where these words naturally belong, not about cards, lists or studying.';
   final filled = template
       .replaceAll('{native}', nativeLanguage)
       .replaceAll('{target}', targetLanguage)
@@ -373,6 +380,7 @@ String _fillLinePrompt(
       .replaceAll('{count}', '$count')
       .replaceAll('{script_rules}', rules)
       .replaceAll('{example}', example)
+      .replaceAll('{words_block}', wordsBlock)
       .replaceAll('{context_block}', contextBlock)
       .replaceAll('{avoid_block}', avoidBlock)
       .replaceAll('{target_format}', targetFormat)

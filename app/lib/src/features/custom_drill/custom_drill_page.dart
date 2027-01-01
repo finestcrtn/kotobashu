@@ -1293,6 +1293,7 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
         level: group.level,
         pair: _pair,
         previousWords: previousWords,
+        previousSentences: [...group.latest.sentences],
         avoidWords: avoidWords,
         avoidSentences: avoidSentences,
         round: nextRound,

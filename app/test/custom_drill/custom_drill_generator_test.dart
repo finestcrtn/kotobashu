@@ -88,6 +88,44 @@ String _respondWithScript(_DrillScript s, String system, String user) {
   if (system.contains('dictionary verb | conjugated form')) {
     return s.conjugations.join('\n');
   }
+  if (system.contains('plausible wrong translations for a')) {
+    final items = user.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    return [
+      for (var i = 0; i < items.length; i++) ...[
+        '${i + 1}: Wrong meaning ${i + 1}a',
+        '${i + 1}: Wrong meaning ${i + 1}b',
+      ],
+    ].join('\n');
+  }
+  if (system.contains('plausible wrong') && system.contains('choices for a')) {
+    final items = user.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    return [
+      for (var i = 0; i < items.length; i++) ...[
+        '${i + 1}: 間違った文${i + 1}い。',
+        '${i + 1}: 間違った文${i + 1}ろ。',
+      ],
+    ].join('\n');
+  }
+  if (system.contains('wrong answer choices') &&
+      system.contains('other English meanings')) {
+    final items = user.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    return [
+      for (var i = 0; i < items.length; i++) ...[
+        '${i + 1}: Wrong sense ${i + 1}a',
+        '${i + 1}: Wrong sense ${i + 1}b',
+      ],
+    ].join('\n');
+  }
+  if (system.contains('wrong answer choices') &&
+      system.contains('real Japanese words')) {
+    final items = user.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    return [
+      for (var i = 0; i < items.length; i++) ...[
+        '${i + 1}: 間違った語${i + 1}い',
+        '${i + 1}: 間違った語${i + 1}ろ',
+      ],
+    ].join('\n');
+  }
   if (system.contains('vocabulary for a learner')) return s.words;
   if (system.contains('dialogue between two friends')) {
     return [
@@ -498,19 +536,13 @@ void main() {
         'story',
         'words',
         'conjugations',
+        'distractors',
       ]);
-      expect(updates.map((u) => u.state), [
-        DrillGenStepState.running,
-        DrillGenStepState.ok,
-        DrillGenStepState.running,
-        DrillGenStepState.ok,
-        DrillGenStepState.running,
-        DrillGenStepState.ok,
-        DrillGenStepState.running,
-        DrillGenStepState.ok,
-        DrillGenStepState.running,
-        DrillGenStepState.ok,
-      ]);
+      expect(updates.map((u) => u.state).length, 12);
+      expect(outcome.resource.sentences.every((s) => s.nativeDistractors.isNotEmpty), isTrue);
+      expect(outcome.resource.sentences.every((s) => s.targetDistractors.isNotEmpty), isTrue);
+      expect(outcome.resource.words.every((w) => w.meaningDistractors.isNotEmpty), isTrue);
+      expect(outcome.resource.words.every((w) => w.targetDistractors.isNotEmpty), isTrue);
       final systems = client.calls.map((m) => m.first['content'] as String).toList();
       expect(systems.any((t) => t.contains('sentences a native speaker')), isTrue);
       expect(systems.any((t) => t.contains('dialogue between two friends')), isTrue);
@@ -611,6 +643,12 @@ void main() {
         (m) => (m.first['content'] as String).contains('sentences a native speaker'),
       );
       expect(sentenceCall.first['content'], contains('今日は水を飲みました。'));
+      expect(sentenceCall.first['content'], contains('水 - water'));
+      expect(sentenceCall.first['content'], contains('食べる - to eat'));
+      final dialogueCall = client.calls.firstWhere(
+        (m) => (m.first['content'] as String).contains('dialogue between two friends'),
+      );
+      expect(dialogueCall.first['content'], contains('水 - water'));
       expect(outcome.resource.source, DrillResourceSource.cards);
       expect(outcome.resource.words.length, 3);
       expect(outcome.resource.sentences, isNotEmpty);
@@ -676,12 +714,35 @@ void main() {
         DrillWord(word: '見る', meaning: 'to watch', pos: 'verb'),
         DrillWord(word: '話', meaning: 'story', pos: 'noun'),
       ];
+      const previousSentences = [
+        DrillSentence(
+          target: 'アニメを見ます。',
+          tokens: ['アニメ', 'を', '見ます', '。'],
+          native: 'I watch anime.',
+        ),
+        DrillSentence(
+          target: '主人公が好きです。',
+          tokens: ['主人公', 'が', '好き', 'です', '。'],
+          native: 'I like the protagonist.',
+        ),
+        DrillSentence(
+          target: '最新話を見ます。',
+          tokens: ['最新話', 'を', '見ます', '。'],
+          native: 'I watch the latest episode.',
+        ),
+        DrillSentence(
+          target: '話が面白いです。',
+          tokens: ['話', 'が', '面白い', 'です', '。'],
+          native: 'The story is interesting.',
+        ),
+      ];
       final generator = LlmDrillGenerator(client: client);
       final outcome = await generator.generateNextRound(
         topic: 'anime',
         level: DrillLevel.easy,
         pair: const LanguagePair(target: 'ja', native_: 'en'),
         previousWords: previous,
+        previousSentences: previousSentences,
         avoidWords: const ['アニメ', '主人公', '最新話', '好き', '見る', '話'],
         avoidSentences: const ['アニメを見ます。'],
         round: 2,
@@ -708,7 +769,20 @@ void main() {
         words.intersection(previous.map((w) => w.word).toSet()).length,
         3,
       );
-      expect(outcome.resource.sentences.length, 2);
+      expect(outcome.resource.sentences.length, 4);
+      final reused = outcome.resource.sentences
+          .where((s) => previousSentences.any((p) => p.target == s.target))
+          .toList();
+      expect(reused.length, 2);
+      // Review words are chosen from words that appear in the reused lines.
+      final oldWords = outcome.resource.words
+          .where((w) => previous.any((p) => p.word == w.word))
+          .toList();
+      expect(oldWords.length, 3);
+      expect(
+        oldWords.any((w) => reused.any((s) => s.target.contains(w.word))),
+        isTrue,
+      );
     });
   });
 
@@ -800,6 +874,12 @@ void main() {
       expect(outcome.lessons[1].words.length, 4);
       expect(outcome.lessons[0].dialogues, isNotEmpty);
       expect(outcome.lessons[1].stories, isNotEmpty);
+      expect(
+        outcome.lessons[1].sentences.any(
+          (s) => outcome.lessons[0].sentences.any((p) => p.target == s.target),
+        ),
+        isTrue,
+      );
       expect(
         updates.any(
           (u) => u.id == 'lesson-2-words' && u.state == DrillGenStepState.ok,

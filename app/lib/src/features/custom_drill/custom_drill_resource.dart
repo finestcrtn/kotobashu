@@ -91,6 +91,8 @@ class DrillWord {
     required this.meaning,
     required this.pos,
     this.reading = '',
+    this.meaningDistractors = const [],
+    this.targetDistractors = const [],
   });
 
   final String word;
@@ -98,11 +100,37 @@ class DrillWord {
   final String pos;
   final String reading;
 
+  /// Plausible but wrong native meanings generated for smarter choices.
+  final List<String> meaningDistractors;
+
+  /// Plausible but wrong target words generated for smarter choices.
+  final List<String> targetDistractors;
+
+  DrillWord copyWith({
+    String? word,
+    String? meaning,
+    String? pos,
+    String? reading,
+    List<String>? meaningDistractors,
+    List<String>? targetDistractors,
+  }) => DrillWord(
+    word: word ?? this.word,
+    meaning: meaning ?? this.meaning,
+    pos: pos ?? this.pos,
+    reading: reading ?? this.reading,
+    meaningDistractors: meaningDistractors ?? this.meaningDistractors,
+    targetDistractors: targetDistractors ?? this.targetDistractors,
+  );
+
   Map<String, dynamic> toJson() => {
     'word': word,
     'meaning': meaning,
     'pos': pos,
     if (reading.isNotEmpty) 'reading': reading,
+    if (meaningDistractors.isNotEmpty)
+      'meaningDistractors': meaningDistractors,
+    if (targetDistractors.isNotEmpty)
+      'targetDistractors': targetDistractors,
   };
 
   static DrillWord? tryParse(Object? raw) {
@@ -120,6 +148,12 @@ class DrillWord {
       meaning: meaning,
       pos: normalizeDrillPos(raw['pos'] ?? raw['part_of_speech']),
       reading: _clean((raw['reading'] ?? raw['pronunciation'])?.toString()),
+      meaningDistractors: _stringList(
+        raw['meaningDistractors'] ?? raw['wrongMeanings'],
+      ),
+      targetDistractors: _stringList(
+        raw['targetDistractors'] ?? raw['wrongWords'],
+      ),
     );
   }
 }
@@ -131,6 +165,8 @@ class DrillSentence {
     required this.tokens,
     this.topicWords = const [],
     this.speaker = '',
+    this.nativeDistractors = const [],
+    this.targetDistractors = const [],
   });
 
   final String target;
@@ -145,12 +181,40 @@ class DrillSentence {
   /// Optional speaker label for dialogue lines (e.g. "A"/"B").
   final String speaker;
 
+  /// Plausible but wrong native translations generated for smarter choices.
+  final List<String> nativeDistractors;
+
+  /// Plausible but wrong target variants generated for smarter choices.
+  final List<String> targetDistractors;
+
+  DrillSentence copyWith({
+    String? target,
+    String? native,
+    List<String>? tokens,
+    List<String>? topicWords,
+    String? speaker,
+    List<String>? nativeDistractors,
+    List<String>? targetDistractors,
+  }) => DrillSentence(
+    target: target ?? this.target,
+    native: native ?? this.native,
+    tokens: tokens ?? this.tokens,
+    topicWords: topicWords ?? this.topicWords,
+    speaker: speaker ?? this.speaker,
+    nativeDistractors: nativeDistractors ?? this.nativeDistractors,
+    targetDistractors: targetDistractors ?? this.targetDistractors,
+  );
+
   Map<String, dynamic> toJson() => {
     'target': target,
     'native': native,
     'tokens': tokens,
     if (topicWords.isNotEmpty) 'topicWords': topicWords,
     if (speaker.isNotEmpty) 'speaker': speaker,
+    if (nativeDistractors.isNotEmpty)
+      'nativeDistractors': nativeDistractors,
+    if (targetDistractors.isNotEmpty)
+      'targetDistractors': targetDistractors,
   };
 
   static DrillSentence? tryParse(Object? raw) {
@@ -176,19 +240,19 @@ class DrillSentence {
     }
     if (tokens.isEmpty) return null;
     final resolvedTarget = target.isNotEmpty ? target : tokens.join();
-    final topicWords = raw['topicWords'] is List
-        ? (raw['topicWords'] as List)
-              .whereType<Object>()
-              .map((t) => _clean(t.toString()))
-              .where((t) => t.isNotEmpty)
-              .toList()
-        : const <String>[];
+    final topicWords = _stringList(raw['topicWords']);
     return DrillSentence(
       target: resolvedTarget,
       native: native,
       tokens: tokens,
       topicWords: topicWords,
       speaker: _clean(raw['speaker']?.toString()).toUpperCase(),
+      nativeDistractors: _stringList(
+        raw['nativeDistractors'] ?? raw['wrongNative'],
+      ),
+      targetDistractors: _stringList(
+        raw['targetDistractors'] ?? raw['wrongTarget'],
+      ),
     );
   }
 }
@@ -476,6 +540,20 @@ class DrillResource {
       completed: decoded['completed'] == true,
     );
   }
+}
+
+List<String> _stringList(Object? raw) {
+  if (raw is! List) return const <String>[];
+  final out = <String>[];
+  final seen = <String>{};
+  for (final item in raw) {
+    final value = _clean(item?.toString());
+    if (value.isEmpty) continue;
+    final key = value.toLowerCase();
+    if (!seen.add(key)) continue;
+    out.add(value);
+  }
+  return out;
 }
 
 String _clean(String? value) => (value ?? '')

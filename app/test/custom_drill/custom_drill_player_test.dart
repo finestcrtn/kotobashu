@@ -747,24 +747,65 @@ void main() {
     },
   );
 
-  testWidgets('word-in-sentence, grammar choice and listen-tap drills work', (
-    tester,
-  ) async {
-    const wordExercise = WordInSentenceExercise(
+  testWidgets('meaning choice, typed cloze and sentence matching work',
+      (tester) async {
+    const meaning = MeaningChoiceExercise(
       word: DrillWord(word: '水', meaning: 'water', pos: 'noun'),
-      options: ['私は水を飲みます。', '私はパンを食べます。'],
-      correctIndex: 0,
-      native: 'I drink water.',
-      targetLang: 'ja',
+      options: ['火', '水', 'パン'],
+      correctIndex: 1,
     );
-    await _pumpPlayer(tester, [wordExercise]);
-    expect(find.text('Which sentence uses this word?'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('word-sentence-option-0')));
+    await _pumpPlayer(tester, [meaning]);
+    expect(find.text('Which word means this?'), findsOneWidget);
+    expect(find.text('water'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('meaning-option-1')));
     await tester.pumpAndSettle();
     expect(find.text('Correct!'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
 
+    const typedCloze = TypedClozeExercise(
+      tokens: ['私', 'は', '水', 'を', '飲みます', '。'],
+      blankIndex: 2,
+      answer: '水',
+      native: 'I drink water.',
+      target: '私は水を飲みます。',
+      targetLang: 'ja',
+    );
+    await _pumpPlayer(tester, [typedCloze]);
+    expect(find.byKey(const ValueKey('typed-cloze-input')), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('typed-cloze-input')), '水');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('typed-cloze-check')));
+    await tester.pumpAndSettle();
+    expect(find.text('Correct!'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+
+    const match = SentenceMatchExercise(
+      pairs: [
+        DrillSentence(
+          target: '水を飲みます。',
+          native: 'I drink water.',
+          tokens: ['水', 'を', '飲みます', '。'],
+        ),
+        DrillSentence(
+          target: 'パンを食べます。',
+          native: 'I eat bread.',
+          tokens: ['パン', 'を', '食べます', '。'],
+        ),
+      ],
+    );
+    await _pumpPlayer(tester, [match], random: Random(1));
+    expect(find.text('Match the sentences'), findsOneWidget);
+    // Pair target sentence tile with its native translation tile.
+    final tiles = find.byWidgetPredicate(
+      (w) => w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('sentence-match-tile-'),
+    );
+    expect(tiles, findsNWidgets(4));
+  });
+
+  testWidgets('grammar choice and listen-tap drills work', (tester) async {
     const grammar = GrammarChoiceExercise(
       prompt: 'I drink water.',
       options: ['私は水を飲みます。', '水を私は飲みます。', '私は水を食べます。'],

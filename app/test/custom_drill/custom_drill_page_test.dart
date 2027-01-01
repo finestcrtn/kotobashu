@@ -236,6 +236,7 @@ class _FakeGenerator implements DrillGenerator {
     required DrillLevel level,
     required LanguagePair pair,
     required List<DrillWord> previousWords,
+    List<DrillSentence> previousSentences = const [],
     List<String> avoidWords = const [],
     List<String> avoidSentences = const [],
     required int round,
@@ -1394,9 +1395,14 @@ void main() {
     await tester.pumpWidget(buildPage());
     await tester.pumpAndSettle();
     await openLesson('anime');
-    expect(find.text('1 / 5'), findsOneWidget);
+    final total = tester
+        .widget<CustomDrillPlayer>(find.byType(CustomDrillPlayer))
+        .session
+        .exercises
+        .length;
+    expect(find.text('1 / $total'), findsOneWidget);
     await answerFirstCorrectly();
-    expect(find.text('2 / 5'), findsOneWidget);
+    expect(find.text('2 / $total'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('custom-drill-close')));
     await tester.pumpAndSettle();
 
@@ -1406,20 +1412,20 @@ void main() {
     await tester.pumpWidget(buildPage());
     await tester.pumpAndSettle();
     await openLesson('anime');
-    expect(find.text('2 / 5'), findsOneWidget);
+    expect(find.text('2 / $total'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('custom-drill-close')));
     await tester.pumpAndSettle();
 
     // Starting a different lesson overwrites the single resume snapshot.
     await openLesson('sport');
-    expect(find.text('1 / 5'), findsOneWidget);
+    expect(find.text('1 / $total'), findsOneWidget);
     await answerFirstCorrectly();
-    expect(find.text('2 / 5'), findsOneWidget);
+    expect(find.text('2 / $total'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('custom-drill-close')));
     await tester.pumpAndSettle();
 
     await openLesson('anime');
-    expect(find.text('1 / 5'), findsOneWidget);
+    expect(find.text('1 / $total'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
   });
 

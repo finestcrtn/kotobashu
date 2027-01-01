@@ -737,6 +737,29 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
         targetLang: targetLang,
         onChecked: _onChecked,
       ),
+      MeaningChoiceExercise e => _MeaningChoiceView(
+        key: ValueKey('meaning-${e.hashCode}-$_index'),
+        exercise: e,
+        speak: speak,
+        targetLang: targetLang,
+        onChecked: _onChecked,
+      ),
+      TypedClozeExercise e => _TypedClozeView(
+        key: ValueKey('typed-cloze-${e.hashCode}-$_index'),
+        exercise: e,
+        lookup: lookup,
+        speak: speak,
+        onChecked: _onChecked,
+      ),
+      SentenceMatchExercise e => _SentenceMatchView(
+        key: ValueKey('sentence-match-${e.hashCode}-$_index'),
+        exercise: e,
+        targetLang: targetLang,
+        speak: speak,
+        onChecked: _onChecked,
+        onWrongPair: _playWrongSound,
+        random: widget.random ?? Random(widget.sessionSeed + _index * 997),
+      ),
       ClozeExercise e => _ClozeView(
         key: ValueKey('cloze-${e.hashCode}-$_index'),
         exercise: e,
@@ -803,13 +826,6 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
       ListeningExercise e => _ListeningView(
         key: ValueKey('listening-${e.hashCode}-$_index'),
         exercise: e,
-        speak: speak,
-        onChecked: _onChecked,
-      ),
-      WordInSentenceExercise e => _WordInSentenceView(
-        key: ValueKey('word-sentence-${e.hashCode}-$_index'),
-        exercise: e,
-        lookup: lookup,
         speak: speak,
         onChecked: _onChecked,
       ),
@@ -3331,19 +3347,19 @@ class _TypedSentenceViewState extends State<_TypedSentenceView> {
   }
 }
 
-// ------------------------------------------------------- Word in sentence
+// ------------------------------------------------------- Meaning to word
 
-class _WordInSentenceView extends StatefulWidget {
-  const _WordInSentenceView({
+class _MeaningChoiceView extends StatefulWidget {
+  const _MeaningChoiceView({
     super.key,
     required this.exercise,
-    required this.lookup,
     required this.speak,
+    required this.targetLang,
     required this.onChecked,
   });
-  final WordInSentenceExercise exercise;
-  final DrillLookupHost? lookup;
+  final MeaningChoiceExercise exercise;
   final DrillSpeak? speak;
+  final String targetLang;
   final void Function(
     bool correct, {
     String? correction,
@@ -3353,10 +3369,10 @@ class _WordInSentenceView extends StatefulWidget {
   onChecked;
 
   @override
-  State<_WordInSentenceView> createState() => _WordInSentenceViewState();
+  State<_MeaningChoiceView> createState() => _MeaningChoiceViewState();
 }
 
-class _WordInSentenceViewState extends State<_WordInSentenceView> {
+class _MeaningChoiceViewState extends State<_MeaningChoiceView> {
   int? _selected;
 
   void _pick(int index) {
@@ -3367,10 +3383,10 @@ class _WordInSentenceViewState extends State<_WordInSentenceView> {
     widget.onChecked(
       correct,
       correction: correct
-          ? exercise.native
+          ? null
           : 'Answer: ${exercise.options[exercise.correctIndex]}',
       speakText: exercise.options[exercise.correctIndex],
-      speakLang: exercise.targetLang,
+      speakLang: widget.targetLang,
     );
   }
 
@@ -3381,41 +3397,28 @@ class _WordInSentenceViewState extends State<_WordInSentenceView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _PromptTitle('Which sentence uses this word?'),
+        const _PromptTitle('Which word means this?'),
         _PromptCard(
-          child: Row(
+          child: Column(
             children: [
-              Expanded(
-                child: Column(
-                  children: [
-                    _drillText(
-                      exercise.word.word,
-                      textAlign: TextAlign.center,
-                      lookup: widget.lookup,
-                      style: TextStyle(
-                        fontSize: 30,
-                        fontWeight: FontWeight.w800,
-                        color: cs.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      exercise.word.meaning,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 15,
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+              Text(
+                exercise.word.meaning,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w800,
+                  height: 1.3,
+                  color: cs.onSurface,
                 ),
               ),
-              _speakButton(
-                key: const ValueKey('drill-speak-prompt'),
-                speak: widget.speak,
-                text: exercise.word.word,
-                lang: exercise.targetLang,
-                size: 22,
+              const SizedBox(height: 4),
+              Text(
+                exercise.word.pos,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: cs.onSurfaceVariant,
+                ),
               ),
             ],
           ),
@@ -3423,7 +3426,7 @@ class _WordInSentenceViewState extends State<_WordInSentenceView> {
         const SizedBox(height: 18),
         for (var i = 0; i < exercise.options.length; i++) ...[
           _OptionTile(
-            key: ValueKey('word-sentence-option-$i'),
+            key: ValueKey('meaning-option-$i'),
             text: exercise.options[i],
             state: _optionState(i, exercise.correctIndex),
             onTap: _selected == null ? () => _pick(i) : null,
@@ -3439,6 +3442,376 @@ class _WordInSentenceViewState extends State<_WordInSentenceView> {
     if (index == correctIndex) return _OptionState.correct;
     if (index == _selected) return _OptionState.wrong;
     return _OptionState.dimmed;
+  }
+}
+
+// ---------------------------------------------------------- Typed cloze
+
+class _TypedClozeView extends StatefulWidget {
+  const _TypedClozeView({
+    super.key,
+    required this.exercise,
+    required this.lookup,
+    required this.speak,
+    required this.onChecked,
+  });
+  final TypedClozeExercise exercise;
+  final DrillLookupHost? lookup;
+  final DrillSpeak? speak;
+  final void Function(
+    bool correct, {
+    String? correction,
+    String? speakText,
+    String? speakLang,
+  })
+  onChecked;
+
+  @override
+  State<_TypedClozeView> createState() => _TypedClozeViewState();
+}
+
+class _TypedClozeViewState extends State<_TypedClozeView> {
+  final TextEditingController _controller = TextEditingController();
+  bool _checked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onChanged);
+  }
+
+  void _onChanged() {
+    if (mounted && !_checked) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onChanged);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _check() {
+    if (_checked) return;
+    final exercise = widget.exercise;
+    final correct = exercise.isCorrect(_controller.text);
+    setState(() => _checked = true);
+    widget.onChecked(
+      correct,
+      correction: correct ? null : 'Answer: ${exercise.answer}',
+      speakText: exercise.target,
+      speakLang: exercise.targetLang,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final exercise = widget.exercise;
+    final isJa = exercise.targetLang.trim().toLowerCase() == 'ja';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _PromptTitle('Type the missing word'),
+        _PromptCard(
+          child: Column(
+            children: [
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: isJa ? 0 : 5,
+                runSpacing: 6,
+                children: [
+                  for (var i = 0; i < exercise.tokens.length; i++)
+                    if (i == exercise.blankIndex)
+                      Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        constraints: const BoxConstraints(minWidth: 70),
+                        decoration: BoxDecoration(
+                          color: cs.primary.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: cs.primary, width: 1.5),
+                        ),
+                        child: Text(
+                          _checked ? exercise.answer : '____',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                            color: _checked ? cs.primary : cs.onSurfaceVariant,
+                          ),
+                        ),
+                      )
+                    else
+                      _drillText(
+                        exercise.tokens[i],
+                        lookup: widget.lookup,
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w700,
+                          height: 1.35,
+                          color: cs.onSurface,
+                        ),
+                      ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                exercise.native,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          key: const ValueKey('typed-cloze-input'),
+          controller: _controller,
+          enabled: !_checked,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _check(),
+          decoration: InputDecoration(
+            labelText: 'Missing word',
+            hintText: 'Type the missing word',
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadii.control),
+            ),
+          ),
+        ),
+        if (!_checked) ...[
+          const SizedBox(height: 16),
+          SizedBox(
+            height: 48,
+            child: FilledButton(
+              key: const ValueKey('typed-cloze-check'),
+              onPressed: _controller.text.trim().isEmpty ? null : _check,
+              style: FilledButton.styleFrom(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                ),
+              ),
+              child: const Text(
+                'Check',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------ Sentence matching
+
+class _SentenceMatchTile {
+  _SentenceMatchTile({
+    required this.pairId,
+    required this.text,
+    required this.isTarget,
+  });
+  final int pairId;
+  final String text;
+  final bool isTarget;
+}
+
+class _SentenceMatchView extends StatefulWidget {
+  const _SentenceMatchView({
+    super.key,
+    required this.exercise,
+    required this.targetLang,
+    required this.speak,
+    required this.onChecked,
+    required this.onWrongPair,
+    this.random,
+  });
+  final SentenceMatchExercise exercise;
+  final String targetLang;
+  final DrillSpeak? speak;
+  final void Function(
+    bool correct, {
+    String? correction,
+    String? speakText,
+    String? speakLang,
+  })
+  onChecked;
+  final VoidCallback onWrongPair;
+  final Random? random;
+
+  @override
+  State<_SentenceMatchView> createState() => _SentenceMatchViewState();
+}
+
+class _SentenceMatchViewState extends State<_SentenceMatchView> {
+  late final List<_SentenceMatchTile> _tiles;
+  final Set<int> _matched = {};
+  final Set<int> _wrong = {};
+  int? _selected;
+  bool _locked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final tiles = <_SentenceMatchTile>[];
+    for (var i = 0; i < widget.exercise.pairs.length; i++) {
+      tiles.add(
+        _SentenceMatchTile(
+          pairId: i,
+          text: widget.exercise.pairs[i].target,
+          isTarget: true,
+        ),
+      );
+      tiles.add(
+        _SentenceMatchTile(
+          pairId: i,
+          text: widget.exercise.pairs[i].native,
+          isTarget: false,
+        ),
+      );
+    }
+    tiles.shuffle(widget.random ?? Random());
+    _tiles = tiles;
+  }
+
+  void _tap(int index) {
+    if (_locked || _matched.contains(index) || _wrong.contains(index)) return;
+    if (_selected == null) {
+      setState(() => _selected = index);
+      return;
+    }
+    if (_selected == index) {
+      setState(() => _selected = null);
+      return;
+    }
+    final first = _selected!;
+    if (_tiles[first].pairId == _tiles[index].pairId) {
+      setState(() {
+        _matched.addAll([first, index]);
+        _selected = null;
+      });
+      if (_matched.length == _tiles.length) {
+        _locked = true;
+        widget.onChecked(true);
+      }
+      return;
+    }
+    widget.onWrongPair();
+    setState(() {
+      _wrong.addAll([first, index]);
+      _selected = null;
+    });
+    Future<void>.delayed(const Duration(milliseconds: 420), () {
+      if (!mounted) return;
+      setState(() => _wrong.clear());
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final success = _successColor(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _PromptTitle('Match the sentences'),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final tileWidth = (constraints.maxWidth - 12) / 2;
+            return Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                for (var i = 0; i < _tiles.length; i++)
+                  SizedBox(
+                    width: tileWidth,
+                    child: _buildTile(i, cs, success),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTile(int index, ColorScheme cs, Color success) {
+    final tile = _tiles[index];
+    final matched = _matched.contains(index);
+    final wrong = _wrong.contains(index);
+    final selected = _selected == index;
+    final bg = matched
+        ? success.withValues(alpha: 0.15)
+        : wrong
+        ? cs.error.withValues(alpha: 0.15)
+        : selected
+        ? cs.primary.withValues(alpha: 0.14)
+        : cs.surface;
+    final border = matched
+        ? success
+        : wrong
+        ? cs.error
+        : selected
+        ? cs.primary
+        : cs.outlineVariant;
+    final fg = matched
+        ? success
+        : wrong
+        ? cs.error
+        : selected
+        ? cs.primary
+        : cs.onSurface;
+    return Semantics(
+      button: !matched && !_locked,
+      child: GestureDetector(
+        key: ValueKey('sentence-match-tile-$index'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _tap(index),
+        child: AnimatedContainer(
+          duration: AppMotion.durationFor(context, AppMotion.quick),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          constraints: const BoxConstraints(minHeight: 72),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(AppRadii.control),
+            border: Border.all(color: border, width: 1.6),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                child: Text(
+                  tile.text,
+                  textAlign: TextAlign.center,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: tile.isTarget ? 18 : 15,
+                    fontWeight: FontWeight.w700,
+                    height: 1.25,
+                    color: fg,
+                  ),
+                ),
+              ),
+              if (tile.isTarget && widget.speak != null)
+                _speakButton(
+                  key: ValueKey('sentence-match-speak-$index'),
+                  speak: widget.speak,
+                  text: tile.text,
+                  lang: widget.targetLang,
+                  size: 18,
+                  tooltip: 'Hear sentence',
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

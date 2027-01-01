@@ -196,6 +196,7 @@ void main() {
       expect(sentence.contains('{words}'), isFalse);
       expect(sentence, contains('natural'));
       expect(sentence.contains('{avoid_block}'), isFalse);
+      expect(sentence.contains('{words_block}'), isFalse);
 
       final dialogue = fillCustomDrillDialoguePrompt(
         m.compose(PromptId.customDrillDialogue, pair: pair),
