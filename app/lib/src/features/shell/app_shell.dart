@@ -109,6 +109,7 @@ class _AppShellState extends State<AppShell> {
                   settingsEpoch: widget.settingsEpoch,
                   client: client,
                   speech: speech,
+                  lookupResolver: _lookupResolver,
                   onOpenGlobalSettings: () async {
                     await _openGlobalSettings?.call();
                   },

@@ -32,6 +32,7 @@ import '../lookup/google_translation.dart';
 import '../lookup/lookup_engine.dart';
 import '../lookup/popup_placement.dart';
 import '../lookup/word_lookup_popup.dart';
+import '../lookup/word_resolver.dart';
 import '../srs/deck_page.dart';
 import '../srs/srs_store.dart';
 import 'text_tutor_chunk.dart';
@@ -59,6 +60,7 @@ class TextTutorPage extends StatefulWidget {
     required this.client,
     required this.speech,
     this.pair,
+    this.lookupResolver,
     this.onOverlayOpenChanged,
     this.importPicker,
     this.webFetcher,
@@ -83,6 +85,13 @@ class TextTutorPage extends StatefulWidget {
 
   /// Test seam. In the app the pair is read from config.
   final LanguagePair? pair;
+
+  /// Shared lookup resolver owned by the main app (ChatPage), published
+  /// through the shell. When present this is authoritative: a pair's local
+  /// dictionary always wins over the online/LLM translation choice, and a
+  /// resolver that finishes booting after TextTutor (for example Android's
+  /// first dictionary import) replaces any temporary fallback immediately.
+  final WordResolver? lookupResolver;
 
   /// Tells the shell when the sessions overlay or settings popup is open so
   /// the floating Chat | TextTutor switch hides instead of covering it.
@@ -214,6 +223,10 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
   TextTutorLookup? _lookup;
   SrsStore? _srs;
+
+  /// Shared main-app resolver takes precedence over TextTutor's own fallback
+  /// lookup so local dictionaries always win, even while/after Android imports.
+  WordResolver? get _resolver => widget.lookupResolver ?? _lookup?.resolver;
   HttpGoogleFetcher? _onlineTranslator;
   LookupResult? _lookupActive;
   Rect? _lookupAnchorGlobal;
@@ -259,6 +272,12 @@ class _TextTutorPageState extends State<TextTutorPage> {
       old.settingsEpoch?.removeListener(_onSettingsChanged);
       widget.settingsEpoch?.addListener(_onSettingsChanged);
       _onSettingsChanged();
+    }
+    if (widget.lookupResolver != old.lookupResolver) {
+      // The main app finished opening/importing the pair's dictionary (or
+      // switched pair / lookup backend): drop any popup resolved by the old
+      // resolver; the rebuild below hands the new resolver to LookableText.
+      _dismissLookup(notify: false);
     }
   }
 
@@ -1904,7 +1923,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
     _lookupOverlay = null;
     final result = _lookupActive;
     final anchor = _lookupAnchorGlobal;
-    if (result == null || anchor == null || _lookup?.resolver == null) return;
+    if (result == null || anchor == null || _resolver == null) return;
     if (!mounted) return;
     final media = MediaQuery.of(context);
     const natural = Size(kWordLookupPopupWidth, kWordLookupPopupHeight);
@@ -2028,7 +2047,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
     return LookableText(
       text: text,
       style: style,
-      lookupEngine: _lookup?.resolver,
+      lookupEngine: _resolver,
       onLookup: (result, anchor, tap, bubble) {
         if (gen != _contentGen) return;
         _handleLookup(result, anchor, tap, bubble);
@@ -2225,7 +2244,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         builder: (_) => DeckPage(
           store: srs,
           languageCode: _pair.target,
-          lookupResolver: _lookup?.resolver,
+          lookupResolver: _resolver,
           onSpeakWord: (word, languageCode) =>
               widget.speech.speak(word, lang: languageCode),
         ),

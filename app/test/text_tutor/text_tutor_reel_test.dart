@@ -17,6 +17,8 @@ import 'package:kotoba/src/core/speech/speech_service.dart';
 import 'package:kotoba/src/core/stt/language_pair.dart';
 import 'package:kotoba/src/features/lookup/dictionary_importer.dart';
 import 'package:kotoba/src/features/lookup/dictionary_store.dart';
+import 'package:kotoba/src/features/lookup/lookup_engine.dart';
+import 'package:kotoba/src/features/lookup/word_resolver.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_chunk.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_page.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_session.dart';
@@ -140,6 +142,9 @@ void main() {
     Map<String, List<TextTutorTurn>> conversations = const {},
     String text = _fourSentences,
     Size size = const Size(800, 1000),
+    Map<String, dynamic> extraConfig = const {},
+    bool withDictionary = true,
+    WordResolver? lookupResolver,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -150,22 +155,28 @@ void main() {
         'targetLang': 'ja',
         'nativeLang': 'en',
         'onlineTranslations': false,
+        ...extraConfig,
       }),
     );
-    // Local dictionary for the active-chunk lookup test.
-    final dictDir = Directory('${tmp.path}/dictionaries/en-ja')
-      ..createSync(recursive: true);
-    final index = jsonEncode({'title': 'T', 'format': 3, 'revision': 't.1'});
-    const rows = <List<dynamic>>[
-      ['東京タワー', 'とうきょうタワー', 'place', '', 0, ['Tokyo Tower'], 1, ''],
-    ];
-    final zip = Archive()
-      ..addFile(ArchiveFile.string('index.json', index))
-      ..addFile(ArchiveFile.string('term_bank_1.json', jsonEncode(rows)));
-    File('${dictDir.path}/t.zip').writeAsBytesSync(ZipEncoder().encode(zip));
-    final dictStore = DictionaryStore.open('${dictDir.path}/t.db');
-    importDictionaryZip('${dictDir.path}/t.zip', dictStore);
-    dictStore.close();
+    if (withDictionary) {
+      final dictDir = Directory('${tmp.path}/dictionaries/en-ja')
+        ..createSync(recursive: true);
+      final index = jsonEncode({
+        'title': 'T',
+        'format': 3,
+        'revision': 't.1',
+      });
+      const rows = <List<dynamic>>[
+        ['東京タワー', 'とうきょうタワー', 'place', '', 0, ['Tokyo Tower'], 1, ''],
+      ];
+      final zip = Archive()
+        ..addFile(ArchiveFile.string('index.json', index))
+        ..addFile(ArchiveFile.string('term_bank_1.json', jsonEncode(rows)));
+      File('${dictDir.path}/t.zip').writeAsBytesSync(ZipEncoder().encode(zip));
+      final dictStore = DictionaryStore.open('${dictDir.path}/t.db');
+      importDictionaryZip('${dictDir.path}/t.zip', dictStore);
+      dictStore.close();
+    }
 
     final store = TextTutorStore(tmp.path);
     final created = store.create(text, chunkSize: TextTutorChunkSize.small);
@@ -187,6 +198,7 @@ void main() {
           client: client,
           speech: _FakeSpeech(),
           pair: const LanguagePair(target: 'ja', native_: 'en'),
+          lookupResolver: lookupResolver,
         ),
       ),
     );
@@ -297,6 +309,76 @@ void main() {
     await tester.tapAt(para.localToGlobal(box.center));
     await settle(tester);
     expect(find.textContaining('Tokyo Tower'), findsWidgets);
+  });
+
+  testWidgets('local dictionary wins even when llm lookup is selected', (
+    tester,
+  ) async {
+    await seedSession(
+      tester,
+      text: '東京タワー。二番目。三番目。四番目。',
+      extraConfig: const {'wordLookupSource': 'llm'},
+    );
+    final para = _paraOf(tester, find.text('東京タワー。'));
+    final box = para
+        .getBoxesForSelection(
+          const TextSelection(baseOffset: 1, extentOffset: 2),
+        )
+        .first
+        .toRect();
+    await tester.tapAt(para.localToGlobal(box.center));
+    await settle(tester);
+    expect(find.textContaining('Tokyo Tower'), findsWidgets);
+    expect(client.calls, isEmpty);
+  });
+
+  testWidgets('late shared dictionary resolver replaces the llm fallback', (
+    tester,
+  ) async {
+    await seedSession(
+      tester,
+      text: '東京タワー。二番目。三番目。四番目。',
+      extraConfig: const {'wordLookupSource': 'llm'},
+      withDictionary: false,
+    );
+    // Simulate Android's first dictionary import finishing after TextTutor
+    // booted: the main app publishes a shared dictionary resolver.
+    final dictDir = Directory('${tmp.path}/shared-dict')..createSync(recursive: true);
+    final index = jsonEncode({'title': 'T', 'format': 3, 'revision': 't.1'});
+    const rows = <List<dynamic>>[
+      ['東京タワー', 'とうきょうタワー', 'place', '', 0, ['Tokyo Tower'], 1, ''],
+    ];
+    final zip = Archive()
+      ..addFile(ArchiveFile.string('index.json', index))
+      ..addFile(ArchiveFile.string('term_bank_1.json', jsonEncode(rows)));
+    final zipPath = '${dictDir.path}/shared.zip';
+    File(zipPath).writeAsBytesSync(ZipEncoder().encode(zip));
+    final store = DictionaryStore.open('${dictDir.path}/shared.db');
+    importDictionaryZip(zipPath, store);
+    addTearDown(store.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TextTutorPage(
+          storageRoot: tmp.path,
+          client: client,
+          speech: _FakeSpeech(),
+          pair: const LanguagePair(target: 'ja', native_: 'en'),
+          lookupResolver: LookupEngine(store),
+        ),
+      ),
+    );
+    await settle(tester);
+    final para = _paraOf(tester, find.text('東京タワー。'));
+    final box = para
+        .getBoxesForSelection(
+          const TextSelection(baseOffset: 1, extentOffset: 2),
+        )
+        .first
+        .toRect();
+    await tester.tapAt(para.localToGlobal(box.center));
+    await settle(tester);
+    expect(find.textContaining('Tokyo Tower'), findsWidgets);
+    expect(client.calls, isEmpty);
   });
 
   testWidgets('translate still writes inline under the current chunk', (
