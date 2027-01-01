@@ -1,0 +1,84 @@
+{"topic": "movies", "text": "какви филми харесваш"}
+{"topic": "weather", "text": "Какво е времето там, където си?"}
+{"topic": "food", "text": "какво обичаш да ядеш"}
+{"topic": "weekend", "text": "Как прекарахте уикенда?"}
+{"topic": "work", "text": "с какво си изкарваш хляба"}
+{"topic": "family", "text": "Имате ли братя или сестри?"}
+{"topic": "hobbies", "text": "Какво правиш в свободното си време?"}
+{"topic": "travel", "text": "Къде бихте искали да пътувате?"}
+{"topic": "learning", "text": "Защо учиш този език?"}
+{"topic": "music", "text": "каква музика слушаш"}
+{"topic": "books", "text": "Какво четеш в момента?"}
+{"topic": "cooking", "text": "готвиш ли Какво сготвихте последния път?"}
+{"topic": "sports", "text": "Спортуваш ли?"}
+{"topic": "morning", "text": "Как изглежда вашата сутрин?"}
+{"topic": "city", "text": "Харесва ли ви да живеете в голям град?"}
+{"topic": "friends", "text": "Какво обикновено правиш с приятели?"}
+{"topic": "feelings", "text": "как се чувстваш днес"}
+{"topic": "opinions", "text": "Кое е нещото, в което силно вярвате?"}
+{"topic": "shopping", "text": "Пазарувате ли онлайн или в магазините?"}
+{"topic": "health", "text": "спиш ли добре"}
+{"topic": "technology", "text": "Колко време прекарвате на телефона си?"}
+{"topic": "pets", "text": "Имате ли домашни любимци?"}
+{"topic": "holidays", "text": "Кой празник харесвате най-много?"}
+{"topic": "childhood", "text": "Какво обичаше да правиш като малък?"}
+{"topic": "dreams", "text": "Помниш ли сънищата си?"}
+{"topic": "coffee", "text": "Как пиете кафето си?"}
+{"topic": "directions", "text": "Можете ли да ми кажете пътя до гарата?"}
+{"topic": "restaurant", "text": "Готови ли сте да поръчате?"}
+{"topic": "phone", "text": "Кои приложения използвате всеки ден?"}
+{"topic": "apology", "text": "Как се извинявате на езика, който изучавате?"}
+{"topic": "news", "text": "Какво четеш сутрин?"}
+{"topic": "future", "text": "какво ще правиш утре"}
+{"topic": "past weather", "text": "Валя ли вчера?"}
+{"topic": "upbringing", "text": "Къде си израснал"}
+{"topic": "preferences", "text": "Какво предпочитате, чай или кафе?"}
+{"topic": "plans", "text": "Какви са плановете ви за следващия месец?"}
+{"topic": "nearby-place", "text": "Има ли място наблизо, което обичате да посещавате?"}
+{"topic": "recent-learning", "text": "Какво научи наскоро?"}
+{"topic": "relax", "text": "Какво ви помага да се отпуснете след натоварен ден?"}
+{"topic": "early-or-late", "text": "Предпочитате ли да ставате рано или да стоите до късно?"}
+{"topic": "rainy-day", "text": "Как обичате да прекарвате дъждовен ден?"}
+{"topic": "new-skill", "text": "Има ли умение, което бихте искали да научите?"}
+{"topic": "local-recommendation", "text": "Кое място наблизо бихте препоръчали на посетител?"}
+{"topic": "signature-dish", "text": "Кое ястие можете да сготвите добре?"}
+{"topic": "stay-fit", "text": "Какво правиш, за да останеш във форма?"}
+{"topic": "solo-time", "text": "Какво обичате да правите, когато имате време за себе си?"}
+{"topic": "birthday", "text": "Как обичаш да празнуваш рождения си ден?"}
+{"topic": "household-chores", "text": "Коя домакинска работа не харесвате най-много?"}
+{"topic": "planning-style", "text": "Предпочитате ли да планирате предварително или да сте спонтанни?"}
+{"topic": "laughter", "text": "Какво ви разсмя наскоро?"}
+{"topic": "try-something", "text": "Кое е нещото, което бихте искали да опитате някой ден?"}
+{"topic": "quiet-or-lively", "text": "Тихи или оживени места предпочитате?"}
+{"topic": "special-occasions", "text": "Как обикновено празнувате специални поводи?"}
+{"topic": "everyday-carry", "text": "Какво е едно нещо, което винаги носите със себе си?"}
+{"topic": "simple-meal", "text": "Какво просто ястие харесвате?"}
+{"topic": "unexpected-free-hour", "text": "Какво обичате да правите, когато неочаквано имате свободен час?"}
+{"topic": "seasons", "text": "Кой сезон ви харесва най-много?"}
+{"topic": "sleep", "text": "В колко часа обикновено си лягате?"}
+{"topic": "photos", "text": "Правите ли много снимки?"}
+{"topic": "walking", "text": "Предпочитате да ходите пеша или с метрото?"}
+{"topic": "tea", "text": "Какво предпочитате, чай или кафе?"}
+{"topic": "festivals", "text": "Харесвате ли фестивали?"}
+{"topic": "drawing", "text": "рисуваш ли"}
+{"topic": "beach", "text": "Ходили ли сте на море?"}
+{"topic": "convenience store", "text": "Какво купувате в смесен магазин?"}
+{"topic": "night", "text": "Какво правиш късно вечер?"}
+{"topic": "flowers", "text": "Do you like flowers?"}
+{"topic": "games", "text": "Do you play video games?"}
+{"topic": "clothes", "text": "какво обичаш да носиш"}
+{"topic": "commute", "text": "Как стигате до работа?"}
+{"topic": "art", "text": "Do you like art?"}
+{"topic": "home cooking", "text": "Обичате ли да готвите у дома?"}
+{"topic": "snow", "text": "Виждал ли си сняг?"}
+{"topic": "smiles", "text": "Какво те направи щастлив днес?"}
+{"topic": "morning walk", "text": "Излизате ли на разходка сутрин?"}
+{"topic": "songs", "text": "пееш ли изобщо"}
+{"topic": "night city", "text": "Обичате ли да се разхождате нощем?"}
+{"topic": "tea ceremony", "text": "Опитвали ли сте чаена церемония?"}
+{"topic": "tv", "text": "Какъв сериал гледате в момента?"}
+{"topic": "food dislikes", "text": "Има ли храна, която наистина не харесвате?"}
+{"topic": "neighbours", "text": "Познавате ли съседите си?"}
+{"topic": "surprises", "text": "Каква беше приятната изненада наскоро?"}
+{"topic": "memories", "text": "Какъв е споменът, който никога няма да забравиш?"}
+{"topic": "supermarket", "text": "Какво обикновено купувате в супермаркета?"}

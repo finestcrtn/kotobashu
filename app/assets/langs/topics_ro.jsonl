@@ -1,0 +1,84 @@
+{"topic": "movies", "text": "Ce filme vă plac?"}
+{"topic": "weather", "text": "Cum e vremea unde te afli?"}
+{"topic": "food", "text": "Ce iti place sa mananci?"}
+{"topic": "weekend", "text": "Cum ai petrecut weekendul?"}
+{"topic": "work", "text": "Cu ce ​​​​vă ocupați?"}
+{"topic": "family", "text": "Ai frați sau surori?"}
+{"topic": "hobbies", "text": "Ce faci în timpul liber?"}
+{"topic": "travel", "text": "Unde ți-ar plăcea să călătorești?"}
+{"topic": "learning", "text": "De ce înveți această limbă?"}
+{"topic": "music", "text": "Ce muzica asculti?"}
+{"topic": "books", "text": "Ce citești acum?"}
+{"topic": "cooking", "text": "Gătiți? Ce ai gatit ultima data?"}
+{"topic": "sports", "text": "Faci ceva sport?"}
+{"topic": "morning", "text": "Cum arată dimineața ta?"}
+{"topic": "city", "text": "Îți place să trăiești într-un oraș mare?"}
+{"topic": "friends", "text": "Ce faci de obicei cu prietenii?"}
+{"topic": "feelings", "text": "Cum te simți azi?"}
+{"topic": "opinions", "text": "Ce este ceva în care crezi cu tărie?"}
+{"topic": "shopping", "text": "Faceți cumpărături online sau în magazine?"}
+{"topic": "health", "text": "dormi bine?"}
+{"topic": "technology", "text": "Cât timp petreci pe telefon?"}
+{"topic": "pets", "text": "Aveți animale de companie?"}
+{"topic": "holidays", "text": "Care vacanta iti place cel mai mult?"}
+{"topic": "childhood", "text": "Ce îți plăcea să faci când erai copil?"}
+{"topic": "dreams", "text": "Îți amintești visele tale?"}
+{"topic": "coffee", "text": "Cum iti iei cafeaua?"}
+{"topic": "directions", "text": "Îmi poți spune drumul până la gară?"}
+{"topic": "restaurant", "text": "Sunteţi gata să daţi comanda?"}
+{"topic": "phone", "text": "Ce aplicații folosești în fiecare zi?"}
+{"topic": "apology", "text": "Cum spui scuze în limba pe care o înveți?"}
+{"topic": "news", "text": "Ce citești dimineața?"}
+{"topic": "future", "text": "Ce ai de gând să faci mâine?"}
+{"topic": "past weather", "text": "A plouat ieri?"}
+{"topic": "upbringing", "text": "Unde ai crescut?"}
+{"topic": "preferences", "text": "Ce preferi, ceaiul sau cafeaua?"}
+{"topic": "plans", "text": "Care sunt planurile tale pentru luna viitoare?"}
+{"topic": "nearby-place", "text": "Există un loc în apropiere pe care îți place să-l vizitezi?"}
+{"topic": "recent-learning", "text": "Ce ai învățat recent?"}
+{"topic": "relax", "text": "Ce te ajută să te relaxezi după o zi plină?"}
+{"topic": "early-or-late", "text": "Preferi să te trezești devreme sau să stai până târziu?"}
+{"topic": "rainy-day", "text": "Cum îți place să petreci o zi ploioasă?"}
+{"topic": "new-skill", "text": "Există vreo abilitate pe care ai dori să o înveți?"}
+{"topic": "local-recommendation", "text": "Ce loc în apropiere ai recomanda unui vizitator?"}
+{"topic": "signature-dish", "text": "Care este un fel de mâncare pe care îl poți găti bine?"}
+{"topic": "stay-fit", "text": "Ce faci pentru a rămâne în formă?"}
+{"topic": "solo-time", "text": "Ce îți place să faci când ai timp pentru tine?"}
+{"topic": "birthday", "text": "Cum îți place să-ți sărbătorești ziua de naștere?"}
+{"topic": "household-chores", "text": "Care treburile casnice nu vă place cel mai mult?"}
+{"topic": "planning-style", "text": "Preferi să planifici din timp sau să fii spontan?"}
+{"topic": "laughter", "text": "Ce te-a făcut să râzi recent?"}
+{"topic": "try-something", "text": "Ce este ceva ce ai vrea să încerci într-o zi?"}
+{"topic": "quiet-or-lively", "text": "Preferi locurile linistite sau cele pline de viata?"}
+{"topic": "special-occasions", "text": "Cum sărbătorești de obicei ocaziile speciale?"}
+{"topic": "everyday-carry", "text": "Care este un lucru pe care îl iei mereu cu tine?"}
+{"topic": "simple-meal", "text": "Ce masă simplă vă place?"}
+{"topic": "unexpected-free-hour", "text": "Ce iti place sa faci cand ai in mod neasteptat o ora libera?"}
+{"topic": "seasons", "text": "Ce anotimp iti place cel mai mult?"}
+{"topic": "sleep", "text": "La ce oră te duci de obicei la culcare?"}
+{"topic": "photos", "text": "Faci multe fotografii?"}
+{"topic": "walking", "text": "Preferi să mergi pe jos sau să mergi cu metroul?"}
+{"topic": "tea", "text": "Ce preferi, ceaiul sau cafeaua?"}
+{"topic": "festivals", "text": "Îți plac festivalurile?"}
+{"topic": "drawing", "text": "desenezi?"}
+{"topic": "beach", "text": "Ai fost pe litoral?"}
+{"topic": "convenience store", "text": "Ce cumperi de la un magazin universal?"}
+{"topic": "night", "text": "Ce faci noaptea târziu?"}
+{"topic": "flowers", "text": "Îți plac florile?"}
+{"topic": "games", "text": "Te joci jocuri video?"}
+{"topic": "clothes", "text": "Ce iti place sa porti?"}
+{"topic": "commute", "text": "Cum ajungi la lucru?"}
+{"topic": "art", "text": "Îți place arta?"}
+{"topic": "home cooking", "text": "Îți place să gătești acasă?"}
+{"topic": "snow", "text": "Ai văzut vreodată zăpadă?"}
+{"topic": "smiles", "text": "Ce te-a făcut fericit astăzi?"}
+{"topic": "morning walk", "text": "Te plimbi dimineața?"}
+{"topic": "songs", "text": "Cânți deloc?"}
+{"topic": "night city", "text": "Îți place să te plimbi noaptea?"}
+{"topic": "tea ceremony", "text": "Ai încercat o ceremonie a ceaiului?"}
+{"topic": "tv", "text": "Ce serial te uiti in acest moment?"}
+{"topic": "food dislikes", "text": "Există vreo mâncare care nu-ți place cu adevărat?"}
+{"topic": "neighbours", "text": "Îți cunoști vecinii?"}
+{"topic": "surprises", "text": "Care a fost o surpriză plăcută recent?"}
+{"topic": "memories", "text": "Care este o amintire pe care nu o vei uita niciodată?"}
+{"topic": "supermarket", "text": "Ce cumperi de obicei de la supermarket?"}

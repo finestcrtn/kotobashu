@@ -1,0 +1,84 @@
+{"topic": "movies", "text": "Van welke films hou je?"}
+{"topic": "weather", "text": "Hoe is het weer waar jij bent?"}
+{"topic": "food", "text": "Wat eet jij graag?"}
+{"topic": "weekend", "text": "Hoe heb jij het weekend doorgebracht?"}
+{"topic": "work", "text": "Wat voor werk doet u?"}
+{"topic": "family", "text": "Heb je broers of zussen?"}
+{"topic": "hobbies", "text": "Wat doe je in je vrije tijd?"}
+{"topic": "travel", "text": "Waar zou je graag naartoe willen reizen?"}
+{"topic": "learning", "text": "Waarom leer je deze taal?"}
+{"topic": "music", "text": "Naar welke muziek luister je?"}
+{"topic": "books", "text": "Wat ben je nu aan het lezen?"}
+{"topic": "cooking", "text": "Kook jij? Wat heb je de vorige keer gekookt?"}
+{"topic": "sports", "text": "Doe je aan sport?"}
+{"topic": "morning", "text": "Hoe ziet jouw ochtend eruit?"}
+{"topic": "city", "text": "Woon jij graag in een grote stad?"}
+{"topic": "friends", "text": "Wat doe je meestal met vrienden?"}
+{"topic": "feelings", "text": "Hoe voel je je vandaag?"}
+{"topic": "opinions", "text": "Waar geloof jij sterk in?"}
+{"topic": "shopping", "text": "Shop jij online of in winkels?"}
+{"topic": "health", "text": "Slaap je goed?"}
+{"topic": "technology", "text": "Hoeveel tijd besteed jij aan je telefoon?"}
+{"topic": "pets", "text": "Heeft u huisdieren?"}
+{"topic": "holidays", "text": "Welke vakantie vind jij het leukst?"}
+{"topic": "childhood", "text": "Wat deed jij als kind graag?"}
+{"topic": "dreams", "text": "Herinner jij je dromen?"}
+{"topic": "coffee", "text": "Hoe drink jij je koffie?"}
+{"topic": "directions", "text": "Kunt u mij de weg naar het station vertellen?"}
+{"topic": "restaurant", "text": "Bent u klaar om te bestellen?"}
+{"topic": "phone", "text": "Welke apps gebruik jij dagelijks?"}
+{"topic": "apology", "text": "Hoe zeg je sorry in de taal die je leert?"}
+{"topic": "news", "text": "Wat lees jij in de ochtend?"}
+{"topic": "future", "text": "Wat ga je morgen doen?"}
+{"topic": "past weather", "text": "Heeft het gisteren geregend?"}
+{"topic": "upbringing", "text": "Waar ben je opgegroeid?"}
+{"topic": "preferences", "text": "Wat heeft jouw voorkeur, thee of koffie?"}
+{"topic": "plans", "text": "Wat zijn jouw plannen voor volgende maand?"}
+{"topic": "nearby-place", "text": "Is er een plek in de buurt die je graag bezoekt?"}
+{"topic": "recent-learning", "text": "Wat heb je onlangs geleerd?"}
+{"topic": "relax", "text": "Wat helpt jou ontspannen na een drukke dag?"}
+{"topic": "early-or-late", "text": "Sta jij liever vroeg op of blijf je laat op?"}
+{"topic": "rainy-day", "text": "Hoe breng jij het liefst een regenachtige dag door?"}
+{"topic": "new-skill", "text": "Is er een vaardigheid die je graag zou willen leren?"}
+{"topic": "local-recommendation", "text": "Welke plek in de buurt zou je een bezoeker aanbevelen?"}
+{"topic": "signature-dish", "text": "Wat is een gerecht dat je goed kunt koken?"}
+{"topic": "stay-fit", "text": "Wat doe jij om fit te blijven?"}
+{"topic": "solo-time", "text": "Wat doe jij graag als je tijd voor jezelf hebt?"}
+{"topic": "birthday", "text": "Hoe vier jij het liefst je verjaardag?"}
+{"topic": "household-chores", "text": "Aan welk huishoudelijk klusje heb je het meeste een hekel?"}
+{"topic": "planning-style", "text": "Plan je liever vooruit of ben je liever spontaan?"}
+{"topic": "laughter", "text": "Waar heb je onlangs om moeten lachen?"}
+{"topic": "try-something", "text": "Wat is iets dat je ooit zou willen proberen?"}
+{"topic": "quiet-or-lively", "text": "Geef je de voorkeur aan rustige plekken of levendige plekken?"}
+{"topic": "special-occasions", "text": "Hoe viert u gewoonlijk speciale gelegenheden?"}
+{"topic": "everyday-carry", "text": "Wat is één ding dat je altijd meeneemt?"}
+{"topic": "simple-meal", "text": "Van welke eenvoudige maaltijd geniet jij?"}
+{"topic": "unexpected-free-hour", "text": "Wat doe jij graag als je onverwachts een uurtje vrij hebt?"}
+{"topic": "seasons", "text": "Welk seizoen vind jij het leukst?"}
+{"topic": "sleep", "text": "Hoe laat ga je meestal naar bed?"}
+{"topic": "photos", "text": "Maak je veel foto's?"}
+{"topic": "walking", "text": "Ga je liever wandelen of neem je de metro?"}
+{"topic": "tea", "text": "Wat heeft jouw voorkeur, thee of koffie?"}
+{"topic": "festivals", "text": "Houd jij van festivals?"}
+{"topic": "drawing", "text": "Teken jij?"}
+{"topic": "beach", "text": "Ben je naar de kust geweest?"}
+{"topic": "convenience store", "text": "Wat koop je in een buurtwinkel?"}
+{"topic": "night", "text": "Wat doe je 's avonds laat?"}
+{"topic": "flowers", "text": "Hou je van bloemen?"}
+{"topic": "games", "text": "Speel je videogames?"}
+{"topic": "clothes", "text": "Wat draag jij graag?"}
+{"topic": "commute", "text": "Hoe ga je naar je werk?"}
+{"topic": "art", "text": "Houd je van kunst?"}
+{"topic": "home cooking", "text": "Kook jij graag thuis?"}
+{"topic": "snow", "text": "Heb jij ooit sneeuw gezien?"}
+{"topic": "smiles", "text": "Wat maakte jou vandaag blij?"}
+{"topic": "morning walk", "text": "Ga jij ’s ochtends wandelen?"}
+{"topic": "songs", "text": "Zing jij überhaupt?"}
+{"topic": "night city", "text": "Vind je het leuk om 's nachts rond te lopen?"}
+{"topic": "tea ceremony", "text": "Heb jij al een theeceremonie geprobeerd?"}
+{"topic": "tv", "text": "Welke serie kijk jij momenteel?"}
+{"topic": "food dislikes", "text": "Is er eten dat je echt niet lekker vindt?"}
+{"topic": "neighbours", "text": "Kent u uw buren?"}
+{"topic": "surprises", "text": "Wat was onlangs een leuke verrassing?"}
+{"topic": "memories", "text": "Wat is een herinnering die je nooit zult vergeten?"}
+{"topic": "supermarket", "text": "Wat koop jij meestal in de supermarkt?"}

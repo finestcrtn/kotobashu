@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/personality/personality_store.dart';
+import 'package:kotoba/src/core/stt/language_pair.dart';
 import 'package:kotoba/src/core/theme/app_theme.dart';
 import 'package:kotoba/src/features/chat/personality_settings_page.dart';
 
@@ -129,5 +130,58 @@ void main() {
       source.indexOf("'Word lookup'"),
       lessThan(source.indexOf("'How should replies be generated?'")),
     );
+  });
+
+  testWidgets('default personality opens a dialog with the full prompt',
+      (tester) async {
+    personaStore.activeId = kDefaultPersonalityId;
+    await tester.pumpWidget(
+      MaterialApp(home: PersonalitySettingsPage(store: personaStore)),
+    );
+    await tester.pump();
+    await tester.tap(find.textContaining('Default (default)'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('personality-view-dialog')), findsOneWidget);
+    final text = tester
+        .widgetList<SelectableText>(find.byType(SelectableText))
+        .map((w) => w.data ?? '')
+        .join();
+    expect(text, contains('CURIOUS'));
+    expect(text, contains('A LITTLE WEIRD'));
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('personality-view-dialog')), findsNothing);
+  });
+
+  testWidgets('personality language scope is labelled "When learning:"',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PersonalitySettingsPage(
+          store: personaStore,
+          availablePairs: LanguagePair.pickerOrder(learning: true),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('add-persona-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('When learning:'), findsNothing);
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pumpAndSettle();
+    expect(find.text('When learning:'), findsOneWidget);
+    expect(find.text('Japanese'), findsWidgets);
+  });
+
+  test('personality scope applies to the learning (target) language only', () {
+    final scoped = Personality(
+      id: 'p1',
+      name: 'JP learner',
+      prompt: 'x',
+      scope: const ['ja'],
+    );
+    expect(scoped.appliesTo('en-ja'), isTrue, reason: 'ja is target');
+    expect(scoped.appliesTo('ja-en'), isFalse, reason: 'ja is native, not target');
+    expect(scoped.appliesTo('fr-ru'), isFalse);
   });
 }

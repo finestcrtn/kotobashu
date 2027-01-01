@@ -1,0 +1,84 @@
+{"topic": "movies", "text": "Hvilke film kan du lide?"}
+{"topic": "weather", "text": "Hvordan er vejret, hvor du er?"}
+{"topic": "food", "text": "Hvad kan du lide at spise?"}
+{"topic": "weekend", "text": "Hvordan tilbragte du weekenden?"}
+{"topic": "work", "text": "Hvad laver du til livets ophold?"}
+{"topic": "family", "text": "Har du brødre eller søstre?"}
+{"topic": "hobbies", "text": "Hvad laver du i din fritid?"}
+{"topic": "travel", "text": "Hvor vil du gerne rejse?"}
+{"topic": "learning", "text": "Hvorfor lærer du dette sprog?"}
+{"topic": "music", "text": "Hvilken musik lytter du til?"}
+{"topic": "books", "text": "Hvad læser du lige nu?"}
+{"topic": "cooking", "text": "laver du mad? Hvad lavede du sidste gang?"}
+{"topic": "sports", "text": "Dyrker du noget sport?"}
+{"topic": "morning", "text": "Hvordan ser din morgen ud?"}
+{"topic": "city", "text": "Kan du lide at bo i en storby?"}
+{"topic": "friends", "text": "Hvad plejer du at lave med venner?"}
+{"topic": "feelings", "text": "Hvordan har du det i dag?"}
+{"topic": "opinions", "text": "Hvad er noget du tror stærkt på?"}
+{"topic": "shopping", "text": "Handler du online eller i butikker?"}
+{"topic": "health", "text": "Sover du godt?"}
+{"topic": "technology", "text": "Hvor meget tid bruger du på din telefon?"}
+{"topic": "pets", "text": "Har du nogle kæledyr?"}
+{"topic": "holidays", "text": "Hvilken ferie kan du bedst lide?"}
+{"topic": "childhood", "text": "Hvad kunne du lide at lave som barn?"}
+{"topic": "dreams", "text": "Kan du huske dine drømme?"}
+{"topic": "coffee", "text": "Hvordan tager du din kaffe?"}
+{"topic": "directions", "text": "Kan du fortælle mig vejen til stationen?"}
+{"topic": "restaurant", "text": "Er du klar til at bestille?"}
+{"topic": "phone", "text": "Hvilke apps bruger du hver dag?"}
+{"topic": "apology", "text": "Hvordan siger du undskyld på det sprog, du lærer?"}
+{"topic": "news", "text": "Hvad læser du om morgenen?"}
+{"topic": "future", "text": "Hvad skal du lave i morgen?"}
+{"topic": "past weather", "text": "Regnede det i går?"}
+{"topic": "upbringing", "text": "Hvor voksede du op?"}
+{"topic": "preferences", "text": "Hvad foretrækker du, te eller kaffe?"}
+{"topic": "plans", "text": "Hvad er dine planer for næste måned?"}
+{"topic": "nearby-place", "text": "Er der et sted i nærheden, du kan lide at besøge?"}
+{"topic": "recent-learning", "text": "Hvad har du lært for nylig?"}
+{"topic": "relax", "text": "Hvad hjælper dig med at slappe af efter en travl dag?"}
+{"topic": "early-or-late", "text": "Foretrækker du at stå tidligt op eller være sent oppe?"}
+{"topic": "rainy-day", "text": "Hvordan kan du lide at tilbringe en regnvejrsdag?"}
+{"topic": "new-skill", "text": "Er der en færdighed, du gerne vil lære?"}
+{"topic": "local-recommendation", "text": "Hvilket sted i nærheden vil du anbefale til en besøgende?"}
+{"topic": "signature-dish", "text": "Hvad er en ret, du godt kan tilberede?"}
+{"topic": "stay-fit", "text": "Hvad gør du for at holde dig i form?"}
+{"topic": "solo-time", "text": "Hvad nyder du at lave, når du har tid for dig selv?"}
+{"topic": "birthday", "text": "Hvordan kan du lide at fejre din fødselsdag?"}
+{"topic": "household-chores", "text": "Hvilket husholdningsarbejde kan du ikke lide mest?"}
+{"topic": "planning-style", "text": "Foretrækker du at planlægge forud eller være spontan?"}
+{"topic": "laughter", "text": "Hvad fik dig til at grine for nylig?"}
+{"topic": "try-something", "text": "Hvad er noget du gerne vil prøve en dag?"}
+{"topic": "quiet-or-lively", "text": "Foretrækker du rolige steder eller livlige?"}
+{"topic": "special-occasions", "text": "Hvordan plejer du at fejre særlige lejligheder?"}
+{"topic": "everyday-carry", "text": "Hvad er en ting, du altid tager med dig?"}
+{"topic": "simple-meal", "text": "Hvilket enkelt måltid nyder du?"}
+{"topic": "unexpected-free-hour", "text": "Hvad kan du lide at lave, når du uventet har en time fri?"}
+{"topic": "seasons", "text": "Hvilken sæson kan du bedst lide?"}
+{"topic": "sleep", "text": "Hvad tid plejer du at gå i seng?"}
+{"topic": "photos", "text": "Tager du mange billeder?"}
+{"topic": "walking", "text": "Foretrækker du at gå eller tage metroen?"}
+{"topic": "tea", "text": "Hvad foretrækker du, te eller kaffe?"}
+{"topic": "festivals", "text": "Kan du lide festivaler?"}
+{"topic": "drawing", "text": "Tegner du?"}
+{"topic": "beach", "text": "Har du været ved havet?"}
+{"topic": "convenience store", "text": "Hvad køber du i en dagligvarebutik?"}
+{"topic": "night", "text": "Hvad laver du sent om aftenen?"}
+{"topic": "flowers", "text": "Kan du lide blomster?"}
+{"topic": "games", "text": "Spiller du videospil?"}
+{"topic": "clothes", "text": "Hvad kan du lide at have på?"}
+{"topic": "commute", "text": "Hvordan kommer du på arbejde?"}
+{"topic": "art", "text": "Kan du lide kunst?"}
+{"topic": "home cooking", "text": "Kan du lide at lave mad derhjemme?"}
+{"topic": "snow", "text": "Har du nogensinde set sne?"}
+{"topic": "smiles", "text": "Hvad gjorde dig glad i dag?"}
+{"topic": "morning walk", "text": "Går du en tur om morgenen?"}
+{"topic": "songs", "text": "Synger du overhovedet?"}
+{"topic": "night city", "text": "Kan du lide at gå rundt om natten?"}
+{"topic": "tea ceremony", "text": "Har du prøvet en te-ceremoni?"}
+{"topic": "tv", "text": "Hvilken serie ser du i øjeblikket?"}
+{"topic": "food dislikes", "text": "Er der noget mad, du virkelig ikke kan lide?"}
+{"topic": "neighbours", "text": "Kender du dine naboer?"}
+{"topic": "surprises", "text": "Hvad var en dejlig overraskelse for nylig?"}
+{"topic": "memories", "text": "Hvad er et minde, du aldrig vil glemme?"}
+{"topic": "supermarket", "text": "Hvad plejer du at købe i supermarkedet?"}

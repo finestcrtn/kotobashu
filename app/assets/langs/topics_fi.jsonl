@@ -1,0 +1,84 @@
+{"topic": "movies", "text": "Mistä elokuvista pidät?"}
+{"topic": "weather", "text": "Millainen sää siellä on?"}
+{"topic": "food", "text": "Mitä sinä tykkäät syödä?"}
+{"topic": "weekend", "text": "Miten vietit viikonlopun?"}
+{"topic": "work", "text": "Mitä teet työksesi?"}
+{"topic": "family", "text": "Onko sinulla veljiä tai sisaria?"}
+{"topic": "hobbies", "text": "Mitä teet vapaa-ajalla?"}
+{"topic": "travel", "text": "Minne haluaisit matkustaa?"}
+{"topic": "learning", "text": "Miksi opit tätä kieltä?"}
+{"topic": "music", "text": "Mitä musiikkia kuuntelet?"}
+{"topic": "books", "text": "Mitä luet juuri nyt?"}
+{"topic": "cooking", "text": "Teetkö ruokaa? Mitä kokkasit viimeksi?"}
+{"topic": "sports", "text": "Harrastatko urheilua?"}
+{"topic": "morning", "text": "Miltä sinun aamusi näyttää?"}
+{"topic": "city", "text": "Pidätkö asumisesta isossa kaupungissa?"}
+{"topic": "friends", "text": "Mitä teet yleensä kavereiden kanssa?"}
+{"topic": "feelings", "text": "Miltä sinusta tuntuu tänään?"}
+{"topic": "opinions", "text": "Mihin uskot vahvasti?"}
+{"topic": "shopping", "text": "Teetkö ostoksia verkossa vai myymälöissä?"}
+{"topic": "health", "text": "Nukutko hyvin?"}
+{"topic": "technology", "text": "Kuinka paljon vietät aikaa puhelimellasi?"}
+{"topic": "pets", "text": "Onko sinulla lemmikkejä?"}
+{"topic": "holidays", "text": "Mistä lomasta pidät eniten?"}
+{"topic": "childhood", "text": "Mitä pidit tekemästä lapsena?"}
+{"topic": "dreams", "text": "Muistatko unesi?"}
+{"topic": "coffee", "text": "Miten otat kahvisi?"}
+{"topic": "directions", "text": "Voitko kertoa minulle tien asemalle?"}
+{"topic": "restaurant", "text": "Oletteko valmiita tilaamaan?"}
+{"topic": "phone", "text": "Mitä sovelluksia käytät päivittäin?"}
+{"topic": "apology", "text": "Kuinka sanot anteeksi sillä kielellä, jota opit?"}
+{"topic": "news", "text": "Mitä sinä luet aamulla?"}
+{"topic": "future", "text": "Mitä aiot tehdä huomenna?"}
+{"topic": "past weather", "text": "Satoiko eilen?"}
+{"topic": "upbringing", "text": "Missä sinä kasvoit?"}
+{"topic": "preferences", "text": "Kumpaa pidät enemmän, teetä vai kahvia?"}
+{"topic": "plans", "text": "Mitä suunnitelmia sinulla on ensi kuulle?"}
+{"topic": "nearby-place", "text": "Onko lähellä paikkaa, jossa haluaisit käydä?"}
+{"topic": "recent-learning", "text": "Mitä olet oppinut viime aikoina?"}
+{"topic": "relax", "text": "Mikä auttaa sinua rentoutumaan kiireisen päivän jälkeen?"}
+{"topic": "early-or-late", "text": "Heräätkö mieluummin aikaisin vai myöhään?"}
+{"topic": "rainy-day", "text": "Miten sinä tykkäät viettää sadepäivää?"}
+{"topic": "new-skill", "text": "Onko sinulla jokin taito, jonka haluaisit oppia?"}
+{"topic": "local-recommendation", "text": "Mitä paikkaa lähistöllä suosittelisit matkailijalle?"}
+{"topic": "signature-dish", "text": "Mikä on ruokalaji, jonka voit valmistaa hyvin?"}
+{"topic": "stay-fit", "text": "Mitä teet pysyäksesi kunnossa?"}
+{"topic": "solo-time", "text": "Mitä nautit tekemisestä, kun sinulla on aikaa itsellesi?"}
+{"topic": "birthday", "text": "Miten tykkäät juhlia syntymäpäivääsi?"}
+{"topic": "household-chores", "text": "Mistä kotitöistä et pidä eniten?"}
+{"topic": "planning-style", "text": "Suunnitteletko mieluummin etukäteen vai oletko spontaani?"}
+{"topic": "laughter", "text": "Mikä sai sinut nauramaan viime aikoina?"}
+{"topic": "try-something", "text": "Mitä haluaisit kokeilla jonain päivänä?"}
+{"topic": "quiet-or-lively", "text": "Pidätkö mieluummin hiljaisista paikoista vai eloisista?"}
+{"topic": "special-occasions", "text": "Miten yleensä juhlit erityisiä tilaisuuksia?"}
+{"topic": "everyday-carry", "text": "Mikä on yksi asia, jonka otat aina mukaasi?"}
+{"topic": "simple-meal", "text": "Mistä yksinkertaisesta ateriasta pidät?"}
+{"topic": "unexpected-free-hour", "text": "Mitä haluat tehdä, kun sinulla on yllättäen tunti vapaata?"}
+{"topic": "seasons", "text": "Mistä vuodenajasta pidät eniten?"}
+{"topic": "sleep", "text": "Mihin aikaan menet yleensä nukkumaan?"}
+{"topic": "photos", "text": "Otatko paljon kuvia?"}
+{"topic": "walking", "text": "Pidätkö mieluummin kävellen vai metrolla?"}
+{"topic": "tea", "text": "Kumpaa pidät enemmän, teetä vai kahvia?"}
+{"topic": "festivals", "text": "Pidätkö festivaaleista?"}
+{"topic": "drawing", "text": "Piirrätkö sinä?"}
+{"topic": "beach", "text": "Oletko käynyt meren rannalla?"}
+{"topic": "convenience store", "text": "Mitä ostat lähikaupasta?"}
+{"topic": "night", "text": "Mitä teet myöhään illalla?"}
+{"topic": "flowers", "text": "Pidätkö kukista?"}
+{"topic": "games", "text": "Pelaatko videopelejä?"}
+{"topic": "clothes", "text": "Mitä pidät päälläsi?"}
+{"topic": "commute", "text": "Miten pääset töihin?"}
+{"topic": "art", "text": "Pidätkö taiteesta?"}
+{"topic": "home cooking", "text": "Pidätkö kokkaamisesta kotona?"}
+{"topic": "snow", "text": "Oletko koskaan nähnyt lunta?"}
+{"topic": "smiles", "text": "Mikä sai sinut onnelliseksi tänään?"}
+{"topic": "morning walk", "text": "Menetkö kävelylle aamulla?"}
+{"topic": "songs", "text": "laulatko ollenkaan?"}
+{"topic": "night city", "text": "Tykkäätkö kävellä yöllä?"}
+{"topic": "tea ceremony", "text": "Oletko kokeillut teeseremoniaa?"}
+{"topic": "tv", "text": "Mitä sarjoja katsot tällä hetkellä?"}
+{"topic": "food dislikes", "text": "Onko jotain ruokaa, josta et todella pidä?"}
+{"topic": "neighbours", "text": "Tunnetko naapureitasi?"}
+{"topic": "surprises", "text": "Mikä oli kiva yllätys äskettäin?"}
+{"topic": "memories", "text": "Mikä on muisto, jota et koskaan unohda?"}
+{"topic": "supermarket", "text": "Mitä ostat yleensä supermarketista?"}

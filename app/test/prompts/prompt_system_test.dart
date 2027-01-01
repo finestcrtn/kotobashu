@@ -287,4 +287,42 @@ void main() {
       expect(customs.any((e) => (e as Map)['id'] == c.id), isTrue);
     });
   });
+
+  group('resetAll', () {
+    test('restores every prompt, injection, attachment and deletes customs',
+        () async {
+      final c = await m.createCustomInjection(
+        name: 'Mine',
+        text: 'CUSTOM',
+        scope: InjectionScope.common,
+      );
+      await m.setPromptText(PromptId.master, 'EDITED MASTER');
+      await m.setInjectionText('ja_master', 'EDITED JA');
+      await m.removeInjectionFromPrompt(PromptId.master, 'firm');
+      await m.addInjectionToPrompt(PromptId.master, c.id);
+      await m.setPromptText(PromptId.translate, 'EDITED TRANSLATE');
+
+      await m.resetAll();
+
+      expect(m.promptText(PromptId.master), PromptRegistry.masterBase);
+      expect(m.promptText(PromptId.translate), PromptRegistry.translateBase);
+      expect(m.injectionText('ja_master'), contains('kana and kanji only'));
+      expect(m.promptInjectionIds(PromptId.master),
+          PromptRegistry.prompts[PromptId.master]!.defaultInjections);
+      expect(m.injectionById(c.id), isNull);
+      expect(m.allInjections.length, PromptRegistry.injections.length);
+      expect(File('${tmp.path}/prompt_overrides.json').existsSync(), isFalse);
+
+      // A reload after reset also sees defaults.
+      final fresh = PromptManager(tmp.path);
+      await fresh.load();
+      expect(fresh.promptText(PromptId.master), PromptRegistry.masterBase);
+      expect(fresh.injectionById(c.id), isNull);
+    });
+  });
+
+  test('Reset everything delegates to PromptManager.resetAll', () {
+    final src = File('lib/src/features/chat/chat_page.dart').readAsStringSync();
+    expect(src, contains('await _prompts?.resetAll();'));
+  });
 }

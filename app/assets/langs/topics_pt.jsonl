@@ -6,7 +6,7 @@
 {"topic": "family", "text": "Você tem irmãos?"}
 {"topic": "hobbies", "text": "O que você gosta de fazer no seu tempo livre?"}
 {"topic": "travel", "text": "Para onde você gostaria de viajar?"}
-{"topic": "languages", "text": "Por que você está aprendendo português?"}
+{"topic": "learning", "text": "Por que você está aprendendo esse idioma?"}
 {"topic": "music", "text": "Que música você escuta?"}
 {"topic": "books", "text": "Qual foi o último livro que você leu?"}
 {"topic": "cooking", "text": "Você gosta de cozinhar?"}
@@ -27,7 +27,7 @@
 {"topic": "directions", "text": "Você pode me dizer como chegar à estação?"}
 {"topic": "restaurant", "text": "Você está pronto para pedir?"}
 {"topic": "phone", "text": "Posso anotar seu número de telefone?"}
-{"topic": "apology", "text": "Como se diz desculpa em português?"}
+{"topic": "apology", "text": "Como se diz desculpa no idioma que você está aprendendo?"}
 {"topic": "news", "text": "Quais são as notícias de hoje?"}
 {"topic": "future", "text": "O que você vai fazer amanhã?"}
 {"topic": "past weather", "text": "Choveu ontem?"}
@@ -54,3 +54,31 @@
 {"topic": "everyday-carry", "text": "O que você sempre leva com você?"}
 {"topic": "simple-meal", "text": "Qual prato simples você gosta?"}
 {"topic": "unexpected-free-hour", "text": "O que você gosta de fazer quando, de repente, tem uma hora livre?"}
+{"topic": "seasons", "text": "Qual temporada você mais gosta?"}
+{"topic": "sleep", "text": "A que horas você costuma ir para a cama?"}
+{"topic": "photos", "text": "Você tira muitas fotos?"}
+{"topic": "walking", "text": "Você prefere caminhar ou pegar o metrô?"}
+{"topic": "tea", "text": "O que você prefere, chá ou café?"}
+{"topic": "festivals", "text": "Você gosta de festivais?"}
+{"topic": "drawing", "text": "Você desenha?"}
+{"topic": "beach", "text": "Você já esteve à beira-mar?"}
+{"topic": "convenience store", "text": "O que você compra em uma loja de conveniência?"}
+{"topic": "night", "text": "O que você faz tarde da noite?"}
+{"topic": "flowers", "text": "Você gosta de flores?"}
+{"topic": "games", "text": "Você joga videogame?"}
+{"topic": "clothes", "text": "O que você gosta de vestir?"}
+{"topic": "commute", "text": "Como você começa a trabalhar?"}
+{"topic": "art", "text": "Você gosta de arte?"}
+{"topic": "home cooking", "text": "Você gosta de cozinhar em casa?"}
+{"topic": "snow", "text": "Você já viu neve?"}
+{"topic": "smiles", "text": "O que te fez feliz hoje?"}
+{"topic": "morning walk", "text": "Você sai para passear pela manhã?"}
+{"topic": "songs", "text": "Você canta?"}
+{"topic": "night city", "text": "Você gosta de passear à noite?"}
+{"topic": "tea ceremony", "text": "Você já experimentou uma cerimônia do chá?"}
+{"topic": "tv", "text": "Que série você está assistindo no momento?"}
+{"topic": "food dislikes", "text": "Existe alguma comida que você realmente não gosta?"}
+{"topic": "neighbours", "text": "Você conhece seus vizinhos?"}
+{"topic": "surprises", "text": "Qual foi uma boa surpresa recentemente?"}
+{"topic": "memories", "text": "Qual é a lembrança que você nunca esquecerá?"}
+{"topic": "supermarket", "text": "O que você costuma comprar no supermercado?"}

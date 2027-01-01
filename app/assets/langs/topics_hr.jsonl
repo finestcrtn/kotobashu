@@ -1,0 +1,84 @@
+{"topic": "movies", "text": "Koje filmove voliš?"}
+{"topic": "weather", "text": "Kakvo je vrijeme tamo gdje se nalazite?"}
+{"topic": "food", "text": "Što voliš jesti?"}
+{"topic": "weekend", "text": "Kako ste proveli vikend?"}
+{"topic": "work", "text": "Kako zarađujete za život?"}
+{"topic": "family", "text": "Imate li braću ili sestre?"}
+{"topic": "hobbies", "text": "Što radiš u slobodno vrijeme?"}
+{"topic": "travel", "text": "Gdje biste željeli putovati?"}
+{"topic": "learning", "text": "Zašto učite ovaj jezik?"}
+{"topic": "music", "text": "Koju glazbu slušaš?"}
+{"topic": "books", "text": "Što upravo čitaš?"}
+{"topic": "cooking", "text": "kuhaš li Što ste kuhali prošli put?"}
+{"topic": "sports", "text": "Baviš li se nekim sportom?"}
+{"topic": "morning", "text": "Kako izgleda vaše jutro?"}
+{"topic": "city", "text": "Volite li živjeti u velikom gradu?"}
+{"topic": "friends", "text": "Što obično radite s prijateljima?"}
+{"topic": "feelings", "text": "Kako se osjećaš danas?"}
+{"topic": "opinions", "text": "Što je nešto u što snažno vjerujete?"}
+{"topic": "shopping", "text": "Kupujete li online ili u trgovinama?"}
+{"topic": "health", "text": "spavaš li dobro"}
+{"topic": "technology", "text": "Koliko vremena provodite na telefonu?"}
+{"topic": "pets", "text": "Imate li kućnih ljubimaca?"}
+{"topic": "holidays", "text": "Koji odmor najviše voliš?"}
+{"topic": "childhood", "text": "Što ste voljeli raditi kao dijete?"}
+{"topic": "dreams", "text": "Sjećaš li se svojih snova?"}
+{"topic": "coffee", "text": "Kako pijete kavu?"}
+{"topic": "directions", "text": "Možete li mi reći put do stanice?"}
+{"topic": "restaurant", "text": "Jeste li spremni naručiti?"}
+{"topic": "phone", "text": "Koje aplikacije koristite svaki dan?"}
+{"topic": "apology", "text": "Kako se kaže oprosti na jeziku koji učiš?"}
+{"topic": "news", "text": "Što čitaš ujutro?"}
+{"topic": "future", "text": "Što ćeš raditi sutra?"}
+{"topic": "past weather", "text": "Je li jučer padala kiša?"}
+{"topic": "upbringing", "text": "Gdje si odrastao?"}
+{"topic": "preferences", "text": "Što više volite, čaj ili kava?"}
+{"topic": "plans", "text": "Kakvi su vam planovi za sljedeći mjesec?"}
+{"topic": "nearby-place", "text": "Postoji li mjesto u blizini koje volite posjećivati?"}
+{"topic": "recent-learning", "text": "Što ste nedavno naučili?"}
+{"topic": "relax", "text": "Što vam pomaže da se opustite nakon napornog dana?"}
+{"topic": "early-or-late", "text": "Volite li rano ustati ili ostati do kasno?"}
+{"topic": "rainy-day", "text": "Kako voliš provesti kišni dan?"}
+{"topic": "new-skill", "text": "Postoji li vještina koju biste željeli naučiti?"}
+{"topic": "local-recommendation", "text": "Koje biste mjesto u blizini preporučili posjetitelju?"}
+{"topic": "signature-dish", "text": "Koje jelo možete dobro skuhati?"}
+{"topic": "stay-fit", "text": "Što radiš da ostaneš u formi?"}
+{"topic": "solo-time", "text": "Što volite raditi kada imate vremena za sebe?"}
+{"topic": "birthday", "text": "Kako voliš proslaviti svoj rođendan?"}
+{"topic": "household-chores", "text": "Koji kućanski posao najviše ne volite?"}
+{"topic": "planning-style", "text": "Volite li planirati unaprijed ili biti spontani?"}
+{"topic": "laughter", "text": "Što vas je nedavno nasmijalo?"}
+{"topic": "try-something", "text": "Što biste voljeli probati jednog dana?"}
+{"topic": "quiet-or-lively", "text": "Volite li više mirna ili živahna mjesta?"}
+{"topic": "special-occasions", "text": "Kako obično slavite posebne prigode?"}
+{"topic": "everyday-carry", "text": "Koju stvar uvijek nosite sa sobom?"}
+{"topic": "simple-meal", "text": "U kojem jednostavnom obroku uživate?"}
+{"topic": "unexpected-free-hour", "text": "Što volite raditi kada iznenada imate sat vremena slobodno?"}
+{"topic": "seasons", "text": "Koje godišnje doba najviše volite?"}
+{"topic": "sleep", "text": "U koje vrijeme obično ideš spavati?"}
+{"topic": "photos", "text": "Snimaš li puno fotografija?"}
+{"topic": "walking", "text": "Volite li više hodati ili se voziti metroom?"}
+{"topic": "tea", "text": "Što više volite, čaj ili kava?"}
+{"topic": "festivals", "text": "Volite li festivale?"}
+{"topic": "drawing", "text": "Crtate li?"}
+{"topic": "beach", "text": "Jeste li bili na moru?"}
+{"topic": "convenience store", "text": "Što kupujete u trgovini?"}
+{"topic": "night", "text": "Što radiš kasno navečer?"}
+{"topic": "flowers", "text": "Volite li cvijeće?"}
+{"topic": "games", "text": "Igrate li video igrice?"}
+{"topic": "clothes", "text": "Što voliš nositi?"}
+{"topic": "commute", "text": "Kako dolaziš na posao?"}
+{"topic": "art", "text": "Volite li umjetnost?"}
+{"topic": "home cooking", "text": "Volite li kuhati kod kuće?"}
+{"topic": "snow", "text": "Jeste li ikada vidjeli snijeg?"}
+{"topic": "smiles", "text": "Što vas je danas razveselilo?"}
+{"topic": "morning walk", "text": "Idete li ujutro u šetnju?"}
+{"topic": "songs", "text": "Pjevaš li uopće?"}
+{"topic": "night city", "text": "Volite li šetati noću?"}
+{"topic": "tea ceremony", "text": "Jeste li probali ceremoniju čaja?"}
+{"topic": "tv", "text": "Koje serije trenutno gledate?"}
+{"topic": "food dislikes", "text": "Postoji li hrana koju stvarno ne volite?"}
+{"topic": "neighbours", "text": "Poznajete li svoje susjede?"}
+{"topic": "surprises", "text": "Što je nedavno bilo lijepo iznenađenje?"}
+{"topic": "memories", "text": "Koje je sjećanje koje nikada nećete zaboraviti?"}
+{"topic": "supermarket", "text": "Što obično kupujete u supermarketu?"}

@@ -1,0 +1,84 @@
+{"topic": "movies", "text": "Mis filmid sulle meeldivad?"}
+{"topic": "weather", "text": "Milline ilm on teie asukohas?"}
+{"topic": "food", "text": "Mida sulle meeldib süüa?"}
+{"topic": "weekend", "text": "Kuidas sa nädalavahetuse veetsid?"}
+{"topic": "work", "text": "Millega sa tegeled?"}
+{"topic": "family", "text": "Kas teil on vendi või õdesid?"}
+{"topic": "hobbies", "text": "Millega sa vabal ajal tegeled?"}
+{"topic": "travel", "text": "Kuhu sa reisida tahaksid?"}
+{"topic": "learning", "text": "Miks sa seda keelt õpid?"}
+{"topic": "music", "text": "Mis muusikat sa kuulad?"}
+{"topic": "books", "text": "Mida sa praegu loed?"}
+{"topic": "cooking", "text": "Kas sa teed süüa? Mida sa viimati küpsetasid?"}
+{"topic": "sports", "text": "Kas sa tegeled spordiga?"}
+{"topic": "morning", "text": "Kuidas teie hommik välja näeb?"}
+{"topic": "city", "text": "Kas sulle meeldib elada suures linnas?"}
+{"topic": "friends", "text": "Mida sa tavaliselt sõpradega teed?"}
+{"topic": "feelings", "text": "Kuidas sa end täna tunned?"}
+{"topic": "opinions", "text": "Mis on miski, millesse sa tugevalt usud?"}
+{"topic": "shopping", "text": "Kas ostate veebis või kauplustes?"}
+{"topic": "health", "text": "Kas sa magad hästi?"}
+{"topic": "technology", "text": "Kui palju aega veedate telefonis?"}
+{"topic": "pets", "text": "Kas teil on lemmikloomi?"}
+{"topic": "holidays", "text": "Milline puhkus sulle kõige rohkem meeldib?"}
+{"topic": "childhood", "text": "Mida sulle lapsena teha meeldis?"}
+{"topic": "dreams", "text": "Kas sa mäletad oma unenägusid?"}
+{"topic": "coffee", "text": "Kuidas sa oma kohvi võtad?"}
+{"topic": "directions", "text": "Kas sa ütled mulle tee jaama?"}
+{"topic": "restaurant", "text": "Kas olete valmis tellima?"}
+{"topic": "phone", "text": "Milliseid rakendusi te iga päev kasutate?"}
+{"topic": "apology", "text": "Kuidas te vabandate selles keeles, mida õpite?"}
+{"topic": "news", "text": "Mida sa hommikul loed?"}
+{"topic": "future", "text": "Mida sa homme teed?"}
+{"topic": "past weather", "text": "Kas eile sadas vihma?"}
+{"topic": "upbringing", "text": "Kus sa üles kasvasid?"}
+{"topic": "preferences", "text": "Kumba eelistad, teed või kohvi?"}
+{"topic": "plans", "text": "Millised on teie plaanid järgmiseks kuuks?"}
+{"topic": "nearby-place", "text": "Kas läheduses on mõni koht, mida sulle meeldib külastada?"}
+{"topic": "recent-learning", "text": "Mida olete hiljuti õppinud?"}
+{"topic": "relax", "text": "Mis aitab teil pärast pingelist päeva lõõgastuda?"}
+{"topic": "early-or-late", "text": "Kas eelistate varakult ärgata või hiljaks jääda?"}
+{"topic": "rainy-day", "text": "Kuidas sulle meeldib vihmast päeva veeta?"}
+{"topic": "new-skill", "text": "Kas on mõni oskus, mida tahaksid õppida?"}
+{"topic": "local-recommendation", "text": "Millist lähedal asuvat kohta soovitaksite külastajale?"}
+{"topic": "signature-dish", "text": "Mis on roog, mida saate hästi valmistada?"}
+{"topic": "stay-fit", "text": "Mida sa teed, et vormis püsida?"}
+{"topic": "solo-time", "text": "Mida sulle meeldib teha, kui sul on aega iseendale?"}
+{"topic": "birthday", "text": "Kuidas sulle meeldib oma sünnipäeva tähistada?"}
+{"topic": "household-chores", "text": "Milline majapidamistöö sulle kõige rohkem ei meeldi?"}
+{"topic": "planning-style", "text": "Kas eelistate ette planeerida või olla spontaanne?"}
+{"topic": "laughter", "text": "Mis sind hiljuti naerma ajas?"}
+{"topic": "try-something", "text": "Mis on midagi, mida tahaksid kunagi proovida?"}
+{"topic": "quiet-or-lively", "text": "Kas eelistate vaikset või elavat kohta?"}
+{"topic": "special-occasions", "text": "Kuidas tähistate tavaliselt erilisi sündmusi?"}
+{"topic": "everyday-carry", "text": "Mis on üks asi, mille sa alati kaasa võtad?"}
+{"topic": "simple-meal", "text": "Millist lihtsat sööki sa naudid?"}
+{"topic": "unexpected-free-hour", "text": "Mida sulle meeldib teha, kui sul on ootamatult tund vaba?"}
+{"topic": "seasons", "text": "Milline aastaaeg sulle kõige rohkem meeldib?"}
+{"topic": "sleep", "text": "Mis kell sa tavaliselt magama lähed?"}
+{"topic": "photos", "text": "Kas teete palju fotosid?"}
+{"topic": "walking", "text": "Kas eelistate kõndida või metrooga sõita?"}
+{"topic": "tea", "text": "Kumba eelistad, teed või kohvi?"}
+{"topic": "festivals", "text": "Kas sulle meeldivad festivalid?"}
+{"topic": "drawing", "text": "Kas sa joonistad?"}
+{"topic": "beach", "text": "Kas sa oled mere ääres käinud?"}
+{"topic": "convenience store", "text": "Mida ostate lähikauplusest?"}
+{"topic": "night", "text": "Mida sa teed hilja õhtul?"}
+{"topic": "flowers", "text": "Kas sulle meeldivad lilled?"}
+{"topic": "games", "text": "Kas sa mängid videomänge?"}
+{"topic": "clothes", "text": "Mida sulle kanda meeldib?"}
+{"topic": "commute", "text": "Kuidas sa tööle saad?"}
+{"topic": "art", "text": "Kas sulle meeldib kunst?"}
+{"topic": "home cooking", "text": "Kas sulle meeldib kodus süüa teha?"}
+{"topic": "snow", "text": "Kas olete kunagi lund näinud?"}
+{"topic": "smiles", "text": "Mis sind täna õnnelikuks tegi?"}
+{"topic": "morning walk", "text": "Kas sa lähed hommikul jalutama?"}
+{"topic": "songs", "text": "Kas sa laulad üldse?"}
+{"topic": "night city", "text": "Kas sulle meeldib öösel ringi jalutada?"}
+{"topic": "tea ceremony", "text": "Kas olete proovinud teetseremooniat?"}
+{"topic": "tv", "text": "Mis sarja sa hetkel vaatad?"}
+{"topic": "food dislikes", "text": "Kas on mõni toit, mis sulle tõesti ei maitse?"}
+{"topic": "neighbours", "text": "Kas sa tunned oma naabreid?"}
+{"topic": "surprises", "text": "Mis oli hiljuti meeldiv üllatus?"}
+{"topic": "memories", "text": "Mis on mälestus, mida sa kunagi ei unusta?"}
+{"topic": "supermarket", "text": "Mida te tavaliselt supermarketist ostate?"}

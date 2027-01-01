@@ -6,7 +6,7 @@
 {"topic": "family", "text": "Avez-vous des frères et sœurs ?"}
 {"topic": "hobbies", "text": "Que faites-vous pendant votre temps libre ?"}
 {"topic": "travel", "text": "Où aimeriez-vous voyager ?"}
-{"topic": "languages", "text": "Pourquoi apprenez-vous le français ?"}
+{"topic": "learning", "text": "Pourquoi apprenez-vous cette langue ?"}
 {"topic": "music", "text": "Quelle musique écoutez-vous ?"}
 {"topic": "books", "text": "Quel était le dernier livre que vous avez lu ?"}
 {"topic": "cooking", "text": "Aimez-vous cuisiner ?"}
@@ -27,7 +27,7 @@
 {"topic": "directions", "text": "Pouvez-vous m'indiquer le chemin de la gare ?"}
 {"topic": "restaurant", "text": "Êtes-vous prêt à commander ?"}
 {"topic": "phone", "text": "Puis-je avoir votre numéro de téléphone ?"}
-{"topic": "apology", "text": "Comment dit-on pardon en français ?"}
+{"topic": "apology", "text": "Comment dit-on pardon dans la langue que vous apprenez ?"}
 {"topic": "news", "text": "Quelles sont les nouvelles aujourd'hui ?"}
 {"topic": "future", "text": "Qu'allez-vous faire demain ?"}
 {"topic": "past weather", "text": "A-t-il plu hier ?"}
@@ -54,3 +54,31 @@
 {"topic": "everyday-carry", "text": "Quelle est la chose que vous emportez toujours avec vous ?"}
 {"topic": "simple-meal", "text": "Quel plat simple aimez-vous ?"}
 {"topic": "unexpected-free-hour", "text": "Qu’aimez-vous faire quand une heure se libère à l’improviste ?"}
+{"topic": "seasons", "text": "Quelle saison aimez-vous le plus ?"}
+{"topic": "sleep", "text": "À quelle heure vous couchez-vous habituellement ?"}
+{"topic": "photos", "text": "Prenez-vous beaucoup de photos ?"}
+{"topic": "walking", "text": "Préférez-vous marcher ou prendre le métro ?"}
+{"topic": "tea", "text": "Que préférez-vous, le thé ou le café ?"}
+{"topic": "festivals", "text": "Vous aimez les festivals ?"}
+{"topic": "drawing", "text": "Est-ce que tu dessines ?"}
+{"topic": "beach", "text": "Avez-vous été au bord de la mer ?"}
+{"topic": "convenience store", "text": "Qu'achète-t-on dans un dépanneur ?"}
+{"topic": "night", "text": "Que fais-tu tard le soir ?"}
+{"topic": "flowers", "text": "Aimez-vous les fleurs?"}
+{"topic": "games", "text": "Jouez-vous aux jeux vidéo ?"}
+{"topic": "clothes", "text": "Qu'aimez-vous porter ?"}
+{"topic": "commute", "text": "Comment arrivez-vous au travail ?"}
+{"topic": "art", "text": "Aimez-vous l'art?"}
+{"topic": "home cooking", "text": "Vous aimez cuisiner à la maison ?"}
+{"topic": "snow", "text": "Avez-vous déjà vu de la neige ?"}
+{"topic": "smiles", "text": "Qu'est-ce qui vous a rendu heureux aujourd'hui ?"}
+{"topic": "morning walk", "text": "Allez-vous vous promener le matin ?"}
+{"topic": "songs", "text": "Est-ce que tu chantes du tout ?"}
+{"topic": "night city", "text": "Vous aimez vous promener la nuit ?"}
+{"topic": "tea ceremony", "text": "Avez-vous essayé une cérémonie du thé ?"}
+{"topic": "tv", "text": "Quelle série regardez-vous en ce moment ?"}
+{"topic": "food dislikes", "text": "Y a-t-il un aliment que vous n'aimez vraiment pas ?"}
+{"topic": "neighbours", "text": "Connaissez-vous vos voisins ?"}
+{"topic": "surprises", "text": "Quelle a été votre belle surprise récemment ?"}
+{"topic": "memories", "text": "Quel est un souvenir que vous n'oublierez jamais ?"}
+{"topic": "supermarket", "text": "Qu’achetez-vous habituellement au supermarché ?"}

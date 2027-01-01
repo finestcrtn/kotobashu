@@ -504,6 +504,19 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
     final cs = Theme.of(context).colorScheme;
     final prompts = PromptRegistry.prompts.values.toList();
     final injections = _m.attachableInjections(_pair);
+    final commonInjections = injections
+        .where((i) => i.scope == InjectionScope.common)
+        .toList();
+    final targetInjections = injections
+        .where((i) =>
+            i.scope == InjectionScope.targetLanguage &&
+            i.language == _pair.target)
+        .toList();
+    final nativeInjections = injections
+        .where((i) =>
+            i.scope == InjectionScope.nativeLanguage &&
+            i.language == _pair.native_)
+        .toList();
     return Scaffold(
       appBar: AppBar(title: const Text('Prompts')),
       body: SettingsPageFrame(
@@ -547,7 +560,9 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
                 ),
               ),
               for (final p in prompts.where((p) => p.category == cat))
-                Card(
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Card(
                   key: ValueKey('prompt-row-${p.id.name}'),
                   clipBehavior: Clip.antiAlias,
                   child: ListTile(
@@ -598,6 +613,7 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
                       ],
                     ),
                   ),
+                  ),
                 ),
             ],
             const SizedBox(height: 20),
@@ -612,99 +628,140 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            if (injections.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(12),
-                child: Text('No injections available for this pair.'),
-              )
-            else
-              for (final inj in injections)
-                Card(
-                  key: ValueKey('injection-row-${inj.id}'),
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    title: Row(
-                      children: [
-                        Expanded(child: Text(inj.name)),
-                        if (!inj.builtIn)
-                          Padding(
-                            padding: const EdgeInsets.only(left: 6),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: cs.secondaryContainer,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                'Custom',
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(color: cs.onSecondaryContainer),
-                              ),
-                            ),
-                          )
-                        else if (_m.isInjectionTextCustomized(inj.id))
-                          Padding(
-                            padding: const EdgeInsets.only(left: 6),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: cs.tertiaryContainer,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                'Custom',
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(color: cs.onTertiaryContainer),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    subtitle: Text(
-                      '${inj.scopeLabel()}\n${inj.text.trim().replaceAll('\n', ' ')}',
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    isThreeLine: true,
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (inj.builtIn && _m.isInjectionTextCustomized(inj.id))
-                          IconButton(
-                            key: ValueKey('injection-reset-${inj.id}'),
-                            tooltip: 'Reset to default',
-                            icon: const Icon(Icons.restart_alt, size: 20),
-                            onPressed: () => _m.resetInjection(inj.id),
-                          ),
-                        IconButton(
-                          key: ValueKey('injection-edit-${inj.id}'),
-                          tooltip: 'Edit',
-                          icon: const Icon(Icons.edit_outlined, size: 20),
-                          onPressed: () => _editInjection(inj),
-                        ),
-                        if (!inj.builtIn)
-                          IconButton(
-                            key: ValueKey('injection-delete-${inj.id}'),
-                            tooltip: 'Delete injection',
-                            icon: Icon(Icons.delete_outline, color: cs.error),
-                            onPressed: () => _m.deleteCustomInjection(inj.id),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
+            const SizedBox(height: 12),
+            _injectionSection(
+              title: 'Common — all language pairs',
+              keyName: 'common',
+              items: commonInjections,
+              cs: cs,
+            ),
+            if (targetInjections.isNotEmpty)
+              _injectionSection(
+                title: '${LanguagePair.nameOf(_pair.target)} only',
+                keyName: 'target',
+                items: targetInjections,
+                cs: cs,
+              ),
+            if (nativeInjections.isNotEmpty)
+              _injectionSection(
+                title: '${LanguagePair.nameOf(_pair.native_)} only',
+                keyName: 'native',
+                items: nativeInjections,
+                cs: cs,
+              ),
           ],
         ),
       ),
     );
   }
+
+  Widget _injectionSection({
+    required String title,
+    required String keyName,
+    required List<PromptInjection> items,
+    required ColorScheme cs,
+  }) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 8, top: 4),
+            child: Text(
+              title,
+              key: ValueKey('injections-section-$keyName'),
+              style: Theme.of(context).textTheme.labelLarge
+                  ?.copyWith(color: cs.primary, fontWeight: FontWeight.w700),
+            ),
+          ),
+          for (final inj in items)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _injectionCard(inj, cs),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _injectionCard(PromptInjection inj, ColorScheme cs) => Card(
+        key: ValueKey('injection-row-${inj.id}'),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          title: Row(
+            children: [
+              Expanded(child: Text(inj.name)),
+              if (!inj.builtIn)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: cs.secondaryContainer,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Custom',
+                      style: Theme.of(context).textTheme.labelSmall
+                          ?.copyWith(color: cs.onSecondaryContainer),
+                    ),
+                  ),
+                )
+              else if (_m.isInjectionTextCustomized(inj.id))
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: cs.tertiaryContainer,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Custom',
+                      style: Theme.of(context).textTheme.labelSmall
+                          ?.copyWith(color: cs.onTertiaryContainer),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          subtitle: Text(
+            '${inj.scopeLabel()}\n${inj.text.trim().replaceAll('\n', ' ')}',
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+          ),
+          isThreeLine: true,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (inj.builtIn && _m.isInjectionTextCustomized(inj.id))
+                IconButton(
+                  key: ValueKey('injection-reset-${inj.id}'),
+                  tooltip: 'Reset to default',
+                  icon: const Icon(Icons.restart_alt, size: 20),
+                  onPressed: () => _m.resetInjection(inj.id),
+                ),
+              IconButton(
+                key: ValueKey('injection-edit-${inj.id}'),
+                tooltip: 'Edit',
+                icon: const Icon(Icons.edit_outlined, size: 20),
+                onPressed: () => _editInjection(inj),
+              ),
+              if (!inj.builtIn)
+                IconButton(
+                  key: ValueKey('injection-delete-${inj.id}'),
+                  tooltip: 'Delete injection',
+                  icon: Icon(Icons.delete_outline, color: cs.error),
+                  onPressed: () => _m.deleteCustomInjection(inj.id),
+                ),
+            ],
+          ),
+        ),
+      );
 
   Widget _sectionTitle(String text, ColorScheme cs) => Row(
     children: [

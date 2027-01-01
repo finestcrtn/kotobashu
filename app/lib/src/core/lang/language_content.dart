@@ -33,6 +33,7 @@ class LanguageContent {
   PackChecks? _checks;
   Map<String, String>? _topicsNative;
   Map<String, String>? _topicsTarget;
+  Map<String, String>? _topicsFallback;
 
   Future<String?> _read(String name, Future<String?> Function(String)? bundle) async {
     try {
@@ -54,6 +55,9 @@ class LanguageContent {
     _checks = await _loadChecks(bundle);
     _topicsNative = await _loadTopics('topics_${pair.native_}.jsonl', bundle);
     _topicsTarget = await _loadTopics('topics_${pair.target}.jsonl', bundle);
+    _topicsFallback = pair.native_ == 'en'
+        ? _topicsNative
+        : await _loadTopics('topics_en.jsonl', bundle);
   }
 
   Future<Map<String, dynamic>?> _loadMap(
@@ -215,25 +219,49 @@ class LanguageContent {
   String warmupProbe() => 'Hello.';
 
   /// Pairs native-language topics with target-language topics by topic id.
+  ///
+  /// A language without its own file falls back to English for the readable
+  /// question instead of copying the target-language text into both fields
+  /// (which produced the same question twice in the target language). When the
+  /// target itself is English, that fallback would duplicate it, so the single
+  /// English question is shown once.
   List<RpTopic> topics() {
     final native = _topicsNative ?? const <String, String>{};
     final target = _topicsTarget ?? const <String, String>{};
-    final ids = <String>{
-      ...native.keys,
-      ...target.keys,
-    }.toList();
+    final fallback = _topicsFallback ?? const <String, String>{};
+    final ids = <String>{...native.keys, ...target.keys}.toList();
     // Prefer the order of the richer list (usually the English source list).
-    final orderSource = native.length >= target.length ? native.keys : target.keys;
-    final ordered = <String>[...orderSource, ...ids.where((i) => !orderSource.contains(i))];
-    return [
-      for (final id in ordered)
-        if ((native[id] ?? target[id] ?? '').isNotEmpty)
-          RpTopic(
-            topic: id,
-            question: native[id] ?? target[id]!,
-            target: target[id] ?? '',
-          ),
+    final orderSource = native.length >= target.length
+        ? native.keys
+        : target.keys;
+    final ordered = <String>[
+      ...orderSource,
+      ...ids.where((i) => !orderSource.contains(i)),
     ];
+    final out = <RpTopic>[];
+    for (final id in ordered) {
+      final nativeText = native[id];
+      final targetText = target[id];
+      String question;
+      String targetPart;
+      if (nativeText != null && nativeText.isNotEmpty) {
+        question = nativeText;
+        targetPart = targetText ?? '';
+      } else if (targetText != null && targetText.isNotEmpty) {
+        if (pair.target == 'en') {
+          question = targetText;
+          targetPart = '';
+        } else {
+          question = fallback[id] ?? targetText;
+          targetPart = question == targetText ? '' : targetText;
+        }
+      } else {
+        continue;
+      }
+      if (question.trim().isEmpty) continue;
+      out.add(RpTopic(topic: id, question: question, target: targetPart));
+    }
+    return out;
   }
 
   Future<List<RpScenario>> scenarios({Future<String?> Function(String)? bundle}) async {

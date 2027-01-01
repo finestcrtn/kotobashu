@@ -1,0 +1,84 @@
+{"topic": "movies", "text": "ما هي الأفلام التي تحبها؟"}
+{"topic": "weather", "text": "ما هو الطقس مثل أين أنت؟"}
+{"topic": "food", "text": "ماذا تحب أن تأكل؟"}
+{"topic": "weekend", "text": "كيف قضيت عطلة نهاية الأسبوع؟"}
+{"topic": "work", "text": "ماذا تعمل لكسب عيشك؟"}
+{"topic": "family", "text": "هل لديك إخوة أو أخوات؟"}
+{"topic": "hobbies", "text": "ماذا تفعل في وقت فراغك؟"}
+{"topic": "travel", "text": "أين تريد السفر؟"}
+{"topic": "learning", "text": "لماذا تتعلم هذه اللغة؟"}
+{"topic": "music", "text": "ما هي الموسيقى التي تستمع إليها؟"}
+{"topic": "books", "text": "ماذا تقرأ الآن؟"}
+{"topic": "cooking", "text": "هل تطبخ؟ ماذا طبخت آخر مرة؟"}
+{"topic": "sports", "text": "هل تمارس أي رياضة؟"}
+{"topic": "morning", "text": "كيف يبدو صباحك؟"}
+{"topic": "city", "text": "هل تحب العيش في مدينة كبيرة؟"}
+{"topic": "friends", "text": "ماذا تفعل عادة مع الأصدقاء؟"}
+{"topic": "feelings", "text": "كيف تشعر اليوم؟"}
+{"topic": "opinions", "text": "ما هو الشيء الذي تؤمن به بشدة؟"}
+{"topic": "shopping", "text": "هل تتسوق عبر الإنترنت أو في المتاجر؟"}
+{"topic": "health", "text": "هل تنام جيدا؟"}
+{"topic": "technology", "text": "كم من الوقت تقضيه على هاتفك؟"}
+{"topic": "pets", "text": "هل لديك أي حيوانات أليفة؟"}
+{"topic": "holidays", "text": "ما هي العطلة التي تحبها أكثر؟"}
+{"topic": "childhood", "text": "ماذا كنت تحب أن تفعل عندما كنت طفلا؟"}
+{"topic": "dreams", "text": "هل تتذكر أحلامك؟"}
+{"topic": "coffee", "text": "كيف تتناول قهوتك؟"}
+{"topic": "directions", "text": "هل يمكن أن تخبرني الطريق إلى المحطة؟"}
+{"topic": "restaurant", "text": "هل أنت مستعد لعمل الطلب؟"}
+{"topic": "phone", "text": "ما هي التطبيقات التي تستخدمها كل يوم؟"}
+{"topic": "apology", "text": "كيف تقول آسف باللغة التي تتعلمها؟"}
+{"topic": "news", "text": "ماذا تقرأ في الصباح؟"}
+{"topic": "future", "text": "ماذا ستفعل غدا؟"}
+{"topic": "past weather", "text": "هل هطل المطر أمس؟"}
+{"topic": "upbringing", "text": "أين كبرت؟"}
+{"topic": "preferences", "text": "أيهما تفضل الشاي أم القهوة؟"}
+{"topic": "plans", "text": "ما هي خططك للشهر القادم؟"}
+{"topic": "nearby-place", "text": "هل هناك مكان قريب تحب زيارته؟"}
+{"topic": "recent-learning", "text": "ماذا تعلمت مؤخرا؟"}
+{"topic": "relax", "text": "ما الذي يساعدك على الاسترخاء بعد يوم حافل؟"}
+{"topic": "early-or-late", "text": "هل تفضل الاستيقاظ مبكرا أم السهر لوقت متأخر؟"}
+{"topic": "rainy-day", "text": "كيف تحب قضاء يوم ممطر؟"}
+{"topic": "new-skill", "text": "هل هناك مهارة ترغب في تعلمها؟"}
+{"topic": "local-recommendation", "text": "ما المكان القريب الذي توصي به للزائر؟"}
+{"topic": "signature-dish", "text": "ما هو الطبق الذي يمكنك طهيه بشكل جيد؟"}
+{"topic": "stay-fit", "text": "ماذا تفعل لتحافظ على لياقتك؟"}
+{"topic": "solo-time", "text": "ما الذي تستمتع بفعله عندما يكون لديك وقت لنفسك؟"}
+{"topic": "birthday", "text": "كيف تحب أن تحتفل بعيد ميلادك؟"}
+{"topic": "household-chores", "text": "ما هو العمل المنزلي الذي لا يعجبك أكثر؟"}
+{"topic": "planning-style", "text": "هل تفضل التخطيط للمستقبل أم العفوية؟"}
+{"topic": "laughter", "text": "ما الذي أضحكك مؤخراً؟"}
+{"topic": "try-something", "text": "ما هو الشيء الذي ترغب في تجربته يوما ما؟"}
+{"topic": "quiet-or-lively", "text": "هل تفضل الأماكن الهادئة أم المفعمة بالحيوية؟"}
+{"topic": "special-occasions", "text": "كيف تحتفل عادة بالمناسبات الخاصة؟"}
+{"topic": "everyday-carry", "text": "ما هو الشيء الوحيد الذي تأخذه معك دائمًا؟"}
+{"topic": "simple-meal", "text": "ما هي الوجبة البسيطة التي تستمتع بها؟"}
+{"topic": "unexpected-free-hour", "text": "ماذا تحب أن تفعل عندما يكون لديك ساعة مجانية بشكل غير متوقع؟"}
+{"topic": "seasons", "text": "ما هو الموسم الذي يعجبك أكثر؟"}
+{"topic": "sleep", "text": "في أي وقت تذهب عادة إلى السرير؟"}
+{"topic": "photos", "text": "هل تلتقط الكثير من الصور؟"}
+{"topic": "walking", "text": "هل تفضل المشي أم ركوب المترو؟"}
+{"topic": "tea", "text": "أيهما تفضل الشاي أم القهوة؟"}
+{"topic": "festivals", "text": "هل تحب المهرجانات؟"}
+{"topic": "drawing", "text": "هل ترسم؟"}
+{"topic": "beach", "text": "هل ذهبت إلى شاطئ البحر؟"}
+{"topic": "convenience store", "text": "ماذا تشتري في متجر صغير؟"}
+{"topic": "night", "text": "ماذا تفعل في وقت متأخر من الليل؟"}
+{"topic": "flowers", "text": "هل تحب الزهور؟"}
+{"topic": "games", "text": "هل تلعب ألعاب الفيديو؟"}
+{"topic": "clothes", "text": "ماذا تحب أن ترتدي؟"}
+{"topic": "commute", "text": "كيف تصل إلى العمل؟"}
+{"topic": "art", "text": "هل تحب الفن؟"}
+{"topic": "home cooking", "text": "هل تحب الطبخ في المنزل؟"}
+{"topic": "snow", "text": "هل سبق لك أن رأيت الثلج؟"}
+{"topic": "smiles", "text": "ما الذي أسعدك اليوم؟"}
+{"topic": "morning walk", "text": "هل تذهب للنزهة في الصباح؟"}
+{"topic": "songs", "text": "هل تغني على الإطلاق؟"}
+{"topic": "night city", "text": "هل تحب التجول في الليل؟"}
+{"topic": "tea ceremony", "text": "هل جربت حفل الشاي؟"}
+{"topic": "tv", "text": "ما هو المسلسل الذي تتابعه في الوقت الحالي؟"}
+{"topic": "food dislikes", "text": "هل هناك أي طعام لا تحبه حقًا؟"}
+{"topic": "neighbours", "text": "هل تعرف جيرانك؟"}
+{"topic": "surprises", "text": "ما هي المفاجأة الجميلة في الآونة الأخيرة؟"}
+{"topic": "memories", "text": "ما هي الذكرى التي لن تنساها أبدًا؟"}
+{"topic": "supermarket", "text": "ماذا تشتري عادة في السوبر ماركت؟"}

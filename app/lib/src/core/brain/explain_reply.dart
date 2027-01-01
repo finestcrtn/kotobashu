@@ -102,10 +102,36 @@ String? cleanExplanation(
       t.toLowerCase() == '(keine)') {
     return null;
   }
+  t = _cleanExplanationLines(t);
   // `maxChars == null` means "never truncate" (TextTutor shows the full
   // explanation in a scrollable bubble). The main app keeps its 700 cap.
   if (maxChars == null || t.length <= maxChars) return t;
   final cut = t.lastIndexOf('\n', maxChars);
   final end = cut > maxChars ~/ 2 ? cut : maxChars;
   return '${t.substring(0, end).trimRight()}…';
+}
+
+final RegExp _japaneseChars = RegExp(r'[\u3040-\u30ff\u3400-\u9fff々ー]');
+final RegExp _kanaOrLatinReading = RegExp(
+  r'[\(（\[［【][^()（）\[\]［］【】]*[a-zA-Z\u3040-\u30ff][^()（）\[\]［］【】]*[\)）\]］】]',
+);
+
+/// Small deterministic cleanup for the explain bubble: a Japanese chunk never
+/// contains spaces between its word and particle (`今日 は` -> `今日は`), and a
+/// parenthesised reading next to a Japanese chunk is furigana/romaji noise.
+String _cleanExplanationLines(String text) {
+  final out = <String>[];
+  for (final rawLine in text.split('\n')) {
+    final sep = rawLine.indexOf(' - ');
+    if (sep <= 0 || !_japaneseChars.hasMatch(rawLine.substring(0, sep))) {
+      out.add(rawLine);
+      continue;
+    }
+    var chunk = rawLine.substring(0, sep).trim();
+    final rest = rawLine.substring(sep + 3);
+    chunk = chunk.replaceAll(_kanaOrLatinReading, '');
+    chunk = chunk.replaceAll(RegExp(r'[ \t　]+'), '');
+    out.add('$chunk - $rest');
+  }
+  return out.join('\n');
 }

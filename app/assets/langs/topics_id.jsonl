@@ -1,0 +1,84 @@
+{"topic": "movies", "text": "Film apa yang kamu suka?"}
+{"topic": "weather", "text": "Bagaimana cuaca di tempat Anda berada?"}
+{"topic": "food", "text": "Apa yang kamu suka makan?"}
+{"topic": "weekend", "text": "Bagaimana Anda menghabiskan akhir pekan?"}
+{"topic": "work", "text": "Apa pekerjaanmu?"}
+{"topic": "family", "text": "Apakah kamu mempunyai saudara laki-laki atau perempuan?"}
+{"topic": "hobbies", "text": "Apa yang Anda lakukan di waktu luang Anda?"}
+{"topic": "travel", "text": "Ke mana Anda ingin bepergian?"}
+{"topic": "learning", "text": "Mengapa Anda mempelajari bahasa ini?"}
+{"topic": "music", "text": "Musik apa yang kamu dengarkan?"}
+{"topic": "books", "text": "Apa yang sedang kamu baca saat ini?"}
+{"topic": "cooking", "text": "Apakah kamu memasak? Apa yang kamu masak terakhir kali?"}
+{"topic": "sports", "text": "Apakah Anda berolahraga?"}
+{"topic": "morning", "text": "Seperti apa pagimu?"}
+{"topic": "city", "text": "Apakah Anda suka tinggal di kota besar?"}
+{"topic": "friends", "text": "Apa yang biasanya kamu lakukan bersama teman?"}
+{"topic": "feelings", "text": "Bagaimana perasaanmu hari ini?"}
+{"topic": "opinions", "text": "Apa hal yang sangat kamu yakini?"}
+{"topic": "shopping", "text": "Apakah Anda berbelanja online atau di toko?"}
+{"topic": "health", "text": "Apakah kamu tidur nyenyak?"}
+{"topic": "technology", "text": "Berapa banyak waktu yang Anda habiskan di ponsel?"}
+{"topic": "pets", "text": "Apakah Anda punya hewan peliharaan?"}
+{"topic": "holidays", "text": "Liburan manakah yang paling kamu sukai?"}
+{"topic": "childhood", "text": "Apa yang Anda suka lakukan saat kecil?"}
+{"topic": "dreams", "text": "Apakah kamu ingat mimpimu?"}
+{"topic": "coffee", "text": "Bagaimana caramu meminum kopimu?"}
+{"topic": "directions", "text": "Bisakah Anda memberi tahu saya jalan menuju stasiun?"}
+{"topic": "restaurant", "text": "Apa anda siap untuk pesan?"}
+{"topic": "phone", "text": "Aplikasi apa yang Anda gunakan setiap hari?"}
+{"topic": "apology", "text": "Bagaimana Anda meminta maaf dalam bahasa yang Anda pelajari?"}
+{"topic": "news", "text": "Apa yang kamu baca di pagi hari?"}
+{"topic": "future", "text": "Apa yang akan kamu lakukan besok?"}
+{"topic": "past weather", "text": "Apakah kemarin turun hujan?"}
+{"topic": "upbringing", "text": "Di mana kamu dibesarkan?"}
+{"topic": "preferences", "text": "Mana yang lebih kamu sukai, teh atau kopi?"}
+{"topic": "plans", "text": "Apa rencanamu bulan depan?"}
+{"topic": "nearby-place", "text": "Apakah ada tempat terdekat yang ingin Anda kunjungi?"}
+{"topic": "recent-learning", "text": "Apa yang baru saja kamu pelajari?"}
+{"topic": "relax", "text": "Apa yang membantu Anda bersantai setelah hari yang sibuk?"}
+{"topic": "early-or-late", "text": "Kamu lebih suka bangun pagi atau begadang?"}
+{"topic": "rainy-day", "text": "Bagaimana Anda ingin menghabiskan hari hujan?"}
+{"topic": "new-skill", "text": "Apakah ada keterampilan yang ingin Anda pelajari?"}
+{"topic": "local-recommendation", "text": "Tempat terdekat apa yang akan Anda rekomendasikan kepada pengunjung?"}
+{"topic": "signature-dish", "text": "Hidangan apa yang bisa kamu masak dengan baik?"}
+{"topic": "stay-fit", "text": "Apa yang Anda lakukan agar tetap bugar?"}
+{"topic": "solo-time", "text": "Apa yang Anda senang lakukan ketika Anda punya waktu untuk diri sendiri?"}
+{"topic": "birthday", "text": "Bagaimana Anda ingin merayakan ulang tahun Anda?"}
+{"topic": "household-chores", "text": "Pekerjaan rumah tangga manakah yang paling kamu tidak suka?"}
+{"topic": "planning-style", "text": "Apakah Anda lebih suka merencanakan ke depan atau bersikap spontan?"}
+{"topic": "laughter", "text": "Apa yang membuatmu tertawa akhir-akhir ini?"}
+{"topic": "try-something", "text": "Apa hal yang ingin kamu coba suatu hari nanti?"}
+{"topic": "quiet-or-lively", "text": "Apakah Anda lebih suka tempat yang sepi atau tempat yang ramai?"}
+{"topic": "special-occasions", "text": "Bagaimana biasanya Anda merayakan acara-acara khusus?"}
+{"topic": "everyday-carry", "text": "Barang apa yang selalu kamu bawa?"}
+{"topic": "simple-meal", "text": "Makanan sederhana apa yang kamu sukai?"}
+{"topic": "unexpected-free-hour", "text": "Apa yang ingin Anda lakukan ketika tiba-tiba Anda punya waktu luang satu jam?"}
+{"topic": "seasons", "text": "Musim manakah yang paling kamu sukai?"}
+{"topic": "sleep", "text": "Jam berapa biasanya kamu tidur?"}
+{"topic": "photos", "text": "Apakah Anda mengambil banyak foto?"}
+{"topic": "walking", "text": "Apakah Anda lebih suka berjalan kaki atau naik metro?"}
+{"topic": "tea", "text": "Mana yang lebih kamu sukai, teh atau kopi?"}
+{"topic": "festivals", "text": "Apakah Anda suka festival?"}
+{"topic": "drawing", "text": "Apakah kamu menggambar?"}
+{"topic": "beach", "text": "Apakah Anda pernah ke pantai?"}
+{"topic": "convenience store", "text": "Apa yang kamu beli di toko serba ada?"}
+{"topic": "night", "text": "Apa yang kamu lakukan saat larut malam?"}
+{"topic": "flowers", "text": "Apakah kamu suka bunga?"}
+{"topic": "games", "text": "Apakah Anda bermain video game?"}
+{"topic": "clothes", "text": "Apa yang ingin kamu pakai?"}
+{"topic": "commute", "text": "Bagaimana Anda mulai bekerja?"}
+{"topic": "art", "text": "Apakah kamu menyukai seni?"}
+{"topic": "home cooking", "text": "Apakah Anda suka memasak di rumah?"}
+{"topic": "snow", "text": "Pernahkah Anda melihat salju?"}
+{"topic": "smiles", "text": "Apa yang membuatmu bahagia hari ini?"}
+{"topic": "morning walk", "text": "Apakah Anda pergi jalan-jalan di pagi hari?"}
+{"topic": "songs", "text": "Apakah kamu bernyanyi sama sekali?"}
+{"topic": "night city", "text": "Apakah Anda suka berjalan-jalan di malam hari?"}
+{"topic": "tea ceremony", "text": "Sudahkah Anda mencoba upacara minum teh?"}
+{"topic": "tv", "text": "Serial apa yang sedang kamu tonton saat ini?"}
+{"topic": "food dislikes", "text": "Apakah ada makanan yang benar-benar tidak Anda sukai?"}
+{"topic": "neighbours", "text": "Apakah kamu mengenal tetanggamu?"}
+{"topic": "surprises", "text": "Kejutan menyenangkan apa yang terjadi baru-baru ini?"}
+{"topic": "memories", "text": "Kenangan apa yang tidak akan pernah kamu lupakan?"}
+{"topic": "supermarket", "text": "Apa yang biasa kamu beli di supermarket?"}

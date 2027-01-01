@@ -35,8 +35,9 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
                 'The selected personality is injected into the master prompt in place '
                 'of {personality}. Prompts must be in English and must not mention any '
                 'language-specific content, so they work across language pairs. A '
-                'personality scoped to specific languages is used only for pairs with '
-                'those languages; otherwise the default is used.',
+                'personality scoped to languages is used only when learning one of '
+                'those languages; otherwise the default is used. Tap a persona to '
+                'use it; the default persona shows its full prompt.',
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
             ),
@@ -58,7 +59,7 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
                     title: Text(
                       p.name +
                           (p.builtin ? ' (default)' : '') +
-                          (p.scope.isEmpty ? '' : '  [${p.scope.join(', ')}]'),
+                          (p.scope.isEmpty ? '' : '  [${p.scope.map(LanguagePair.nameOf).join(', ')}]'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -68,6 +69,10 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
                       overflow: TextOverflow.ellipsis,
                     ),
                     onTap: () async {
+                      if (p.builtin) {
+                        await _viewPersonality(context, p, isActive);
+                        return;
+                      }
                       await store.setActive(p.id);
                       if (mounted) setState(() {});
                     },
@@ -116,6 +121,43 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
     );
   }
 
+  Future<void> _viewPersonality(
+    BuildContext context,
+    Personality personality,
+    bool isActive,
+  ) async {
+    final activate = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('personality-view-dialog'),
+        scrollable: true,
+        title: Text(personality.name),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: SingleChildScrollView(
+            child: SelectableText(personality.prompt),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Close'),
+          ),
+          if (!isActive)
+            FilledButton(
+              key: const ValueKey('personality-use-default'),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Use this persona'),
+            ),
+        ],
+      ),
+    );
+    if (activate == true) {
+      await widget.store.setActive(personality.id);
+      if (mounted) setState(() {});
+    }
+  }
+
   Future<void> _edit(BuildContext context, Personality? existing) async {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final promptCtrl = TextEditingController(text: existing?.prompt ?? '');
@@ -149,7 +191,15 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
                       const Text('All language pairs'),
                     ],
                   ),
-                  if (!allLangs)
+                  if (!allLangs) ...[
+                    const SizedBox(height: 4),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'When learning:',
+                        style: Theme.of(ctx).textTheme.labelLarge,
+                      ),
+                    ),
                     ...widget.availablePairs.map(
                       (pairId) => CheckboxListTile(
                         dense: true,
@@ -164,6 +214,7 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
                         }),
                       ),
                     ),
+                  ],
                   const SizedBox(height: 8),
                   Text(
                     'The intro "Personality - you are:" is added automatically. '

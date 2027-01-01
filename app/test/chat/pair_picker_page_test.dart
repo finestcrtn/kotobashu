@@ -38,4 +38,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(selected, const LanguagePair(target: 'uk', native_: 'ru'));
   });
+
+  test('language picker order puts legacy pairs first, EN native, JA target',
+      () {
+    final speak = LanguagePair.pickerOrder(learning: false);
+    final learn = LanguagePair.pickerOrder(learning: true);
+    expect(speak.first, 'en');
+    expect(learn.first, 'ja');
+    expect(speak.take(9), ['en', 'ru', 'ja', 'de', 'es', 'fr', 'it', 'ko', 'pt']);
+    expect(learn.take(9), ['ja', 'en', 'ru', 'de', 'es', 'fr', 'it', 'ko', 'pt']);
+    expect(speak.length, 31);
+    expect(speak.toSet().length, 31);
+    // Rest after legacy group is not alphabetical: Hindi/Arabic/Turkish first.
+    expect(speak.sublist(9, 12), ['hi', 'ar', 'tr']);
+  });
 }

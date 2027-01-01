@@ -17,7 +17,7 @@
 {"topic": "friends", "text": "Wie hast du deinen besten Freund kennengelernt?"}
 {"topic": "clothes", "text": "Was trägst du gerne?"}
 {"topic": "coffee", "text": "Wie trinkst du deinen Kaffee?"}
-{"topic": "languages", "text": "Warum lernst du Deutsch?"}
+{"topic": "learning", "text": "Warum lernst du diese Sprache?"}
 {"topic": "tv", "text": "Welche Serie schaust du gerade?"}
 {"topic": "childhood", "text": "Was hast du als Kind gerne gemacht?"}
 {"topic": "food dislikes", "text": "Gibt es ein Essen, das du wirklich nicht magst?"}
@@ -50,3 +50,35 @@
 {"topic": "everyday-carry", "text": "Was hast du immer dabei?"}
 {"topic": "simple-meal", "text": "Welches einfache Gericht magst du?"}
 {"topic": "unexpected-free-hour", "text": "Was machst du gerne, wenn du unerwartet eine Stunde frei hast?"}
+{"topic": "health", "text": "Schläfst du gut?"}
+{"topic": "holidays", "text": "Welchen Feiertag magst du am liebsten?"}
+{"topic": "directions", "text": "Können Sie mir den Weg zum Bahnhof sagen?"}
+{"topic": "restaurant", "text": "Sind Sie bereit zu bestellen?"}
+{"topic": "phone", "text": "Welche Apps nutzen Sie täglich?"}
+{"topic": "apology", "text": "Wie entschuldigt man sich in der Sprache, die man lernt?"}
+{"topic": "news", "text": "Was liest du morgens?"}
+{"topic": "future", "text": "Was wirst du morgen machen?"}
+{"topic": "past weather", "text": "Hat es gestern geregnet?"}
+{"topic": "upbringing", "text": "Wo bist du aufgewachsen?"}
+{"topic": "preferences", "text": "Was bevorzugen Sie, Tee oder Kaffee?"}
+{"topic": "seasons", "text": "Welche Jahreszeit magst du am liebsten?"}
+{"topic": "sleep", "text": "Um wie viel Uhr gehen Sie normalerweise ins Bett?"}
+{"topic": "photos", "text": "Machst du viele Fotos?"}
+{"topic": "walking", "text": "Gehen Sie lieber zu Fuß oder nehmen Sie die U-Bahn?"}
+{"topic": "tea", "text": "Was bevorzugen Sie, Tee oder Kaffee?"}
+{"topic": "festivals", "text": "Magst du Festivals?"}
+{"topic": "drawing", "text": "Zeichnest du?"}
+{"topic": "beach", "text": "Warst du schon am Meer?"}
+{"topic": "convenience store", "text": "Was kauft man in einem Supermarkt?"}
+{"topic": "flowers", "text": "Magst du Blumen?"}
+{"topic": "games", "text": "Spielst du Videospiele?"}
+{"topic": "commute", "text": "Wie kommst du zur Arbeit?"}
+{"topic": "art", "text": "Magst du Kunst?"}
+{"topic": "home cooking", "text": "Kochen Sie gerne zu Hause?"}
+{"topic": "snow", "text": "Haben Sie jemals Schnee gesehen?"}
+{"topic": "smiles", "text": "Was hat dich heute glücklich gemacht?"}
+{"topic": "morning walk", "text": "Gehst du morgens spazieren?"}
+{"topic": "songs", "text": "Singst du überhaupt?"}
+{"topic": "night city", "text": "Gehen Sie gerne nachts herum?"}
+{"topic": "tea ceremony", "text": "Haben Sie schon einmal eine Teezeremonie ausprobiert?"}
+{"topic": "supermarket", "text": "Was kauft man normalerweise im Supermarkt?"}

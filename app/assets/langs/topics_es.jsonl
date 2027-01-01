@@ -6,7 +6,7 @@
 {"topic": "family", "text": "¿Tienes hermanos?"}
 {"topic": "hobbies", "text": "¿Qué te gusta hacer en tu tiempo libre?"}
 {"topic": "travel", "text": "¿A dónde te gustaría viajar?"}
-{"topic": "languages", "text": "¿Por qué aprendes español?"}
+{"topic": "learning", "text": "¿Por qué aprendes este idioma?"}
 {"topic": "music", "text": "¿Qué música escuchas?"}
 {"topic": "books", "text": "¿Cuál fue el último libro que leíste?"}
 {"topic": "cooking", "text": "¿Te gusta cocinar?"}
@@ -27,7 +27,7 @@
 {"topic": "directions", "text": "¿Puedes decirme cómo llegar a la estación?"}
 {"topic": "restaurant", "text": "¿Estás listo para pedir?"}
 {"topic": "phone", "text": "¿Me das tu número de teléfono?"}
-{"topic": "apology", "text": "¿Cómo se dice perdón en español?"}
+{"topic": "apology", "text": "¿Cómo se dice perdón en el idioma que estás aprendiendo?"}
 {"topic": "news", "text": "¿Qué noticias hay hoy?"}
 {"topic": "future", "text": "¿Qué vas a hacer mañana?"}
 {"topic": "past weather", "text": "¿Llovió ayer?"}
@@ -54,3 +54,31 @@
 {"topic": "everyday-carry", "text": "¿Qué cosa llevas siempre contigo?"}
 {"topic": "simple-meal", "text": "¿Qué plato sencillo te gusta?"}
 {"topic": "unexpected-free-hour", "text": "¿Qué te gusta hacer cuando de repente tienes una hora libre?"}
+{"topic": "seasons", "text": "¿Qué temporada te gusta más?"}
+{"topic": "sleep", "text": "¿A qué hora sueles acostarte?"}
+{"topic": "photos", "text": "¿Tomas muchas fotos?"}
+{"topic": "walking", "text": "¿Prefieres caminar o coger el metro?"}
+{"topic": "tea", "text": "¿Qué prefieres, té o café?"}
+{"topic": "festivals", "text": "¿Te gustan los festivales?"}
+{"topic": "drawing", "text": "¿Dibujas?"}
+{"topic": "beach", "text": "¿Has estado en la playa?"}
+{"topic": "convenience store", "text": "¿Qué compras en una tienda de conveniencia?"}
+{"topic": "night", "text": "¿Qué haces a altas horas de la noche?"}
+{"topic": "flowers", "text": "¿Te gustan las flores?"}
+{"topic": "games", "text": "¿Juegas videojuegos?"}
+{"topic": "clothes", "text": "¿Qué te gusta usar?"}
+{"topic": "commute", "text": "¿Cómo llegas al trabajo?"}
+{"topic": "art", "text": "¿Te gusta el arte?"}
+{"topic": "home cooking", "text": "¿Te gusta cocinar en casa?"}
+{"topic": "snow", "text": "¿Alguna vez has visto nieve?"}
+{"topic": "smiles", "text": "¿Qué te hizo feliz hoy?"}
+{"topic": "morning walk", "text": "¿Sales a caminar por la mañana?"}
+{"topic": "songs", "text": "¿Cantas en absoluto?"}
+{"topic": "night city", "text": "¿Te gusta caminar de noche?"}
+{"topic": "tea ceremony", "text": "¿Has probado una ceremonia del té?"}
+{"topic": "tv", "text": "¿Qué serie estás viendo en este momento?"}
+{"topic": "food dislikes", "text": "¿Hay alguna comida que realmente no te guste?"}
+{"topic": "neighbours", "text": "¿Conoces a tus vecinos?"}
+{"topic": "surprises", "text": "¿Cuál fue una agradable sorpresa recientemente?"}
+{"topic": "memories", "text": "¿Cuál es un recuerdo que nunca olvidarás?"}
+{"topic": "supermarket", "text": "¿Qué sueles comprar en el supermercado?"}

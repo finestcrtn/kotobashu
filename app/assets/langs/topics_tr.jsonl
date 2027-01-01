@@ -1,0 +1,84 @@
+{"topic": "movies", "text": "Hangi filmleri seversin?"}
+{"topic": "weather", "text": "Bulunduğunuz yerde hava nasıl?"}
+{"topic": "food", "text": "Ne yemeyi seversin?"}
+{"topic": "weekend", "text": "Hafta sonunu nasıl geçirdiniz?"}
+{"topic": "work", "text": "Geçimini nasıl sağlıyorsun?"}
+{"topic": "family", "text": "Erkek veya kız kardeşleriniz var mı?"}
+{"topic": "hobbies", "text": "Boş zamanlarında ne yaparsın?"}
+{"topic": "travel", "text": "Nereye seyahat etmek istersiniz?"}
+{"topic": "learning", "text": "Neden bu dili öğreniyorsun?"}
+{"topic": "music", "text": "Hangi müziği dinlersin?"}
+{"topic": "books", "text": "Şu anda ne okuyorsun?"}
+{"topic": "cooking", "text": "Yemek yapar mısın? En son ne pişirdin?"}
+{"topic": "sports", "text": "Herhangi bir spor yapıyor musunuz?"}
+{"topic": "morning", "text": "Sabahınız nasıl görünüyor?"}
+{"topic": "city", "text": "Büyük şehirde yaşamayı seviyor musun?"}
+{"topic": "friends", "text": "Arkadaşlarınızla genellikle ne yaparsınız?"}
+{"topic": "feelings", "text": "Bugün nasıl hissediyorsun?"}
+{"topic": "opinions", "text": "Kesinlikle inandığınız bir şey nedir?"}
+{"topic": "shopping", "text": "İnternetten mi yoksa mağazalardan mı alışveriş yapıyorsunuz?"}
+{"topic": "health", "text": "İyi uyuyor musun?"}
+{"topic": "technology", "text": "Telefonunuzda ne kadar zaman harcıyorsunuz?"}
+{"topic": "pets", "text": "Evcil hayvanınız var mı?"}
+{"topic": "holidays", "text": "En çok hangi tatili seversiniz?"}
+{"topic": "childhood", "text": "Çocukken ne yapmaktan hoşlanırdınız?"}
+{"topic": "dreams", "text": "Rüyalarını hatırlıyor musun?"}
+{"topic": "coffee", "text": "Kahvenizi nasıl alırsınız?"}
+{"topic": "directions", "text": "Bana istasyonun yolunu söyleyebilir misin?"}
+{"topic": "restaurant", "text": "Sipariş vermek için hazır mısınız?"}
+{"topic": "phone", "text": "Her gün hangi uygulamaları kullanıyorsunuz?"}
+{"topic": "apology", "text": "Öğrendiğiniz dilde özür dilemeyi nasıl başarırsınız?"}
+{"topic": "news", "text": "Sabahları ne okursunuz?"}
+{"topic": "future", "text": "Yarın ne yapacaksın?"}
+{"topic": "past weather", "text": "Dün yağmur yağdı mı?"}
+{"topic": "upbringing", "text": "Nerede büyüdün?"}
+{"topic": "preferences", "text": "Hangisini tercih edersiniz, çay mı kahve mi?"}
+{"topic": "plans", "text": "Gelecek ay için planlarınız neler?"}
+{"topic": "nearby-place", "text": "Yakınlarda ziyaret etmeyi sevdiğiniz bir yer var mı?"}
+{"topic": "recent-learning", "text": "Son zamanlarda ne öğrendin?"}
+{"topic": "relax", "text": "Yoğun bir günün ardından rahatlamanıza ne yardımcı olur?"}
+{"topic": "early-or-late", "text": "Erken kalkmayı mı yoksa geç kalmayı mı tercih edersiniz?"}
+{"topic": "rainy-day", "text": "Yağmurlu bir günü nasıl geçirmeyi seversiniz?"}
+{"topic": "new-skill", "text": "Öğrenmek istediğin bir beceri var mı?"}
+{"topic": "local-recommendation", "text": "Bir ziyaretçiye yakınlarda hangi yeri önerirsiniz?"}
+{"topic": "signature-dish", "text": "İyi pişirebileceğiniz bir yemek nedir?"}
+{"topic": "stay-fit", "text": "Formda kalmak için ne yapıyorsunuz?"}
+{"topic": "solo-time", "text": "Kendinize vakit ayırdığınızda ne yapmaktan hoşlanırsınız?"}
+{"topic": "birthday", "text": "Doğum gününü nasıl kutlamayı seversin?"}
+{"topic": "household-chores", "text": "En sevmediğiniz ev işi hangisidir?"}
+{"topic": "planning-style", "text": "İleriyi planlamayı mı yoksa spontane olmayı mı tercih edersiniz?"}
+{"topic": "laughter", "text": "Son zamanlarda seni ne güldürdü?"}
+{"topic": "try-something", "text": "Bir gün denemek istediğin şey nedir?"}
+{"topic": "quiet-or-lively", "text": "Sessiz yerleri mi yoksa hareketli yerleri mi tercih edersiniz?"}
+{"topic": "special-occasions", "text": "Özel günleri genellikle nasıl kutlarsınız?"}
+{"topic": "everyday-carry", "text": "Her zaman yanına aldığın şey nedir?"}
+{"topic": "simple-meal", "text": "Hangi basit yemeği seversiniz?"}
+{"topic": "unexpected-free-hour", "text": "Beklenmedik bir şekilde bir saat boş vaktiniz olduğunda ne yapmaktan hoşlanırsınız?"}
+{"topic": "seasons", "text": "En çok hangi mevsimi seviyorsunuz?"}
+{"topic": "sleep", "text": "Genellikle saat kaçta yatarsınız?"}
+{"topic": "photos", "text": "Çok mu fotoğraf çekiyorsun?"}
+{"topic": "walking", "text": "Yürümeyi mi yoksa metroya binmeyi mi tercih edersiniz?"}
+{"topic": "tea", "text": "Hangisini tercih edersiniz, çay mı kahve mi?"}
+{"topic": "festivals", "text": "Festivalleri sever misiniz?"}
+{"topic": "drawing", "text": "Çiziyor musun?"}
+{"topic": "beach", "text": "Deniz kenarına gittin mi?"}
+{"topic": "convenience store", "text": "Bir marketten ne satın alırsınız?"}
+{"topic": "night", "text": "Gece geç saatlerde ne yaparsınız?"}
+{"topic": "flowers", "text": "Çiçekleri sever misin?"}
+{"topic": "games", "text": "Video oyunları oynar mısın?"}
+{"topic": "clothes", "text": "Ne giymeyi seversin?"}
+{"topic": "commute", "text": "İşe nasıl gidersiniz?"}
+{"topic": "art", "text": "Sanatı sever misin?"}
+{"topic": "home cooking", "text": "Evde yemek yapmayı sever misiniz?"}
+{"topic": "snow", "text": "Hiç kar gördün mü?"}
+{"topic": "smiles", "text": "Bugün seni ne mutlu etti?"}
+{"topic": "morning walk", "text": "Sabah yürüyüşe mi çıkıyorsunuz?"}
+{"topic": "songs", "text": "Hiç şarkı söylüyor musun?"}
+{"topic": "night city", "text": "Geceleri dolaşmayı sever misin?"}
+{"topic": "tea ceremony", "text": "Çay seremonisini denediniz mi?"}
+{"topic": "tv", "text": "Şu sıralar hangi diziyi izliyorsunuz?"}
+{"topic": "food dislikes", "text": "Gerçekten sevmediğiniz bir yiyecek var mı?"}
+{"topic": "neighbours", "text": "Komşularınızı tanıyor musunuz?"}
+{"topic": "surprises", "text": "Son zamanlarda hoş bir sürpriz neydi?"}
+{"topic": "memories", "text": "Asla unutamayacağın bir anı nedir?"}
+{"topic": "supermarket", "text": "Süpermarketten genellikle ne satın alırsınız?"}

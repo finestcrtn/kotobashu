@@ -1,0 +1,84 @@
+{"topic": "movies", "text": "Bạn thích phim gì?"}
+{"topic": "weather", "text": "Thời tiết nơi bạn ở thế nào?"}
+{"topic": "food", "text": "Bạn thích ăn gì?"}
+{"topic": "weekend", "text": "Bạn đã trải qua ngày cuối tuần như thế nào?"}
+{"topic": "work", "text": "Bạn làm nghề gì?"}
+{"topic": "family", "text": "Bạn có anh chị em không?"}
+{"topic": "hobbies", "text": "Bạn làm gì trong thời gian rảnh?"}
+{"topic": "travel", "text": "Bạn muốn đi du lịch ở đâu?"}
+{"topic": "learning", "text": "Tại sao bạn học ngôn ngữ này?"}
+{"topic": "music", "text": "Bạn nghe nhạc gì?"}
+{"topic": "books", "text": "Hiện tại bạn đang đọc gì?"}
+{"topic": "cooking", "text": "Bạn có nấu ăn không? Lần trước bạn đã nấu món gì?"}
+{"topic": "sports", "text": "Bạn có chơi môn thể thao nào không?"}
+{"topic": "morning", "text": "Buổi sáng của bạn trông như thế nào?"}
+{"topic": "city", "text": "Bạn có thích sống ở một thành phố lớn không?"}
+{"topic": "friends", "text": "Bạn thường làm gì với bạn bè?"}
+{"topic": "feelings", "text": "Hôm nay bạn cảm thấy thế nào?"}
+{"topic": "opinions", "text": "Điều gì khiến bạn tin tưởng mạnh mẽ vào?"}
+{"topic": "shopping", "text": "Bạn mua hàng trực tuyến hay tại cửa hàng?"}
+{"topic": "health", "text": "Bạn có ngủ ngon không?"}
+{"topic": "technology", "text": "Bạn dành bao nhiêu thời gian cho điện thoại của mình?"}
+{"topic": "pets", "text": "Bạn có vật nuôi nào không?"}
+{"topic": "holidays", "text": "Bạn thích ngày lễ nào nhất?"}
+{"topic": "childhood", "text": "Bạn thích làm gì khi còn bé?"}
+{"topic": "dreams", "text": "Bạn có nhớ những giấc mơ của mình không?"}
+{"topic": "coffee", "text": "Bạn uống cà phê như thế nào?"}
+{"topic": "directions", "text": "Bạn có thể chỉ cho tôi đường đến nhà ga được không?"}
+{"topic": "restaurant", "text": "Bạn đã sẵn sàng đặt hàng chưa?"}
+{"topic": "phone", "text": "Những ứng dụng nào bạn sử dụng hàng ngày?"}
+{"topic": "apology", "text": "Làm thế nào để bạn nói xin lỗi bằng ngôn ngữ bạn đang học?"}
+{"topic": "news", "text": "Bạn đọc gì vào buổi sáng?"}
+{"topic": "future", "text": "Ngày mai bạn định làm gì?"}
+{"topic": "past weather", "text": "Hôm qua trời có mưa không?"}
+{"topic": "upbringing", "text": "Bạn lớn lên ở đâu?"}
+{"topic": "preferences", "text": "Bạn thích cái nào hơn, trà hay cà phê?"}
+{"topic": "plans", "text": "Kế hoạch của bạn cho tháng tới là gì?"}
+{"topic": "nearby-place", "text": "Có địa điểm nào gần đây mà bạn muốn ghé thăm không?"}
+{"topic": "recent-learning", "text": "Gần đây bạn đã học được gì?"}
+{"topic": "relax", "text": "Điều gì giúp bạn thư giãn sau một ngày bận rộn?"}
+{"topic": "early-or-late", "text": "Bạn thích dậy sớm hay thức khuya hơn?"}
+{"topic": "rainy-day", "text": "Bạn thích trải qua một ngày mưa như thế nào?"}
+{"topic": "new-skill", "text": "Có kỹ năng nào bạn muốn học không?"}
+{"topic": "local-recommendation", "text": "Bạn muốn giới thiệu địa điểm nào gần đó cho du khách?"}
+{"topic": "signature-dish", "text": "Món ăn bạn có thể nấu ngon là gì?"}
+{"topic": "stay-fit", "text": "Bạn làm gì để giữ dáng?"}
+{"topic": "solo-time", "text": "Bạn thích làm gì khi có thời gian cho riêng mình?"}
+{"topic": "birthday", "text": "Bạn thích tổ chức sinh nhật như thế nào?"}
+{"topic": "household-chores", "text": "Bạn ghét công việc nhà nào nhất?"}
+{"topic": "planning-style", "text": "Bạn thích lập kế hoạch trước hay tự phát?"}
+{"topic": "laughter", "text": "Điều gì khiến bạn cười gần đây?"}
+{"topic": "try-something", "text": "Điều gì bạn muốn thử một ngày nào đó?"}
+{"topic": "quiet-or-lively", "text": "Bạn thích nơi yên tĩnh hay nơi sôi động?"}
+{"topic": "special-occasions", "text": "Bạn thường tổ chức những dịp đặc biệt như thế nào?"}
+{"topic": "everyday-carry", "text": "Một thứ bạn luôn mang theo bên mình là gì?"}
+{"topic": "simple-meal", "text": "Bạn thích bữa ăn đơn giản nào?"}
+{"topic": "unexpected-free-hour", "text": "Bạn thích làm gì khi bất ngờ có một giờ rảnh rỗi?"}
+{"topic": "seasons", "text": "Bạn thích mùa nào nhất?"}
+{"topic": "sleep", "text": "Bạn thường đi ngủ lúc mấy giờ?"}
+{"topic": "photos", "text": "Bạn có chụp nhiều ảnh không?"}
+{"topic": "walking", "text": "Bạn thích đi bộ hay đi tàu điện ngầm hơn?"}
+{"topic": "tea", "text": "Bạn thích cái nào hơn, trà hay cà phê?"}
+{"topic": "festivals", "text": "Bạn có thích lễ hội không?"}
+{"topic": "drawing", "text": "Bạn có vẽ không?"}
+{"topic": "beach", "text": "Bạn đã đến bờ biển chưa?"}
+{"topic": "convenience store", "text": "Bạn mua gì ở cửa hàng tiện lợi?"}
+{"topic": "night", "text": "Bạn làm gì vào đêm khuya?"}
+{"topic": "flowers", "text": "Bạn có thích hoa không?"}
+{"topic": "games", "text": "Bạn có chơi trò chơi điện tử không?"}
+{"topic": "clothes", "text": "Bạn thích mặc gì?"}
+{"topic": "commute", "text": "Bạn đi làm bằng cách nào?"}
+{"topic": "art", "text": "Bạn có thích nghệ thuật không?"}
+{"topic": "home cooking", "text": "Bạn có thích nấu ăn ở nhà không?"}
+{"topic": "snow", "text": "Bạn đã bao giờ nhìn thấy tuyết chưa?"}
+{"topic": "smiles", "text": "Điều gì làm bạn hạnh phúc ngày hôm nay?"}
+{"topic": "morning walk", "text": "Bạn có đi dạo vào buổi sáng không?"}
+{"topic": "songs", "text": "Bạn có hát chút nào không?"}
+{"topic": "night city", "text": "Bạn có thích đi dạo phố vào ban đêm không?"}
+{"topic": "tea ceremony", "text": "Bạn đã thử trà đạo chưa?"}
+{"topic": "tv", "text": "Hiện tại bạn đang xem bộ phim nào?"}
+{"topic": "food dislikes", "text": "Có món ăn nào bạn thực sự không thích không?"}
+{"topic": "neighbours", "text": "Bạn có biết hàng xóm của bạn?"}
+{"topic": "surprises", "text": "Điều ngạc nhiên thú vị gần đây là gì?"}
+{"topic": "memories", "text": "Kỷ niệm nào bạn sẽ không bao giờ quên?"}
+{"topic": "supermarket", "text": "Bạn thường mua gì ở siêu thị?"}

@@ -81,6 +81,23 @@ void main() {
     expect(m.compose(PromptId.wordLookup, pair: jaEn), isNot(contains('JAPANESE READINGS')));
   });
 
+  test('explain enforces the native language and keeps romanization JP-only',
+      () {
+    const frRu = LanguagePair(target: 'ru', native_: 'fr');
+    const enJa = LanguagePair(target: 'ja', native_: 'en');
+    final fr = m.compose(PromptId.explain, pair: frRu);
+    expect(fr, contains('Never answer in English unless French is English'));
+    expect(fr, contains('Écris toute l\'explication uniquement en français'));
+    expect(fr, contains('Never use angle brackets'));
+    expect(fr, isNot(contains('romanizations')));
+
+    final ja = m.compose(PromptId.explain, pair: enJa);
+    expect(ja, contains('For Japanese:'));
+    expect(ja, contains('Never add romaji, furigana'));
+    expect(ja, contains('Write the entire explanation only in English'));
+    expect(ja, isNot(contains('Écris toute')));
+  });
+
   test('brand-new en-uk pair works out of the box with no Japanese leakage', () {
     const enUk = LanguagePair(target: 'uk', native_: 'en');
     for (final id in PromptId.values) {

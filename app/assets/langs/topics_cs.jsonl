@@ -1,0 +1,84 @@
+{"topic": "movies", "text": "jaké filmy máš rád?"}
+{"topic": "weather", "text": "Jaké je počasí tam, kde jsi?"}
+{"topic": "food", "text": "co rád jíš?"}
+{"topic": "weekend", "text": "Jak jste strávili víkend?"}
+{"topic": "work", "text": "Čím se živíte?"}
+{"topic": "family", "text": "Máte bratry nebo sestry?"}
+{"topic": "hobbies", "text": "Co děláš ve volném čase?"}
+{"topic": "travel", "text": "Kam byste chtěli cestovat?"}
+{"topic": "learning", "text": "Proč se učíte tento jazyk?"}
+{"topic": "music", "text": "jakou hudbu posloucháš?"}
+{"topic": "books", "text": "co právě čteš?"}
+{"topic": "cooking", "text": "vaříte? Co jsi vařila naposledy?"}
+{"topic": "sports", "text": "Věnujete se nějakému sportu?"}
+{"topic": "morning", "text": "Jak vypadá vaše ráno?"}
+{"topic": "city", "text": "Líbí se vám život ve velkém městě?"}
+{"topic": "friends", "text": "Co obvykle děláš s přáteli?"}
+{"topic": "feelings", "text": "jak se dnes cítíte?"}
+{"topic": "opinions", "text": "V co silně věříte?"}
+{"topic": "shopping", "text": "Nakupujete online nebo v obchodech?"}
+{"topic": "health", "text": "Spíte dobře?"}
+{"topic": "technology", "text": "Kolik času trávíte na telefonu?"}
+{"topic": "pets", "text": "Máte nějaké domácí mazlíčky?"}
+{"topic": "holidays", "text": "Jakou dovolenou máte nejraději?"}
+{"topic": "childhood", "text": "Co jste jako dítě rád dělal?"}
+{"topic": "dreams", "text": "Pamatujete si své sny?"}
+{"topic": "coffee", "text": "Jak si dáváte kávu?"}
+{"topic": "directions", "text": "Můžete mi říct cestu na nádraží?"}
+{"topic": "restaurant", "text": "Přejete si objednat?"}
+{"topic": "phone", "text": "Které aplikace používáte každý den?"}
+{"topic": "apology", "text": "Jak se řekne promiň v jazyce, který se učíš?"}
+{"topic": "news", "text": "co čteš ráno?"}
+{"topic": "future", "text": "co budeš dělat zítra?"}
+{"topic": "past weather", "text": "Pršelo včera?"}
+{"topic": "upbringing", "text": "kde jsi vyrůstal?"}
+{"topic": "preferences", "text": "Which do you prefer, tea or coffee?"}
+{"topic": "plans", "text": "What are your plans for next month?"}
+{"topic": "nearby-place", "text": "Je v okolí nějaké místo, které rád navštěvujete?"}
+{"topic": "recent-learning", "text": "What have you learned recently?"}
+{"topic": "relax", "text": "Co vám pomáhá relaxovat po náročném dni?"}
+{"topic": "early-or-late", "text": "Vstáváte raději brzo nebo zůstáváte dlouho vzhůru?"}
+{"topic": "rainy-day", "text": "Jak nejraději trávíte deštivý den?"}
+{"topic": "new-skill", "text": "Je nějaká dovednost, kterou byste se chtěli naučit?"}
+{"topic": "local-recommendation", "text": "Jaké místo v okolí byste doporučil návštěvníkovi?"}
+{"topic": "signature-dish", "text": "Jaké jídlo umíte dobře uvařit?"}
+{"topic": "stay-fit", "text": "Co děláte, abyste zůstali fit?"}
+{"topic": "solo-time", "text": "Co rád děláš, když máš čas pro sebe?"}
+{"topic": "birthday", "text": "Jak nejraději slavíte narozeniny?"}
+{"topic": "household-chores", "text": "Které domácí práce nejraději nemáte?"}
+{"topic": "planning-style", "text": "Preferujete plánování dopředu nebo spontánní?"}
+{"topic": "laughter", "text": "Co tě v poslední době rozesmálo?"}
+{"topic": "try-something", "text": "Co je něco, co bys chtěl někdy zkusit?"}
+{"topic": "quiet-or-lively", "text": "Preferujete klidná nebo živá místa?"}
+{"topic": "special-occasions", "text": "Jak obvykle slavíte zvláštní příležitosti?"}
+{"topic": "everyday-carry", "text": "Jakou věc si vždycky bereš s sebou?"}
+{"topic": "simple-meal", "text": "Jaké jednoduché jídlo máte rádi?"}
+{"topic": "unexpected-free-hour", "text": "Co nejraději děláte, když máte nečekaně hodinu volnou?"}
+{"topic": "seasons", "text": "Které roční období máte nejraději?"}
+{"topic": "sleep", "text": "V kolik obvykle chodíš spát?"}
+{"topic": "photos", "text": "Fotíte hodně?"}
+{"topic": "walking", "text": "Jezdíte raději pěšky nebo metrem?"}
+{"topic": "tea", "text": "Co máte radši, čaj nebo kávu?"}
+{"topic": "festivals", "text": "Máte rádi festivaly?"}
+{"topic": "drawing", "text": "kreslíš?"}
+{"topic": "beach", "text": "Byli jste u moře?"}
+{"topic": "convenience store", "text": "Co kupujete v obchodě se smíšeným zbožím?"}
+{"topic": "night", "text": "co děláš pozdě večer?"}
+{"topic": "flowers", "text": "Máte rádi květiny?"}
+{"topic": "games", "text": "Hrajete videohry?"}
+{"topic": "clothes", "text": "co ráda nosíš?"}
+{"topic": "commute", "text": "Jak se dostanete do práce?"}
+{"topic": "art", "text": "Máte rádi umění?"}
+{"topic": "home cooking", "text": "Vaříte rádi doma?"}
+{"topic": "snow", "text": "Už jsi někdy viděl sníh?"}
+{"topic": "smiles", "text": "Co tě dnes potěšilo?"}
+{"topic": "morning walk", "text": "Jdete se ráno projít?"}
+{"topic": "songs", "text": "Zpíváš vůbec?"}
+{"topic": "night city", "text": "Chodíte rádi v noci?"}
+{"topic": "tea ceremony", "text": "Zkoušeli jste čajový obřad?"}
+{"topic": "tv", "text": "Jaký seriál momentálně sleduješ?"}
+{"topic": "food dislikes", "text": "Je nějaké jídlo, které opravdu nemáš rád?"}
+{"topic": "neighbours", "text": "Do you know your neighbours?"}
+{"topic": "surprises", "text": "What was a nice surprise recently?"}
+{"topic": "memories", "text": "Jaká je vzpomínka, na kterou nikdy nezapomenete?"}
+{"topic": "supermarket", "text": "Co obvykle nakupujete v supermarketu?"}

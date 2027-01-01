@@ -864,7 +864,7 @@ class LlmDrillGenerator implements DrillGenerator {
             {'role': 'user', 'content': topic},
           ],
           stream: false,
-          temperature: 0.3,
+          temperature: 0.2,
           maxTokens: 750,
           cancelToken: cancelToken,
         );
@@ -1074,7 +1074,7 @@ class LlmDrillGenerator implements DrillGenerator {
             {'role': 'user', 'content': topic},
           ],
           stream: false,
-          temperature: 0.55,
+          temperature: 0.3,
           maxTokens: 650,
           cancelToken: cancelToken,
         );
@@ -1212,7 +1212,7 @@ class LlmDrillGenerator implements DrillGenerator {
             {'role': 'user', 'content': topic},
           ],
           stream: false,
-          temperature: 0.55,
+          temperature: 0.3,
           maxTokens: 500,
           cancelToken: cancelToken,
         );
@@ -1839,6 +1839,14 @@ List<DrillWord> parseCustomDrillWords(
   return out;
 }
 
+/// Rejects placeholder text some small models emit instead of concrete words
+/// (for example `私 / は / 〇〇 / を / 好き / です`).
+bool _hasPlaceholderText(String text) {
+  final t = text.trim();
+  if (t.isEmpty) return true;
+  return RegExp(r'XX|xx|〇〇|○○|［|］|\[\]|\{\}').hasMatch(t);
+}
+
 /// Parses the sentence tool's replies. Each valid line has
 /// `token / token / ... ||| native translation`. Lines that are malformed,
 /// lack target script (Japanese) or duplicate an earlier sentence are dropped.
@@ -1883,6 +1891,7 @@ List<DrillSentence> parseCustomDrillSentences(
     final native = _normalizeNativeText(right, targetLang);
     if (native.isEmpty || native.length > 300) continue;
     final target = joinDrillTokens(tokens, targetLang);
+    if (_hasPlaceholderText(target) || _hasPlaceholderText(native)) continue;
     if (!_validPairText(target, native, targetLang, nativeLang)) continue;
     if (!seen.add(target)) continue;
     out.add(DrillSentence(target: target, native: native, tokens: tokens));
@@ -1961,6 +1970,7 @@ DrillSentence? _parseDialogueLine(
   final native = _normalizeNativeText(right, targetLang);
   if (native.isEmpty || native.length > 300) return null;
   final target = joinDrillTokens(tokens, targetLang);
+  if (_hasPlaceholderText(target) || _hasPlaceholderText(native)) return null;
   if (!_validPairText(target, native, targetLang, nativeLang)) return null;
   return DrillSentence(target: target, native: native, tokens: tokens);
 }

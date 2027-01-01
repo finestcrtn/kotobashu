@@ -3141,8 +3141,9 @@ class _ChatPageState extends State<ChatPage>
       builder: (ctx) => AlertDialog(
         title: const Text('Reset everything?'),
         content: const Text(
-          'Deletes all chats, your mistakes and your review cards, and '
-          'returns the app to first-launch setup.\n\n'
+          'Deletes all chats, your mistakes and your review cards, resets '
+          'all prompts, injections and custom injections to their defaults, '
+          'and returns the app to first-launch setup.\n\n'
           'Downloaded models are kept, so you will not have to fetch them '
           'again.',
         ),
@@ -3163,7 +3164,10 @@ class _ChatPageState extends State<ChatPage>
     try {
       DebugLog.log('FLUSH-START', 'root=${_storage.path} (sessions)');
       await _storage.flushUser();
-      // Reset user.md to the fresh template. The master prompt is untouched.
+      // Reset all prompt text, injection text, attachment lists and custom
+      // injections back to the shipped defaults (fresh-install state).
+      await _prompts?.resetAll();
+      // Reset user.md to the fresh template.
       await _profile.reset();
       // Mistakes and review cards.
       //
@@ -3520,7 +3524,7 @@ class _ChatPageState extends State<ChatPage>
           MaterialPageRoute(
             builder: (_) => PersonalitySettingsPage(
               store: _personalityStore,
-              availablePairs: LanguagePair.supportedLanguages,
+              availablePairs: LanguagePair.pickerOrder(learning: true),
             ),
           ),
         );

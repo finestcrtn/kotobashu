@@ -1,0 +1,84 @@
+{"topic": "movies", "text": "Kādas filmas tev patīk?"}
+{"topic": "weather", "text": "Kādi laikapstākļi ir jūsu atrašanās vietā?"}
+{"topic": "food", "text": "Ko tev patīk ēst?"}
+{"topic": "weekend", "text": "Kā pavadīji nedēļas nogali?"}
+{"topic": "work", "text": "Ar ko tu nodarbojies?"}
+{"topic": "family", "text": "Vai jums ir brāļi vai māsas?"}
+{"topic": "hobbies", "text": "Ko tu dari brīvajā laikā?"}
+{"topic": "travel", "text": "Kur tu vēlētos ceļot?"}
+{"topic": "learning", "text": "Kāpēc tu mācies šo valodu?"}
+{"topic": "music", "text": "Kādu mūziku klausies?"}
+{"topic": "books", "text": "Ko tu šobrīd lasi?"}
+{"topic": "cooking", "text": "Vai jūs gatavojat? Ko tu pagatavoji pēdējo reizi?"}
+{"topic": "sports", "text": "Vai tu nodarbojies ar kādu sportu?"}
+{"topic": "morning", "text": "Kā izskatās tavs rīts?"}
+{"topic": "city", "text": "Vai jums patīk dzīvot lielā pilsētā?"}
+{"topic": "friends", "text": "Ko tu parasti dari ar draugiem?"}
+{"topic": "feelings", "text": "kā tu šodien jūties?"}
+{"topic": "opinions", "text": "Kam tu ļoti tici?"}
+{"topic": "shopping", "text": "Vai jūs iepērkaties tiešsaistē vai veikalos?"}
+{"topic": "health", "text": "Vai tu labi guli?"}
+{"topic": "technology", "text": "Cik daudz laika tu pavadi pie sava telefona?"}
+{"topic": "pets", "text": "Vai jums ir mājdzīvnieki?"}
+{"topic": "holidays", "text": "Kuri svētki tev patīk visvairāk?"}
+{"topic": "childhood", "text": "Ko tev patika darīt bērnībā?"}
+{"topic": "dreams", "text": "Vai atceries savus sapņus?"}
+{"topic": "coffee", "text": "Kā tu dzer kafiju?"}
+{"topic": "directions", "text": "Vai varat man pateikt ceļu uz staciju?"}
+{"topic": "restaurant", "text": "Vai esat gatavs pasūtīt?"}
+{"topic": "phone", "text": "Kuras lietotnes jūs izmantojat katru dienu?"}
+{"topic": "apology", "text": "Kā jūs atvainojat valodā, kuru mācāties?"}
+{"topic": "news", "text": "Ko tu lasi no rīta?"}
+{"topic": "future", "text": "Ko tu darīsi rīt?"}
+{"topic": "past weather", "text": "Vai vakar lija lietus?"}
+{"topic": "upbringing", "text": "Kur tu uzaugi?"}
+{"topic": "preferences", "text": "Kam tu dod priekšroku tējai vai kafijai?"}
+{"topic": "plans", "text": "Kādi ir tavi plāni nākamajam mēnesim?"}
+{"topic": "nearby-place", "text": "Vai tuvumā ir kāda vieta, kuru vēlaties apmeklēt?"}
+{"topic": "recent-learning", "text": "Ko tu esi iemācījies pēdējā laikā?"}
+{"topic": "relax", "text": "Kas palīdz atpūsties pēc saspringtas dienas?"}
+{"topic": "early-or-late", "text": "Vai jums patīk agri celties vai vēlu piecelties?"}
+{"topic": "rainy-day", "text": "Kā tev patīk pavadīt lietainu dienu?"}
+{"topic": "new-skill", "text": "Vai ir kāda prasme, ko vēlētos apgūt?"}
+{"topic": "local-recommendation", "text": "Kuru vietu tuvumā jūs ieteiktu apmeklētājam?"}
+{"topic": "signature-dish", "text": "Kādu ēdienu var labi pagatavot?"}
+{"topic": "stay-fit", "text": "Ko jūs darāt, lai paliktu formā?"}
+{"topic": "solo-time", "text": "Ko jums patīk darīt, kad jums ir laiks sev?"}
+{"topic": "birthday", "text": "Kā tev patīk svinēt savu dzimšanas dienu?"}
+{"topic": "household-chores", "text": "Kuri mājas darbi jums nepatīk visvairāk?"}
+{"topic": "planning-style", "text": "Vai jums labāk patīk plānot uz priekšu vai būt spontānam?"}
+{"topic": "laughter", "text": "Kas tev nesen lika smieties?"}
+{"topic": "try-something", "text": "Kas ir kaut kas, ko tu vēlētos kādreiz izmēģināt?"}
+{"topic": "quiet-or-lively", "text": "Vai dodat priekšroku klusām vai dzīvīgām vietām?"}
+{"topic": "special-occasions", "text": "Kā jūs parasti svinat īpašus gadījumus?"}
+{"topic": "everyday-carry", "text": "Kas ir viena lieta, ko vienmēr ņemat līdzi?"}
+{"topic": "simple-meal", "text": "Kādu vienkāršu maltīti jūs izbaudāt?"}
+{"topic": "unexpected-free-hour", "text": "Ko tev patīk darīt, kad tev negaidīti ir brīva stunda?"}
+{"topic": "seasons", "text": "Kurš gadalaiks tev patīk visvairāk?"}
+{"topic": "sleep", "text": "Cikos tu parasti ej gulēt?"}
+{"topic": "photos", "text": "Vai jūs fotografējat daudz?"}
+{"topic": "walking", "text": "Vai jums patīk pastaigāties vai braukt ar metro?"}
+{"topic": "tea", "text": "Kam tu dod priekšroku tējai vai kafijai?"}
+{"topic": "festivals", "text": "Vai jums patīk festivāli?"}
+{"topic": "drawing", "text": "Vai tu zīmē?"}
+{"topic": "beach", "text": "Vai esi bijis jūrmalā?"}
+{"topic": "convenience store", "text": "Ko jūs pērkat lielveikalā?"}
+{"topic": "night", "text": "Ko tu dari vēlu vakarā?"}
+{"topic": "flowers", "text": "Vai jums patīk ziedi?"}
+{"topic": "games", "text": "Vai jūs spēlējat video spēles?"}
+{"topic": "clothes", "text": "Ko tev patīk vilkt?"}
+{"topic": "commute", "text": "Kā jūs nokļūstat darbā?"}
+{"topic": "art", "text": "Vai jums patīk māksla?"}
+{"topic": "home cooking", "text": "Vai jums patīk gatavot mājās?"}
+{"topic": "snow", "text": "Vai esat kādreiz redzējuši sniegu?"}
+{"topic": "smiles", "text": "Kas tevi šodien iepriecināja?"}
+{"topic": "morning walk", "text": "Vai jūs ejat pastaigāties no rīta?"}
+{"topic": "songs", "text": "Tu vispār dziedi?"}
+{"topic": "night city", "text": "Vai jums patīk staigāt pa nakti?"}
+{"topic": "tea ceremony", "text": "Vai esat mēģinājuši tējas ceremoniju?"}
+{"topic": "tv", "text": "Kādu seriālu tu šobrīd skaties?"}
+{"topic": "food dislikes", "text": "Vai ir kāds ēdiens, kas tev ļoti negaršo?"}
+{"topic": "neighbours", "text": "Vai tu pazīsti savus kaimiņus?"}
+{"topic": "surprises", "text": "Kāds nesen bija jauks pārsteigums?"}
+{"topic": "memories", "text": "Kāda ir atmiņa, ko nekad neaizmirsīsi?"}
+{"topic": "supermarket", "text": "Ko jūs parasti pērkat lielveikalā?"}

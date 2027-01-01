@@ -42,7 +42,7 @@ class _PairPickerPageState extends State<PairPickerPage> {
       builder: (_) => _LanguageSheet(
         title: native ? 'Language you speak' : 'Language you are learning',
         selected: native ? _native : _target,
-        allowed: LanguagePair.supportedLanguages,
+        allowed: LanguagePair.pickerOrder(learning: !native),
         exclude: exclude,
       ),
     );
@@ -175,12 +175,7 @@ class _LanguageSheetState extends State<_LanguageSheet> {
 
   List<String> get _codes {
     final q = _query.text.trim().toLowerCase();
-    final codes = widget.allowed.where((c) => c != widget.exclude).toList()
-      ..sort(
-        (a, b) => LanguagePair.nameOf(a)
-            .toLowerCase()
-            .compareTo(LanguagePair.nameOf(b).toLowerCase()),
-      );
+    final codes = widget.allowed.where((c) => c != widget.exclude).toList();
     if (q.isEmpty) return codes;
     return codes
         .where(

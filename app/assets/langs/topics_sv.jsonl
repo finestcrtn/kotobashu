@@ -1,0 +1,84 @@
+{"topic": "movies", "text": "Vilka filmer gillar du?"}
+{"topic": "weather", "text": "Hur är vädret där du är?"}
+{"topic": "food", "text": "Vad gillar du att äta?"}
+{"topic": "weekend", "text": "Hur har du spenderat helgen?"}
+{"topic": "work", "text": "Vad jobbar du med?"}
+{"topic": "family", "text": "Har du bröder eller systrar?"}
+{"topic": "hobbies", "text": "Vad gör du på din fritid?"}
+{"topic": "travel", "text": "Vart skulle du vilja resa?"}
+{"topic": "learning", "text": "Varför lär du dig det här språket?"}
+{"topic": "music", "text": "Vilken musik lyssnar du på?"}
+{"topic": "books", "text": "Vad läser du just nu?"}
+{"topic": "cooking", "text": "Lagar du mat? Vad lagade du förra gången?"}
+{"topic": "sports", "text": "Utövar du någon sport?"}
+{"topic": "morning", "text": "Hur ser din morgon ut?"}
+{"topic": "city", "text": "Gillar du att bo i en storstad?"}
+{"topic": "friends", "text": "Vad brukar du göra med vänner?"}
+{"topic": "feelings", "text": "Hur mår du idag?"}
+{"topic": "opinions", "text": "Vad är det du tror starkt på?"}
+{"topic": "shopping", "text": "Handlar du online eller i butik?"}
+{"topic": "health", "text": "Sover du bra?"}
+{"topic": "technology", "text": "Hur mycket tid spenderar du på din telefon?"}
+{"topic": "pets", "text": "Har du några husdjur?"}
+{"topic": "holidays", "text": "Vilken semester gillar du mest?"}
+{"topic": "childhood", "text": "Vad tyckte du om att göra som barn?"}
+{"topic": "dreams", "text": "Kommer du ihåg dina drömmar?"}
+{"topic": "coffee", "text": "Hur tar du ditt kaffe?"}
+{"topic": "directions", "text": "Kan du berätta vägen till stationen?"}
+{"topic": "restaurant", "text": "Är du redo att beställa?"}
+{"topic": "phone", "text": "Vilka appar använder du varje dag?"}
+{"topic": "apology", "text": "Hur säger du förlåt på språket du lär dig?"}
+{"topic": "news", "text": "Vad läser du på morgonen?"}
+{"topic": "future", "text": "Vad ska du göra imorgon?"}
+{"topic": "past weather", "text": "Regnade det igår?"}
+{"topic": "upbringing", "text": "Var växte du upp?"}
+{"topic": "preferences", "text": "Vad föredrar du, te eller kaffe?"}
+{"topic": "plans", "text": "Vad har du för planer för nästa månad?"}
+{"topic": "nearby-place", "text": "Finns det någon plats i närheten du gillar att besöka?"}
+{"topic": "recent-learning", "text": "Vad har du lärt dig nyligen?"}
+{"topic": "relax", "text": "Vad hjälper dig att slappna av efter en hektisk dag?"}
+{"topic": "early-or-late", "text": "Föredrar du att gå upp tidigt eller vara uppe sent?"}
+{"topic": "rainy-day", "text": "Hur gillar du att tillbringa en regnig dag?"}
+{"topic": "new-skill", "text": "Finns det någon färdighet du skulle vilja lära dig?"}
+{"topic": "local-recommendation", "text": "Vilken plats i närheten skulle du rekommendera till en besökare?"}
+{"topic": "signature-dish", "text": "Vad är en rätt du kan laga bra?"}
+{"topic": "stay-fit", "text": "Vad gör du för att hålla dig i form?"}
+{"topic": "solo-time", "text": "Vad tycker du om att göra när du har tid för dig själv?"}
+{"topic": "birthday", "text": "Hur tycker du om att fira din födelsedag?"}
+{"topic": "household-chores", "text": "Vilken hushållssyssla ogillar du mest?"}
+{"topic": "planning-style", "text": "Föredrar du att planera i förväg eller vara spontan?"}
+{"topic": "laughter", "text": "Vad fick dig att skratta nyligen?"}
+{"topic": "try-something", "text": "Vad är något du skulle vilja testa någon gång?"}
+{"topic": "quiet-or-lively", "text": "Föredrar du lugna platser eller livliga?"}
+{"topic": "special-occasions", "text": "Hur brukar du fira speciella tillfällen?"}
+{"topic": "everyday-carry", "text": "Vad är en sak du alltid tar med dig?"}
+{"topic": "simple-meal", "text": "Vilken enkel måltid tycker du om?"}
+{"topic": "unexpected-free-hour", "text": "Vad tycker du om att göra när du oväntat har en timme ledig?"}
+{"topic": "seasons", "text": "Vilken säsong gillar du mest?"}
+{"topic": "sleep", "text": "Vilken tid brukar du gå och lägga dig?"}
+{"topic": "photos", "text": "Tar du många bilder?"}
+{"topic": "walking", "text": "Föredrar du att promenera eller ta tunnelbanan?"}
+{"topic": "tea", "text": "Vad föredrar du, te eller kaffe?"}
+{"topic": "festivals", "text": "Gillar du festivaler?"}
+{"topic": "drawing", "text": "Ritar du?"}
+{"topic": "beach", "text": "Har du varit vid havet?"}
+{"topic": "convenience store", "text": "Vad köper du i en närbutik?"}
+{"topic": "night", "text": "Vad gör du sent på kvällen?"}
+{"topic": "flowers", "text": "Gillar du blommor?"}
+{"topic": "games", "text": "Spelar du tv-spel?"}
+{"topic": "clothes", "text": "Vad gillar du att ha på dig?"}
+{"topic": "commute", "text": "Hur kommer du till jobbet?"}
+{"topic": "art", "text": "Gillar du konst?"}
+{"topic": "home cooking", "text": "Gillar du att laga mat hemma?"}
+{"topic": "snow", "text": "Har du någonsin sett snö?"}
+{"topic": "smiles", "text": "Vad gjorde dig glad idag?"}
+{"topic": "morning walk", "text": "Går du på en promenad på morgonen?"}
+{"topic": "songs", "text": "Sjunger du överhuvudtaget?"}
+{"topic": "night city", "text": "Gillar du att gå runt på natten?"}
+{"topic": "tea ceremony", "text": "Har du provat en teceremoni?"}
+{"topic": "tv", "text": "Vilken serie tittar du på just nu?"}
+{"topic": "food dislikes", "text": "Finns det någon mat du verkligen inte gillar?"}
+{"topic": "neighbours", "text": "Känner du dina grannar?"}
+{"topic": "surprises", "text": "Vad var en trevlig överraskning nyligen?"}
+{"topic": "memories", "text": "Vad är ett minne du aldrig kommer att glömma?"}
+{"topic": "supermarket", "text": "Vad brukar du köpa i snabbköpet?"}

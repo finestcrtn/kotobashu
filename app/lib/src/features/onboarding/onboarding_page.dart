@@ -713,8 +713,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
   Widget _choosePairAndLevel(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final natives = LanguagePair.supportedLanguages.toList();
-    final targets = LanguagePair.supportedLanguages
+    final natives = LanguagePair.pickerOrder(learning: false);
+    final targets = LanguagePair.pickerOrder(learning: true)
         .where((c) => c != _pair.native_)
         .toList();
 

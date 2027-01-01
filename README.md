@@ -215,10 +215,11 @@ Kotobashu is designed to be customizable, not a black box.
 All prompts live in **Settings → Prompts**, not in editable files:
 
 - Edit any base prompt (chat, correction, explanation, translation, suggested replies, word lookup, TextTutor and CustomDrill tools). The editor starts from the current text; **Reset to default** restores the prompt shipped with the app.
-- Edit or reset built-in language-rule injections. Language-specific injections are visible only when their language is selected as the target (or native) language.
+- Edit or reset built-in language-rule injections. They are grouped into common rules, target-language-only rules, and native-language-only rules (for example Japanese only / English only), and only the sections that have rules for the active pair are shown.
 - Create your own injections scoped to all pairs, the current target language or the current native language, attach them to any prompt, and delete them when no longer needed.
+- Reset everything restores every prompt, injection, attachment and custom injection to the fresh-install defaults.
 
-Personas can be scoped to individual languages or shared across the app.
+Personas can be shared across the app or scoped to the languages you are learning ("When learning: …").
 
 **More customization**
 

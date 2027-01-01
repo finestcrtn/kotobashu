@@ -1,0 +1,84 @@
+{"topic": "movies", "text": "Milyen filmeket szeretsz?"}
+{"topic": "weather", "text": "Milyen az időjárás ott, ahol vagy?"}
+{"topic": "food", "text": "mit szeretsz enni?"}
+{"topic": "weekend", "text": "Ti hogy töltöttétek a hétvégét?"}
+{"topic": "work", "text": "Mivel foglalkozik?"}
+{"topic": "family", "text": "Vannak testvéreid?"}
+{"topic": "hobbies", "text": "Mit csinálsz szabadidődben?"}
+{"topic": "travel", "text": "hova utaznál szívesen?"}
+{"topic": "learning", "text": "Miért tanulod ezt a nyelvet?"}
+{"topic": "music", "text": "Milyen zenét hallgatsz?"}
+{"topic": "books", "text": "Mit olvasol most?"}
+{"topic": "cooking", "text": "Te főzöl? mit főztél legutóbb?"}
+{"topic": "sports", "text": "Sportolsz valamit?"}
+{"topic": "morning", "text": "Hogy néz ki a reggeled?"}
+{"topic": "city", "text": "Szeretsz nagyvárosban élni?"}
+{"topic": "friends", "text": "mit szoktál csinálni a barátaiddal?"}
+{"topic": "feelings", "text": "Hogy érzed magad ma?"}
+{"topic": "opinions", "text": "Mi az, amiben erősen hiszel?"}
+{"topic": "shopping", "text": "Interneten vásárol vagy üzletekben?"}
+{"topic": "health", "text": "jól alszol?"}
+{"topic": "technology", "text": "Mennyi időt töltesz a telefonodon?"}
+{"topic": "pets", "text": "Van házi kedvenced?"}
+{"topic": "holidays", "text": "Melyik ünnepet szereted a legjobban?"}
+{"topic": "childhood", "text": "mit szerettél csinálni gyerekként?"}
+{"topic": "dreams", "text": "Emlékszel az álmaidra?"}
+{"topic": "coffee", "text": "Hogyan iszod a kávéd?"}
+{"topic": "directions", "text": "Meg tudod mondani az állomáshoz vezető utat?"}
+{"topic": "restaurant", "text": "Rendel?"}
+{"topic": "phone", "text": "Milyen alkalmazásokat használsz minden nap?"}
+{"topic": "apology", "text": "Hogyan kérsz bocsánatot azon a nyelven, amelyet tanulsz?"}
+{"topic": "news", "text": "Mit olvasol reggel?"}
+{"topic": "future", "text": "mit fogsz csinálni holnap?"}
+{"topic": "past weather", "text": "Tegnap esett az eső?"}
+{"topic": "upbringing", "text": "Hol nőttél fel?"}
+{"topic": "preferences", "text": "Melyiket szereted jobban, a teát vagy a kávét?"}
+{"topic": "plans", "text": "Mik a terveid a következő hónapra?"}
+{"topic": "nearby-place", "text": "Van a közelben olyan hely, amelyet szívesen meglátogatna?"}
+{"topic": "recent-learning", "text": "Mit tanultál mostanában?"}
+{"topic": "relax", "text": "Mi segít kikapcsolódni egy fárasztó nap után?"}
+{"topic": "early-or-late", "text": "Szeretsz korán kelni vagy későn kelni?"}
+{"topic": "rainy-day", "text": "Hogyan szeretsz eltölteni egy esős napot?"}
+{"topic": "new-skill", "text": "Van olyan készség, amit szeretnél megtanulni?"}
+{"topic": "local-recommendation", "text": "Milyen közeli helyet ajánlanátok egy látogatónak?"}
+{"topic": "signature-dish", "text": "Milyen ételt tudsz jól főzni?"}
+{"topic": "stay-fit", "text": "Mit teszel, hogy fitt maradj?"}
+{"topic": "solo-time", "text": "Mit szeretsz csinálni, ha van időd magadra?"}
+{"topic": "birthday", "text": "Te hogy szereted ünnepelni a születésnapodat?"}
+{"topic": "household-chores", "text": "Melyik házimunkát nem szereted a legjobban?"}
+{"topic": "planning-style", "text": "Előre tervezel jobban vagy spontán?"}
+{"topic": "laughter", "text": "Min nevettél mostanában?"}
+{"topic": "try-something", "text": "Mi az, amit szívesen kipróbálnál egy nap?"}
+{"topic": "quiet-or-lively", "text": "A csendes helyeket vagy a nyüzsgő helyeket kedveled?"}
+{"topic": "special-occasions", "text": "Általában hogyan ünnepelsz különleges alkalmakat?"}
+{"topic": "everyday-carry", "text": "Mi az az egy dolog, amit mindig magaddal viszel?"}
+{"topic": "simple-meal", "text": "Milyen egyszerű ételt szeretsz?"}
+{"topic": "unexpected-free-hour", "text": "Mit szeretsz csinálni, ha váratlanul van egy szabad órád?"}
+{"topic": "seasons", "text": "Melyik évszakot szereted a legjobban?"}
+{"topic": "sleep", "text": "Általában mikor fekszel le?"}
+{"topic": "photos", "text": "Sokat fotózol?"}
+{"topic": "walking", "text": "Sétálsz vagy metrózol inkább?"}
+{"topic": "tea", "text": "Melyiket szereted jobban, a teát vagy a kávét?"}
+{"topic": "festivals", "text": "Szereted a fesztiválokat?"}
+{"topic": "drawing", "text": "Rajzolsz?"}
+{"topic": "beach", "text": "Voltál már a tengerparton?"}
+{"topic": "convenience store", "text": "Mit veszel egy kisboltban?"}
+{"topic": "night", "text": "mit csinálsz késő este?"}
+{"topic": "flowers", "text": "Szereted a virágokat?"}
+{"topic": "games", "text": "Játszol videojátékokkal?"}
+{"topic": "clothes", "text": "mit szeretsz viselni?"}
+{"topic": "commute", "text": "Hogyan jutsz el dolgozni?"}
+{"topic": "art", "text": "Szereted a művészetet?"}
+{"topic": "home cooking", "text": "Szeretsz otthon főzni?"}
+{"topic": "snow", "text": "Láttál már havat?"}
+{"topic": "smiles", "text": "mi tett ma boldoggá?"}
+{"topic": "morning walk", "text": "Elmész reggel sétálni?"}
+{"topic": "songs", "text": "Énekelsz egyáltalán?"}
+{"topic": "night city", "text": "Szeretsz éjszaka sétálni?"}
+{"topic": "tea ceremony", "text": "Próbáltál már teaszertartást?"}
+{"topic": "tv", "text": "Milyen sorozatot nézel jelenleg?"}
+{"topic": "food dislikes", "text": "Van olyan étel, amit nagyon nem szeretsz?"}
+{"topic": "neighbours", "text": "Ismered a szomszédaidat?"}
+{"topic": "surprises", "text": "Mi volt mostanában kedves meglepetés?"}
+{"topic": "memories", "text": "Mi az az emlék, amit soha nem fogsz elfelejteni?"}
+{"topic": "supermarket", "text": "Mit szoktál vásárolni a szupermarketben?"}

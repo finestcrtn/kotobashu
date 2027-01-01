@@ -25,7 +25,7 @@ void main() {
   });
 
   Future<void> pump(WidgetTester tester, LanguagePair pair) async {
-    tester.view.physicalSize = const Size(1000, 3200);
+    tester.view.physicalSize = const Size(1000, 5200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -190,10 +190,10 @@ void main() {
     );
 
     // Delete custom injection from its row: no injection happens at all.
-    await tester.scrollUntilVisible(
+    await tester.ensureVisible(
       find.byKey(ValueKey('injection-delete-${custom.id}')),
-      300,
     );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey('injection-delete-${custom.id}')));
     await tester.pumpAndSettle();
     expect(manager.injectionById(custom.id), isNull);
@@ -211,5 +211,56 @@ void main() {
     // en-de shows FIRM but not the Japanese target rule.
     expect(find.byKey(const ValueKey('remove-master-firm')), findsOneWidget);
     expect(find.byKey(const ValueKey('remove-master-ja_master')), findsNothing);
+  });
+
+  testWidgets('injections are grouped into common, target-only and native-only',
+      (tester) async {
+    await pump(tester, enJa);
+    expect(find.byKey(const ValueKey('injections-section-common')), findsOneWidget);
+    expect(find.byKey(const ValueKey('injections-section-target')), findsOneWidget);
+    expect(find.byKey(const ValueKey('injections-section-native')), findsOneWidget);
+    expect(find.text('Common — all language pairs'), findsOneWidget);
+    expect(find.text('Japanese only'), findsOneWidget);
+    expect(find.text('English only'), findsOneWidget);
+
+    // Common section rows are above target-only rows, which are above native.
+    final commonY = tester
+        .getTopLeft(find.byKey(const ValueKey('injections-section-common')))
+        .dy;
+    final targetY = tester
+        .getTopLeft(find.byKey(const ValueKey('injections-section-target')))
+        .dy;
+    final nativeY = tester
+        .getTopLeft(find.byKey(const ValueKey('injections-section-native')))
+        .dy;
+    expect(commonY, lessThan(targetY));
+    expect(targetY, lessThan(nativeY));
+
+    // No Japanese-only row leaks into a pair whose target isn't Japanese.
+    await pump(tester, const LanguagePair(target: 'uk', native_: 'en'));
+    expect(find.byKey(const ValueKey('injections-section-target')), findsNothing);
+    expect(find.byKey(const ValueKey('injections-section-native')), findsOneWidget);
+    expect(find.text('English only'), findsOneWidget);
+    expect(find.byKey(const ValueKey('injection-row-ja_master')), findsNothing);
+
+    // French native + Russian target: native section title is French only.
+    await pump(tester, const LanguagePair(target: 'ru', native_: 'fr'));
+    expect(find.byKey(const ValueKey('injections-section-target')), findsNothing);
+    expect(find.text('French only'), findsOneWidget);
+    expect(find.byKey(const ValueKey('injection-row-explain_native_fr')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('injection-row-explain_native_en')),
+        findsNothing);
+  });
+
+  testWidgets('prompt cards have visible gaps between them', (tester) async {
+    await pump(tester, enJa);
+    final master = find.byKey(const ValueKey('prompt-row-master'));
+    final translate = find.byKey(const ValueKey('prompt-row-translate'));
+    expect(master, findsOneWidget);
+    expect(translate, findsOneWidget);
+    final gap = tester.getTopLeft(translate).dy -
+        tester.getBottomLeft(master).dy;
+    expect(gap, greaterThanOrEqualTo(8));
   });
 }

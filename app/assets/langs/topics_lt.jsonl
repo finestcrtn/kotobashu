@@ -1,0 +1,84 @@
+{"topic": "movies", "text": "Kokie filmai tau patinka?"}
+{"topic": "weather", "text": "Koks oras ten, kur esate?"}
+{"topic": "food", "text": "Ką mėgsti valgyti?"}
+{"topic": "weekend", "text": "Kaip praleidai savaitgalį?"}
+{"topic": "work", "text": "Kuo užsiimi?"}
+{"topic": "family", "text": "Ar turi brolių ar seserų?"}
+{"topic": "hobbies", "text": "ka veiki laisvalaikiu?"}
+{"topic": "travel", "text": "Kur norėtum keliauti?"}
+{"topic": "learning", "text": "Kodėl mokaisi šios kalbos?"}
+{"topic": "music", "text": "Kokios muzikos klausaisi?"}
+{"topic": "books", "text": "Ką šiuo metu skaitote?"}
+{"topic": "cooking", "text": "Ar gaminate maistą? Ką gaminai paskutinį kartą?"}
+{"topic": "sports", "text": "Ar sportuoji kažkaip?"}
+{"topic": "morning", "text": "Kaip atrodo tavo rytas?"}
+{"topic": "city", "text": "Ar tau patinka gyventi dideliame mieste?"}
+{"topic": "friends", "text": "ka dazniausiai veiki su draugais?"}
+{"topic": "feelings", "text": "Kaip šiandien jautiesi?"}
+{"topic": "opinions", "text": "Kuo tu labai tiki?"}
+{"topic": "shopping", "text": "Ar perkate internetu ar parduotuvėse?"}
+{"topic": "health", "text": "Ar gerai miegi?"}
+{"topic": "technology", "text": "Kiek laiko praleidžiate prie telefono?"}
+{"topic": "pets", "text": "Ar turite kokių nors augintinių?"}
+{"topic": "holidays", "text": "Kuri šventė tau patinka labiausiai?"}
+{"topic": "childhood", "text": "Ką mėgote veikti vaikystėje?"}
+{"topic": "dreams", "text": "Ar prisimeni savo sapnus?"}
+{"topic": "coffee", "text": "Kaip geriate kavą?"}
+{"topic": "directions", "text": "Ar galite pasakyti man kelią iki stoties?"}
+{"topic": "restaurant", "text": "Ar pasiruošę užsisakyti?"}
+{"topic": "phone", "text": "Kokias programas naudojate kasdien?"}
+{"topic": "apology", "text": "Kaip atsiprašyti kalba, kurią mokaisi?"}
+{"topic": "news", "text": "Ką skaitote ryte?"}
+{"topic": "future", "text": "Ką veiksi rytoj?"}
+{"topic": "past weather", "text": "Ar vakar lijo?"}
+{"topic": "upbringing", "text": "Kur tu užaugai?"}
+{"topic": "preferences", "text": "Kas jums labiau patinka, arbata ar kava?"}
+{"topic": "plans", "text": "Kokie tavo planai kitam mėnesiui?"}
+{"topic": "nearby-place", "text": "Ar netoliese yra vieta, kurią norėtumėte aplankyti?"}
+{"topic": "recent-learning", "text": "Ko pastaruoju metu išmokote?"}
+{"topic": "relax", "text": "Kas padeda atsipalaiduoti po įtemptos dienos?"}
+{"topic": "early-or-late", "text": "Ar jums labiau patinka keltis anksti ar vėlai?"}
+{"topic": "rainy-day", "text": "Kaip jums patinka leisti lietingą dieną?"}
+{"topic": "new-skill", "text": "Ar yra įgūdis, kurį norėtumėte išmokti?"}
+{"topic": "local-recommendation", "text": "Kokią netoliese esančią vietą rekomenduotumėte lankytojui?"}
+{"topic": "signature-dish", "text": "Kokį patiekalą galite gerai paruošti?"}
+{"topic": "stay-fit", "text": "Ką darai, kad išliktum sveikas?"}
+{"topic": "solo-time", "text": "Ką tau patinka veikti, kai turi laiko sau?"}
+{"topic": "birthday", "text": "Kaip jums patinka švęsti savo gimtadienį?"}
+{"topic": "household-chores", "text": "Kokių namų ruošos darbų nemėgsti labiausiai?"}
+{"topic": "planning-style", "text": "Ar jums labiau patinka planuoti į priekį ar būti spontaniškais?"}
+{"topic": "laughter", "text": "Kas jus neseniai prajuokino?"}
+{"topic": "try-something", "text": "Ką norėtumėte kada nors išbandyti?"}
+{"topic": "quiet-or-lively", "text": "Mėgstate ramias ar gyvas vietas?"}
+{"topic": "special-occasions", "text": "Kaip dažniausiai švenčiate ypatingas progas?"}
+{"topic": "everyday-carry", "text": "Kokį dalyką visada pasiimi su savimi?"}
+{"topic": "simple-meal", "text": "Koks paprastas patiekalas jums patinka?"}
+{"topic": "unexpected-free-hour", "text": "Ką mėgsti veikti, kai netikėtai turi laisvą valandą?"}
+{"topic": "seasons", "text": "Kuris sezonas tau labiausiai patinka?"}
+{"topic": "sleep", "text": "Kada dažniausiai eini miegoti?"}
+{"topic": "photos", "text": "Ar daug fotografuoji?"}
+{"topic": "walking", "text": "Ar jums labiau patinka vaikščioti ar važiuoti metro?"}
+{"topic": "tea", "text": "Kas jums labiau patinka, arbata ar kava?"}
+{"topic": "festivals", "text": "Ar tau patinka festivaliai?"}
+{"topic": "drawing", "text": "Ar tu pieši?"}
+{"topic": "beach", "text": "Ar buvai pajūryje?"}
+{"topic": "convenience store", "text": "Ką perkate savitarnos parduotuvėje?"}
+{"topic": "night", "text": "Ką veiki vėlai vakare?"}
+{"topic": "flowers", "text": "Ar tau patinka gėlės?"}
+{"topic": "games", "text": "Ar žaidžiate vaizdo žaidimus?"}
+{"topic": "clothes", "text": "Ką mėgsti dėvėti?"}
+{"topic": "commute", "text": "Kaip jums sekasi dirbti?"}
+{"topic": "art", "text": "Ar tau patinka menas?"}
+{"topic": "home cooking", "text": "Ar jums patinka gaminti maistą namuose?"}
+{"topic": "snow", "text": "Ar jūs kada nors matėte sniegą?"}
+{"topic": "smiles", "text": "Kas šiandien tave pradžiugino?"}
+{"topic": "morning walk", "text": "Ar eini pasivaikščioti ryte?"}
+{"topic": "songs", "text": "Ar tu išvis dainuoji?"}
+{"topic": "night city", "text": "Ar jums patinka vaikščioti naktį?"}
+{"topic": "tea ceremony", "text": "Ar bandėte arbatos ceremoniją?"}
+{"topic": "tv", "text": "Kokį serialą šiuo metu žiūrite?"}
+{"topic": "food dislikes", "text": "Ar yra koks nors maistas, kurio tikrai nemėgsti?"}
+{"topic": "neighbours", "text": "Ar pažįstate savo kaimynus?"}
+{"topic": "surprises", "text": "Kas neseniai buvo maloni staigmena?"}
+{"topic": "memories", "text": "Kokio prisiminimo niekada nepamiršite?"}
+{"topic": "supermarket", "text": "Ką dažniausiai perkate prekybos centre?"}

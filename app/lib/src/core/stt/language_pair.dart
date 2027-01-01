@@ -151,7 +151,7 @@ class LanguagePair {
     return family == targetFamily || family == nativeFamily;
   }
 
-  /// Languages offered by the custom-pair picker.
+  /// Languages offered by the pair picker.
   ///
   /// This is the intersection of what all three on-device engines can do:
   /// Whisper (STT) handles roughly a hundred languages, Gemma (LLM) can be
@@ -193,6 +193,61 @@ class LanguagePair {
     'uk',
     'vi',
   ];
+
+  /// Order shown in the language pickers.
+  ///
+  /// The old built-in pairs come first, then the remaining languages by
+  /// popularity rather than alphabetically. "I speak" starts with English;
+  /// "I am learning" starts with Japanese, then follows the same order.
+  static const _pickerLegacyOrder = [
+    'en',
+    'ru',
+    'ja',
+    'de',
+    'es',
+    'fr',
+    'it',
+    'ko',
+    'pt',
+  ];
+
+  static const _pickerRestOrder = [
+    'hi',
+    'ar',
+    'tr',
+    'nl',
+    'pl',
+    'sv',
+    'uk',
+    'vi',
+    'id',
+    'el',
+    'cs',
+    'hu',
+    'ro',
+    'da',
+    'fi',
+    'bg',
+    'hr',
+    'lt',
+    'lv',
+    'sk',
+    'sl',
+    'et',
+  ];
+
+  /// Languages in the order used by the pair settings and onboarding pickers.
+  static List<String> pickerOrder({required bool learning}) {
+    final all = <String>[
+      ..._pickerLegacyOrder,
+      ..._pickerRestOrder,
+    ];
+    final first = learning ? 'ja' : 'en';
+    return [
+      first,
+      ...all.where((c) => c != first),
+    ];
+  }
 
   factory LanguagePair.fromJson(Map<String, dynamic> json) => LanguagePair(
     target: json['target_lang'] as String? ?? 'ja',

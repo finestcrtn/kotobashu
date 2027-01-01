@@ -119,11 +119,62 @@ const String _kWordLookup = 'You translate ONE clicked word using the sentence i
 const String _kJapaneseReadingInjector = 'JAPANESE READINGS:\n- Always add one extra line at the very end:\nREADING: <the reading of the clicked word in HIRAGANA>\n- Write it even when the word is already kana. Never use romaji in READING.\n- This is a pronunciation helper, not a translation. Keep the meaning in the native language.';
 const String _kTtScriptRules = 'No romaji. No readings in ( ) or [ ].';
 const String _kTtExplainExample = '\nExample:\nIN: 今日はいい天気ですね。\nOUT:\n今日は - today; topic marked by は\nいい天気 - good weather; いい modifies 天気\nですね - isn\'t it; polite です + ね seeking agreement';
-const String _kCdSentenceRules = 'Rules for Japanese tokens:\n- Use kana and kanji only, never romaji.\n- Use simple polite forms. Never put a dictionary-form verb directly before です; use its ます form (感動します, not 感動するです).\n- Write each word as its own token. Write each particle (は, が, を, に, で, と, も, の, へ, や) as a separate token. Do not glue a particle to the word before it.\n- Separate the tokens on the target side with " / " so the line can be split into word tiles.\n- Target format example: 私 / は / 水 / を / 飲みます / 。 Put " ||| " after the final punctuation and then the translation. Never use " / " as the separator between the Japanese line and its translation.\n- Joining the tokens without spaces equals the Japanese sentence.\n- End every sentence with a punctuation token (。 or ？).';
-const String _kCdSentenceExample = 'Example:\n私 / は / 水 / を / 飲みます / 。 ||| I drink water.';
+const String _kCdSentenceRules = 'Rules for Japanese sentences:\n'
+    '- Use kana and kanji only, never romaji.\n'
+    '- Every Japanese line must be natural, grammatically correct Japanese — not just vocabulary words glued together. Use the right particles (は, が, を, に, で, と, の).\n'
+    '- Connect two nouns with の: 漫画 / の / 主人公, 漫画 / の / キャラクター. Never write 漫画 / 主人公 or 漫画 / キャラクター without の. Never omit が or の from adjective/noun phrases.\n'
+    '- Keep words separate: write 面白い / です, never 面白いです; write 個性的 / です, never 個性的です.\n'
+    '- Use simple polite forms consistently: です/ます in the present, でした/ました in the past. A past-time word like 昨日 must take a past verb like 読みました, never 読みます. Never put a dictionary-form verb directly before です; use its ます form (感動します, not 感動するです).\n'
+    '- Use が with 好き, 嫌い and 上手: 漫画 / が / 好き / です. Never write を好き.\n'
+    '- Write each word as its own token and each particle as a separate token. Never split a word or verb into pieces with spaces; never put spaces inside a token.\n'
+    '- Separate the tokens on the target side with " / " so the line can be split into word tiles. Joining the tokens without spaces equals the Japanese sentence.\n'
+    '- Put " ||| " after the final punctuation and then the translation. Never use " / " as the separator between the Japanese line and its translation.\n'
+    '- End every sentence with a punctuation token (。 or ？).\n'
+    '- The {native} translation must be natural and match the exact tense and meaning of the Japanese sentence. Do not add or omit subjects, opinions, or tense; never invent words that are not in the Japanese.\n'
+    '- Never use placeholder names like XX or 〇〇. Use concrete details about the topic.';
+const String _kCdSentenceExample = 'Natural Japanese examples (tokens only — every output line also needs " ||| " and the {native} translation):\n'
+    'この / 本 / の / 主人公 / は / とても / かっこいい / です / 。\n'
+    '映画 / の / キャラクター / は / 個性的 / です / 。\n'
+    '昨日 / は / 本 / を / 読みました / 。\n'
+    'この / 本 / は / とても / 面白い / です / 。\n'
+    '私 / は / 水 / を / 飲みます / 。';
 const String _kCdConjRules = '- Write the conjugated form in kana and kanji only, never romaji.\n- Use a common polite form a beginner can use in conversation.';
 const String _kCdConjExample = 'Example: [["食べる","食べます","polite present","to eat"]]';
 const String _kCdCourse = 'You are designing a sequential {target} course for a learner who speaks {native}.\nCourse topic: "{topic}" ({level} level).\nSuggest {count} distinct lesson subtopics that belong in this course, ordered from concrete basics to richer conversation situations.\nRules:\n- Each subtopic is a short NOUN PHRASE in {native} (1-4 words) naming an area of the topic, such as people, places, objects, activities or situations.\n- Never write full sentences, commands or opinions like "I like...", "Watch...", "Good story".\n- Cover different aspects of "{topic}", not four near-identical examples; never use "{topic}" itself or generic filler like "Introduction" or "Review".\nOutput ONLY a JSON array of {count} strings.\nNo numbering, no extra text, no markdown fences.';
+
+const Map<String, String> _explainNativeAnchors = {
+  "en": "Write the entire explanation only in English. Write every meaning and grammatical role in English.\nExample:\nWORD - meaning; grammatical role.",
+  "ar": "اكتب الشرح بأكمله باللغة العربية فقط. اكتب كل معنى ودور نحوي باللغة العربية.\nمثال:\nكلمة - معنى؛ دور نحوي.",
+  "bg": "Напиши цялото обяснение само на български език. Напиши всяко значение и граматична роля на български език.\nПример:\nСЛОВО - значение; граматична роля.",
+  "cs": "Napište celé vysvětlení pouze v češtině. Napište každý význam a gramatickou roli v češtině.\nPříklad:\nSLOVO - význam; gramatická role.",
+  "da": "Skriv hele forklaringen kun på dansk. Skriv hver betydning og grammatisk rolle på dansk.\nEksempel:\nORD - betydning; grammatisk rolle.",
+  "de": "Schreibe die gesamte Erklärung nur auf Deutsch. Schreibe jede Bedeutung und jede grammatische Rolle auf Deutsch.\nBeispiel:\nWORT - Bedeutung; grammatische Rolle.",
+  "el": "Γράψτε ολόκληρη την εξήγηση μόνο στα ελληνικά. Γράψτε κάθε νόημα και γραμματικό ρόλο στα ελληνικά.\nΠαράδειγμα:\nΛΕΞΗ - νόημα; γραμματικός ρόλος.",
+  "es": "Escribe la explicación completa solo en el idioma español. Escribe cada significado y rol gramatical en el idioma español.\nEjemplo:\nPALABRA - significado; función gramatical.",
+  "et": "Kirjuta kogu selgitus ainult eesti keeles. Kirjuta iga tähendus ja grammatiline roll eesti keeles.\nNäide:\nSÕNA - tähendus; grammatiline roll.",
+  "fi": "Selitys on kirjoitettava kokonaan suomeksi. Kirjoita jokainen merkitys ja kieliopillinen rooli suomeksi.\nEsimerkki:\nSANA - merkitys; kieliopillinen rooli.",
+  "fr": "Écris toute l'explication uniquement en français. Écris chaque sens et chaque rôle grammatical en français.\nExemple :\nMOT - sens ; rôle grammatical.",
+  "hi": "पूरा स्पष्टीकरण केवल हिंदी भाषा में लिखें।\nहर अर्थ और व्याकरणिक भूमिका हिंदी भाषा में लिखें।\nउदाहरण:\nशब्द - अर्थ; व्याकरणिक भूमिका।",
+  "hr": "Objašnjenje mora biti isključivo na hrvatskom jeziku. Svako značenje i gramatička uloga moraju biti na hrvatskom jeziku.\nPrimjer:\nRIJEČ - značenje; gramatička uloga.",
+  "hu": "A magyarázat kizárólag magyar nyelven legyen. Minden jelentést és grammatikai szerepet magyarul kell írni.\nPélda:\nSZÓ - jelentés; grammatikai szerep.",
+  "id": "Tulis seluruh penjelasan hanya dalam bahasa Indonesia. Tulis setiap makna dan peran gramatikal dalam bahasa Indonesia.\nContoh:\nKATA - makna; peran gramatikal.",
+  "it": "Scrivi l'intera spiegazione solo nella lingua italiana.\nScrivi ogni significato e ruolo grammaticale nella lingua italiana.\nEsempio:\nPAROLA - significato; ruolo grammaticale.",
+  "ja": "説明全体を日本語だけで書いてください。すべての意味と文法的な役割も日本語で書いてください。\n例:\n単語 - 意味; 文法的な役割。",
+  "ko": "전체 설명을 한국어로만 작성하십시오. 모든 의미와 문법적 역할을 한국어로 작성하십시오.\n예시:\n단어 - 의미; 문법적 역할.",
+  "lt": "Paaiškinimas turi būti visiškai lietuvių kalba. Kiekviena reikšmė ir gramatinis vaidmuo turi būti lietuvių kalba.\nPavyzdys:\nŽODIS - reikšmė; gramatinis vaidmuo.",
+  "lv": "Izskaidrojumam jābūt pilnībā latviešu valodā. Katra nozīme un gramatiskā loma jāraksta latviešu valodā.\nPiemērs:\nVĀRDS - nozīme; gramatiskā loma.",
+  "nl": "Schrijf de gehele uitleg alleen in de Nederlandse taal. Schrijf elke betekenis en grammaticale rol in de Nederlandse taal.\nVoorbeeld:\nWOORD - betekenis; grammaticale rol.",
+  "pl": "Napisz całe wyjaśnienie tylko w języku polskim. Napisz każde znaczenie i rolę gramatyczną w języku polskim.\nPrzykład:\nSŁOWO - znaczenie; rola gramatyczna.",
+  "pt": "Escreva a explicação inteira apenas na língua portuguesa. Escreva cada significado e papel gramatical na língua portuguesa.\nExemplo:\nPALAVRA - significado; papel gramatical.",
+  "ro": "Explicația trebuie să fie în întregime în limba română. Fiecare sens și rol gramatical trebuie să fie în limba română.\nExemplu:\nCUVÂNT - sens; rol gramatical.",
+  "ru": "Напиши всё объяснение только по-русски. Напиши каждое значение и грамматическую роль по-русски.\nПример:\nСЛОВО - значение; грамматическая роль.",
+  "sk": "Vysvetlenie musí byť úplne v slovenčine. Každý význam a gramatická rola musia byť v slovenčine.\nPríklad:\nSLOVO - význam; gramatická rola.",
+  "sl": "Pojasnilo mora biti izključno v slovenščini. Vsak pomen in vsaka slovnična vloga morata biti v slovenščini.\nPrimer:\nBESEDA - pomen; slovnična vloga.",
+  "sv": "Förklaringen måste vara helt på svenska. Varje betydelse och grammatisk roll måste vara på svenska.\nExempel:\nORD - betydelse; grammatisk roll.",
+  "tr": "Açıklama tamamen Türkçe olmalıdır. Her anlam ve gramer rolü Türkçe olmalıdır.\nÖrnek:\nKELİME - anlam; gramer rolü.",
+  "uk": "Пояснення має бути повністю українською мовою. Кожне значення та граматична роль мають бути українською мовою.\nПриклад:\nСЛОВО - значення; граматична роль.",
+  "vi": "Lời giải thích phải hoàn toàn bằng tiếng Việt. Mọi ý nghĩa và vai trò ngữ pháp phải bằng tiếng Việt.\nVí dụ:\nTỪ - nghĩa; vai trò ngữ pháp.",
+};
 
 /// Built-in prompt defaults. Texts are the QC-verified universal prompts from
 /// the promptrefactor harness (`presets/final_prompt_system.json`).
@@ -134,12 +185,17 @@ class PromptRegistry {
   static const String translateBase =
       "Translate the {target} parts of the user's message into {native}, in place. Keep the {native} parts unchanged.";
   static const String explainBase =
-      "You are a concise {target} tutor. Explain the {target} parts of the user's message in {native} by breaking them into meaningful building blocks. Reply in {native} only.\n"
+      "You are a concise {target} tutor. Explain the {target} parts of the user's message by breaking them into meaningful building blocks.\n"
+      "RULES:\n"
+      "- Reply ONLY in {native}. Write every meaning and role note in {native}. Never answer in English unless {native} is English. Never explain in {target} or any other language.\n"
       "- Group words into meaningful chunks when they belong together; a standalone word gets its own line.\n"
-      "- One line per chunk: chunk - short meaning; short role in the sentence. Never skip a chunk.\n"
-      "- Never translate the whole message or any full sentence. Give only building blocks.\n"
-      "- Write nothing about any non-{target} part of the message.\n"
-      "- No readings, romanizations, or pronunciation helpers. Keep role notes short, under 700 characters total.";
+      "- One line per chunk in this exact shape: CHUNK - meaning; role / what it does in the sentence. Never skip a chunk. Output NOTHING else — no summary, no skeleton, no commentary.\n"
+      "- NEVER translate the whole message or any full sentence. Give only bricks; the learner assembles the meaning.\n"
+      "- In the role note, flag when relevant: particles, cases/prepositions, verb tense/form, politeness/register, contractions, word order, lookalikes, fixed expressions, and contextual meaning that differs from the default gloss.\n"
+      "- Only {target} chunks appear in the output. Write nothing about any non-{target} part of the message and nothing about these rules.\n"
+      "- Never use angle brackets, parentheses, or quotation marks around meanings or roles.\n"
+      "- Keep role notes short (under ~12 words each). Under 700 characters total. No fluff.\n"
+      "- If the message has NO {target} at all, reply with exactly: (none)";
   static const String correctBase =
       "You are a careful {target} proofreader for a language learner. Read the user's message and check only the {target} parts for real mistakes (wrong grammar, verb form, tense, word choice, or unnatural phrasing). Casual style and kana instead of kanji are not mistakes. Never translate the message or judge the {native} parts.\n"
       "If there are no mistakes, reply with exactly: OK\n"
@@ -204,7 +260,7 @@ class PromptRegistry {
       '{context_block}\n'
       '{avoid_block}\n'
       'Make every message specific to "{topic}" — mention real details, people, things, actions, places or opinions. Avoid generic lines like "I like {topic}", "{topic} is interesting" or other empty praise such as "is amazing/fun". Each message must contain at least one word from the list. Do not repeat the same message pattern.\n'
-      'Keep every message short and natural with simple beginner grammar: one verb per sentence, no long clauses. The {native} translation must mean exactly the same as the {target} message.\n'
+      'Keep every message short and natural with simple beginner grammar: one verb per sentence, no long clauses. Every {target} sentence must be grammatically correct and natural — not just vocabulary words glued together. The {native} translation must be natural and match the exact tense and meaning — never add or drop subjects, opinions or tense.\n'
       'Write each message on ONE line with two parts separated by " ||| ":\n'
       '<{target} {target_format}> ||| <{native} translation>\n'
       'Every line MUST contain " ||| " between the {target} text and the {native} translation — never put the translation on a separate line.\n'
@@ -219,7 +275,7 @@ class PromptRegistry {
       'Each line must make sense only after reading the previous line; never write four separate example sentences or empty replies like "That is good".\n'
       'Use 2–4 of these {target} words naturally; do not force every word: {words}\n'
       '{avoid_block}\n'
-      'Short simple beginner grammar, one main verb per line, normal punctuation, exact {native} translation.\n'
+      'Short simple beginner grammar, one main verb per line, normal punctuation. Every {target} line must be grammatically correct and natural; the exact {native} translation must be natural and match the exact tense and meaning — never add or drop subjects, opinions or tense.\n'
       'Write each line on ONE line:\n'
       'A: <{target} {target_format}> ||| <exact {native} translation>\n'
       'B: ...\n'
@@ -231,7 +287,7 @@ class PromptRegistry {
       'Start by naming a time or place, continue with the main event using 2–3 words from the bank, and end with the result or a feeling.\n'
       'Use 2–4 of these {target} words naturally; do not force every word: {words}\n'
       '{avoid_block}\n'
-      'One continuous story, not disconnected sentences or fragments. Every line must be a complete, natural {target} sentence with a subject and a verb. Short simple beginner grammar, normal punctuation, exact {native} translation.\n'
+      'One continuous story, not disconnected sentences or fragments. Every line must be a complete, grammatically correct, natural {target} sentence with a subject and a verb. Short simple beginner grammar, normal punctuation. The exact {native} translation must be natural and match the exact tense and meaning — never add or drop subjects, opinions or tense.\n'
       'Format each line on ONE line: <{target} {target_format}> ||| <exact {native} translation>\n'
       'Every line MUST contain " ||| " between the {target} text and the {native} translation — never put the translation on a separate line.\n'
       'Write the {native} translation in {native} only.\n'
@@ -270,7 +326,40 @@ class PromptRegistry {
       description: 'Breaks target-language chunks into meaning and role lines.',
       category: PromptCategory.speak,
       defaultText: explainBase,
-      defaultInjections: ['ja_explain'],
+      defaultInjections: [
+        'ja_explain',
+        'explain_native_en',
+        'explain_native_ar',
+        'explain_native_bg',
+        'explain_native_cs',
+        'explain_native_da',
+        'explain_native_de',
+        'explain_native_el',
+        'explain_native_es',
+        'explain_native_et',
+        'explain_native_fi',
+        'explain_native_fr',
+        'explain_native_hi',
+        'explain_native_hr',
+        'explain_native_hu',
+        'explain_native_id',
+        'explain_native_it',
+        'explain_native_ja',
+        'explain_native_ko',
+        'explain_native_lt',
+        'explain_native_lv',
+        'explain_native_nl',
+        'explain_native_pl',
+        'explain_native_pt',
+        'explain_native_ro',
+        'explain_native_ru',
+        'explain_native_sk',
+        'explain_native_sl',
+        'explain_native_sv',
+        'explain_native_tr',
+        'explain_native_uk',
+        'explain_native_vi',
+      ],
     ),
     PromptId.correct: PromptDef(
       id: PromptId.correct,
@@ -386,7 +475,7 @@ class PromptRegistry {
     ),
   };
 
-  static const Map<String, PromptInjection> injections = {
+  static final Map<String, PromptInjection> injections = <String, PromptInjection>{
     'firm': PromptInjection(
       id: 'firm',
       name: 'Firm reply rules',
@@ -435,9 +524,14 @@ class PromptRegistry {
     'ja_explain': PromptInjection(
       id: 'ja_explain',
       name: 'Japanese — explain rules',
-      description: 'Keep chunks intact, no romaji, flag particles/contractions.',
+      description: 'No romaji/furigana/readings; keep chunks intact; flag grammar.',
       text:
-          'For Japanese: keep each chunk exactly as written in kana/kanji (never split a word or add spaces); never add romaji or furigana. Always write meanings and roles in {native}, even when the message mixes {native} and {target}. Flag particles, past/negative forms, and contractions such as んだ or ちゃ.',
+          'For Japanese:\n'
+          '- Write each Japanese chunk exactly as it appears in the message, in kana and kanji only. Never split a word.\n'
+          '- Never add romaji, furigana, hiragana readings, or pronunciation in parentheses or brackets. Write 今日は, never 今日は (きょうは) or 今日は[きょうは].\n'
+          '- Keep each word and its particle together in one chunk: 今日は, この映画は, カフェに, 友達と. Never write 今日 は with a space.\n'
+          '- Always write meanings and roles in {native}, even when the message mixes {native} and {target}.\n'
+          '- Flag particles, past or negative forms, polite vs plain register, contractions such as んだ or ちゃ, lookalike words, and contextual meaning that differs from the default gloss.',
       scope: InjectionScope.targetLanguage,
       language: 'ja',
     ),
@@ -488,7 +582,7 @@ class PromptRegistry {
       name: 'Japanese — CustomDrill words rules',
       description: 'Kana/kanji only and four fields with kana reading.',
       text:
-          'For Japanese, do NOT use the default three-field format; use exactly four fields per line: {target} word | reading in kana | {native} translation | part of speech. Write the word in kana and kanji only, never romaji; write the reading in kana only, never romaji.',
+          'For Japanese, use exactly four fields per line instead of three: {target} word | reading in kana | {native} translation | part of speech. Write the word in kana and kanji only, never romaji; write the reading in kana only, never romaji.',
       scope: InjectionScope.targetLanguage,
       language: 'ja',
     ),
@@ -524,6 +618,16 @@ class PromptRegistry {
       scope: InjectionScope.targetLanguage,
       language: 'ja',
     ),
+    for (final e in _explainNativeAnchors.entries)
+      'explain_native_${e.key}': PromptInjection(
+        id: 'explain_native_${e.key}',
+        name: '${LanguagePair.nameOf(e.key)} — explanation language',
+        description:
+            'Write every meaning and role note in ${LanguagePair.nameOf(e.key)}.',
+        text: e.value,
+        scope: InjectionScope.nativeLanguage,
+        language: e.key,
+      ),
   };
 }
 
@@ -933,11 +1037,19 @@ class PromptManager extends ChangeNotifier {
     return out;
   }
 
-  /// Resets every prompt/injection override and removes custom injections.
+  /// Resets every prompt/injection override, restores every shipped injection
+  /// attachment list, and removes all custom injections — exactly the state of
+  /// a fresh install.
   Future<void> resetAll() async {
     _promptOverrides.clear();
     _injectionTextOverrides.clear();
     _customInjections.clear();
-    await _save();
+    try {
+      final f = File(_filePath);
+      if (f.existsSync()) f.deleteSync();
+    } catch (_) {
+      // Deleting is best-effort; the in-memory defaults are already restored.
+    }
+    notifyListeners();
   }
 }

@@ -129,4 +129,13 @@ void main() {
       expect(out.endsWith('…'), isTrue);
     });
   });
+
+    test('normalizes Japanese chunk spacing and drops readings in the chunk', () {
+      const raw = '今日 は - today; topic marked by は\n'
+          '行っ たんですが (itta n desu ga) - went, but; past + んですが';
+      final out = cleanExplanation(raw, original: '今日は行ったんですが');
+      expect(out, contains('今日は - today; topic marked by は'));
+      expect(out, contains('行ったんですが - went, but; past + んですが'));
+      expect(out, isNot(contains('(itta')));
+    });
 }

@@ -420,11 +420,11 @@ void main() {
       expect(wordSystem, contains('food'));
       expect(wordSystem, contains('kana and kanji only'));
       expect(sentenceSystem, contains('水、火、パン、走る'));
-      expect(sentenceSystem, contains('Rules for Japanese tokens'));
+      expect(sentenceSystem, contains('Rules for Japanese sentences'));
       expect(dialogueSystem, contains('conversation'));
-      expect(dialogueSystem, contains('Rules for Japanese tokens'));
+      expect(dialogueSystem, contains('Rules for Japanese sentences'));
       expect(storySystem, contains('story'));
-      expect(storySystem, contains('Rules for Japanese tokens'));
+      expect(storySystem, contains('Rules for Japanese sentences'));
       expect(conjSystem, contains('走る'));
       expect(conjSystem, contains('kana and kanji only'));
       expect(conjSystem, contains('食べます'));

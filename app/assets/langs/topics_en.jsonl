@@ -19,7 +19,7 @@
 {"topic": "shopping", "text": "Do you shop online or in stores?"}
 {"topic": "sleep", "text": "What time do you usually go to bed?"}
 {"topic": "friends", "text": "What do you usually do with friends?"}
-{"topic": "learning", "text": "Why are you learning English?"}
+{"topic": "learning", "text": "Why are you learning this language?"}
 {"topic": "photos", "text": "Do you take a lot of photos?"}
 {"topic": "walking", "text": "Do you prefer walking or taking the metro?"}
 {"topic": "tea", "text": "Which do you prefer, tea or coffee?"}
@@ -65,7 +65,6 @@
 {"topic": "unexpected-free-hour", "text": "What do you like to do when you unexpectedly have an hour free?"}
 {"topic": "family", "text": "Do you have brothers or sisters?"}
 {"topic": "dreams", "text": "Do you remember your dreams?"}
-{"topic": "languages", "text": "Why are you learning Portuguese?"}
 {"topic": "tv", "text": "What series are you watching at the moment?"}
 {"topic": "food dislikes", "text": "Is there any food you really don't like?"}
 {"topic": "neighbours", "text": "Do you know your neighbours?"}
@@ -77,7 +76,7 @@
 {"topic": "health", "text": "Do you sleep well?"}
 {"topic": "directions", "text": "Can you tell me the way to the station?"}
 {"topic": "restaurant", "text": "Are you ready to order?"}
-{"topic": "apology", "text": "How do you say sorry in Portuguese?"}
+{"topic": "apology", "text": "How do you say sorry in the language you are learning?"}
 {"topic": "future", "text": "What are you going to do tomorrow?"}
 {"topic": "past weather", "text": "Did it rain yesterday?"}
 {"topic": "upbringing", "text": "Where did you grow up?"}
