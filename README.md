@@ -85,7 +85,7 @@ Turn authentic content into interactive language lessons. Watch, read and learn 
 - Translate entire chunks.
 - Get grammar and sentence-structure explanations.
 - Ask an AI tutor questions about individual chunks and revisit previous discussions.
-- Adjust text chunk sizes to suit your learning style.
+- Adjust text chunk sizes and font sizes to suit your learning style.
 - Automatically translate or explain content, or do it manually.
 - Resume exactly where you left off.
 
@@ -97,7 +97,7 @@ Turn authentic content into interactive language lessons. Watch, read and learn 
 
 Why follow a fixed curriculum when you can learn exactly what interests you?
 
-Enter any topic, select your language level, and let the local AI build a complete lesson.
+Enter any topic, choose a level from Beginner to Advanced, and let the local AI build a complete lesson.
 
 **Generated lessons include:**
 
@@ -177,7 +177,7 @@ Get the latest version for your platform from the [GitHub Releases page](https:/
 4. Let the app download the required models and engines.
 5. Start learning!
 
-The default local setup requires approximately **5.5 GB of initial downloads**. Once setup is complete, the core learning experience works offline.
+The app downloads the local AI model, speech recognition packs and voice engine you choose during setup. Once setup is complete, the core learning experience works offline.
 
 **Platform-specific notes**
 
@@ -225,7 +225,7 @@ Personas can be shared across the app or scoped to the languages you are learnin
 
 - Choose any pair from the 31 supported languages.
 - Choose which exercise types appear in lessons.
-- Adjust TextTutor chunk sizes.
+- Adjust TextTutor chunk sizes and font sizes.
 - Switch between local, online and custom AI providers.
 - Choose voices, speech speed and themes.
 - Add your own Yomitan-compatible dictionary ZIP files for a pair; pairs without a dictionary fall back to online or LLM lookup.
