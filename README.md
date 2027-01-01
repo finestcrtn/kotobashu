@@ -208,20 +208,18 @@ Prompts are universal across pairs. Language-specific rules (for example Japanes
 
 ## Make it yours
 
-Kotobashu is designed to be customizable, not a black box.
+Kotobashu adapts to you, not the other way around. Every part of the app's "brain" can be shaped from inside the app — no code, config files or rebuilding required.
 
-**Edit prompts and injections inside the app**
+**Customize every AI interaction**
 
-All prompts live in **Settings → Prompts**, not in editable files:
+- Make the conversation partner more patient, more direct, more formal, more casual, or a persona you invent.
+- Tune how corrections, sentence explanations, translations, suggested replies and word lookups are written and explained.
+- Refine TextTutor's translations, explanations and tutor replies, and CustomDrill's lesson generation tools for the style and difficulty you want.
+- Add your own reusable instructions for every language pair, only your target language, or only your native language.
+- Create and save personas for the whole app or for the languages you are learning.
+- If something doesn't work the way you like, edit the prompt in **Settings → Prompts** and get a better result. Reset anything — or everything — back to the defaults with one tap.
 
-- Edit any base prompt (chat, correction, explanation, translation, suggested replies, word lookup, TextTutor and CustomDrill tools). The editor starts from the current text; **Reset to default** restores the prompt shipped with the app.
-- Edit or reset built-in language-rule injections. They are grouped into common rules, target-language-only rules, and native-language-only rules (for example Japanese only / English only), and only the sections that have rules for the active pair are shown.
-- Create your own injections scoped to all pairs, the current target language or the current native language, attach them to any prompt, and delete them when no longer needed.
-- Reset everything restores every prompt, injection, attachment and custom injection to the fresh-install defaults.
-
-Personas can be shared across the app or scoped to the languages you are learning ("When learning: …").
-
-**More customization**
+**More ways to make it yours**
 
 - Choose any pair from the 31 supported languages.
 - Choose which exercise types appear in lessons.
