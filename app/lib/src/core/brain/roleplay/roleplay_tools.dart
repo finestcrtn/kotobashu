@@ -18,7 +18,7 @@ import '../../debug/debug_log.dart';
 import '../llm_client.dart';
 import 'scenario.dart';
 import 'tool_prompts.dart';
-import '../../lang/pack_content.dart';
+import '../../lang/language_content.dart';
 
 class RoleplayTools {
   RoleplayTools(this.client, {this.temperature = 0.2, this.content});
@@ -33,7 +33,7 @@ class RoleplayTools {
   /// are two hidden tool calls: an empty prompt would make the classifier
   /// meaningless and the flow would silently always take the suggest path, which
   /// is far harder to notice than "it behaved in English".
-  final PackContent? content;
+  final LanguageContent? content;
 
   /// Sampling temperature for the tool calls — low for deterministic one-word
   /// JSON answers. Saved/restored around each call.

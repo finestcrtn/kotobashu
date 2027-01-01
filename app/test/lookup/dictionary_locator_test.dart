@@ -183,24 +183,24 @@ void main() {
         endsWith('dictionaries/ru-en'.replaceAll(r'\', '/')),
       );
       expect(
-        databaseDir(support, 'eng-jp').path.replaceAll(r'\', '/'),
-        endsWith('dictionaries/eng-jp'.replaceAll(r'\', '/')),
+        databaseDir(support, 'en-ja').path.replaceAll(r'\', '/'),
+        endsWith('dictionaries/en-ja'.replaceAll(r'\', '/')),
       );
     });
   });
 
   group('the asset folder a shipped pack uses', () {
     test('is per pair, and has to be declared as a leaf', () {
-      expect(bundledAssetPrefix('ru-en'), 'assets/packs/ru-en/dictionaries');
-      expect(bundledAssetPrefix('eng-jp'), 'assets/packs/eng-jp/dictionaries');
+      expect(bundledAssetPrefix('ru-en'), 'assets/dictionaries/ru-en');
+      expect(bundledAssetPrefix('en-ja'), 'assets/dictionaries/en-ja');
       // Not the pack folder: Flutter does not recurse into a declared asset
       // directory, so `assets/packs/ru-en/` ships master.md and silently drops
       // dictionaries/en-ru.zip. See the build traps.
-      expect(bundledAssetPrefix('ru-en'), isNot('assets/packs/ru-en/'));
+      expect(bundledAssetPrefix('ru-en'), isNot('assets/dictionaries/'));
     });
 
     test('the shipped archives are actually in the bundle', () {
-      for (final pair in ['ru-en', 'eng-jp']) {
+      for (final pair in ['ru-en', 'en-ja']) {
         final dir = Directory(
           'build/linux/x64/release/bundle/data/flutter_assets/${bundledAssetPrefix(pair)}',
         );

@@ -17,6 +17,7 @@ import 'dart:math';
 import '../../core/brain/llm_client.dart';
 import '../../core/debug/debug_log.dart';
 import '../../core/stt/language_pair.dart';
+import '../../core/prompts/prompt_system.dart';
 import '../lookup/japanese_text.dart';
 import 'custom_drill_course.dart';
 import 'custom_drill_engine.dart' show isDrillPunctuation;
@@ -154,6 +155,7 @@ class LlmDrillGenerator implements DrillGenerator {
     this.courseLessonCount = 4,
     this.maxAttempts = 3,
     Random? random,
+    this.prompts,
   }) : _random = random ?? Random();
 
   final LlmClient client;
@@ -162,6 +164,12 @@ class LlmDrillGenerator implements DrillGenerator {
   final int courseLessonCount;
   final int maxAttempts;
   final Random _random;
+  final PromptManager? prompts;
+
+  static final PromptManager _defaultPrompts = PromptManager('');
+
+  String _compose(PromptId id, LanguagePair pair) =>
+      (prompts ?? _defaultPrompts).compose(id, pair: pair);
 
   static const _wordStep = 'words';
   static const _sentenceStep = 'sentences';
@@ -653,7 +661,7 @@ class LlmDrillGenerator implements DrillGenerator {
       _throwIfCancelled(cancelToken);
       try {
         final system = fillCustomDrillCoursePrompt(
-          customDrillCoursePrompt,
+          _compose(PromptId.customDrillCourse, pair),
           nativeLanguage: LanguagePair.nameOf(pair.native_),
           targetLanguage: LanguagePair.nameOf(pair.target),
           topic: topic,
@@ -745,7 +753,7 @@ class LlmDrillGenerator implements DrillGenerator {
       _throwIfCancelled(cancelToken);
       try {
         final system = fillCustomDrillWordPrompt(
-          customDrillWordPrompt,
+          _compose(PromptId.customDrillWord, pair),
           nativeLanguage: LanguagePair.nameOf(pair.native_),
           targetLanguage: LanguagePair.nameOf(pair.target),
           targetCode: pair.target,
@@ -838,7 +846,7 @@ class LlmDrillGenerator implements DrillGenerator {
       _throwIfCancelled(cancelToken);
       try {
         final system = fillCustomDrillSentencePrompt(
-          customDrillSentencePrompt,
+          _compose(PromptId.customDrillSentence, pair),
           nativeLanguage: LanguagePair.nameOf(pair.native_),
           targetLanguage: LanguagePair.nameOf(pair.target),
           targetCode: pair.target,
@@ -1048,7 +1056,7 @@ class LlmDrillGenerator implements DrillGenerator {
       _throwIfCancelled(cancelToken);
       try {
         final system = fillCustomDrillDialoguePrompt(
-          customDrillDialoguePrompt,
+          _compose(PromptId.customDrillDialogue, pair),
           nativeLanguage: LanguagePair.nameOf(pair.native_),
           targetLanguage: LanguagePair.nameOf(pair.target),
           targetCode: pair.target,
@@ -1186,7 +1194,7 @@ class LlmDrillGenerator implements DrillGenerator {
       _throwIfCancelled(cancelToken);
       try {
         final system = fillCustomDrillStoryPrompt(
-          customDrillStoryPrompt,
+          _compose(PromptId.customDrillStory, pair),
           nativeLanguage: LanguagePair.nameOf(pair.native_),
           targetLanguage: LanguagePair.nameOf(pair.target),
           targetCode: pair.target,
@@ -1313,7 +1321,7 @@ class LlmDrillGenerator implements DrillGenerator {
       _throwIfCancelled(cancelToken);
       try {
         final system = fillCustomDrillConjugationPrompt(
-          customDrillConjugationPrompt,
+          _compose(PromptId.customDrillConjugation, pair),
           nativeLanguage: LanguagePair.nameOf(pair.native_),
           targetLanguage: LanguagePair.nameOf(pair.target),
           targetCode: pair.target,

@@ -18,7 +18,8 @@ import '../debug/debug_log.dart';
 import '../stt/language_pair.dart';
 import 'how_to_say_reply_parser.dart';
 import 'llm_client.dart';
-import 'prompts/how_to_say_prompt.dart';
+import '../prompts/prompt_system.dart';
+import 'prompts/how_to_say_prompt.dart' show fillHowToSayPrompt;
 
 /// First call: a native phrase → a natural target-language sentence.
 ///
@@ -38,7 +39,7 @@ Future<String?> translateHowToSayPhrase({
   if (input.isEmpty) return null;
 
   final template = systemPrompt.trim().isEmpty
-      ? howToSayTranslatePrompt
+      ? PromptRegistry.howToSayTranslateBase
       : systemPrompt;
   final sys = fillHowToSayPrompt(
     template,
@@ -89,7 +90,7 @@ Future<String?> explainHowToSayTranslation({
   if (input.isEmpty) return null;
 
   final template = systemPrompt.trim().isEmpty
-      ? howToSayExplainPrompt
+      ? PromptRegistry.howToSayExplainBase
       : systemPrompt;
   final sys = fillHowToSayPrompt(
     template,

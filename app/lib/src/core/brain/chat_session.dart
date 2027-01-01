@@ -1,13 +1,13 @@
 import 'context_budget.dart';
 import 'llm_client.dart';
-import 'prompts/prompts.dart';
+import '../prompts/prompt_system.dart';
 import 'token_estimate.dart';
 
 /// Simple conversation history. Brain manages messages directly.
 class ChatSession {
   ChatSession({
     required this.client,
-    this.systemPrompt = masterPrompt,
+    this.systemPrompt = PromptRegistry.masterBase,
   });
 
   final LlmClient client;

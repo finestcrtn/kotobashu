@@ -1,0 +1,6 @@
+{
+ "intro": "Let's role-play a scene: {setting}. I'm the {llm_role}, you're the {user_role}. Like that, or would you rather pick a different one?",
+ "approve_replies": [
+  "Yes, let's do it!"
+ ]
+}

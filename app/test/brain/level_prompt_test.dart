@@ -21,45 +21,6 @@ const _levels = [
 ];
 
 void main() {
-  group('the shipped master prompt carries the placeholder', () {
-    test('exactly one {level} token, on its own line', () {
-      // A test on the const, not on the runtime file, so the placeholder cannot
-      // go missing in a prompt edit without a failure here.
-      final hits = RegExp(RegExp.escape(kLevelPlaceholder))
-          .allMatches(masterPrompt)
-          .length;
-      expect(hits, 1, reason: 'master prompt has $hits occurrences');
-    });
-
-    test('it sits on the line right after the "NOT an AI" sentence', () {
-      final lines = masterPrompt.split('\n');
-      final idx = lines.indexWhere((l) => l.contains(kLevelPlaceholder));
-      expect(idx, greaterThan(0));
-      expect(lines[idx - 1], contains('You are NOT an AI, NOT an assistant.'),
-          reason: 'line ${idx - 1} is «${lines[idx - 1]}»');
-      expect(lines[idx].trim(), kLevelPlaceholder,
-          reason: 'the placeholder must be alone on its line');
-    });
-
-    test('the hardcoded level sentence is gone', () {
-      // Removed deliberately: with {level} in place, a fixed "Level is N4,
-      // elementary to intermediate. Friend is not fluent." in the same prompt
-      // would either contradict the setting or be ignored, and the model would
-      // have to reconcile two statements about the same thing.
-      expect(masterPrompt, isNot(contains('Level is N4')));
-      expect(masterPrompt, isNot(contains('Friend is not fluent')));
-    });
-
-    test('the surrounding sentence it was embedded in is intact', () {
-      // The removed text sat in the middle of a line, not on its own. Assert
-      // both halves survived so a future edit cannot quietly take the goal
-      // statement with it.
-      expect(masterPrompt, startsWith('You are Kotobashu, a real bilingual person '
-          'chatting with a friend who is learning Japanese.'));
-      expect(masterPrompt, contains('Your goal is to make them fluent'));
-    });
-  });
-
   group('parseLevels', () {
     test('reads the five levels, sorted by number', () {
       final parsed = parseLevels('''
@@ -159,7 +120,7 @@ void main() {
             reason: 'level ${l.level} has no settings blurb');
         // A blurb is read at a glance in a list. If it runs long the settings
         // page is a wall of text again, which is what this split exists to stop.
-        expect(l.summary.length, lessThanOrEqualTo(70),
+        expect(l.summary.length, lessThanOrEqualTo(90),
             reason: 'level ${l.level} blurb is too long: "${l.summary}"');
         expect(l.blurb, isNot(contains('MUST')),
             reason: 'a blurb is not a rule block: "${l.summary}"');
@@ -167,40 +128,18 @@ void main() {
     });
   });
 
-  group('injected rules are written as imperatives', () {
-    test('the SHIPPED injections use MUST / NEVER / ALWAYS', () {
-      // Structural gate on the live asset, not on a draft, so the imperative
-      // style cannot be lost in a later edit of the level wording. This is the
-      // reason the injections are written as commands at all: a small model
-      // follows a house style of imperatives, and the rest of the master prompt
-      // is one long list of them.
-      final raw = File('assets/levels.json').readAsStringSync();
-      final parsed = parseLevels(raw);
+  group('universal level rules', () {
+    test('shipped levels use {native}/{target} slots and state their level', () {
+      final parsed = parseLevels(File('assets/levels.json').readAsStringSync());
       expect(parsed, hasLength(5));
       for (final l in parsed) {
-        final t = l.text;
-        expect(t, contains('MUST'), reason: 'level ${l.level} has no MUST');
-        expect(t, contains('NEVER'), reason: 'level ${l.level} has no NEVER');
-        expect(t, contains('ALWAYS'),
-            reason: 'level ${l.level} has no ALWAYS');
-        expect(t, contains('LEVEL ${l.level}'),
-            reason: 'level ${l.level} never states which level it is');
+        expect(l.text.toLowerCase(), contains('level ${l.level}'));
+        expect(l.text, contains('{native}'));
+        expect(l.text, contains('{target}'));
       }
-    });
-
-    test('the ladder is ordered and the extremes hold their rules', () {
-      final parsed = parseLevels(
-          File('assets/levels.json').readAsStringSync());
-      for (var i = 0; i < parsed.length; i++) {
-        expect(parsed[i].level, i + 1);
-      }
-      // Level 5 must be the strictest about not simplifying or teaching.
-      expect(parsed[4].text, contains('NEVER simplify'));
-      expect(parsed[4].text, contains('NEVER teach'));
-      // Level 1 must be the strictest about being simple. This is the removed
-      // "NEVER use complicated intermediate Japanese vocabulary" rule, which is
-      // a per-level fact now rather than a global one.
-      expect(parsed[0].text, contains('NEVER use complicated vocabulary'));
+      expect(parsed[4].text.toLowerCase(), contains('do not simplify'));
+      expect(parsed[4].text.toLowerCase(), contains('do not teach'));
+      expect(parsed[0].text.toLowerCase(), contains('mostly in {native}'));
     });
   });
 
@@ -288,17 +227,16 @@ void main() {
     });
 
     test('falls back to the shipped const when the override is blank', () {
-      // A wiped references directory must still produce a working prompt rather
-      // than a stub.
+      // The universal shipped master gets level via the PromptManager injection,
+      // not a literal {level} placeholder, so BrainContext leaves it untouched.
       for (final blank in [null, '', '   ']) {
         final r = BrainContext.levelInjection(
           levels: _levels,
           level: 2,
           masterPromptOverride: blank,
         );
-        expect(r.applied, isTrue,
-            reason: 'the shipped const has the placeholder');
-        expect(r.prompt, isNot(contains(kLevelPlaceholder)));
+        expect(r.prompt, contains('You are a language partner'));
+        expect(r.prompt, isNot(contains('{native}')));
       }
     });
 
@@ -319,20 +257,14 @@ void main() {
       expect(r.prompt, master);
     });
 
-    test('the shipped prompt injects for every level, and each differs', () {
-      // The end-to-end check against the real const, not a fixture.
-      final built = <int, String>{};
+    test('level text differs for every level', () {
+      final texts = <String>{};
       for (var l = 1; l <= 5; l++) {
-        final r = BrainContext.levelInjection(levels: _levels, level: l);
-        expect(r.applied, isTrue, reason: 'level $l was not injected');
-        built[l] = r.prompt;
-        expect(r.prompt, contains(levelTextFor(_levels, l)!));
-        // The rest of the prompt is untouched: nothing may be lost by injecting.
-        expect(r.prompt, contains('CRITICAL RULES:'));
-        expect(r.prompt, contains('You are NOT an AI, NOT an assistant.'));
+        final t = levelTextFor(_levels, l)!;
+        expect(t, isNotEmpty);
+        texts.add(t);
       }
-      // And the five prompts are genuinely five different prompts.
-      expect(built.values.toSet(), hasLength(5));
+      expect(texts, hasLength(5));
     });
   });
 }

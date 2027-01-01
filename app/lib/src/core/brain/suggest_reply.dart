@@ -24,7 +24,7 @@
 import 'llm_client.dart';
 import '../debug/debug_log.dart';
 import '../text/wire_clean.dart';
-import 'prompts/prompts.dart';
+import '../prompts/prompt_system.dart';
 
 /// What a roleplay setup assigns, if it can be read.
 class _RoleAssignment {
@@ -214,7 +214,7 @@ const List<String> genericFallbackPool = [
 ///
 /// [history] must be the REAL session messages (ending with LLM-A's reply);
 /// roles are flipped internally. Never enters session context.
-/// [systemPrompt] is the live text of references/suggest.md (seeded from the
+/// [systemPrompt] is the live composed suggest prompt (from PromptManager/
 /// `suggestPrompt` const) — edit the MD, no rebuild needed.
 Future<String?> suggestNextReply({
   required LlmClient client,
@@ -224,7 +224,7 @@ Future<String?> suggestNextReply({
   CancelToken? cancelToken,
 }) async {
   if (history.isEmpty) return null;
-  final sys = systemPrompt.trim().isEmpty ? suggestPrompt : systemPrompt;
+  final sys = systemPrompt.trim().isEmpty ? PromptRegistry.suggestBase : systemPrompt;
   final flipped = buildFlippedMessages(history);
   final messages = <Map<String, dynamic>>[
     {'role': 'system', 'content': sys},

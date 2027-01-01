@@ -20,6 +20,7 @@
 import 'dart:convert';
 
 import '../debug/debug_log.dart';
+import '../prompts/prompt_system.dart';
 import 'correction_gate.dart';
 import 'llm_client.dart';
 
@@ -62,7 +63,7 @@ class UserCorrection {
 
 /// Hidden corrections call (LLM-D). Returns null when skipped (empty or
 /// full-English input), when the call failed, or when the JSON is unusable.
-/// [systemPrompt] is the live text of references/correct.md (seeded from the
+/// [systemPrompt] is the live composed correction prompt (from PromptManager/
 /// `correctPrompt` const) — edit the MD, no rebuild needed.
 Future<CorrectionResult?> correctUserMessage({
   required LlmClient client,
@@ -85,11 +86,10 @@ Future<CorrectionResult?> correctUserMessage({
   }
 
   final sys = systemPrompt.trim().isEmpty
-      ? correctPromptFallback
+      ? PromptRegistry.correctBase
       : systemPrompt;
-  final filled = sys.replaceAll('{msg}', message);
   final messages = <Map<String, dynamic>>[
-    {'role': 'system', 'content': filled},
+    {'role': 'system', 'content': sys},
     {'role': 'user', 'content': message},
   ];
   DebugLog.log('CORRECT-SYS', 'chars=${sys.length}');
@@ -105,7 +105,7 @@ Future<CorrectionResult?> correctUserMessage({
       cancelToken: cancelToken,
     )).trim();
     DebugLog.log('CORRECT-RAW', '«$raw»');
-    final parsed = parseCorrectionJson(raw);
+    final parsed = parseCorrectionText(raw, original: message);
     DebugLog.log(
       'CORRECT-OUT',
       parsed == null ? 'null (skip visual)' : '$parsed',
@@ -121,17 +121,12 @@ Future<CorrectionResult?> correctUserMessage({
   }
 }
 
-/// Minimal fallback prompt (used only when references/correct.md is missing
+/// Minimal fallback prompt (used only when the composed prompt is missing
 /// AND the baked const is empty — normally unreachable). The real prompt is
 /// the QC winner baked into `correctPrompt` in prompts.dart.
-/// Shorter corrections prompt, used when the pack's `correct.md` is
-/// unreadable. Exposed for `LanguagePack`; the text is unchanged.
+/// Shorter corrections prompt used as a last-resort fallback.
 const correctPromptFallback = '''
-Check the user's Japanese message for mistakes. Reply with exactly one JSON object and nothing else:
-{"has_mistakes": false, "corrected_message": "<the original message unchanged>", "explanations": []}
-Set has_mistakes to true only when the message contains a real mistake, and then put the fully corrected message in corrected_message plus ONE short plain-English explanation PER mistake in explanations.
-
-Message: {msg}''';
+You are a careful {target} proofreader. Reply with exactly OK if there are no mistakes. Otherwise reply with exactly two lines: FIX: <corrected full message> and NOTE: <short explanation in {native}>.''';
 
 /// Strict parse of the corrections JSON. Full-object decode preferred
 /// (balanced-brace scan, trailing commas tolerated); per-key regex fallback
@@ -143,6 +138,59 @@ Message: {msg}''';
 ///
 /// ANY missing/invalid key → null (caller shows a plain bubble: no tick,
 /// no diff, no save). has_mistakes=true with zero explanations → null.
+/// Parses the plain-text correction format used by the universal prompt:
+///   OK
+/// or exactly two lines:
+///   FIX: <corrected full message>
+///   NOTE: <short native explanation>
+/// Tolerates markdown fences, a bullet prefix, and multiple NOTE lines.
+CorrectionResult? parseCorrectionText(String raw, {required String original}) {
+  var t = raw.trim();
+  if (t.startsWith('```')) {
+    final firstBreak = t.indexOf('\n');
+    if (firstBreak > 0) t = t.substring(firstBreak + 1);
+    final fence = t.lastIndexOf('```');
+    if (fence >= 0) t = t.substring(0, fence);
+    t = t.trim();
+  }
+  if (t.isEmpty) return null;
+  if (RegExp(r'^ok[.!]?$', caseSensitive: false).hasMatch(t)) {
+    return CorrectionResult(
+      hasMistakes: false,
+      correctedMessage: original.trim(),
+      explanations: const [],
+    );
+  }
+  String? fix;
+  final notes = <String>[];
+  for (final line in t.split(RegExp(r'[\r\n]+'))) {
+    var l = line.trim();
+    l = l.replaceFirst(RegExp(r'^[-*•]\s+'), '');
+    final fixMatch = RegExp(r'^FIX\s*:\s*(.+)$', caseSensitive: false).firstMatch(l);
+    if (fixMatch != null) {
+      var v = fixMatch.group(1)!.trim();
+      if (v.length >= 2 &&
+          ((v.startsWith('"') && v.endsWith('"')) ||
+              (v.startsWith('“') && v.endsWith('”')))) {
+        v = v.substring(1, v.length - 1).trim();
+      }
+      if (v.isNotEmpty && fix == null) fix = v;
+      continue;
+    }
+    final noteMatch = RegExp(r'^NOTE\s*:\s*(.+)$', caseSensitive: false).firstMatch(l);
+    if (noteMatch != null) {
+      final v = noteMatch.group(1)!.trim();
+      if (v.isNotEmpty) notes.add(v);
+    }
+  }
+  if (fix == null) return null;
+  return CorrectionResult(
+    hasMistakes: true,
+    correctedMessage: fix,
+    explanations: notes,
+  );
+}
+
 CorrectionResult? parseCorrectionJson(String raw) {
   final asMap = _decodeObject(raw);
   if (asMap != null) {

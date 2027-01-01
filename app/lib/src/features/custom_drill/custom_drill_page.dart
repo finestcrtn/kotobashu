@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/brain/llm_client.dart';
 import '../../core/lang/pair_config.dart';
+import '../../core/prompts/prompt_system.dart';
 import '../../core/storage/app_storage.dart';
 import '../../core/stt/language_pair.dart';
 import '../../core/theme/app_theme.dart';
@@ -106,6 +107,7 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
   SrsStore? _srs;
   bool _ownsSrs = false;
   LanguagePair _pair = const LanguagePair(target: 'ja', native_: 'en');
+  PromptManager? _prompts;
   bool _ready = false;
   String? _bootError;
 
@@ -198,6 +200,8 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
         if (decoded is Map<String, dynamic>) cfg = decoded;
       } catch (_) {}
       final pair = widget.pair ?? configuredPair(cfg);
+      _prompts = PromptManager(_storage!.path);
+      await _prompts!.load();
       final store = widget.store ?? CustomDrillStore(_storage!.path);
       final premade =
           await (widget.premadeLoader ?? () async => const <DrillResource>[])();
@@ -765,7 +769,7 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
       _genCancel = token;
     });
     final generator =
-        widget.generator ?? LlmDrillGenerator(client: widget.client);
+        widget.generator ?? LlmDrillGenerator(client: widget.client, prompts: _prompts);
     final courseId = courseIdFor(clean, _level, _pair.target, _pair.native_);
     try {
       final outcome = await generator.generateCourse(
@@ -849,7 +853,7 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
       _genCancel = token;
     });
     final generator =
-        widget.generator ?? LlmDrillGenerator(client: widget.client);
+        widget.generator ?? LlmDrillGenerator(client: widget.client, prompts: _prompts);
     try {
       final outcome = await generator.generate(
         topic: topic,
@@ -1149,7 +1153,7 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
       );
     });
     final generator =
-        widget.generator ?? LlmDrillGenerator(client: widget.client);
+        widget.generator ?? LlmDrillGenerator(client: widget.client, prompts: _prompts);
     try {
       final outcome = await generator.generateFromWords(
         topic: 'Your cards',
@@ -1266,7 +1270,7 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
       _genCancel = token;
     });
     final generator =
-        widget.generator ?? LlmDrillGenerator(client: widget.client);
+        widget.generator ?? LlmDrillGenerator(client: widget.client, prompts: _prompts);
     try {
       final nextRound =
           group.rounds

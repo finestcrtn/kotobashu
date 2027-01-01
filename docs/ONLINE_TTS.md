@@ -74,7 +74,7 @@ same ordered queue as offline synthesis, so these keep working identically:
 - the "Thinking" → "Speaking" state machine and karaoke text reveal;
 - replay of the last reply (files are cached, no second network request);
 - stop / new-chat interruption;
-- per-pair language labels, including custom pairs.
+- per-pair language labels for any supported language pair.
 
 The online provider needs no downloaded TTS models. It works on a fresh install
 as soon as the user enables it. Generated audio is cached for replay; only new

@@ -12,7 +12,7 @@
 import 'llm_client.dart';
 import '../debug/debug_log.dart';
 import 'correction_gate.dart' show hasTargetLanguageText;
-import 'prompts/prompts.dart';
+import '../prompts/prompt_system.dart';
 
 /// Hard ceiling on the visible breakdown, even if a model ignores the prompt's
 /// own "under 600 characters" rule. A runaway explanation must not push the
@@ -43,7 +43,7 @@ Future<String?> explainMessage({
     return null;
   }
 
-  final sys = systemPrompt.trim().isEmpty ? explainPrompt : systemPrompt;
+  final sys = systemPrompt.trim().isEmpty ? PromptRegistry.explainBase : systemPrompt;
   final filled = sys.replaceAll('{msg}', message);
   final messages = <Map<String, dynamic>>[
     {'role': 'system', 'content': filled},

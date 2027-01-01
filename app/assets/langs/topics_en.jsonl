@@ -1,0 +1,85 @@
+{"topic": "movies", "text": "What movies do you like?"}
+{"topic": "food", "text": "What do you like to eat?"}
+{"topic": "music", "text": "What music do you listen to?"}
+{"topic": "weekend", "text": "How did you spend the weekend?"}
+{"topic": "weather", "text": "What's the weather like where you are?"}
+{"topic": "hobbies", "text": "What do you do in your free time?"}
+{"topic": "travel", "text": "Where would you like to travel?"}
+{"topic": "cooking", "text": "Do you cook? What did you cook last time?"}
+{"topic": "pets", "text": "Do you have any pets?"}
+{"topic": "books", "text": "What are you reading right now?"}
+{"topic": "seasons", "text": "Which season do you like the most?"}
+{"topic": "morning", "text": "What does your morning look like?"}
+{"topic": "work", "text": "What do you do for a living?"}
+{"topic": "city", "text": "Do you like living in a big city?"}
+{"topic": "sports", "text": "Do you do any sports?"}
+{"topic": "coffee", "text": "How do you take your coffee?"}
+{"topic": "childhood", "text": "What did you like doing as a kid?"}
+{"topic": "phone", "text": "Which apps do you use every day?"}
+{"topic": "shopping", "text": "Do you shop online or in stores?"}
+{"topic": "sleep", "text": "What time do you usually go to bed?"}
+{"topic": "friends", "text": "What do you usually do with friends?"}
+{"topic": "learning", "text": "Why are you learning English?"}
+{"topic": "photos", "text": "Do you take a lot of photos?"}
+{"topic": "walking", "text": "Do you prefer walking or taking the metro?"}
+{"topic": "tea", "text": "Which do you prefer, tea or coffee?"}
+{"topic": "festivals", "text": "Do you like festivals?"}
+{"topic": "drawing", "text": "Do you draw?"}
+{"topic": "news", "text": "What do you read in the morning?"}
+{"topic": "beach", "text": "Have you been to the seaside?"}
+{"topic": "convenience store", "text": "What do you buy at a convenience store?"}
+{"topic": "night", "text": "What do you do late at night?"}
+{"topic": "flowers", "text": "Do you like flowers?"}
+{"topic": "games", "text": "Do you play video games?"}
+{"topic": "clothes", "text": "What do you like to wear?"}
+{"topic": "commute", "text": "How do you get to work?"}
+{"topic": "art", "text": "Do you like art?"}
+{"topic": "plans", "text": "What are your plans for next month?"}
+{"topic": "home cooking", "text": "Do you like cooking at home?"}
+{"topic": "snow", "text": "Have you ever seen snow?"}
+{"topic": "smiles", "text": "What made you happy today?"}
+{"topic": "morning walk", "text": "Do you go for a walk in the morning?"}
+{"topic": "songs", "text": "Do you sing at all?"}
+{"topic": "holidays", "text": "Which holiday do you like most?"}
+{"topic": "night city", "text": "Do you like walking around at night?"}
+{"topic": "tea ceremony", "text": "Have you tried a tea ceremony?"}
+{"topic": "nearby-place", "text": "Is there a place nearby you like to visit?"}
+{"topic": "recent-learning", "text": "What have you learned recently?"}
+{"topic": "relax", "text": "What helps you relax after a busy day?"}
+{"topic": "early-or-late", "text": "Do you prefer getting up early or staying up late?"}
+{"topic": "rainy-day", "text": "How do you like to spend a rainy day?"}
+{"topic": "new-skill", "text": "Is there a skill you'd like to learn?"}
+{"topic": "local-recommendation", "text": "What place nearby would you recommend to a visitor?"}
+{"topic": "signature-dish", "text": "What is a dish you can cook well?"}
+{"topic": "stay-fit", "text": "What do you do to stay fit?"}
+{"topic": "solo-time", "text": "What do you enjoy doing when you have time to yourself?"}
+{"topic": "birthday", "text": "How do you like to celebrate your birthday?"}
+{"topic": "household-chores", "text": "Which household chore do you dislike the most?"}
+{"topic": "planning-style", "text": "Do you prefer planning ahead or being spontaneous?"}
+{"topic": "laughter", "text": "What made you laugh recently?"}
+{"topic": "try-something", "text": "What is something you'd like to try someday?"}
+{"topic": "quiet-or-lively", "text": "Do you prefer quiet places or lively ones?"}
+{"topic": "special-occasions", "text": "How do you usually celebrate special occasions?"}
+{"topic": "everyday-carry", "text": "What is one thing you always take with you?"}
+{"topic": "simple-meal", "text": "What simple meal do you enjoy?"}
+{"topic": "unexpected-free-hour", "text": "What do you like to do when you unexpectedly have an hour free?"}
+{"topic": "family", "text": "Do you have brothers or sisters?"}
+{"topic": "dreams", "text": "Do you remember your dreams?"}
+{"topic": "languages", "text": "Why are you learning Portuguese?"}
+{"topic": "tv", "text": "What series are you watching at the moment?"}
+{"topic": "food dislikes", "text": "Is there any food you really don't like?"}
+{"topic": "neighbours", "text": "Do you know your neighbours?"}
+{"topic": "surprises", "text": "What was a nice surprise recently?"}
+{"topic": "technology", "text": "How much time do you spend on your phone?"}
+{"topic": "memories", "text": "What's a memory you'll never forget?"}
+{"topic": "feelings", "text": "How are you feeling today?"}
+{"topic": "opinions", "text": "What is something you strongly believe in?"}
+{"topic": "health", "text": "Do you sleep well?"}
+{"topic": "directions", "text": "Can you tell me the way to the station?"}
+{"topic": "restaurant", "text": "Are you ready to order?"}
+{"topic": "apology", "text": "How do you say sorry in Portuguese?"}
+{"topic": "future", "text": "What are you going to do tomorrow?"}
+{"topic": "past weather", "text": "Did it rain yesterday?"}
+{"topic": "upbringing", "text": "Where did you grow up?"}
+{"topic": "preferences", "text": "Which do you prefer, tea or coffee?"}
+{"topic": "supermarket", "text": "What do you usually buy at the supermarket?"}

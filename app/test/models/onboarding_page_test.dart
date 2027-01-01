@@ -153,7 +153,7 @@ void main() {
       );
       expect(row.color, isNotNull);
       // Tapping a different one moves the selection.
-      await tester.tap(find.text('LFM2.5 1.2B'));
+      await tester.tap(find.text('Qwen3.5 0.8B'));
       await tester.pumpAndSettle();
       // Already on the model screen: go through preferences and the new
       // language-pair page to reach the download screen.
@@ -163,10 +163,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      final lfmTotal = LocalModelCatalog.lfmSmall.sizeBytes +
+      final qwenTotal = LocalModelCatalog.qwenSmall.sizeBytes +
           TtsModelCatalog.totalBytes +
           SttModelCatalog.totalBytes;
-      expect(find.textContaining(formatBytes(lfmTotal)), findsWidgets);
+      expect(find.textContaining(formatBytes(qwenTotal)), findsWidgets);
     });
 
     testWidgets('online choice goes to voice and dictation downloads', (
@@ -352,6 +352,8 @@ void main() {
         markTestSkipped('Windows does not support sparse test files');
         return;
       }
+      AppThemeController.themeMode.value = ThemeMode.light;
+      AppThemeController.preset.value = AppTheme.defaultPreset;
       provision();
       await tester.pumpWidget(host());
       await goToDownload(tester);
@@ -366,7 +368,7 @@ void main() {
       expect(picked.wordLookupSource, 'google');
       expect(picked.themeMode, 'light');
       expect(picked.themePreset, 'indigo');
-      expect(picked.packId, 'eng-jp');
+      expect(picked.packId, 'en-ja');
       expect(picked.targetLang, 'ja');
       expect(picked.nativeLang, 'en');
       expect(picked.level, 1);
@@ -374,7 +376,7 @@ void main() {
   });
 
   group('screen 3: language pair and level', () {
-    testWidgets('offers built-in pairs only and records the level', (tester) async {
+    testWidgets('offers all pairs and records the level', (tester) async {
       provision();
       await tester.pumpWidget(host());
       await goToPair(tester);
@@ -385,7 +387,7 @@ void main() {
           findsOneWidget);
       expect(find.byKey(const ValueKey('onboarding-pair-I am learning')),
           findsOneWidget);
-      expect(find.textContaining('custom pair later in Settings'),
+      expect(find.textContaining('Every pair works out of the box'),
           findsOneWidget);
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('onboarding-level-3')),
@@ -403,7 +405,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(recordedChoices?.level, 3);
-      expect(recordedChoices?.packId, 'eng-jp');
+      expect(recordedChoices?.packId, 'en-ja');
     });
   });
 

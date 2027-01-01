@@ -10,7 +10,7 @@ A free, local-first language-learning suite that brings three powerful tools tog
 
 No subscriptions. No mandatory cloud AI. No accounts. Your learning stays on your device.
 
-**9 ready-to-use language pairs · 31 supported languages · Duolingo-style exercises · Works offline**
+**Any pair of 31 supported languages · Universal prompts · Duolingo-style exercises · Works offline**
 
 [Download](#download) · [How it's different](#how-kotobashu-is-different) · [Features](#features) · [Languages](#languages) · [Customization](#make-it-yours) · [Technical details](#technical-details)
 
@@ -200,57 +200,34 @@ Kotobashu isn't intended to replace every specialized language-learning tool. It
 
 ## Languages
 
-**9 language pairs are ready to use:**
-
-| Native language | Learning language |
-| --- | --- |
-| English | Japanese |
-| Russian | English |
-| English | German |
-| Russian | Japanese |
-| English | Spanish |
-| English | French |
-| English | Korean |
-| English | Italian |
-| English | Portuguese (Brazilian) |
-
-Want something else? Create your own language pair from any two of the **31 supported languages**, directly in the app. No code changes or rebuilding required.
+**Every pair of the 31 supported languages works out of the box.** Pick the language you speak and the language you are learning in Settings → Language pair — no pair files, downloads or setup are needed.
 
 Arabic, Bulgarian, Czech, Danish, German, Greek, English, Spanish, Estonian, Finnish, French, Hindi, Croatian, Hungarian, Indonesian, Italian, Japanese, Korean, Lithuanian, Latvian, Dutch, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Swedish, Turkish, Ukrainian and Vietnamese.
 
-Each language pair has its own prompts, learning levels, topics and roleplay scenarios.
+Prompts are universal across pairs. Language-specific rules (for example Japanese kana/kanji and no-romaji rules) are injected automatically when that language is the target, and can be edited in Settings → Prompts.
 
 ## Make it yours
 
 Kotobashu is designed to be customizable, not a black box.
 
-**Customize your AI partner**
+**Edit prompts and injections inside the app**
 
-All AI instructions and learning content are stored in editable files inside the app's `references/` directory.
+All prompts live in **Settings → Prompts**, not in editable files:
 
-| File | Purpose |
-| --- | --- |
-| `master.md` | AI personality and conversation behavior |
-| `correct.md` | How corrections are generated and explained |
-| `explain.md` | How sentence breakdowns work |
-| `translate.md` | Translation behavior |
-| `suggest.md` | Suggested replies |
-| `topics.jsonl` | Conversation starter topics |
-| `scenarios.jsonl` | Roleplay scenarios |
-| `levels.json` | Language-level rules |
+- Edit any base prompt (chat, correction, explanation, translation, suggested replies, word lookup, TextTutor and CustomDrill tools). The editor starts from the current text; **Reset to default** restores the prompt shipped with the app.
+- Edit or reset built-in language-rule injections. Language-specific injections are visible only when their language is selected as the target (or native) language.
+- Create your own injections scoped to all pairs, the current target language or the current native language, attach them to any prompt, and delete them when no longer needed.
 
-Open these files in any text editor, make your changes and restart the app. You can create a patient tutor, a sarcastic friend, a strict examiner or an entirely different personality.
-
-Personas can be scoped to individual language pairs or shared across the app.
+Personas can be scoped to individual languages or shared across the app.
 
 **More customization**
 
-- Create custom language pairs from 31 languages.
+- Choose any pair from the 31 supported languages.
 - Choose which exercise types appear in lessons.
 - Adjust TextTutor chunk sizes.
 - Switch between local, online and custom AI providers.
 - Choose voices, speech speed and themes.
-- Add your own Yomitan-compatible dictionary ZIP files.
+- Add your own Yomitan-compatible dictionary ZIP files for a pair; pairs without a dictionary fall back to online or LLM lookup.
 - Export and import individual lessons and courses.
 
 ---
@@ -266,7 +243,7 @@ For developers, contributors and anyone interested in how the app works.
 | Application | Flutter (Android, Linux, Windows, macOS) |
 | Desktop local AI | `llama-server` (llama.cpp), Vulkan, Metal and CPU fallback |
 | Android local AI | Gemma 4 E2B through LiteRT-LM |
-| Built-in models | Gemma 4 E4B (5.23 GB), Gemma 4 E2B (3.46 GB), LFM 2.5 1.2B (0.73 GB) |
+| Built-in models | Gemma 4 E4B (5.23 GB), Gemma 4 E2B (3.46 GB), Qwen3.5 0.8B (0.56 GB) |
 | Online AI | Chat Completions, Anthropic Messages and Responses APIs |
 | Speech recognition | TinyASR, 17 grouped language packs (~597 MB total), TinyLID and Silero VAD |
 | Local TTS | Supertonic 3 |
@@ -284,8 +261,6 @@ See the dedicated documentation for complete platform-specific instructions:
 
 - [BUILD.md](BUILD.md)
 - [ENGINES.md](ENGINES.md)
-- [Adding a language pair](docs/ADDING_A_LANGUAGE_PAIR.md)
-- [Custom language pairs](docs/CUSTOM_LANGUAGE_PAIRS.md)
 - [Online TTS](docs/ONLINE_TTS.md)
 - [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
 
@@ -319,11 +294,9 @@ Models are stored in the following locations:
 | Windows | `%LOCALAPPDATA%\com.kotoba.kotoba\models\` |
 | macOS | `~/Library/Application Support/com.kotoba.kotoba/models/` |
 
-### Language pair development
+### Language support
 
-See [ADDING_A_LANGUAGE_PAIR.md](docs/ADDING_A_LANGUAGE_PAIR.md) for the contributor workflow and [CUSTOM_LANGUAGE_PAIRS.md](docs/CUSTOM_LANGUAGE_PAIRS.md) for creating language pairs in an installed app.
-
-Language instructions are written in English, user-facing text is in the learner's language, and lesson content is in the target language.
+Prompts are universal and language-pair agnostic: the active pair's language names are injected at runtime, together with any language-specific rule injections. Any two of the 31 supported languages work without adding files. Non-prompt content (topics, scenarios, roleplay text, approval words) is organised per language and paired at runtime; dictionaries remain optional per pair and fall back to online or LLM lookup.
 
 ### License
 

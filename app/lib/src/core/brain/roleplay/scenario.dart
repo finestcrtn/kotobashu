@@ -15,7 +15,6 @@ import 'dart:io';
 import 'dart:math';
 
 import 'roleplay_initiators.dart';
-import '../../lang/language_pack.dart';
 
 /// One storable/restorable roleplay scenario.
 class RpScenario implements RpScenarioLike {
@@ -213,7 +212,11 @@ RpScenario pickRandom(List<RpScenario> pool, [Random? rng]) {
 /// they stay synchronous and unit-testable.
 String buildIntro(RpScenario s, {String? template}) =>
     renderRoleplayIntro(
-        template ?? LanguagePack.engJp.roleplayIntroTemplate, s);
+        template ??
+            "Let's role-play in a {setting}. I'm the {llm_role}, you're the "
+                '{user_role}. Does that work, or would you rather choose a '
+                'different setting?',
+        s);
 
 /// Fills a pack's roleplay-intro [template] for [s].
 ///

@@ -124,23 +124,20 @@ class LocalModelCatalog {
     ),
   );
 
-  static const lfmSmall = LocalModel(
-    id: 'lfm2.5-1.2b',
-    fileName: 'LFM2.5-1.2B-Instruct-Q4_K_M.gguf',
-    displayName: 'LFM2.5 1.2B',
-    sizeBytes: 730895168,
-    blurb: 'Fast and tiny, but too weak for most app tools and mixed-language replies. Not recommended; prefer Gemma, or a free online provider if this device cannot run heavier models.',
+  static const qwenSmall = LocalModel(
+    id: 'qwen3.5-0.8b',
+    fileName: 'Qwen3.5-0.8B-UD-Q4_K_XL.gguf',
+    displayName: 'Qwen3.5 0.8B',
+    sizeBytes: 558772480,
+    blurb: 'Fast and tiny. Good for simple conversation and translation; weaker on explanations and corrections. Use Gemma for best quality, or a free online provider if this device cannot run heavier models.',
     artifact: ModelArtifact(
-      repo: 'LiquidAI/LFM2.5-1.2B-Instruct-GGUF',
-      commit: '8ed288026e23958ad9dfa92d53ed773a8eee7125',
-      path: 'LFM2.5-1.2B-Instruct-Q4_K_M.gguf',
-      sizeBytes: 730895168,
-      // Verified against the repository's `lfs.oid`, and against the copy
-      // already on this machine — the two hashes are identical, so the pin
-      // describes the file the app has actually been talking to.
+      repo: 'unsloth/Qwen3.5-0.8B-GGUF',
+      commit: '6ab461498e2023f6e3c1baea90a8f0fe38ab64d0',
+      path: 'Qwen3.5-0.8B-UD-Q4_K_XL.gguf',
+      sizeBytes: 558772480,
       sha256:
-          'b1b3de114215d9507409a662a501a631095a479a419584e8a2ded6304b19b4f5',
-      licence: 'license:apache-2.0',
+          '3177ebd67afe4438374da19e690bc1b98756f7e0fea9240e1be404336156a7b5',
+      licence: 'apache-2.0',
     ),
   );
 
@@ -170,7 +167,7 @@ class LocalModelCatalog {
     ),
   );
 
-  static const List<LocalModel> all = [gemmaE4B, gemmaE2B, lfmSmall];
+  static const List<LocalModel> all = [gemmaE4B, gemmaE2B, qwenSmall];
 
   /// The catalogue Android shows: exactly one model.
   static const List<LocalModel> androidAll = [gemma4Mobile];
@@ -197,6 +194,8 @@ class LocalModelCatalog {
 
   static LocalModel? byId(String? id) {
     if (id == null) return null;
+    // Removed small model: existing configs selecting LFM2.5 move to Qwen3.5.
+    if (id == 'lfm2.5-1.2b') return qwenSmall;
     for (final m in all) {
       if (m.id == id) return m;
     }
@@ -295,7 +294,7 @@ class LocalModelCatalog {
   /// installed**, and the caller must route the user to a download instead of
   /// pretending the default exists — booting with provider=local used to
   /// "select" Gemma 4 E4B on a machine that never downloaded it and fail with
-  /// a bare Model-not-found, when LFM (or any other GGUF) was sitting right
+  /// a bare Model-not-found, when a smaller model (or any other GGUF) was sitting right
   /// there, or when nothing was and the honest answer was "go download one".
   static LocalModel? preferredInstalled(String? configuredId,
       {List<String>? dirs}) {

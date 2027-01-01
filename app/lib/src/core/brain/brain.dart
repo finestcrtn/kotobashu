@@ -2,7 +2,7 @@ import 'chat_session.dart';
 import 'context_budget.dart';
 import 'llm_client.dart';
 import 'output/json_reply.dart';
-import 'prompts/prompts.dart';
+import '../prompts/prompt_system.dart';
 import 'token_estimate.dart';
 import '../debug/debug_log.dart';
 
@@ -65,7 +65,7 @@ class Brain {
   Brain({LlmClient? client, String? systemPrompt})
     : _session = ChatSession(
         client: client ?? LlmClient(),
-        systemPrompt: systemPrompt ?? masterPrompt,
+        systemPrompt: systemPrompt ?? PromptRegistry.masterBase,
       ) {
     // Disable streaming — the local model doesn't stream well.
     _session.client.streaming = false;

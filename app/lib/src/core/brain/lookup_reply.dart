@@ -10,7 +10,8 @@ import '../debug/debug_log.dart';
 import '../lang/pack_checks.dart';
 import '../stt/language_pair.dart';
 import 'llm_client.dart';
-import 'prompts/word_lookup_prompt.dart';
+import '../prompts/prompt_system.dart';
+import 'prompts/word_lookup_prompt.dart' show fillWordLookupPrompt;
 
 /// One parsed answer from the lookup tool.
 class WordLookupAnswer {
@@ -69,12 +70,12 @@ Future<WordLookupAnswer?> lookupWordInContext({
   if (!shouldLookupWord(tapped, targetLang, nativeLang)) return null;
 
   final base = systemPrompt.trim().isEmpty
-      ? wordLookupPrompt
+      ? PromptRegistry.wordLookupBase
       : systemPrompt;
-  // Japanese-only: the reading annotation is NEVER requested for any other
-  // target, so a Spanish or Korean lookup cannot receive a Japanese block.
+  // The Japanese READING injection is attached to the wordLookup prompt in
+  // PromptRegistry and filtered by target language during composition.
   final sys = fillWordLookupPrompt(
-    lookupPromptForTarget(base, targetLang),
+    base,
     nativeLanguage: LanguagePair.nameOf(nativeLang),
     targetLanguage: LanguagePair.nameOf(targetLang),
     sentence: sentence.trim().isEmpty ? tapped : sentence.trim(),

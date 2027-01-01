@@ -3,11 +3,14 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../stt/language_pair.dart';
+
 /// One selectable personality.
 ///
-/// [scope] is the list of language-pair ids this personality applies to.
-/// An empty list means "every pair" (global). A non-empty list means "only
-/// these pairs" — on any other pair the default personality is used instead.
+/// [scope] is the list of language codes or pair ids this personality applies
+/// to. An empty list means "every pair" (global). A non-empty list means "only
+/// pairs involving these languages (or exactly these pair ids)" — on any other
+/// pair the default personality is used instead.
 class Personality {
   const Personality({
     required this.id,
@@ -25,14 +28,22 @@ class Personality {
   /// reused across pairs.
   final String prompt;
 
-  /// Empty = global. Non-empty = only these pair ids.
+  /// Empty = global. Non-empty = language codes or pair ids it applies to.
   final List<String> scope;
 
   /// Built-in entries (the default) cannot be edited or deleted.
   final bool builtin;
 
-  bool appliesTo(String pairId) =>
-      scope.isEmpty || scope.contains(pairId);
+  bool appliesTo(String pairId) {
+    if (scope.isEmpty) return true;
+    if (scope.contains(pairId)) return true;
+    // Scopes can be language codes: an active pair matches if either side is
+    // in the scope (31 languages work in any direction, so pair ids are not a
+    // fixed list).
+    final parsed = LanguagePair.parseId(pairId);
+    if (parsed == null) return false;
+    return scope.contains(parsed.target) || scope.contains(parsed.native);
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,

@@ -1,6 +1,6 @@
 // Translation-API lookup backend.
 //
-// Used only by pairs that ship no dictionary (ru-jp, en-de, custom pairs). A
+// Used only by pairs that ship no dictionary (most of the 31×30 pairs). A
 // tap opens a card immediately; the answer fills it in when the request
 // finishes, and both positive and negative results are cached so the next tap
 // is instant and works offline. Japanese taps first go through the shared

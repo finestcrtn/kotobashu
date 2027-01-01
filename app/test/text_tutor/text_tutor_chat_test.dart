@@ -2,6 +2,7 @@
 // conversation; follow-ups are plain text and rely on retained context.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba/src/core/brain/llm_client.dart';
+import 'package:kotoba/src/core/prompts/prompt_system.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_session.dart';
 import 'package:kotoba/src/features/text_tutor/text_tutor_chat.dart';
 
@@ -32,6 +33,7 @@ void main() {
       nativeLanguage: 'English',
       targetLanguage: 'Japanese',
       targetCode: 'ja',
+      systemPrompt: PromptRegistry.textTutorChatBase.replaceAll('{target}', 'Japanese').replaceAll('{native}', 'English'),
     );
 
     await tutor.ask('What does は do?', chunk: '私は学生です。', initial: true);
@@ -67,6 +69,7 @@ void main() {
         nativeLanguage: 'English',
         targetLanguage: 'Japanese',
         targetCode: 'ja',
+        systemPrompt: PromptRegistry.textTutorChatBase.replaceAll('{target}', 'Japanese').replaceAll('{native}', 'English'),
       );
       tutor.restoreContext(const [
         TextTutorTurn(role: 'user', text: 'What is this?'),
@@ -93,6 +96,7 @@ void main() {
       nativeLanguage: 'English',
       targetLanguage: 'Japanese',
       targetCode: 'ja',
+      systemPrompt: PromptRegistry.textTutorChatBase.replaceAll('{target}', 'Japanese').replaceAll('{native}', 'English'),
     );
     final reply = await tutor.ask(
       'What does 変えて mean?',
@@ -109,6 +113,7 @@ void main() {
       nativeLanguage: 'English',
       targetLanguage: 'Japanese',
       targetCode: 'ja',
+      systemPrompt: PromptRegistry.textTutorChatBase.replaceAll('{target}', 'Japanese').replaceAll('{native}', 'English'),
     );
     final reply = await tutor.ask('Explain', chunk: '私', initial: true);
     expect(reply, '私 - I; pronoun.');
@@ -121,6 +126,7 @@ void main() {
       nativeLanguage: 'English',
       targetLanguage: 'Japanese',
       targetCode: 'ja',
+      systemPrompt: PromptRegistry.textTutorChatBase.replaceAll('{target}', 'Japanese').replaceAll('{native}', 'English'),
     );
     await expectLater(
       tutor.ask('question', chunk: 'sentence', initial: true),

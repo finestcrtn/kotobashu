@@ -243,7 +243,7 @@ void main() {
 
   group('a real Yomitan v3 archive imports and serves its own language', () {
     test('the shipped ru-en dictionary', () {
-      final zip = 'assets/packs/ru-en/dictionaries/en-ru.zip';
+      final zip = 'assets/dictionaries/ru-en/en-ru.zip';
       if (!File(zip).existsSync()) {
         markTestSkipped('bundled ru-en dictionary not present');
         return;

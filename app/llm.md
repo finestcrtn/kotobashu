@@ -2,8 +2,9 @@
 
 ## Model
 
-LFM2.5-1.2B-Instruct-Q4_K_M (0.68 GB)
-Settings: temp=0.4, top_p=0.9, top_k=40, min_p=0.05, repeat_penalty=1.1, max_tokens=512
+Small local models include Qwen3.5 0.8B (`Qwen3.5-0.8B-UD-Q4_K_XL.gguf`, 559 MB);
+Gemma 4 E2B is the middle option and Gemma 4 E4B the largest. See
+`lib/src/core/llm/local_model.dart` for the catalogue and download pins.
 
 ## Speed
 
@@ -12,9 +13,9 @@ Non-streaming only. ~1.5s per request. Fast and responsive.
 ## Architecture
 
 - **brain.dart**: Non-streaming only, no tools, no retries. Send → parse → return.
-- **prompts.dart**: Master prompt with bilingual rules and JSON format.
+- **PromptRegistry / PromptManager**: universal base prompts + scoped injections, editable in Settings → Prompts.
 - **modes.dart**: Mode blocks (free/learn/roleplay) with bilingual instructions.
-- **brain_context.dart**: Builds system prompt from master + mode + CEFR + state.
+- **PromptManager.compose**: composes the master prompt with level/personality and language injections.
 - **chat_session.dart**: Simple message history.
 
 ## Test Results

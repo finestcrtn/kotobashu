@@ -106,7 +106,6 @@ void main() {
       'lib/src/features/chat/appearance_settings_page.dart',
       'lib/src/features/chat/tts_settings_page.dart',
       'lib/src/features/chat/voice_settings_page.dart',
-      'lib/src/features/chat/pair_picker_page.dart',
       'lib/src/features/chat/level_picker_page.dart',
       'lib/src/features/srs/deck_page.dart',
       'lib/src/features/srs/study_page.dart',
@@ -129,7 +128,6 @@ void main() {
   test('tight-width buttons are wrapped, including the download page', () {
     for (final path in [
       'lib/src/features/onboarding/onboarding_page.dart',
-      'lib/src/features/chat/pair_picker_page.dart',
       'lib/src/features/srs/study_page.dart',
     ]) {
       expect(

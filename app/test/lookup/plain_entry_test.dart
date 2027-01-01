@@ -130,7 +130,7 @@ void main() {
     late DictionaryStore store;
 
     setUp(() {
-      final zip = 'assets/packs/ru-en/dictionaries/en-ru.zip';
+      final zip = 'assets/dictionaries/ru-en/en-ru.zip';
       if (!File(zip).existsSync()) {
         markTestSkipped('bundled ru-en dictionary not present');
         return;

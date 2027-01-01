@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/stt/language_pair.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/personality/personality_store.dart';
 
@@ -34,8 +35,8 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
                 'The selected personality is injected into the master prompt in place '
                 'of {personality}. Prompts must be in English and must not mention any '
                 'language-specific content, so they work across language pairs. A '
-                'personality scoped to specific pairs is used only for those pairs; '
-                'otherwise the default is used.',
+                'personality scoped to specific languages is used only for pairs with '
+                'those languages; otherwise the default is used.',
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
             ),
@@ -145,14 +146,14 @@ class _PersonalitySettingsPageState extends State<PersonalitySettingsPage> {
                         value: allLangs,
                         onChanged: (v) => setS(() => allLangs = v ?? true),
                       ),
-                      const Text('All languages'),
+                      const Text('All language pairs'),
                     ],
                   ),
                   if (!allLangs)
                     ...widget.availablePairs.map(
                       (pairId) => CheckboxListTile(
                         dense: true,
-                        title: Text(pairId),
+                        title: Text(LanguagePair.nameOf(pairId)),
                         value: selectedPairs.contains(pairId),
                         onChanged: (v) => setS(() {
                           if (v == true) {

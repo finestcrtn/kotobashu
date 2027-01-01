@@ -93,10 +93,10 @@ void main() {
     test('totalBytes counts only required rows', () {
       final m = ResourceManifest(
         paths: paths,
-        chatModel: LocalModelCatalog.lfmSmall,
+        chatModel: LocalModelCatalog.qwenSmall,
       );
       final expected =
-          LocalModelCatalog.lfmSmall.sizeBytes +
+          LocalModelCatalog.qwenSmall.sizeBytes +
           TtsModelCatalog.totalBytes +
           SttModelCatalog.totalBytes;
       expect(m.totalBytes, expected);
@@ -155,7 +155,7 @@ void main() {
     test('pending shrinks as items are fetched', () {
       final m = ResourceManifest(
         paths: paths,
-        chatModel: LocalModelCatalog.lfmSmall,
+        chatModel: LocalModelCatalog.qwenSmall,
       );
       expect(m.pending.length, 3);
       for (final a in TtsModelCatalog.all) {
@@ -264,7 +264,7 @@ void main() {
   group('formatBytes', () {
     test('quotes sizes the way model sizes are quoted', () {
       expect(formatBytes(5234075552), '5.23 GB');
-      expect(formatBytes(730895168), '731 MB');
+      expect(formatBytes(558772480), '559 MB');
       expect(formatBytes(8253), '8 KB');
     });
   });

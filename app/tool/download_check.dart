@@ -41,7 +41,7 @@ Future<void> main(List<String> args) async {
   }
 
   print('\n=== 3. a real resumable download of the smallest artifact ===');
-  final small = LocalModelCatalog.lfmSmall.artifact!;
+  final small = LocalModelCatalog.qwenSmall.artifact!;
 
   // A real partial, then a real resume — this is the case the suite mocks and
   // this machine cannot otherwise demonstrate.

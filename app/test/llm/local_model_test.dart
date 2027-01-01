@@ -20,7 +20,7 @@ void main() {
       // replies, weaker model. A UI that says "smaller, faster, dumber" is
       // reading this order, so a re-sort would quietly invert the advice.
       expect(LocalModelCatalog.all.map((m) => m.id),
-          ['gemma-4-e4b', 'gemma-4-e2b', 'lfm2.5-1.2b']);
+          ['gemma-4-e4b', 'gemma-4-e2b', 'qwen3.5-0.8b']);
       for (var i = 1; i < LocalModelCatalog.all.length; i++) {
         expect(LocalModelCatalog.all[i - 1].sizeBytes,
             greaterThan(LocalModelCatalog.all[i].sizeBytes),
@@ -43,19 +43,18 @@ void main() {
       }
     });
 
-    test('the tiny model is honestly labelled as not recommended', () {
-      final blurb = LocalModelCatalog.lfmSmall.blurb.toLowerCase();
-      expect(blurb, contains('not recommended'));
-      expect(blurb, contains('mixed-language'));
+    test('the tiny model is honestly labelled as limited', () {
+      final blurb = LocalModelCatalog.qwenSmall.blurb.toLowerCase();
+      expect(blurb, contains('fast and tiny'));
+      expect(blurb, contains('weak'));
       expect(blurb, contains('online provider'));
-      expect(blurb, contains('fast'));
     });
 
     test('sizes are real, not placeholders', () {
       expect(LocalModelCatalog.gemmaE4B.sizeBytes, 5234075552);
-      expect(LocalModelCatalog.lfmSmall.sizeBytes, lessThan(1000000000));
+      expect(LocalModelCatalog.qwenSmall.sizeBytes, lessThan(1000000000));
       expect(LocalModelCatalog.gemmaE4B.sizeLabel, '5.23 GB');
-      expect(LocalModelCatalog.lfmSmall.sizeLabel, '731 MB');
+      expect(LocalModelCatalog.qwenSmall.sizeLabel, '559 MB');
     });
 
     test('an unknown id resolves to the default instead of throwing', () {
@@ -63,7 +62,7 @@ void main() {
       // will not start.
       expect(LocalModelCatalog.resolveId(null).id, 'gemma-4-e4b');
       expect(LocalModelCatalog.resolveId('nope').id, 'gemma-4-e4b');
-      expect(LocalModelCatalog.resolveId('lfm2.5-1.2b').id, 'lfm2.5-1.2b');
+      expect(LocalModelCatalog.resolveId('qwen3.5-0.8b').id, 'qwen3.5-0.8b');
     });
   });
 
@@ -78,7 +77,7 @@ void main() {
     });
 
     test('a present file resolves to its absolute path', () {
-      const m = LocalModelCatalog.lfmSmall;
+      const m = LocalModelCatalog.qwenSmall;
       File('${tmp.path}/${m.fileName}')
           .writeAsBytesSync(List<int>.filled(2048, 0));
       final found = LocalModelCatalog.locateIn([tmp.path], m);
@@ -89,7 +88,7 @@ void main() {
     test('a ZERO-length file counts as missing', () {
       // A truncated copy left by an interrupted download is worse than no file,
       // because it IS a file — llama-server would load it and fail obscurely.
-      const m = LocalModelCatalog.lfmSmall;
+      const m = LocalModelCatalog.qwenSmall;
       File('${tmp.path}/${m.fileName}').writeAsBytesSync(const []);
       expect(File('${tmp.path}/${m.fileName}').existsSync(), isTrue,
           reason: 'the file really is there…');
@@ -98,7 +97,7 @@ void main() {
     });
 
     test('earlier directories win', () {
-      const m = LocalModelCatalog.lfmSmall;
+      const m = LocalModelCatalog.qwenSmall;
       final other = Directory('${tmp.path}/other')..createSync();
       File('${tmp.path}/${m.fileName}').writeAsBytesSync([1, 2, 3]);
       File('${other.path}/${m.fileName}').writeAsBytesSync([4, 5]);
@@ -109,7 +108,7 @@ void main() {
     test('an unreadable directory does not hide a good one later', () {
       // One bad directory — permissions, a stale network mount — must not stop
       // the search, or the app reports a model as missing while it is present.
-      const m = LocalModelCatalog.lfmSmall;
+      const m = LocalModelCatalog.qwenSmall;
       File('${tmp.path}/${m.fileName}').writeAsBytesSync([1, 2, 3]);
       expect(
         LocalModelCatalog.locateIn(['/nonexistent-kotoba-dir', tmp.path], m),
@@ -153,31 +152,31 @@ void main() {
 
     test('the configured model wins when its file is present', () {
       install(LocalModelCatalog.gemmaE4B);
-      install(LocalModelCatalog.lfmSmall);
+      install(LocalModelCatalog.qwenSmall);
       expect(
           LocalModelCatalog.preferredInstalled('gemma-4-e4b',
               dirs: [tmp.path])
               ?.id,
           'gemma-4-e4b');
       expect(
-          LocalModelCatalog.preferredInstalled('lfm2.5-1.2b', dirs: [tmp.path])
+          LocalModelCatalog.preferredInstalled('qwen3.5-0.8b', dirs: [tmp.path])
               ?.id,
-          'lfm2.5-1.2b');
+          'qwen3.5-0.8b');
     });
 
     test('a selection whose file is absent falls to what IS installed', () {
       // The bug this kills: provider switched to local and the app "chose"
       // Gemma 4 E4B — the default — on a machine that only ever downloaded
       // LFM. The stale/default id must lose to the file that exists.
-      install(LocalModelCatalog.lfmSmall);
+      install(LocalModelCatalog.qwenSmall);
       expect(
           LocalModelCatalog.preferredInstalled('gemma-4-e4b',
               dirs: [tmp.path])
               ?.id,
-          'lfm2.5-1.2b');
+          'qwen3.5-0.8b');
       expect(
           LocalModelCatalog.preferredInstalled(null, dirs: [tmp.path])?.id,
-          'lfm2.5-1.2b');
+          'qwen3.5-0.8b');
     });
 
     test('null when nothing is installed — the download page, not a fake run',
@@ -191,7 +190,7 @@ void main() {
     });
 
     test('a zero-length leftover does not count as installed', () {
-      File('${tmp.path}/${LocalModelCatalog.lfmSmall.fileName}')
+      File('${tmp.path}/${LocalModelCatalog.qwenSmall.fileName}')
           .writeAsBytesSync(const []);
       expect(LocalModelCatalog.preferredInstalled(null, dirs: [tmp.path]),
           isNull);

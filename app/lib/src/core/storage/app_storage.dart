@@ -9,9 +9,9 @@ import 'app_paths.dart';
 /// Fixed on-disk layout under [AppPaths.dataRoot]:
 ///
 ///   config.json               non-memory settings (survives user flush)
-///   references/master.md      editable master prompt (reset-safe)
+///   prompt_overrides.json     user prompt/injection overrides and custom injections
 ///   references/user.md        editable user profile/learning (wiped on reset)
-///   references/…              skills + data files (discovered, reset-safe)
+///   references/…              user data, dictionaries, mistakes log (reset-safe)
 ///   sessions/`<id>`.json      full transcript (user can scroll/read)
 ///   sessions/`<id>`.context.json  reserved; the LLM context is REBUILT from
 ///                             the transcript in memory (contextFromTurns) and

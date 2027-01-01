@@ -207,7 +207,7 @@ class TtsSegmenter {
     // For a Latin/Latin pair the sentence seams ARE the language seams: keep
     // every one, so each sentence gets its own synthesis and cannot inherit the
     // previous sentence's accent. No word detection is involved — the rule is
-    // identical for en-fr, en-es, en-it, en-pt, en-de and custom pairs.
+    // identical for en-fr, en-es, en-it, en-pt, en-de and any other Latin pair.
     if (latinPair) return speakable;
     return _mergeSameLanguage(speakable, speakableReasons);
   }

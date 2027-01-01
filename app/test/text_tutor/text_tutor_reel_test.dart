@@ -153,7 +153,7 @@ void main() {
       }),
     );
     // Local dictionary for the active-chunk lookup test.
-    final dictDir = Directory('${tmp.path}/dictionaries/eng-jp')
+    final dictDir = Directory('${tmp.path}/dictionaries/en-ja')
       ..createSync(recursive: true);
     final index = jsonEncode({'title': 'T', 'format': 3, 'revision': 't.1'});
     const rows = <List<dynamic>>[

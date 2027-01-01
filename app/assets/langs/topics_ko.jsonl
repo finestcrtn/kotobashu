@@ -1,0 +1,56 @@
+{"topic": "movies", "text": "어떤 영화를 좋아하세요?"}
+{"topic": "weather", "text": "거기 날씨가 어때요?"}
+{"topic": "food", "text": "아침에 뭐 먹었어요?"}
+{"topic": "weekend", "text": "지난 주말에 뭐 했어요?"}
+{"topic": "work", "text": "무슨 일을 하세요?"}
+{"topic": "family", "text": "형제자매가 있어요?"}
+{"topic": "hobbies", "text": "여가 시간에 뭐 하는 걸 좋아해요?"}
+{"topic": "travel", "text": "어디로 여행 가고 싶어요?"}
+{"topic": "languages", "text": "왜 한국어를 배우고 있어요?"}
+{"topic": "music", "text": "어떤 음악을 들어요?"}
+{"topic": "books", "text": "마지막으로 읽은 책이 뭐예요?"}
+{"topic": "cooking", "text": "요리하는 걸 좋아해요?"}
+{"topic": "sports", "text": "운동을 해요?"}
+{"topic": "morning", "text": "몇 시에 일어나요?"}
+{"topic": "city", "text": "사는 도시는 어때요?"}
+{"topic": "friends", "text": "친구들을 마지막으로 만난 게 언제예요?"}
+{"topic": "feelings", "text": "오늘 기분이 어때요?"}
+{"topic": "opinions", "text": "굳게 믿는 것이 있어요?"}
+{"topic": "shopping", "text": "보통 어디서 쇼핑해요?"}
+{"topic": "health", "text": "잠을 잘 자요?"}
+{"topic": "technology", "text": "하루에 휴대폰을 얼마나 오래 사용해요?"}
+{"topic": "pets", "text": "반려동물을 키우세요?"}
+{"topic": "holidays", "text": "가장 좋아하는 명절이 뭐예요?"}
+{"topic": "childhood", "text": "어렸을 때 뭐 하는 걸 좋아했어요?"}
+{"topic": "dreams", "text": "꿈을 기억해요?"}
+{"topic": "coffee", "text": "커피를 어떻게 마셔요?"}
+{"topic": "directions", "text": "역까지 가는 길을 알려 주실 수 있어요?"}
+{"topic": "restaurant", "text": "주문하실 준비가 됐어요?"}
+{"topic": "phone", "text": "전화번호를 알려 주실 수 있어요?"}
+{"topic": "apology", "text": "한국어로 미안하다고 어떻게 말해요?"}
+{"topic": "news", "text": "오늘 무슨 뉴스가 있어요?"}
+{"topic": "future", "text": "내일 뭐 할 거예요?"}
+{"topic": "past weather", "text": "어제 비가 왔어요?"}
+{"topic": "upbringing", "text": "어디서 자랐어요?"}
+{"topic": "preferences", "text": "차와 커피 중에 뭐가 더 좋아요?"}
+{"topic": "plans", "text": "오늘 밤에 뭐 하세요?"}
+{"topic": "nearby-place", "text": "근처에 즐겨 가는 곳이 있어요?"}
+{"topic": "recent-learning", "text": "최근에 새로 배운 게 뭐예요?"}
+{"topic": "relax", "text": "바쁜 하루를 보낸 뒤에 무엇을 하면 마음이 편해져요?"}
+{"topic": "early-or-late", "text": "일찍 일어나는 것과 늦게 자는 것 중 어느 쪽을 더 좋아해요?"}
+{"topic": "rainy-day", "text": "비 오는 날을 어떻게 보내는 걸 좋아해요?"}
+{"topic": "new-skill", "text": "배우고 싶은 기술이 있어요?"}
+{"topic": "local-recommendation", "text": "근처에서 방문객에게 추천할 만한 곳이 어디예요?"}
+{"topic": "signature-dish", "text": "잘 만드는 요리가 뭐예요?"}
+{"topic": "stay-fit", "text": "건강을 위해 보통 어떤 운동을 해요?"}
+{"topic": "solo-time", "text": "혼자만의 시간이 있을 때 뭘 하는 걸 좋아해요?"}
+{"topic": "birthday", "text": "생일을 어떻게 보내는 걸 좋아해요?"}
+{"topic": "household-chores", "text": "집안일 중에서 어떤 일을 제일 싫어해요?"}
+{"topic": "planning-style", "text": "미리 계획하는 편이에요, 아니면 그때그때 정하는 편이에요?"}
+{"topic": "laughter", "text": "최근에 뭐 때문에 웃었어요?"}
+{"topic": "try-something", "text": "언젠가 해 보고 싶은 일이 있어요?"}
+{"topic": "quiet-or-lively", "text": "조용한 곳과 활기찬 곳 중 어디를 더 좋아해요?"}
+{"topic": "special-occasions", "text": "특별한 날에는 보통 어떻게 기념해요?"}
+{"topic": "everyday-carry", "text": "외출할 때 항상 가지고 다니는 게 뭐예요?"}
+{"topic": "simple-meal", "text": "간단한 음식 중에 좋아하는 게 있어요?"}
+{"topic": "unexpected-free-hour", "text": "갑자기 한 시간이 비면 뭐 하는 걸 좋아해요?"}

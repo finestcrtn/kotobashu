@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
@@ -29,37 +28,26 @@ import '../srs/srs_card.dart';
 import '../srs/srs_store.dart';
 
 import '../../core/brain/brain.dart';
-import '../../core/brain/context/brain_context.dart';
 import '../../core/brain/context_budget.dart';
 import '../../core/brain/correction_gate.dart';
 import '../../core/brain/explain_reply.dart';
 import '../../core/brain/how_to_say_reply.dart';
-import '../../core/lang/language_pack.dart';
-import '../../core/lang/lookup_backend.dart';
-import '../../core/lang/pack_seed.dart';
+import '../../core/lang/language_content.dart';
 import '../../core/lang/pair_config.dart';
 import '../../core/stt/language_pair.dart';
 import '../../core/lang/pack_checks.dart';
-import '../../core/lang/pack_activation.dart' show PackActivation, kLevelsFile;
-import '../../core/lang/pack_content.dart';
-import '../../core/lang/pack_resolver.dart';
-import '../../core/lang/pair_registry.dart';
-import '../../core/lang/pack_store.dart';
+import '../../core/prompts/prompt_system.dart';
+import 'prompt_settings_page.dart';
 import '../../core/platform/app_platform.dart';
 import '../../core/brain/llm_client.dart';
 import '../../core/brain/lookup_reply.dart';
-import '../../core/brain/prompts/word_lookup_prompt.dart';
-import '../../core/brain/prompts/how_to_say_prompt.dart';
 import '../../core/brain/memory/user_profile_file.dart';
 import '../../core/brain/mode.dart';
 import '../../core/brain/output/json_reply.dart';
 import '../../core/brain/prompts/level_prompt.dart';
-import '../../core/brain/prompts/personality_prompt.dart';
-import '../../core/brain/prompts/prompts.dart';
 import '../../core/brain/roleplay/roleplay_mode.dart';
 import '../../core/brain/topic/topic.dart';
 import '../../core/brain/roleplay/roleplay_tools.dart';
-import '../../core/brain/roleplay/scenario.dart';
 import '../../core/brain/session/session_open.dart';
 import '../../core/brain/session/session_store.dart';
 import '../../core/brain/correct_reply.dart';
@@ -113,7 +101,7 @@ import 'user_turn_card.dart';
 ///
 /// Simplified pipeline: user speaks (or types) → brain (LLM) → spoken + subtitled
 /// reply with suggested-reply chips. One mode (free), one editable master prompt
-/// read from `references/master.md` on every turn. No modes, no scene/roleplay,
+/// composed from PromptRegistry/PromptManager on every turn. No modes, no scene/roleplay,
 /// no injection blocks, no tools, no mistake bank, no compaction.
 class ChatPage extends StatefulWidget {
   const ChatPage({
@@ -210,28 +198,8 @@ class _ChatPageState extends State<ChatPage>
   /// read anymore.
   late String _referencesDir;
 
-  /// Loaded from `references/master.md` on every turn (edit live, no rebuild);
-  /// falls back to the compiled const seed when the file is absent.
-  String _masterPrompt = masterPrompt;
-
-  /// Loaded from `references/suggest.md` on every turn (edit live, no rebuild);
-  /// the system prompt for the LLM-B suggestion chip. Falls back to the seed.
-  String _suggestPrompt = suggestPrompt;
-
-  /// Loaded from `references/translate.md` on every translate tap (edit live,
-  /// no rebuild); the system prompt for the LLM-C hidden translate tool (the
-  /// visual-only "Japanese parts → English" flip). Falls back to the seed.
-  String _translatePrompt = translatePrompt;
-
-  /// Loaded from `references/explain.md` on every turn (edit live, no rebuild);
-  /// the system prompt for the LLM-E "explain" tool (per-word breakdown shown in
-  /// its own minimizable bubble). Falls back to the seed.
-  String _explainPrompt = explainPrompt;
-
-  /// Loaded from `references/correct.md` on every turn (edit live, no
-  /// rebuild); the system prompt for the LLM-D hidden corrections tool.
-  /// Falls back to the seed.
-  String _correctPrompt = correctPrompt;
+  /// Universal prompt registry + user overrides, loaded at boot.
+  PromptManager? _prompts;
 
   /// Lifecycle owner for the four hidden, per-turn tool calls (LLM-B chips,
   /// LLM-C translate, LLM-E explain, LLM-D corrections). One generation counter + one abort
@@ -548,7 +516,7 @@ class _ChatPageState extends State<ChatPage>
       // The PACK's scenarios, not the Japanese const: seeding the wrong
       // language's pool into a folder is worse than seeding nothing, because
       // the userOwned rule then protects it.
-      scenarios: () => loadScenarios(_packDir, seed: _pack.topicSeedJsonl),
+      scenarios: () async => await _content?.scenarios() ?? const [],
       // Both are set once boot has loaded the pack's files; until then they are
       // null and the shipped consts are used, which is the pre-Phase-21
       // behaviour. The roleplay flow cannot start before boot completes anyway.
@@ -647,45 +615,15 @@ class _ChatPageState extends State<ChatPage>
       final pair = configuredPair(cfg);
       _configuredPair = pair;
       _speech.setConfiguredLanguagePair(pair);
-      // The PACK id is separate from the pair, and absent in every config
-      // written before Phase 21. `PairRegistry.resolve` handles the absent case
-      // and the conflated-pair-id case, so this is only the fast path.
-      _configuredPackId = cfg?[kConfigPackId] is String
-          ? cfg![kConfigPackId] as String
-          : null;
-      // A pack and its pair must agree: the pack decides which prompts load and
-      // the pair decides which language STT expects. A config where they
-      // disagree gives Japanese prompts with a Russian speech recogniser, and
-      // nothing anywhere says so.
-      //
-      // Such a config was WRITTEN by the pair-switch bug where the new pair was
-      // saved with the previous pack's id, so it is not hypothetical — it is what
-      // that bug leaves behind on disk.
-      //
-      // The PAIR wins, because it is the user's actual selection and STT has
-      // already been handed it, three lines above. Trusting the stale id instead
-      // would silently undo the switch the user made and re-create the exact
-      // confusion this file documents. `resolveConfigPackId` is where the rule
-      // lives so it can be tested without a widget.
-      _configuredPackId = resolveConfigPackId(
-        configuredId: _configuredPackId,
-        pair: pair,
-      );
-      // Read alongside the pair: how forgiving lookup should be is a property of
-      // the user, not of the language, so it lives in the app config and not in a
-      // pack.
       final thr = cfg?['lookupFuzzyThreshold'];
       if (thr is num) {
         _lookupFuzzyThreshold = thr.toDouble().clamp(0.5, 1.0);
       }
       DebugLog.log(
         'LANG',
-        'configured pair ${pair.target}-${pair.native_} '
-            'pack=${_configuredPackId ?? "(not set)"}',
+        'configured pair ${pair.target}-${pair.native_}',
       );
     } catch (e) {
-      // A missing or unreadable config is the fresh-install case, which is
-      // exactly the default pair.
       _configuredPair = const LanguagePair(target: 'ja', native_: 'en');
       _speech.setConfiguredLanguagePair(_configuredPair);
     }
@@ -705,7 +643,7 @@ class _ChatPageState extends State<ChatPage>
   /// nothing extra ships and
   /// no second 600 MB database is created.
   Future<LookupEngine?> _japaneseBoundaryEngine(Directory support) async {
-    const lexPackId = 'eng-jp';
+    const lexPackId = 'en-ja';
     try {
       final dictDir = databaseDir(support, lexPackId);
       await dictDir.create(recursive: true);
@@ -778,232 +716,117 @@ class _ChatPageState extends State<ChatPage>
   Future<void> _ensureDictionary() async {
     try {
       final support = await systemSupportDirectory();
-      // Refuse rather than fall back. `_pack` returns eng-jp when the resolver is
-      // not built yet, and that is exactly how a ru-en launch ended up with the
-      // Japanese dictionary: nothing was wrong with the code below, it was
-      // handed the wrong pack and had no way to say so. Falling back is the
-      // failure; refusing is loud and cheap to fix.
-      final packs = _packs;
-      if (packs == null) {
-        DebugLog.log('DICT', 'no resolver yet — not choosing a dictionary');
-        return;
-      }
-      final packId = packs.pack.id;
-      // A user-created pack has no Dart-side backend flag: it defaults to the
-      // translation API. Dropping a Yomitan zip into its dictionaries folder is
-      // the documented way to give it offline lookup, so the folder has to
-      // take part in the decision. Shipped packs keep their declared backend —
-      // a stray file must never silently change a built-in pair.
+      final pairId = _configuredPair.id;
+      final target = _configuredPair.target;
+      final native = _configuredPair.native_;
       final userDictFiles = _dictionaryFilesIn(
-        userDictionaryDir(Directory(_referencesDir), packId),
+        userDictionaryDir(Directory(_referencesDir), pairId),
         '.zip',
-      );
-      final backend = effectiveLookupBackend(
-        declared: packs.pack.lookupBackend,
-        hasLocalDictionary: !packs.pack.shipped && userDictFiles.isNotEmpty,
       );
       _clearLookupResolvers();
 
-      // Pairs that ship no dictionary (and custom pairs) resolve taps through
-      // one of two translation backends: the fast Google API, or the local
-      // LLM's context-aware tool. Both are cached, and neither needs SQLite or
-      // a bundled dictionary. The choice is a user setting, not a pack field.
-      if (backend == LookupBackend.google || backend == LookupBackend.llm) {
-        // Japanese has no spaces: without the lexicon a tap would send a whole
-        // clause to the translator. Other API pairs keep the character-run rule.
-        final japaneseLexicon = packs.pack.target == 'ja'
-            ? await _japaneseBoundaryEngine(support)
-            : null;
-        final useLlm =
-            backend == LookupBackend.llm ||
-            _wordLookupSource == kWordLookupSourceLlm;
-        if (useLlm) {
-          final resolver = LlmLookupResolver(
-            langPair: packs.pack.translationLangPair,
-            languageName: LanguagePair.nameOf(packs.pack.target),
-            // Separate from the Google cache: an LLM answer can be more
-            // accurate but must never replace an API answer, or vice versa.
-            cacheFile: File('${support.path}/llm_translation_cache.json'),
-            boundaryEngine: japaneseLexicon,
-            lookup: (word, sentence) async {
-              final gen = _tools.generation;
-              final token = _tools.start();
-              try {
-                final answer = await lookupWordInContext(
-                  client: _brain.client,
-                  systemPrompt: wordLookupPrompt,
-                  word: word,
-                  sentence: sentence,
-                  nativeLang: packs.pack.native,
-                  targetLang: packs.pack.target,
-                  cancelToken: token,
-                );
-                if (_tools.isStale(gen)) throw LookupCancelled();
-                return answer;
-              } finally {
-                _tools.done(token);
-              }
-            },
-          );
-          await resolver.loadCache();
-          final seeds = await _seedsFor(packs.pack);
-          if (seeds.isNotEmpty) {
-            final added = await resolver.seedTranslations(
-              seeds.map((k, v) => MapEntry(k, v.translations)),
-            );
-            DebugLog.log(
-              'LLM-LOOKUP',
-              'seeded $added curated words for $packId',
-            );
+      final dictDir = databaseDir(support, pairId);
+      await dictDir.create(recursive: true);
+      const suffix = '.zip';
+      final bundled = await _bundledDictionaries(pairId, dictDir, suffix);
+
+      // A local dictionary (user or bundled) wins when present. Otherwise fall
+      // back to the configured online/LLM lookup backend.
+      if (userDictFiles.isNotEmpty || bundled.isNotEmpty) {
+        final plan = planDictionary(
+          packId: pairId,
+          userFiles: userDictFiles,
+          bundledFiles: bundled,
+        );
+        final dictFile = plan.filePath!;
+        if (plan.reason != null) DebugLog.log('DICT', plan.reason!);
+        DebugLog.log(
+          'DICT',
+          'pair $pairId uses '
+              '${plan.source == DictionarySource.user ? "the learner's" : "a shipped"} '
+              'Yomitan dictionary: ${p.basename(dictFile)}',
+        );
+        final base = p.basenameWithoutExtension(dictFile);
+        final dbPath = '${dictDir.path}/$base.db';
+        if (!plan.rebuild && File(dbPath).existsSync()) {
+          final report = await inspectDictionaryInBackground(dbPath);
+          if (report.complete) {
+            if (!mounted) return;
+            _openLookupStore(dbPath);
+            return;
           }
-          _llmResolver = resolver;
-          _lookupResolver = resolver;
-          _lookupStore = null;
-          _lookupEngine = null;
-          _lookupReady = true;
-          _publishLookupResolver();
-          DebugLog.log(
-            'LLM-LOOKUP',
-            'pair $packId uses local context lookup (${resolver.langPair})',
-          );
-          return;
+          DebugLog.log('DICT', 'dictionary import for $base was interrupted — re-importing');
         }
-        final resolver = GoogleLookupResolver(
-          langPair: packs.pack.translationLangPair,
-          languageName: LanguagePair.nameOf(packs.pack.target),
-          cacheFile: File('${support.path}/translation_cache.json'),
+        DebugLog.log('DICT', 'first run for $pairId: importing $base');
+        final partialDb = '$dbPath.partial';
+        final result = await importDictionaryInBackground(dictFile, partialDb, label: base);
+        DictionaryStore.removeDatabaseFiles(dbPath);
+        for (final sfx in const ['-wal', '-shm', '-journal']) {
+          final sidecar = File('$partialDb$sfx');
+          if (sidecar.existsSync()) sidecar.deleteSync();
+        }
+        File(partialDb).renameSync(dbPath);
+        DebugLog.log('DICT', 'import complete: ${result.info}');
+        if (!mounted) return;
+        _openLookupStore(dbPath);
+        return;
+      }
+
+      // No local dictionary for this pair: use Google or the local LLM.
+      final japaneseLexicon = target == 'ja'
+          ? await _japaneseBoundaryEngine(support)
+          : null;
+      final langPair = '$target|$native';
+      if (_wordLookupSource == kWordLookupSourceLlm) {
+        final resolver = LlmLookupResolver(
+          langPair: langPair,
+          languageName: LanguagePair.nameOf(target),
+          cacheFile: File('${support.path}/llm_translation_cache.json'),
           boundaryEngine: japaneseLexicon,
+          lookup: (word, sentence) async {
+            final gen = _tools.generation;
+            final token = _tools.start();
+            try {
+              final answer = await lookupWordInContext(
+                client: _brain.client,
+                systemPrompt: _composePrompt(PromptId.wordLookup),
+                word: word,
+                sentence: sentence,
+                nativeLang: native,
+                targetLang: target,
+                cancelToken: token,
+              );
+              if (_tools.isStale(gen)) throw LookupCancelled();
+              return answer;
+            } finally {
+              _tools.done(token);
+            }
+          },
         );
         await resolver.loadCache();
-        // Curated function-word answers ship with API pairs (particles,
-        // articles, grammar words an API cannot explain). They are merged into
-        // the device cache for missing keys only — never over user edits.
-        final seeds = await _seedsFor(packs.pack);
-        if (seeds.isNotEmpty) {
-          final added = await resolver.seedTranslations(seeds);
-          DebugLog.log('TRANSLATE', 'seeded $added curated words for $packId');
-        }
-        _apiResolver = resolver;
+        _llmResolver = resolver;
         _lookupResolver = resolver;
         _lookupStore = null;
         _lookupEngine = null;
         _lookupReady = true;
         _publishLookupResolver();
-        DebugLog.log(
-          'TRANSLATE',
-          'pair $packId uses cached translation API (${resolver.langPair})',
-        );
+        DebugLog.log('LLM-LOOKUP', 'pair $pairId uses local context lookup ($langPair)');
         return;
       }
-
-      // Local Yomitan dictionary. Kept byte-for-byte for the shipped pairs.
-      const suffix = '.zip';
-      // Per pair. Dictionaries used to be one hardcoded file for the whole app,
-      // so the Japanese dictionary answered every lookup in every pair -- and in a
-      // pair whose headwords are Latin it answered nothing, because the scanner
-      // only expanded through Japanese characters.
-      //
-      // A pair with no dictionary is a supported state, not an error: lookup is
-      // simply inert and the tap does nothing.
-      final dictDir = databaseDir(support, packId);
-      await dictDir.create(recursive: true);
-
-      // The decision -- which dictionary file, and whether the database on disk
-      // is stale -- lives in dictionary_locator.dart, where it is tested. This
-      // method only gathers the candidates (of the pair's format) and does IO.
-      final bundled = await _bundledDictionaries(packId, dictDir, suffix);
-      final plan = planDictionary(
-        packId: packId,
-        userFiles: userDictFiles,
-        bundledFiles: bundled,
+      final resolver = GoogleLookupResolver(
+        langPair: langPair,
+        languageName: LanguagePair.nameOf(target),
+        cacheFile: File('${support.path}/translation_cache.json'),
+        boundaryEngine: japaneseLexicon,
       );
-      final dictFile = plan.filePath;
-      if (dictFile == null) {
-        DebugLog.log('DICT', plan.reason!);
-        return;
-      }
-      if (plan.reason != null) DebugLog.log('DICT', plan.reason!);
-      DebugLog.log(
-        'DICT',
-        'pair $packId uses '
-            '${plan.source == DictionarySource.user ? "the learner's" : "a shipped"} '
-            'Yomitan dictionary: ${p.basename(dictFile)}',
-      );
-
-      final base = p.basenameWithoutExtension(dictFile);
-      final dbPath = '${dictDir.path}/$base.db';
-      if (!plan.rebuild && File(dbPath).existsSync()) {
-        // Always open once in a background isolate first, even when nothing looks
-        // like it needs doing. Two reasons, both invisible from the UI:
-        //
-        //  * Building the case-insensitive indexes over Jitendex's 435,448 rows
-        //    takes seconds, and it happens inside DictionaryStore.open. Doing
-        //    that on the UI isolate is a visible stall at startup.
-        //  * A database imported before the alphabet table existed looks up
-        //    nothing, because nothing in it says which characters its headwords
-        //    use -- and the same is true of one imported before case variants
-        //    were recorded, where every capitalised word misses.
-        //
-        // So the isolate does the schema work and any repair; the UI's own open
-        // then finds everything in place and does no DDL at all.
-        final report = await inspectDictionaryInBackground(dbPath);
-        if (report.chars > 0) {
-          DebugLog.log(
-            'DICT',
-            'rebuilt alphabet for $base: ${report.chars} chars',
-          );
-        }
-        if (report.rebuilt) {
-          DebugLog.log('DICT', 'created case-insensitive indexes for $base');
-        }
-        if (report.complete) {
-          if (!mounted) return;
-          _openLookupStore(dbPath);
-          return;
-        }
-        // The database exists but the import never finished: `dictionary_info`
-        // is written LAST, so its absence means the import was interrupted (the
-        // app was closed, or the process died, part-way through).
-        //
-        // **This is what made word lookup quietly wrong.** A half-imported
-        // Jitendex held 24,000 of its 435,448 terms, and the staleness check
-        // below only compares file timestamps, so the partial database was
-        // accepted as the finished one, forever. The missing terms were the
-        // COMPOUND words: "日本" was absent while "日" was present, so tapping a
-        // character in "日本" answered "日 / nichi" instead of the word.
-        DebugLog.log(
-          'DICT',
-          'dictionary import for $base was interrupted — re-importing',
-        );
-        // Fall through to the import, which replaces it atomically.
-      }
-      DebugLog.log('DICT', 'first run for $packId: importing $base');
-      // **The import is atomic.** It is written to a side file and only takes
-      // the place of the real database once every term bank is in, so an
-      // interrupted import leaves the previous database untouched instead of a
-      // partial one that looks complete.
-      final partialDb = '$dbPath.partial';
-      final result = await importDictionaryInBackground(
-        dictFile,
-        partialDb,
-        label: base,
-      );
-      // The isolate is done with the file: swap it in. The sidecars of BOTH
-      // databases go, or a stale `-wal`/`-shm` beside the new database would
-      // be read as if it belonged to it.
-      DictionaryStore.removeDatabaseFiles(dbPath);
-      // Remove only the partial database's sidecar files before promoting it.
-      // Deleting partialDb itself here (removeDatabaseFiles) was the bug: it
-      // removed the just-imported database, so renameSync failed on every
-      // platform and lookup stayed permanently unavailable.
-      for (final suffix in const ['-wal', '-shm', '-journal']) {
-        final sidecar = File('$partialDb$suffix');
-        if (sidecar.existsSync()) sidecar.deleteSync();
-      }
-      File(partialDb).renameSync(dbPath);
-      DebugLog.log('DICT', 'import complete: ${result.info}');
-      if (!mounted) return;
-      _openLookupStore(dbPath);
+      await resolver.loadCache();
+      _apiResolver = resolver;
+      _lookupResolver = resolver;
+      _lookupStore = null;
+      _lookupEngine = null;
+      _lookupReady = true;
+      _publishLookupResolver();
+      DebugLog.log('TRANSLATE', 'pair $pairId uses cached translation API ($langPair)');
     } catch (e) {
       DebugLog.log('DICT', 'setup failed: $e');
     }
@@ -1181,20 +1004,9 @@ class _ChatPageState extends State<ChatPage>
       // in settings. Legacy chats with no stored pair keep the config value.
       final storedPair = opened?.languagePairId;
       if (storedPair != null) {
-        // The stored value may be a pack id (`eng-jp`) or the older pair id
-        // (`en-ja`). Resolve it first and compare LANGUAGES, never strings —
-        // those two spellings can never be equal even for the same pair.
-        final pack = PairRegistry.resolve(storedPair);
-        final storedAsPair = LanguagePair(
-          target: pack.target,
-          native_: pack.native,
-        );
-        if (storedAsPair == _configuredPair) {
-          // Same languages: keep the configured pair and its id namespace.
-          _configuredPackId = pack.id;
-        } else {
+        final storedAsPair = pairFromStoredId(storedPair);
+        if (storedAsPair != null && storedAsPair != _configuredPair) {
           _configuredPair = storedAsPair;
-          _configuredPackId = pack.id;
           _speech.setConfiguredLanguagePair(_configuredPair);
           DebugLog.log(
             'BOOT',
@@ -1401,7 +1213,7 @@ class _ChatPageState extends State<ChatPage>
       // id. The pair changed, the pack id did not, and on the next launch the app
       // silently reverted to the previous pair -- the switch looked like it had
       // been undone.
-      cfg[kConfigPackId] = packId ?? _pack.id;
+      cfg[kConfigPackId] = packId ?? _configuredPair.id;
     }
     await _storage.writeJson(_storage.configFile(), cfg);
   }
@@ -1444,22 +1256,8 @@ class _ChatPageState extends State<ChatPage>
   /// placeholder of the master prompt on every system-prompt build.
   int _level = kDefaultLevel;
 
-  /// The single choke point for language-specific reads. Every prompt, the level
-  /// rules and the content seeds come through here, so a second call site cannot
-  /// quietly make the routing incomplete — the same mistake the Phase 19b
-  /// double-clean made, where two call sites each transformed and the second
-  /// undid the first.
-  PackResolver? _packs;
-
-  /// Every language-specific string in the pack, loaded once at boot and again
-  /// after a pair switch.
-  ///
-  /// Separate from [_packs] because the two answer different questions: the
-  /// resolver says WHERE the pack is and which prompts it holds, this says what
-  /// the rest of the pack's files say. Before this existed the roleplay texts,
-  /// the tool prompts and the voice pools were Dart consts, so a second language
-  /// got translated prompts and an English roleplay.
-  PackContent? _content;
+  /// Per-language non-prompt content (topics, scenarios, roleplay text).
+  LanguageContent? _content;
 
   /// The language pair from config, read before speech init. Stage 6b changes
   /// this when a pack is selected; until then it only ever holds the shipped
@@ -1469,13 +1267,6 @@ class _ChatPageState extends State<ChatPage>
     native_: 'en',
   );
 
-  /// The pack id from config, or null on any config written before this key
-  /// existed — which is every existing install. The pack is then derived from
-  /// the pair, and `PairRegistry.resolve` reconciles the two spellings.
-  String? _configuredPackId;
-
-  /// The active pack, or the shipped one before the resolver exists.
-  LanguagePack get _pack => _packs?.pack ?? LanguagePack.engJp;
 
   /// The pack's behavioural rules, from `checks.json`.
   ///
@@ -1494,11 +1285,6 @@ class _ChatPageState extends State<ChatPage>
   /// Japanese through an English-only prompt and produce nothing.
   String get _nativeLanguageName =>
       LanguagePair.nameOf(_configuredPair.native_);
-
-  /// The pack folder, or null before boot. Topics and scenarios are loaded from
-  /// here; a pack with no folder falls back to the references root so a
-  /// half-installed pack still finds a pre-Phase-21 seed.
-  String get _packDir => _packs?.contentDir ?? _referencesDir;
 
   /// The five level descriptions. From Phase 21 they live in the pack folder as
   /// `levels.json`, so each language pair can have its own and the user can edit
@@ -1523,265 +1309,87 @@ class _ChatPageState extends State<ChatPage>
   /// when the file is missing or unparseable. Never throws: a broken file must
   /// not stop the app from booting, it should just mean no level is injected,
   /// loudly.
-  Future<void> _loadLevels({
-    Future<String?> Function(String)? bundleSeed,
-  }) async {
-    final fromPack = await _packs?.levels() ?? const <LevelInfo>[];
-    if (fromPack.isNotEmpty) {
-      _levels = fromPack;
-      return;
-    }
-    // The pack had nothing usable, so fall back to the bundled seed. This matters
-    // on a pack SWITCH, not only on a fresh install: the new pack may have no
-    // levels file yet, and without the fallback the previous pack's level block
-    // would be injected into a conversation in the wrong language.
-    final seed =
-        await _packs?.bundleSeed(kLevelsFile, bundleSeed) ??
-        await _tryBundleLevels();
+  Future<void> _loadLevels() async {
     try {
-      if (seed == null) throw const FormatException('no level text found');
+      final seed = await rootBundle.loadString('assets/levels.json');
       _levels = parseLevels(seed);
-      DebugLog.log(
-        'LEVEL',
-        'loaded ${_levels.length} from asset: '
-            '${_levels.join(", ")}',
-      );
+      DebugLog.log('LEVEL', 'loaded ${_levels.length} universal levels');
     } catch (e) {
       _levels = const [];
-      DebugLog.log(
-        'LEVEL',
-        'FAILED to load levels: $e — '
-            'the {level} slot will be left unfilled',
-      );
+      DebugLog.log('LEVEL', 'FAILED to load levels: $e');
     }
   }
 
-  /// Reads a pack's seed file from the bundle, or null when it cannot.
-  ///
-  /// Non-null only for an ASSET-backed pack (`ru-en`), whose content ships as
-  /// bundled files rather than Dart consts — see `LanguagePack.assetsDir` for why
-  /// there is exactly one copy of the text. This is what writes the pack folder
-  /// on first launch; after that the folder is the source and this is irrelevant.
-  ///
-  /// Returns null on ANY read failure rather than throwing, because the caller is
-  /// boot: a missing asset must leave the pack on its per-file fallbacks with a
-  /// log line, not stop the app starting. An EMPTY file is rejected too, since
-  /// seeding an empty prompt over a real one is worse than not seeding at all.
-  Future<String?> Function(String)? _bundleSeederFor(LanguagePack pack) {
-    final dir = pack.assetsDir;
-    if (dir == null) return null;
-    return (file) async {
-      try {
-        final raw = await rootBundle.loadString('$dir/$file');
-        if (raw.trim().isEmpty) {
-          DebugLog.log(
-            'LANGPACK',
-            'bundled seed $dir/$file is EMPTY — skipped',
-          );
-          return null;
-        }
-        return raw;
-      } catch (e) {
-        DebugLog.log('LANGPACK', 'bundled seed $dir/$file unreadable ($e)');
-        return null;
-      }
-    };
-  }
-
-  /// A small optional seed file, bundled for shipped packs and read from the
-  /// pack's own folder for user-created ones. See [readPackSeed].
-  Future<String?> _seedForPackFile(LanguagePack pack, String file) =>
-      readPackSeed(
-        pack: pack,
-        file: file,
-        refsDir: _referencesDir,
-        bundle: _bundleSeederFor(pack),
-      );
-
-  /// Curated function-word answers for [pack]. A malformed user-written file
-  /// is skipped with a log rather than breaking lookup activation: the whole
-  /// point of a custom pack is that the user edits these files by hand.
-  Future<Map<String, TranslationSeed>> _seedsFor(LanguagePack pack) async {
-    final raw = await _seedForPackFile(pack, 'translation_seed.json');
-    if (raw == null) return const {};
-    try {
-      return parseTranslationSeed(jsonDecode(raw));
-    } catch (e) {
-      DebugLog.log(
-        'LANGPACK',
-        '${pack.id}/translation_seed.json invalid ($e) — ignored',
-      );
-      return const {};
+  /// Composes the effective system prompt for [id] for the active pair, with
+  /// level/personality dynamic injections for the master prompt.
+  String _composePrompt(PromptId id) {
+    final levelText = id == PromptId.master
+        ? (levelTextFor(_levels, _level) ?? '')
+        : '';
+    final personaText = id == PromptId.master
+        ? _personalityStore.activeFor(_configuredPair.id).prompt
+        : '';
+    final m = _prompts;
+    if (m == null) {
+      return PromptRegistry.prompts[id]!.defaultText
+          .replaceAll('{target}', LanguagePair.nameOf(_configuredPair.target))
+          .replaceAll('{native}', LanguagePair.nameOf(_configuredPair.native_));
     }
+    return m.compose(
+      id,
+      pair: _configuredPair,
+      levelText: levelText,
+      personalityText: personaText,
+    );
   }
 
-  /// The bundled `assets/levels.json`, or null when it cannot be read.
-  ///
-  /// Null for a DISCOVERED pack, which has no asset of its own: falling back to
-  /// the Japanese levels here would inject Japanese level wording into a Russian
-  /// session, and that failure is invisible in the reply.
-  Future<String?> _tryBundleLevels() async {
-    if (!_pack.shipped) return null;
-    try {
-      return await rootBundle.loadString(_pack.levelsAsset);
-    } catch (e) {
-      DebugLog.log('LEVEL', 'bundled levels seed unreadable: $e');
-      return null;
-    }
-  }
-
-  /// Switches the language pair.
-  ///
-  /// The order here is not arbitrary, and each step is something the previous one
-  /// makes possible:
-  ///
-  ///  1. **Persist first.** A crash between the write and the reload would
-  ///     leave the app running the old pair with the new one stored; the reverse
-  ///     leaves the new pair stored but not applied, which self-heals on the
-  ///     next launch. Failing closed is the recoverable direction.
-  ///  2. **Then the config pair, then the resolver.** STT's script check reads
-  ///     the config pair, and the resolver is what every prompt read goes
-  ///     through. Swapping the resolver before the folder is attached would make
-  ///     the first read fall back to the new pack's (empty) shipped text.
-  ///
-  ///     Because the resolver is deliberately updated AFTER the config write,
-  ///     `_writeConfig` cannot derive the pack id from `_pack` — it still points
-  ///     at the old pack at that moment. It did, and the switch wrote the previous
-  ///     pair's id into `packId`, so the pair changed but the pack did not, and
-  ///     the next launch silently reverted. The id is therefore passed in as an
-  ///     argument; `pair_config_test.dart` gates that every call site does.
-  ///  3. **Then re-attach and re-read the prompts and levels.** This is what
-  ///     actually loads the other language's files.
-  ///  4. **Then the system prompt**, so the very next reply uses them.
-  ///  5. **Then the profile's language lines**, so a wiped references folder
-  ///     does not re-seed a Japanese profile under a Russian session.
-  /// Applies a pair to the app's global state only: config, resolver, prompts,
-  /// levels, profile and dictionary. Does NOT touch the current chat — callers
-  /// decide whether a chat should be retagged or replaced.
-  Future<void> _applyPairToApp(LanguagePack pack) async {
-    final pair = LanguagePair(target: pack.target, native_: pack.native);
-    DebugLog.log('LANGPACK', 'switching to ${pack.id}');
-
-    _configuredPackId = pack.id;
-    await _writeConfig(languagePair: pair, packId: pack.id);
+  Future<void> _applyPairToApp(LanguagePair pair) async {
+    if (_configuredPair == pair) return;
+    DebugLog.log('LANGPACK', 'switching to ${pair.id}');
+    await _writeConfig(languagePair: pair, packId: pair.id);
     setState(() => _configuredPair = pair);
     _speech.applyConfiguredLanguagePair(pair);
-    // Mini apps (CustomDrill, TextTutor) reload their config/pair on epoch
-    // changes. Without this bump they kept the old pair until an app restart.
     _settingsEpoch?.value++;
-
-    final packs = _packs;
-    if (packs == null) {
-      DebugLog.log(
-        'LANGPACK',
-        'no resolver yet; ${pack.id} takes effect on '
-            'the next launch',
-      );
-      return;
-    }
-    packs.select(pack);
-    packs.fallbackPackFor(pack);
-    // A DISCOVERED pack has no seed text, so nothing is written into its folder
-    // beyond the placeholders `createCustom` already made. An ASSET-backed
-    // shipped pack (ru-en) has no Dart consts either, so the bundle IS the seed
-    // and it has to be handed over here exactly as it is at boot.
-    //
-    // Passing neither is what made selecting ru-en do nothing: the folder was
-    // created, every file was left absent, and every read then fell back to
-    // eng-jp. So a Russian learner got the Japanese prompts, the Japanese topics
-    // (self-seeded by `loadTopics` from the Japanese const) and the Japanese
-    // levels. The ONLY symptom was a log line, and the picker showed the pair
-    // as selected.
-    // All disk work goes through ONE function, which boot also uses. The boot
-    // path and the switch path had drifted — boot passed the bundle seeder and
-    // the switch did not — and only boot was covered by a test, so selecting
-    // ru-en created an empty folder and silently kept using English.
-    final activation = PackActivation(
-      resolver: packs,
-      refsDir: _referencesDir,
-      seedFromBundle: _bundleSeederFor(pack),
-    );
-    final content = await activation.run(pack);
+    final content = LanguageContent(pair);
+    await content.load();
     _content = content;
-    // The roleplay controller is built long before any pack is loaded, so it
-    // held a permanently null content and used the eng-jp consts for the intro,
-    // the initiator and the approval words. Re-point it on every switch.
     _roleplay.setContent(content);
-    _checksCache =
-        null; // derived from _content, so it must not survive a switch
+    _checksCache = null;
     _speech.setConfiguredChecks(_checks);
-
-    final p = await activation.prompts();
-    _masterPrompt = p['master']!;
-    _suggestPrompt = p['suggest']!;
-    _translatePrompt = p['translate']!;
-    _explainPrompt = p['explain']!;
-    _correctPrompt = p['correct']!;
-    await _loadLevels(bundleSeed: _bundleSeederFor(pack));
     _brain.setSystemPrompt(_buildSystemPrompt());
-
-    // The profile is what STT's cascade and the memory block read, so it has to
-    // agree with the pair or the app describes the user as a Japanese speaker
-    // while conversing in Russian.
     await _profile.setLanguagePair(pair);
-
-    // Dictionaries are per pair, so the one open has to be the new pair's. Left
-    // alone, switching to ru-en kept the Japanese dictionary answering -- and
-    // with it, taps on Cyrillic that a Japanese dictionary cannot resolve and the
-    // learner's English words it never had.
     await _ensureDictionary();
-
     if (mounted) setState(() {});
-    DebugLog.log('LANGPACK', 'now running ${pack.id}');
+    DebugLog.log('LANGPACK', 'now running ${pair.id}');
   }
 
-  /// Pair changed from the picker/settings. A chat is tied to the pair it was
-  /// created with: retagging a transcript that is full of another language's
-  /// context would make the next reply silently continue in the wrong language.
-  /// An empty chat has nothing to corrupt, so it is simply retagged; a chat with
-  /// history gets a NEW chat with the selected pair.
-  Future<void> _applyPack(LanguagePack pack) async {
-    if (_pack.id == pack.id) return;
-    await _applyPairToApp(pack);
+  Future<void> _applyPair(LanguagePair pair) async {
+    if (_configuredPair == pair) return;
+    await _applyPairToApp(pair);
     if (!mounted) return;
     final store = _sessionStore;
     if (store.turns.isEmpty) {
-      await store.setLanguagePair(pack.id);
+      await store.setLanguagePair(pair.id);
       return;
     }
     DebugLog.log(
       'SESSION-PAIR',
-      'pair changed to ${pack.id} — starting a new chat '
-          'instead of retagging «${_sessionId}»',
+      'pair changed to ${pair.id} — starting a new chat '
+          'instead of retagging «$_sessionId»',
     );
-    // _resetSession tags the new chat with the new pack id and persists it
-    // with a current timestamp. A second setLanguagePair here would write it
-    // back with touchUpdatedAt:false and could race that save.
     _resetSession();
   }
 
-  /// Opens the pair picker. A pack with a missing prompt file cannot be chosen
-  /// there, and this method trusts that: selecting one is not a recoverable
-  /// state, so the check belongs where the choice is made.
   Future<void> _openPairPicker() async {
-    if (!mounted) return;
-    final registry = PairRegistry(_referencesDir);
-    final pairs = await registry.discover();
     if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => PairPickerPage(
-          pairs: pairs,
-          currentId: _pack.id,
-          onSelected: _applyPack,
-          onCreateCustom: (t, n) => registry.createCustom(target: t, native: n),
-          onPacksChanged: () => registry.discover(),
-          referencesDir: _referencesDir,
+          current: _configuredPair,
+          onSelected: (pair) => unawaited(_applyPair(pair)),
         ),
       ),
     );
-    // A pack created inside the picker is not in the list we passed in, so
-    // rebuild it: the new pair should be there, marked incomplete, next time.
     if (mounted) setState(() {});
   }
 
@@ -1912,146 +1520,30 @@ class _ChatPageState extends State<ChatPage>
     }
   }
 
-  /// Syncs the four shipped prompts (`references/master.md`, `suggest.md`,
-  /// `translate.md`, `correct.md`) from the dart consts and loads them, plus
-  /// loads `references/user.md`. user.md is used ONLY for the target/native
-  /// language pair that the STT script-check cascade needs — nothing from it
-  /// is injected into the system prompt anymore, and it is NEVER rewritten
-  /// here.
+  /// Loads per-language content, the universal prompt overrides
+  /// (`prompt_overrides.json`) and `references/user.md`. user.md is used ONLY
+  /// for the target/native language pair that the STT script-check cascade
+  /// needs — nothing from it is injected into the system prompt anymore, and
+  /// it is NEVER rewritten here.
   ///
-  /// Sync rule, Phase 21: the four prompts and the rest of the pack content live
-  /// in `references/<pair>/`, one file each, and each is hash-tracked
-  /// INDEPENDENTLY in that folder's `meta.json`.
-  ///
-  /// This replaced a single `promptHash` in config.json covering all four
-  /// prompts at once, where any edit to any of them rewrote all four from the
-  /// Dart consts and silently discarded every hand edit. That was the intended
-  /// behaviour then and is actively harmful now, because a language pack is a
-  /// folder the user is meant to adapt.
-  ///
-  /// The rule now: a file matching the shipped text follows the build; a file
-  /// that differs belongs to the user and is never touched again; a missing file
-  /// is restored. `PackMeta.decide` is the whole rule and has its own tests.
+  /// Prompts themselves are universal and live in code (`PromptRegistry`), with
+  /// user edits stored by `PromptManager`; there are no per-pair prompt files.
   Future<void> _initReferences() async {
     try {
       final support = await systemSupportDirectory();
       _referencesDir = '${support.path}/references';
       final dir = Directory(_referencesDir);
       if (!await dir.exists()) await dir.create(recursive: true);
-      // The four vestigial subdirectories (curriculum/, modes/, scenarios/,
-      // skills/) are DELETED here, guarded on being empty.
-      //
-      // They are from an abandoned earlier attempt at a per-language-pack layout
-      // and have zero code references -- `curriculum.dart` and `modes.dart` are
-      // stubs whose functions are called by nothing, and `scenarios/` is
-      // superseded by `scenarios.jsonl`, which IS read. `scenarios/` sitting next
-      // to `scenarios.jsonl` looked like a pack folder that was somehow broken.
-      //
-      // The emptiness guard is the point, and it is not paranoia. These folders
-      // were recorded as EMPTY during planning and turned out to hold 13 files
-      // of real content (~9 KB) from that earlier attempt. A deletion that
-      // assumed they were empty would have thrown them away.
-      for (final stale in LanguagePack.kVestigialReferenceDirs) {
-        final d = Directory('$_referencesDir/$stale');
-        try {
-          if (!await d.exists()) continue;
-          if (await d.list().isEmpty) {
-            await d.delete();
-            DebugLog.log('BOOT', 'removed empty vestigial dir $stale/');
-          } else {
-            DebugLog.log(
-              'BOOT',
-              'kept $stale/ — it has content, not vestigial',
-            );
-          }
-        } catch (e) {
-          // Locked or unreadable: leave it. Failing to tidy up is never worth
-          // risking data over.
-          DebugLog.log('BOOT', 'could not remove $stale/: $e');
-        }
-      }
 
-      // Phase 21: the references live in a per-language-pair FOLDER, so a second
-      // pair is a folder rather than a branch in the code. Migration runs FIRST
-      // — seed first and the fresh seed would overwrite the file the migration
-      // was about to move in, and the user's hand edits would be lost either way.
-      //
-      // The pack comes from CONFIG, not from a hardcoded constant. This is the
-      // line that makes the pair real: before Stage 6b the config pair was read
-      // and used only for STT's script check, so a user could be configured for
-      // Russian and still be given the Japanese prompts from the Japanese folder.
-      final pack = PairRegistry.resolve(
-        _configuredPackId ?? _configuredPair.id,
-      );
-      // Compare LANGUAGES: a pack id (`eng-jp`) and a pair id (`en-ja`) can
-      // never be string-equal even when they describe the same pair.
-      if (LanguagePair(target: pack.target, native_: pack.native) !=
-          _configuredPair) {
-        DebugLog.log(
-          'BOOT',
-          'config pair ${_configuredPair.id} has no pack; '
-              'using ${pack.id}',
-        );
-        _configuredPair = LanguagePair(
-          target: pack.target,
-          native_: pack.native,
-        );
-        _speech.setConfiguredLanguagePair(_configuredPair);
-      }
+      _prompts = PromptManager(_storage.path);
+      await _prompts!.load();
 
-      // Migration moves the pre-Phase-21 top-level files into the SHIPPED
-      // pack's folder. A configured non-shipped pack has no legacy files to
-      // move, and running it against a discovered folder would be a no-op at
-      // best and a surprise at worst.
-      if (pack.shipped) {
-        await migrateLegacyFiles(
-          refsDir: _referencesDir,
-          packId: pack.id,
-          files: LanguagePack.fileOrder,
-        );
-      }
-
-      // The resolver is the ONE place language-specific files are read. It also
-      // does the seeding and the migration bookkeeping, so this boot step stays
-      // a sequence of named steps rather than a pile of file writes.
-      // A DISCOVERED pack falls back to the shipped one per file, so a
-      // half-written custom pack still produces a working conversation while
-      // the user fills it in. The shipped pack is also its levels fallback, and
-      // the skeleton predicate stops "TODO — not written yet" being sent to the
-      // model as a system prompt. Every fallback logs.
-      final packs = PackResolver(
-        _referencesDir,
-        pack: pack,
-        fallbackPack: pack.shipped ? null : LanguagePack.fallback,
-      );
-      if (!pack.shipped) {
-        // So a skeleton stub is never sent to the model as a system prompt.
-        packs.useSkeletonPredicate(PairRegistry.isSkeleton);
-      }
-      // The SAME function the pair switch uses, so the two cannot drift. They
-      // did, once, and only the boot path had a test.
-      _packs = packs;
-      final activation = PackActivation(
-        resolver: packs,
-        refsDir: _referencesDir,
-        seedFromBundle: _bundleSeederFor(pack),
-      );
-      _content = await activation.run(pack);
-      // Same reason as the switch path: the controller was constructed in
-      // initState with `_content` still null, so a Russian learner's roleplay
-      // intro and initiator came from the Japanese pack.
-      _roleplay.setContent(_content);
+      final content = LanguageContent(_configuredPair);
+      await content.load();
+      _content = content;
+      _roleplay.setContent(content);
       _checksCache = null;
       _speech.setConfiguredChecks(_checks);
-
-      // The prompts keep their own async path (the resolver reads them per
-      // turn, so a hand edit applies without a restart). Everything else is read
-      // once, because it is only consulted when a feature is used.
-      _masterPrompt = await packs.prompt('master');
-      _suggestPrompt = await packs.prompt('suggest');
-      _translatePrompt = await packs.prompt('translate');
-      _explainPrompt = await packs.prompt('explain');
-      _correctPrompt = await packs.prompt('correct');
 
       // User profile — language pair only (STT cascade).
       final userFile = File('$_referencesDir/user.md');
@@ -2060,79 +1552,37 @@ class _ChatPageState extends State<ChatPage>
       }
       _profile = UserProfileFile('$_referencesDir/user.md');
       await _profile.load();
-      // At boot the reopened CHAT's pair wins over the profile's saved lines:
-      // the latter track the pair last used, which may belong to another chat.
       await _profile.setLanguagePair(_configuredPair);
       _speech.updateLanguagePair(_configuredPair);
       _refsReady = true;
 
-      // The pack is resolved and the pair reconciled above, so this is the first
-      // point at which "which dictionary" has an answer that is not a default.
-      // Logged with both ids, because the failure this fixes was two parts
-      // disagreeing with nothing to say so.
       DebugLog.log(
         'DICT',
-        'pair ${_configuredPair.id} '
-            'pack=${_pack.id} refsReady=$_refsReady',
+        'pair ${_configuredPair.id} refsReady=$_refsReady',
       );
       await _ensureDictionary();
-
       await _ensureMistakeStore();
     } catch (e) {
       DebugLog.log('BOOT', 'init failed: $e');
     }
   }
 
-  /// The system prompt: the editable master prompt with `{level}` resolved.
-  ///
-  /// The result is logged on every build, including the failure cases, so the
-  /// level can be verified from the log rather than inferred from the model's
-  /// behaviour. A build that resolved nothing is the case that matters: it means
-  /// the user's `master.md` has no `{level}` in it, which is invisible from the
-  /// outside.
+  /// The system prompt: universal master base + scoped injections + level and
+  /// personality, composed fresh so edits take effect on the next reply.
   String _buildSystemPrompt() {
-    final p = _masterPrompt.trim();
-    final result = BrainContext.levelInjection(
-      levels: _levels,
-      level: _level,
-      masterPromptOverride: p.isEmpty ? null : _masterPrompt,
-      personalityText: _personalityStore.activeFor(_configuredPair.id).prompt,
-    );
+    final result = _composePrompt(PromptId.master);
     final personality = _personalityStore.activeFor(_configuredPair.id);
     DebugLog.log(
       'PERSONALITY',
       'active=${personality.id} (${personality.name}) '
-          'scope=${personality.scope.isEmpty ? "global" : personality.scope.join(",")} '
-          'placeholderPresent=${p.contains(kPersonalityPlaceholder)} '
-          'injected=${result.prompt.contains(personality.prompt.trim())}',
+          'scope=${personality.scope.isEmpty ? "global" : personality.scope.join(",")}',
     );
-    if (!result.applied) {
-      DebugLog.log(
-        'LEVEL',
-        'NOT INJECTED: level=${_level} '
-            'levelsLoaded=${_levels.length} '
-            'placeholderPresent=${p.contains(kLevelPlaceholder)}',
-      );
-    } else {
-      // The line the model actually receives, so the log shows the substituted
-      // sentence rather than just the fact that something happened.
-      final line = result.prompt
-          .split('\n')
-          .firstWhere(
-            (l) => l.contains(
-              _levels.isEmpty
-                  ? kLevelPlaceholder
-                  : (levelTextFor(_levels, _level) ?? kLevelPlaceholder),
-            ),
-            orElse: () => '',
-          );
-      DebugLog.log(
-        'LEVEL',
-        'level=${_level} replaced=${result.replaced} '
-            '«${line.length > 160 ? "${line.substring(0, 160)}…" : line}»',
-      );
-    }
-    return result.prompt;
+    DebugLog.log(
+      'LEVEL',
+      'level=$_level levelsLoaded=${_levels.length} '
+          'promptChars=${result.length}',
+    );
+    return result;
   }
 
   /// Boots the selected provider. The stored provider (default online) decides
@@ -2583,21 +2033,8 @@ class _ChatPageState extends State<ChatPage>
 
     // 2. LLM-A runs FIRST (blocks until reply is ready)
     try {
-      // Fresh context every turn: re-read the four prompts (hand-edits apply on
-      // the next message) and refresh the STT pair.
-      //
-      // Through the RESOLVER, not `File('$_referencesDir/master.md')`. That read
-      // was left pointing at the top-level path by the move to per-pair folders,
-      // where the file no longer exists — so it threw every turn, `catch (_) {}`
-      // swallowed it, and the prompt silently kept its boot value. Nothing looked
-      // broken, because the boot value is correct; edit-live was simply gone.
-      // A test now pins the path, because "silently reads nothing" is the one
-      // failure shape this whole phase keeps producing.
-      _masterPrompt = await _packs?.prompt('master') ?? _masterPrompt;
-      _suggestPrompt = await _packs?.prompt('suggest') ?? _suggestPrompt;
-      _translatePrompt = await _packs?.prompt('translate') ?? _translatePrompt;
-      _explainPrompt = await _packs?.prompt('explain') ?? _explainPrompt;
-      _correctPrompt = await _packs?.prompt('correct') ?? _correctPrompt;
+      // Prompt edits are read live by PromptManager, so only the profile and
+      // STT pair need refreshing here.
       await _profile.load();
       _speech.updateLanguagePair(_profile.languagePair);
       _brain.setSystemPrompt(_buildSystemPrompt());
@@ -3337,7 +2774,7 @@ class _ChatPageState extends State<ChatPage>
       translation = await translateHowToSayPhrase(
         client: _brain.client,
         phrase: phrase,
-        systemPrompt: howToSayTranslatePrompt,
+        systemPrompt: _composePrompt(PromptId.howToSayTranslate),
         nativeLang: _configuredPair.native_,
         targetLang: _configuredPair.target,
         cancelToken: token,
@@ -3415,7 +2852,7 @@ class _ChatPageState extends State<ChatPage>
         client: _brain.client,
         phrase: _howToSayPhrase,
         translation: translation,
-        systemPrompt: howToSayExplainPrompt,
+        systemPrompt: _composePrompt(PromptId.howToSayExplain),
         nativeLang: _configuredPair.native_,
         targetLang: _configuredPair.target,
         cancelToken: token,
@@ -3492,7 +2929,7 @@ class _ChatPageState extends State<ChatPage>
         translated = await translateToEnglish(
           client: _brain.client,
           message: message.text,
-          systemPrompt: _translatePrompt,
+          systemPrompt: _composePrompt(PromptId.translate),
           targetLang: _configuredPair.target,
           nativeLang: _configuredPair.native_,
           cancelToken: token,
@@ -3547,7 +2984,7 @@ class _ChatPageState extends State<ChatPage>
       explained = await explainMessage(
         client: _brain.client,
         message: message.text,
-        systemPrompt: _explainPrompt,
+        systemPrompt: _composePrompt(PromptId.explain),
         targetLang: _configuredPair.target,
         nativeLang: _configuredPair.native_,
         cancelToken: token,
@@ -3665,7 +3102,7 @@ class _ChatPageState extends State<ChatPage>
       // Which PACK produced this transcript. The pair id (`en-ja`) and the pack
       // id (`eng-jp`) are different strings; storing the wrong one makes boot
       // reconcile against a value that can never match and reopen an old chat.
-      ..languagePairId = _pack.id;
+      ..languagePairId = _configuredPair.id;
     // A fresh session must be written with a current updatedAt, otherwise
     // latestSessionId() reopens the previous chat on the next launch — the
     // literal "new chat still in the previous pair" bug.
@@ -3770,20 +3207,16 @@ class _ChatPageState extends State<ChatPage>
           target: LanguagePair.engJpFallbackTarget,
           native_: LanguagePair.engJpFallbackNative,
         ),
-        // Reset returns the pair to eng-jp, so the pack id must return with it.
-        // Without this the default was `_pack.id` — the pack in use BEFORE the
-        // reset — so a Russian session would be left configured `en`/`ru` with
-        // `packId: ru-en`, and the next launch would load ru-en's prompts under a
-        // pair that claims to be the Japanese one. Exactly the mismatch
-        // `pair_switch_config_test.dart` gates against.
-        packId: LanguagePack.fallback.id,
+        packId: const LanguagePair(
+          target: LanguagePair.engJpFallbackTarget,
+          native_: LanguagePair.engJpFallbackNative,
+        ).id,
       );
       _provider = _providerLocal;
       _configuredPair = const LanguagePair(
         target: LanguagePair.engJpFallbackTarget,
         native_: LanguagePair.engJpFallbackNative,
       );
-      _configuredPackId = LanguagePack.fallback.id;
       _speech.setConfiguredLanguagePair(_configuredPair);
       _brain.reset();
       _roleplay.cancel();
@@ -3844,7 +3277,10 @@ class _ChatPageState extends State<ChatPage>
         ),
       ),
     );
-    if (mounted) setState(() {});
+    if (mounted) {
+      _settingsEpoch?.value++;
+      setState(() {});
+    }
   }
 
   List<SettingsEntry> _settingsEntries(
@@ -3886,7 +3322,7 @@ class _ChatPageState extends State<ChatPage>
       ],
       // Online voice is deliberately independent of the pair: the
       // labeler picks a native voice per chunk for ANY built-in or
-      // custom pair, so there is nothing to configure per pair.
+      // prompts are universal, so there is nothing to configure per pair.
       SettingsEntry(
         height: 56,
         child: OnlineTtsSwitch(
@@ -4010,6 +3446,18 @@ class _ChatPageState extends State<ChatPage>
                 : null,
           ),
         ),
+        SettingsEntry(
+          value: 'prompts',
+          child: ListTile(
+            dense: true,
+            leading: const Icon(Icons.tune_rounded, size: 20),
+            title: const Text('Prompts'),
+            subtitle: const Text(
+              'Edit prompts, language rules and custom injections',
+              style: TextStyle(fontSize: 11),
+            ),
+          ),
+        ),
         // Personality: editable character traits, injected into the
         // master prompt in place of {personality}.
         if (includeSpecific) ...[
@@ -4067,15 +3515,12 @@ class _ChatPageState extends State<ChatPage>
       case 'llm':
         await _openLlmSettings();
       case 'personality':
-        final registry = PairRegistry(_referencesDir);
-        final pairs = await registry.discover();
-        if (!mounted) return;
         await Navigator.push(
           context,
           MaterialPageRoute(
             builder: (_) => PersonalitySettingsPage(
               store: _personalityStore,
-              availablePairs: pairs.map((p) => p.id).toList(),
+              availablePairs: LanguagePair.supportedLanguages,
             ),
           ),
         );
@@ -4086,6 +3531,22 @@ class _ChatPageState extends State<ChatPage>
         await _openDictationSettings();
       case 'level':
         await _openLevelPicker();
+      case 'prompts':
+        final mgr = _prompts;
+        if (mgr == null) return;
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => PromptSettingsPage(
+              manager: mgr,
+              pair: _configuredPair,
+            ),
+          ),
+        );
+        if (mounted) {
+          _settingsEpoch?.value++;
+          setState(() {});
+        }
       case 'pair':
         await _openPairPicker();
       case 'reset':
@@ -4342,13 +3803,15 @@ class _ChatPageState extends State<ChatPage>
     // so the translate/explain gates, prompts and dictionary all match this
     // transcript. Legacy chats with no stored pair keep the global setting.
     final storedPair = _sessionStore.languagePairId;
-    if (storedPair != null && storedPair != _pack.id) {
-      final pack = PairRegistry.resolve(storedPair);
-      DebugLog.log(
-        'SESSION-PAIR',
-        '«$id» stored pair $storedPair — reapplying ${pack.id}',
-      );
-      await _applyPairToApp(pack);
+    if (storedPair != null) {
+      final storedAsPair = pairFromStoredId(storedPair);
+      if (storedAsPair != null && storedAsPair != _configuredPair) {
+        DebugLog.log(
+          'SESSION-PAIR',
+          '«$id» stored pair $storedPair — reapplying ${storedAsPair.id}',
+        );
+        await _applyPairToApp(storedAsPair);
+      }
     }
     DebugLog.log(
       'SESSION-SWITCH',
@@ -5096,15 +4559,12 @@ class _ChatPageState extends State<ChatPage>
     await _writeConfig(wordLookupSource: value);
     // Dictionary-backed pairs always use their dictionary; the choice is
     // persisted for API-backed pairs and must not disturb a dictionary session.
-    final backend = _packs?.pack.lookupBackend;
-    if (backend == LookupBackend.google || backend == LookupBackend.llm) {
-      await _ensureDictionary();
-      // The bubbles hold the resolver as a WIDGET PROP, captured at their last
-      // build. Without a rebuild after the swap they keep the old (just
-      // disposed) resolver, so every tap in this chat silently does nothing
-      // until the chat is reopened. Rebuild now, with the new resolver.
-      if (mounted) setState(() {});
-    }
+    await _ensureDictionary();
+    // The bubbles hold the resolver as a WIDGET PROP, captured at their last
+    // build. Without a rebuild after the swap they keep the old (just
+    // disposed) resolver, so every tap in this chat silently does nothing
+    // until the chat is reopened. Rebuild now, with the new resolver.
+    if (mounted) setState(() {});
     if (!mounted) return;
     showAppToast(
       context,
@@ -5224,14 +4684,8 @@ class _ChatPageState extends State<ChatPage>
     // well or it is describing something that is not running. When they do
     // disagree the configured id is shown underneath, because a silent
     // correction would be the same bug wearing a hat.
-    final activePack = _packs?.pack;
-    final shownPair = activePack != null
-        ? LanguagePair(target: activePack.target, native_: activePack.native)
-        : _configuredPair;
-    final packStale =
-        activePack != null &&
-        LanguagePair(target: activePack.target, native_: activePack.native) !=
-            _configuredPair;
+    final shownPair = _configuredPair;
+    const packStale = false;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
@@ -5754,7 +5208,7 @@ class _ChatPageState extends State<ChatPage>
     // Read the pool every time, exactly like the roleplay scenario pool: the
     // file is user-editable, so an edit must take effect on the next topic chat
     // without restarting the app.
-    final pool = await loadTopics(_packDir, seed: _pack.topicSeedJsonl);
+    final pool = _content?.topics() ?? const [];
     if (!mounted) return;
     if (pool.isEmpty) {
       DebugLog.log('TOPIC', 'no topics available');
@@ -5962,10 +5416,6 @@ class _ChatPageState extends State<ChatPage>
     final assistant = lastAssistant;
     if (assistant == null || assistant.text.trim().isEmpty) return;
     if (_cannedReplies.isNotEmpty || _suggestLoadingId != null) return;
-    // Re-read the tool prompt live (edit-live, same as the send path, and
-    // through the resolver for the same reason: the old top-level path stopped
-    // existing when the files moved into the pack folder).
-    _suggestPrompt = await _packs?.prompt('suggest') ?? _suggestPrompt;
     final gen = _tools.generation;
     final id = assistant.id;
     final replyText = assistant.text;
@@ -5977,7 +5427,7 @@ class _ChatPageState extends State<ChatPage>
         client: _brain.client,
         history: _brain.messages,
         temperature: _brain.client.temperature ?? 0.4,
-        systemPrompt: _suggestPrompt,
+        systemPrompt: _composePrompt(PromptId.suggest),
         cancelToken: token,
       );
       if (!mounted || _tools.isStale(gen)) return;
@@ -6040,7 +5490,7 @@ class _ChatPageState extends State<ChatPage>
       result = await correctUserMessage(
         client: _brain.client,
         message: userText,
-        systemPrompt: _correctPrompt,
+        systemPrompt: _composePrompt(PromptId.correct),
         targetLang: _configuredPair.target,
         nativeLang: _configuredPair.native_,
         cancelToken: token,
@@ -6061,10 +5511,9 @@ class _ChatPageState extends State<ChatPage>
           client: _brain.client,
           message: userText,
           systemPrompt:
-              '$_correctPrompt\n\n'
-              'HARD OUTPUT RULE: when has_mistakes is true, corrected_message '
-              'MUST apply the fix and therefore differ from the message. '
-              'Never echo the original unchanged.',
+              '${_composePrompt(PromptId.correct)}\n\n'
+              'The FIX line MUST differ from the message and apply the fix. '
+              'Reply with exactly OK or the two lines FIX: ... / NOTE: ....',
           targetLang: _configuredPair.target,
           nativeLang: _configuredPair.native_,
           cancelToken: token,

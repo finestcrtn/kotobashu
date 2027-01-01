@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
 import '../../core/brain/prompts/level_prompt.dart';
-import '../../core/lang/language_pack.dart';
 import '../../core/lang/pair_config.dart';
 import '../../core/stt/language_pair.dart';
 import '../../core/llm/local_model.dart';
@@ -163,7 +162,7 @@ class OnboardingChoices {
     this.wordLookupSource = kWordLookupSourceGoogle,
     this.themeMode = 'light',
     this.themePreset = kDefaultThemePresetId,
-    this.packId = 'eng-jp',
+    this.packId = 'en-ja',
     this.targetLang = 'ja',
     this.nativeLang = 'en',
     this.level = kDefaultLevel,
@@ -175,8 +174,8 @@ class OnboardingChoices {
   final String themeMode;
   final String themePreset;
 
-  /// The built-in pair the chat starts in. Users can create custom pairs later
-  /// in Settings; onboarding only offers the shipped ones.
+  /// The canonical pair id (native-target) the chat starts in. Any two of the
+  /// 31 supported languages work; prompts are universal.
   final String packId;
   final String targetLang;
   final String nativeLang;
@@ -201,7 +200,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   /// Starting language pair and level. Both are written to the same config keys
   /// the settings pages use; onboarding only sets initial values.
-  LanguagePack _pair = LanguagePack.fallback;
+  LanguagePair _pair = const LanguagePair(target: 'ja', native_: 'en');
   int _level = kDefaultLevel;
 
   /// Starting TTS choice. Local is the default so an install that taps through
@@ -708,18 +707,16 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   // ---------- step 3: language pair + level ----------
 
-  /// Built-in pairs behave exactly like the settings picker: choose what the
-  /// learner speaks, then what they are learning. Custom pairs are not offered
-  /// here — the page says where to make one later.
+  /// Choose what the learner speaks, then what they are learning. Every pair
+  /// of the 31 supported languages is offered; prompts are universal, so no
+  /// per-pair setup or files are needed.
   Widget _choosePairAndLevel(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final natives = <String>{for (final p in LanguagePack.all) p.native}
+    final natives = LanguagePair.supportedLanguages.toList();
+    final targets = LanguagePair.supportedLanguages
+        .where((c) => c != _pair.native_)
         .toList();
-    final targets = <String>{
-      for (final p in LanguagePack.all)
-        if (p.native == _pair.native) p.target,
-    }.toList();
 
     return Scaffold(
       body: SafeArea(
@@ -734,30 +731,24 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   Text('Your language pair', style: tt.headlineSmall),
                   const SizedBox(height: 8),
                   Text(
-                    'Pick a ready-made pair to start with. You can create a '
-                    'custom pair later in Settings → Language pair.',
+                    'Pick any two languages. Every pair works out of the box — '
+                    'prompts are universal and nothing needs to be downloaded '
+                    'or written.',
                     style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                   ),
                   const SizedBox(height: 12),
                   _pairAxisTile(
                     context,
                     label: 'I speak',
-                    code: _pair.native,
+                    code: _pair.native_,
                     icon: Icons.record_voice_over_outlined,
-                    choices: natives,
-                    onSelected: (code) {
-                      final next = LanguagePack.shippedFor(_pair.target, code);
-                      setState(() {
-                        _pair = next ?? LanguagePack.fallback;
-                        if (next == null)
-                          _pair =
-                              LanguagePack.shippedFor(
-                                targetsFor(code).first,
-                                code,
-                              ) ??
-                              LanguagePack.fallback;
-                      });
-                    },
+                    choices: natives.where((c) => c != _pair.target).toList(),
+                    onSelected: (code) => setState(() {
+                      _pair = LanguagePair(
+                        target: _pair.target,
+                        native_: code,
+                      );
+                    }),
                   ),
                   const SizedBox(height: 8),
                   _pairAxisTile(
@@ -765,11 +756,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     label: 'I am learning',
                     code: _pair.target,
                     icon: Icons.school_outlined,
-                    choices: targets,
-                    onSelected: (code) {
-                      final next = LanguagePack.shippedFor(code, _pair.native);
-                      if (next != null) setState(() => _pair = next);
-                    },
+                    choices: targets.where((c) => c != _pair.native_).toList(),
+                    onSelected: (code) => setState(() {
+                      _pair = LanguagePair(
+                        target: code,
+                        native_: _pair.native_,
+                      );
+                    }),
                   ),
                   const SizedBox(height: 16),
                   Text('Your level', style: tt.titleSmall),
@@ -816,12 +809,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
       ),
     );
   }
-
-  /// Targets available for one native language, from the shipped packs only.
-  List<String> targetsFor(String native) => [
-    for (final p in LanguagePack.all)
-      if (p.native == native) p.target,
-  ];
 
   Widget _pairAxisTile(
     BuildContext context, {
@@ -1140,7 +1127,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       themePreset: _themePreset,
                       packId: _pair.id,
                       targetLang: _pair.target,
-                      nativeLang: _pair.native,
+                      nativeLang: _pair.native_,
                       level: _level,
                       onlineTts: _onlineTts,
                     ),

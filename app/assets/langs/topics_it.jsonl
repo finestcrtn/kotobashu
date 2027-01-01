@@ -1,0 +1,56 @@
+{"topic": "movies", "text": "Che film ti piacciono?"}
+{"topic": "weather", "text": "Che tempo fa da te?"}
+{"topic": "food", "text": "Che cosa hai mangiato a colazione?"}
+{"topic": "weekend", "text": "Che cosa hai fatto il fine settimana scorso?"}
+{"topic": "work", "text": "Che lavoro fai?"}
+{"topic": "family", "text": "Hai fratelli o sorelle?"}
+{"topic": "hobbies", "text": "Che cosa ti piace fare nel tempo libero?"}
+{"topic": "travel", "text": "Dove vorresti viaggiare?"}
+{"topic": "languages", "text": "Perché impari l'italiano?"}
+{"topic": "music", "text": "Che musica ascolti?"}
+{"topic": "books", "text": "Qual è stato l'ultimo libro che hai letto?"}
+{"topic": "cooking", "text": "Ti piace cucinare?"}
+{"topic": "sports", "text": "Fai qualche sport?"}
+{"topic": "morning", "text": "A che ora ti svegli?"}
+{"topic": "city", "text": "Com'è la tua città?"}
+{"topic": "friends", "text": "Quando hai visto i tuoi amici l'ultima volta?"}
+{"topic": "feelings", "text": "Come ti senti oggi?"}
+{"topic": "opinions", "text": "In che cosa credi fermamente?"}
+{"topic": "shopping", "text": "Dove fai la spesa di solito?"}
+{"topic": "health", "text": "Dormi bene?"}
+{"topic": "technology", "text": "Quanto tempo passi sul cellulare?"}
+{"topic": "pets", "text": "Hai un animale domestico?"}
+{"topic": "holidays", "text": "Qual è la tua festa preferita?"}
+{"topic": "childhood", "text": "Che cosa ti piaceva fare da piccolo?"}
+{"topic": "dreams", "text": "Ti ricordi i tuoi sogni?"}
+{"topic": "coffee", "text": "Come prendi il caffè?"}
+{"topic": "directions", "text": "Puoi dirmi come arrivare alla stazione?"}
+{"topic": "restaurant", "text": "Sei pronto a ordinare?"}
+{"topic": "phone", "text": "Posso avere il tuo numero di telefono?"}
+{"topic": "apology", "text": "Come si dice mi dispiace in italiano?"}
+{"topic": "news", "text": "Che notizie ci sono oggi?"}
+{"topic": "future", "text": "Che cosa farai domani?"}
+{"topic": "past weather", "text": "Ha piovuto ieri?"}
+{"topic": "upbringing", "text": "Dove sei cresciuto?"}
+{"topic": "preferences", "text": "Quale preferisci, il tè o il caffè?"}
+{"topic": "plans", "text": "Fai qualcosa stasera?"}
+{"topic": "nearby-place", "text": "C’è un posto qui vicino che ti piace visitare?"}
+{"topic": "recent-learning", "text": "Che cosa hai imparato di recente?"}
+{"topic": "relax", "text": "Che cosa ti aiuta a rilassarti dopo una giornata impegnativa?"}
+{"topic": "early-or-late", "text": "Preferisci alzarti presto o andare a letto più tardi?"}
+{"topic": "rainy-day", "text": "Come ti piace passare una giornata di pioggia?"}
+{"topic": "new-skill", "text": "C’è un’abilità che ti piacerebbe imparare?"}
+{"topic": "local-recommendation", "text": "Quale posto qui vicino consiglieresti a chi è in visita?"}
+{"topic": "signature-dish", "text": "Qual è un piatto che sai cucinare bene?"}
+{"topic": "stay-fit", "text": "Cosa fai per mantenerti in forma?"}
+{"topic": "solo-time", "text": "Cosa ti piace fare quando hai un po’ di tempo per te?"}
+{"topic": "birthday", "text": "Come ti piace festeggiare il tuo compleanno?"}
+{"topic": "household-chores", "text": "Quale faccenda domestica ti piace di meno?"}
+{"topic": "planning-style", "text": "Preferisci pianificare in anticipo o decidere lì per lì?"}
+{"topic": "laughter", "text": "Che cosa ti ha fatto ridere di recente?"}
+{"topic": "try-something", "text": "Che cosa ti piacerebbe provare un giorno?"}
+{"topic": "quiet-or-lively", "text": "Preferisci i posti tranquilli o quelli più vivaci?"}
+{"topic": "special-occasions", "text": "Come festeggi di solito le occasioni speciali?"}
+{"topic": "everyday-carry", "text": "Qual è una cosa che porti sempre con te?"}
+{"topic": "simple-meal", "text": "Qual è un piatto semplice che ti piace?"}
+{"topic": "unexpected-free-hour", "text": "Cosa ti piace fare quando ti capita all’improvviso un’ora libera?"}

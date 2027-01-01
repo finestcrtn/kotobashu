@@ -218,7 +218,7 @@ void main() {
       // the absent default and died naming it.
       final ggufDir = Directory('${tmp.path}/models/llm/gguf')
         ..createSync(recursive: true);
-      File('${ggufDir.path}/${LocalModelCatalog.lfmSmall.fileName}')
+      File('${ggufDir.path}/${LocalModelCatalog.qwenSmall.fileName}')
           .writeAsBytesSync([1, 2, 3]);
 
       // The app must reach the llama START with LFM. The test runner has no
@@ -233,7 +233,7 @@ void main() {
       // entitled to run that one instead.
       LocalModelCatalog.additionalDirs = const [];
       for (final m in LocalModelCatalog.all) {
-        if (m.id == LocalModelCatalog.lfmSmall.id) continue;
+        if (m.id == LocalModelCatalog.qwenSmall.id) continue;
         if (LocalModelCatalog.locate(m) != null) {
           markTestSkipped('${m.id} is installed on this machine');
           return;
@@ -258,10 +258,10 @@ void main() {
       // Not the nothing-installed screen…
       expect(find.text('No local model is installed.'), findsNothing);
       // …and the failure names the model it ACTUALLY tried.
-      expect(find.textContaining('Model failed to load: LFM2.5 1.2B'),
+      expect(find.textContaining('Model failed to load: Qwen3.5 0.8B'),
           findsOneWidget);
       // The switch is durable: the next launch agrees with this one.
-      expect(readConfig()['localModel'], 'lfm2.5-1.2b');
+      expect(readConfig()['localModel'], 'qwen3.5-0.8b');
       expect(readConfig()['provider'], 'local');
       // The switch toast's 3s timer must not outlive the test.
       await flushToasts(tester);

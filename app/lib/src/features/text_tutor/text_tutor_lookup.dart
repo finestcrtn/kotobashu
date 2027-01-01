@@ -12,8 +12,7 @@ import 'package:path/path.dart' as p;
 
 import '../../core/brain/lookup_reply.dart';
 import '../../core/brain/llm_client.dart';
-import '../../core/brain/prompts/word_lookup_prompt.dart';
-import '../../core/lang/language_pack.dart';
+import '../../core/prompts/prompt_system.dart';
 import '../../core/lang/pair_config.dart';
 import '../../core/stt/language_pair.dart';
 import '../lookup/dictionary_locator.dart';
@@ -29,12 +28,14 @@ class TextTutorLookup {
     required this.client,
     required this.pair,
     this.wordLookupSource = kWordLookupSourceGoogle,
+    this.promptManager,
   });
 
   final String storageRoot;
   final LlmClient client;
   final LanguagePair pair;
   final String wordLookupSource;
+  final PromptManager? promptManager;
 
   WordResolver? resolver;
   DictionaryStore? _ownedStore;
@@ -45,9 +46,7 @@ class TextTutorLookup {
     // Opening a second read-only connection is safe, and gives exactly the same
     // headword boundaries and senses as a tap in the chat bubble.
     try {
-      final shipped = LanguagePack.shippedFor(pair.target, pair.native_);
-      final candidates = <String>{if (shipped != null) shipped.id, pair.id};
-      for (final packId in candidates) {
+      for (final packId in <String>{pair.id}) {
         final dir = databaseDir(Directory(storageRoot), packId);
         if (!dir.existsSync()) continue;
         final dbs =
@@ -80,7 +79,11 @@ class TextTutorLookup {
           cacheFile: File('$storageRoot/text_tutor_llm_lookup_cache.json'),
           lookup: (word, sentence) => lookupWordInContext(
             client: client,
-            systemPrompt: wordLookupPrompt,
+            systemPrompt: promptManager?.compose(
+                  PromptId.wordLookup,
+                  pair: pair,
+                ) ??
+                PromptRegistry.wordLookupBase,
             word: word,
             sentence: sentence,
             nativeLang: pair.native_,

@@ -16,7 +16,7 @@ import '../debug/debug_log.dart';
 import '../lang/pack_checks.dart';
 import '../stt/language_pair.dart';
 import '../stt/script_check.dart';
-import 'prompts/prompts.dart';
+import '../prompts/prompt_system.dart';
 
 /// App-side skip gate: does [text] contain characters of the TARGET language?
 /// Determined by the app, NOT by the LLM. The translate tool is fully skipped —
@@ -46,7 +46,7 @@ bool hasAnyTargetWith(String text, PackChecks checks) =>
 ///
 /// [systemPrompt] is the live text of references/translate.md (seeded from
 /// the `translatePrompt` const on first run, edit-live after — same pattern
-/// as master.md/suggest.md).
+/// as the other tools).
 ///
 /// Does NOT touch the brain, session context, or TTS. Applies to all modes.
 Future<String?> translateToEnglish({
@@ -61,7 +61,7 @@ Future<String?> translateToEnglish({
   // App-side skip: no target-language text → no LLM call at all.
   if (message.trim().isEmpty || !hasAnyTarget(message, targetLang)) return null;
 
-  final sys = systemPrompt.trim().isEmpty ? translatePrompt : systemPrompt;
+  final sys = systemPrompt.trim().isEmpty ? PromptRegistry.translateBase : systemPrompt;
   // Byte-exact QC shape: system = prompt with {msg} filled in place, plus the
   // raw message as the single user turn, streaming off (see tool/translate_qc).
   final filled = sys.replaceAll('{msg}', message);

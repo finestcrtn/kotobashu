@@ -18,6 +18,7 @@ import '../../core/brain/llm_client.dart';
 import '../../core/brain/tool_harness.dart';
 import '../../core/brain/translate_reply.dart';
 import '../../core/lang/pair_config.dart';
+import '../../core/prompts/prompt_system.dart';
 import '../../core/speech/speech_service.dart';
 import '../../core/storage/app_paths.dart';
 import '../../core/storage/app_storage.dart';
@@ -141,6 +142,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
   late AppStorage _storage;
   late TextTutorStore _textTutorStore;
   LanguagePair _pair = const LanguagePair(target: 'ja', native_: 'en');
+  PromptManager? _prompts;
   bool _ready = false;
   String? _status;
   bool _statusIsError = true;
@@ -245,13 +247,22 @@ class _TextTutorPageState extends State<TextTutorPage> {
   @override
   void initState() {
     super.initState();
+    widget.settingsEpoch?.addListener(_onSettingsChanged);
     _boot();
   }
 
   @override
   void didUpdateWidget(TextTutorPage old) {
     super.didUpdateWidget(old);
-    if (widget.settingsEpoch != old.settingsEpoch) _boot();
+    if (widget.settingsEpoch != old.settingsEpoch) {
+      old.settingsEpoch?.removeListener(_onSettingsChanged);
+      widget.settingsEpoch?.addListener(_onSettingsChanged);
+      _onSettingsChanged();
+    }
+  }
+
+  void _onSettingsChanged() {
+    if (mounted) _boot();
   }
 
   Future<void> _boot() async {
@@ -291,6 +302,9 @@ class _TextTutorPageState extends State<TextTutorPage> {
       if (!mounted) return;
       setState(() => _pair = pair);
 
+      _prompts = PromptManager(_storage.path);
+      await _prompts!.load();
+      _tutors.clear();
       _textTutorStore = TextTutorStore(_storage.path);
       _sessions = await _textTutorStore.load();
       if (_sessions.isNotEmpty) {
@@ -301,6 +315,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         storageRoot: _storage.path,
         client: widget.client,
         pair: pair,
+        promptManager: _prompts,
         wordLookupSource: wordLookupSourceFromConfig(
           cfg?[kConfigWordLookupSource],
         ),
@@ -621,6 +636,12 @@ class _TextTutorPageState extends State<TextTutorPage> {
     unawaited(_persist());
   }
 
+  String _promptFor(PromptId id) {
+    final m = _prompts;
+    if (m == null) return PromptRegistry.prompts[id]!.defaultText;
+    return m.compose(id, pair: _pair);
+  }
+
   TextTutorChat _tutorFor(int index) {
     final existing = _tutors[index];
     if (existing != null) return existing;
@@ -629,6 +650,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       nativeLanguage: LanguagePair.nameOf(_pair.native_),
       targetLanguage: LanguagePair.nameOf(_pair.target),
       targetCode: _pair.target,
+      systemPrompt: _promptFor(PromptId.textTutorChat),
     );
     final saved = _session?.conversations['$index'];
     final chunks = _chunks;
@@ -1481,12 +1503,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
         out = await translateToEnglish(
           client: widget.client,
           message: chunk.text,
-          systemPrompt: fillTextTutorPrompt(
-            textTutorTranslatePrompt,
-            nativeLanguage: LanguagePair.nameOf(_pair.native_),
-            targetLanguage: LanguagePair.nameOf(_pair.target),
-            targetCode: _pair.target,
-          ),
+          systemPrompt: _promptFor(PromptId.textTutorTranslate),
           targetLang: _pair.target,
           nativeLang: _pair.native_,
           cancelToken: token,
@@ -1550,12 +1567,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
       final out = await explainMessage(
         client: widget.client,
         message: chunk.text,
-        systemPrompt: fillTextTutorPrompt(
-          textTutorExplainPrompt,
-          nativeLanguage: LanguagePair.nameOf(_pair.native_),
-          targetLanguage: LanguagePair.nameOf(_pair.target),
-          targetCode: _pair.target,
-        ),
+        systemPrompt: _promptFor(PromptId.textTutorExplain),
         targetLang: _pair.target,
         nativeLang: _pair.native_,
         maxChars: null,
@@ -2864,6 +2876,7 @@ class _TextTutorPageState extends State<TextTutorPage> {
 
   @override
   void dispose() {
+    widget.settingsEpoch?.removeListener(_onSettingsChanged);
     _tools.cancelAll();
     _dismissLookup(notify: false);
     _input.dispose();

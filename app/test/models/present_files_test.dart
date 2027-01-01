@@ -106,7 +106,7 @@ void main() {
       provision(); // provisions gemma-4-e4b only
       final m = ResourceManifest(
         paths: paths,
-        chatModel: LocalModelCatalog.lfmSmall,
+        chatModel: LocalModelCatalog.qwenSmall,
       );
       expect(m.pending.map((i) => i.id).toList(), [
         'llm',

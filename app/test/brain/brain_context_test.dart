@@ -36,8 +36,8 @@ void main() {
 
     test('an empty override falls back to the shipped master prompt', () {
       final p = BrainContext.build(levels: levels, masterPromptOverride: '  ');
-      expect(p, contains('You are Kotobashu'));
-      expect(identical(p, masterPrompt), isFalse);
+      expect(p, contains('You are a language partner'));
+      expect(p, equals(masterPrompt));
     });
 
     test('personality text is injected alongside the level', () {

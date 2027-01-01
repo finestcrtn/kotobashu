@@ -33,7 +33,7 @@ Directory databaseDir(Directory supportDir, String packId) =>
     Directory(p.join(supportDir.path, 'dictionaries', packId));
 
 /// The asset folder a shipped pack's dictionaries come from.
-String bundledAssetPrefix(String packId) => 'assets/packs/$packId/dictionaries';
+String bundledAssetPrefix(String packId) => 'assets/dictionaries/$packId';
 
 /// What the locator decided, and why — logged so a missing dictionary is
 /// diagnosable from the log rather than guessed at.

@@ -139,4 +139,41 @@ void main() {
       expect(r!.explanations, hasLength(1));
     });
   });
+
+  group('parseCorrectionText (universal plain-text contract)', () {
+    const original = '昨日友達と映画を見ます。';
+
+    test('OK means no mistakes and keeps the original message', () {
+      final r = parseCorrectionText('OK', original: original)!;
+      expect(r.hasMistakes, isFalse);
+      expect(r.correctedMessage, original);
+      expect(r.explanations, isEmpty);
+      expect(parseCorrectionText('ok.', original: original)!.hasMistakes, isFalse);
+    });
+
+    test('FIX and NOTE lines are parsed', () {
+      final r = parseCorrectionText(
+        'FIX: 昨日友達と映画を見ました。\nNOTE: 見ます should be 見ました for past tense.',
+        original: original,
+      )!;
+      expect(r.hasMistakes, isTrue);
+      expect(r.correctedMessage, '昨日友達と映画を見ました。');
+      expect(r.explanations, ['見ます should be 見ました for past tense.']);
+    });
+
+    test('tolerates fences, bullets and multiple NOTE lines', () {
+      final r = parseCorrectionText(
+        '```\n- FIX: 学校に行きます.\n- NOTE: particle を -> に.\nNOTE: keep the period.\n```',
+        original: '学校を行きます.',
+      )!;
+      expect(r.correctedMessage, '学校に行きます.');
+      expect(r.explanations.length, 2);
+    });
+
+    test('junk, empty and echo-less output return null', () {
+      expect(parseCorrectionText('', original: original), isNull);
+      expect(parseCorrectionText('I think it is fine.', original: original), isNull);
+      expect(parseCorrectionText('NOTE: only a note', original: original), isNull);
+    });
+  });
 }

@@ -19,7 +19,7 @@ import 'dart:math';
 
 import '../../debug/debug_log.dart';
 import '../../lang/pack_checks.dart';
-import '../../lang/pack_content.dart';
+import '../../lang/language_content.dart';
 import 'roleplay_tools.dart';
 import 'scenario.dart';
 
@@ -46,7 +46,7 @@ class RoleplayModeController {
     required this.tools,
     required this.scenarios,
     Random? rng,
-    PackContent? content,
+    LanguageContent? content,
   }) : _rng = rng ?? Random(),
        _content = content;
 
@@ -64,13 +64,13 @@ class RoleplayModeController {
   /// "Let's role-play in a cafe" and the model was told "let's roleplay in
   /// **japanese**", which it correctly refused ("I can only talk in English and
   /// Russian right now") because the initiator contradicted the master prompt.
-  PackContent? _content;
+  LanguageContent? _content;
 
-  PackContent? get content => _content;
+  LanguageContent? get content => _content;
 
   /// Points the controller at the active pack. Called after boot and after every
   /// pair switch, so a mid-session switch cannot leave a roleplay half-switched.
-  void setContent(PackContent? content) => _content = content;
+  void setContent(LanguageContent? content) => _content = content;
 
   /// The pack's `checks.json`, for the approval words and suggestion phrases.
   PackChecks? get _checks => content?.checks();

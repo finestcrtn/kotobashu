@@ -1,7 +1,4 @@
-import '../debug/debug_log.dart';
 import '../stt/language_pair.dart';
-import 'language_pack.dart';
-import 'pair_registry.dart';
 
 /// The language pair stored in `config.json` under `targetLang`/`nativeLang`.
 ///
@@ -115,39 +112,21 @@ String wordLookupSourceFromConfig(Object? raw) => raw == kWordLookupSourceLlm
     ? kWordLookupSourceLlm
     : kWordLookupSourceGoogle;
 
-/// Reconciles the stored pack id against the stored pair, returning the id the
-/// app should actually load.
+/// Resolves a stored session/config pair id to a [LanguagePair].
 ///
-/// Returns [configuredId] unchanged when the two agree, when there is no id (a
-/// config written before the key existed), or when the id names a pack that is
-/// simply absent — an absent custom pack must not be replaced by a shipped one
-/// on a technicality.
-///
-/// **They disagree** when the config was written by the pair-switch bug that
-/// saved the new pair under the previous pack's id. The PAIR wins: it is the
-/// user's actual selection, and STT has already been handed it. Trusting the
-/// stale id would silently undo the switch, which is the bug's original symptom
-/// wearing a different hat.
-///
-/// Null in return means "no shipped pack serves this pair" — the caller keeps the
-/// pair for STT and loads no pack, which is honest: a Russian learner asking for a
-/// French pack gets no Japanese.
-String? resolveConfigPackId({
-  required String? configuredId,
-  required LanguagePair pair,
-}) {
-  if (configuredId == null || configuredId.isEmpty) return configuredId;
-  final pack = PairRegistry.resolve(configuredId);
-  if (pack.target == pair.target && pack.native == pair.native_) {
-    return configuredId;
+/// Accepts canonical `native-target` ids (`en-ja`, `ru-en`) and the legacy
+/// shipped pack alias `eng-jp` (native en, target ja), so existing sessions
+/// keep opening after the per-pair prompt packs were removed.
+LanguagePair? pairFromStoredId(String? raw) {
+  if (raw == null) return null;
+  final id = raw.trim().toLowerCase();
+  if (id.isEmpty) return null;
+  if (id == 'eng-jp') {
+    return const LanguagePair(target: 'ja', native_: 'en');
   }
-  final wanted = LanguagePack.shippedFor(pair.target, pair.native_);
-  DebugLog.log(
-    'LANG',
-    'INCONSISTENT config: packId=$configuredId is '
-        '${pack.target}-${pack.native} but the pair says '
-        '${pair.target}-${pair.native_} — loading '
-        '${wanted?.id ?? "no shipped pack for that pair"} instead',
-  );
-  return wanted?.id;
+  final codes = LanguagePair.parseId(id);
+  if (codes == null) return null;
+  if (!LanguagePair.supportedLanguages.contains(codes.native)) return null;
+  if (!LanguagePair.supportedLanguages.contains(codes.target)) return null;
+  return LanguagePair(target: codes.target, native_: codes.native);
 }

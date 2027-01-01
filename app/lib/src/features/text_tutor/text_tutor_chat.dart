@@ -15,14 +15,10 @@ class TextTutorChat {
     required this.nativeLanguage,
     required this.targetLanguage,
     required this.targetCode,
+    required String systemPrompt,
   }) : _session = ChatSession(
          client: _client,
-         systemPrompt: fillTextTutorPrompt(
-           textTutorPrompt,
-           nativeLanguage: nativeLanguage,
-           targetLanguage: targetLanguage,
-           targetCode: targetCode,
-         ),
+         systemPrompt: systemPrompt,
        );
 
   final LlmClient _client;
