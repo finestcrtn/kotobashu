@@ -149,6 +149,18 @@ abstract class DrillGenerator {
     CancelToken? cancelToken,
   });
 
+  /// Grammar lesson: explain the user's grammar topic, write example and
+  /// practice sentences that use it, and generate minimal-pair wrong variants
+  /// for grammar tasks. No vocabulary bank, level or word drills.
+  Future<DrillGenerationOutcome> generateGrammar({
+    required String topic,
+    required LanguagePair pair,
+    List<String> avoidSentences = const [],
+    required int round,
+    void Function(DrillStepUpdate update)? onUpdate,
+    CancelToken? cancelToken,
+  });
+
   /// Whole course: plan fitting subtopics, then generate one lesson per
   /// subtopic with ~50% of the previous lesson's words mixed in.
   Future<DrillCourseOutcome> generateCourse({
@@ -321,6 +333,561 @@ class LlmDrillGenerator implements DrillGenerator {
     );
     steps.add(enriched.step);
     return DrillGenerationOutcome(resource: enriched.resource, steps: steps);
+  }
+
+  /// Grammar mode: several small, focused calls build the intro page
+  /// (explanation, key patterns, examples) and then grammar practice
+  /// sentences plus minimal-pair wrong variants for the exercises.
+  /// No vocabulary bank, no level rules, no word drills.
+  @override
+  Future<DrillGenerationOutcome> generateGrammar({
+    required String topic,
+    required LanguagePair pair,
+    List<String> avoidSentences = const [],
+    required int round,
+    void Function(DrillStepUpdate update)? onUpdate,
+    CancelToken? cancelToken,
+  }) async {
+    final cleanTopic = topic.trim();
+    final steps = <DrillGenerationStep>[];
+    final native = LanguagePair.nameOf(pair.native_);
+    final target = LanguagePair.nameOf(pair.target);
+    final avoidKeys = {
+      for (final s in avoidSentences)
+        if (s.trim().isNotEmpty) _normalizeSentenceKey(s),
+    };
+
+    // 1. Short explanation — one small call, plain text.
+    final introResult = await _runGrammarOverviewStep(
+      topic: cleanTopic,
+      pair: pair,
+      onUpdate: onUpdate,
+      cancelToken: cancelToken,
+    );
+    steps.add(introResult.step);
+    if (introResult.overview.isEmpty) {
+      throw DrillGenerationException(
+        part: 'Grammar explanation',
+        message: 'The model did not return an explanation',
+      );
+    }
+
+    // 2. Key rules/patterns — a separate small call.
+    final rulesResult = await _runGrammarRulesStep(
+      topic: cleanTopic,
+      pair: pair,
+      onUpdate: onUpdate,
+      cancelToken: cancelToken,
+    );
+    steps.add(rulesResult.step);
+
+    // 3. Intro examples — separate call, translated and tokenized separately.
+    final exampleLines = await _grammarLines(
+      promptId: PromptId.customDrillGrammarExamples,
+      topic: cleanTopic,
+      pair: pair,
+      count: 3,
+      minLines: 2,
+      native: native,
+      target: target,
+      cancelToken: cancelToken,
+    );
+    final examples = await _buildGrammarSentences(
+      exampleLines.where((l) => !avoidKeys.contains(_normalizeSentenceKey(l))).toList(),
+      pair,
+      cancelToken: cancelToken,
+    );
+    final examplesOk = examples.length >= 2;
+    steps.add(
+      DrillGenerationStep(
+        id: 'grammar-examples',
+        label: 'Writing examples',
+        ok: examplesOk,
+        optional: true,
+        detail: examplesOk ? '${examples.length} examples' : 'No usable examples',
+      ),
+    );
+    onUpdate?.call(
+      DrillStepUpdate(
+        id: 'grammar-examples',
+        label: 'Writing examples',
+        state: examplesOk ? DrillGenStepState.ok : DrillGenStepState.skipped,
+        detail: examplesOk ? '${examples.length} examples' : null,
+      ),
+    );
+
+    // 4. Practice sentences — another small call with different vocabulary.
+    final avoidBlock = avoidSentences.isEmpty
+        ? ''
+        : 'Do not reuse these sentences (write completely new lines):\n'
+              '${avoidSentences.take(12).map((s) => '- $s').join('\n')}';
+    final sentLines = <String>[];
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      _throwIfCancelled(cancelToken);
+      final lines = await _grammarLines(
+        promptId: PromptId.customDrillGrammarSentences,
+        topic: cleanTopic,
+        pair: pair,
+        count: 6,
+        minLines: 4,
+        native: native,
+        target: target,
+        avoidBlock: avoidBlock,
+        cancelToken: cancelToken,
+      );
+      for (final line in lines) {
+        final key = _normalizeSentenceKey(line);
+        if (avoidKeys.contains(key) || sentLines.contains(line)) continue;
+        sentLines.add(line);
+        if (sentLines.length >= 6) break;
+      }
+      if (sentLines.length >= 4) break;
+    }
+    onUpdate?.call(
+      const DrillStepUpdate(
+        id: 'grammar-sentences',
+        label: 'Writing practice sentences',
+        state: DrillGenStepState.running,
+      ),
+    );
+    var sentences = await _buildGrammarSentences(sentLines, pair, cancelToken: cancelToken);
+    if (sentences.length < 3) {
+      final detail = 'The model did not return enough usable sentences';
+      steps.add(
+        DrillGenerationStep(
+          id: 'grammar-sentences',
+          label: 'Writing practice sentences',
+          ok: false,
+          detail: detail,
+        ),
+      );
+      onUpdate?.call(
+        DrillStepUpdate(
+          id: 'grammar-sentences',
+          label: 'Writing practice sentences',
+          state: DrillGenStepState.failed,
+          detail: detail,
+        ),
+      );
+      throw DrillGenerationException(part: 'Grammar sentences', message: detail);
+    }
+    steps.add(
+      DrillGenerationStep(
+        id: 'grammar-sentences',
+        label: 'Writing practice sentences',
+        ok: true,
+        detail: '${sentences.length} sentences',
+      ),
+    );
+    onUpdate?.call(
+      DrillStepUpdate(
+        id: 'grammar-sentences',
+        label: 'Writing practice sentences',
+        state: DrillGenStepState.ok,
+        detail: '${sentences.length} sentences',
+      ),
+    );
+
+    // 5. Minimal-pair wrong variants — one more small tool over the sentences.
+    final wrong = await _runGrammarWrongStep(
+      topic: cleanTopic,
+      pair: pair,
+      sentences: sentences,
+      onUpdate: onUpdate,
+      cancelToken: cancelToken,
+    );
+    steps.add(wrong.step);
+    sentences = wrong.sentences;
+
+    final resource = DrillResource(
+      mode: DrillMode.grammar,
+      topic: cleanTopic,
+      // Grammar lessons have no level selection; normal is a neutral default
+      // for cache grouping and stored metadata only.
+      level: DrillLevel.normal,
+      targetLang: pair.target,
+      nativeLang: pair.native_,
+      source: DrillResourceSource.generated,
+      words: const [],
+      sentences: sentences,
+      grammarIntro: DrillGrammarIntro(
+        overview: introResult.overview,
+        rules: rulesResult.rules,
+        examples: examples.take(3).toList(),
+      ),
+      round: round,
+    );
+    return DrillGenerationOutcome(resource: resource, steps: steps);
+  }
+
+  Future<({String overview, DrillGenerationStep step})> _runGrammarOverviewStep({
+    required String topic,
+    required LanguagePair pair,
+    void Function(DrillStepUpdate update)? onUpdate,
+    CancelToken? cancelToken,
+  }) async {
+    const id = 'grammar-intro';
+    const label = 'Explaining grammar';
+    onUpdate?.call(
+      const DrillStepUpdate(id: id, label: label, state: DrillGenStepState.running),
+    );
+    final system = _grammarPrompt(
+      PromptId.customDrillGrammarIntro,
+      topic: topic,
+      pair: pair,
+      count: 3,
+    );
+    String best = '';
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      _throwIfCancelled(cancelToken);
+      try {
+        final raw = await client.chatCompletion(
+          messages: [
+            {'role': 'system', 'content': system},
+            {'role': 'user', 'content': 'Explain how this $topic works for ${LanguagePair.nameOf(pair.target)} using ${LanguagePair.nameOf(pair.native_)}.'},
+          ],
+          stream: false,
+          temperature: 0.25,
+          maxTokens: 260,
+          cancelToken: cancelToken,
+        );
+        _logRawReply('DRILL-GRAMMAR-INTRO-RAW', raw);
+        final parsed = _parseGrammarOverview(raw);
+        if (parsed.length > best.length) best = parsed;
+        if (best.length >= 60) break;
+      } on LlmCancelledException {
+        rethrow;
+      } catch (e) {
+        DebugLog.log('DRILL-GRAMMAR-INTRO', 'attempt=$attempt failed: $e');
+      }
+    }
+    final ok = best.isNotEmpty;
+    stepsUpdate(onUpdate, id, label, ok, detail: ok ? 'Overview ready' : 'No explanation');
+    return (
+      overview: best,
+      step: DrillGenerationStep(
+        id: id,
+        label: label,
+        ok: ok,
+        detail: ok ? 'Overview ready' : 'No explanation',
+      ),
+    );
+  }
+
+  Future<({List<String> rules, DrillGenerationStep step})> _runGrammarRulesStep({
+    required String topic,
+    required LanguagePair pair,
+    void Function(DrillStepUpdate update)? onUpdate,
+    CancelToken? cancelToken,
+  }) async {
+    const id = 'grammar-rules';
+    const label = 'Listing key patterns';
+    onUpdate?.call(
+      const DrillStepUpdate(id: id, label: label, state: DrillGenStepState.running),
+    );
+    final system = _grammarPrompt(
+      PromptId.customDrillGrammarRules,
+      topic: topic,
+      pair: pair,
+      count: 4,
+    );
+    var best = <String>[];
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      _throwIfCancelled(cancelToken);
+      try {
+        final raw = await client.chatCompletion(
+          messages: [
+            {'role': 'system', 'content': system},
+            {'role': 'user', 'content': topic},
+          ],
+          stream: false,
+          temperature: 0.25,
+          maxTokens: 260,
+          cancelToken: cancelToken,
+        );
+        _logRawReply('DRILL-GRAMMAR-RULES-RAW', raw);
+        final parsed = _parseGrammarRules(raw);
+        if (parsed.length > best.length) best = parsed;
+        if (best.length >= 3) break;
+      } on LlmCancelledException {
+        rethrow;
+      } catch (e) {
+        DebugLog.log('DRILL-GRAMMAR-RULES', 'attempt=$attempt failed: $e');
+      }
+    }
+    final ok = best.isNotEmpty;
+    stepsUpdate(
+      onUpdate,
+      id,
+      label,
+      ok,
+      optional: true,
+      detail: ok ? '${best.length} rules' : 'No rules',
+    );
+    return (
+      rules: best.take(4).toList(),
+      step: DrillGenerationStep(
+        id: id,
+        label: label,
+        ok: ok,
+        optional: true,
+        detail: ok ? '${best.length} rules' : 'No rules',
+      ),
+    );
+  }
+
+  /// Runs one grammar line-generation tool and parses plain target lines.
+  Future<List<String>> _grammarLines({
+    required PromptId promptId,
+    required String topic,
+    required LanguagePair pair,
+    required String native,
+    required String target,
+    required int count,
+    required int minLines,
+    String avoidBlock = '',
+    CancelToken? cancelToken,
+  }) async {
+    final system = _grammarPrompt(
+      promptId,
+      topic: topic,
+      pair: pair,
+      count: count,
+      avoidBlock: avoidBlock,
+      native: native,
+      target: target,
+    );
+    var best = <String>[];
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      _throwIfCancelled(cancelToken);
+      try {
+        final raw = await client.chatCompletion(
+          messages: [
+            {'role': 'system', 'content': system},
+            {'role': 'user', 'content': topic},
+          ],
+          stream: false,
+          temperature: 0.3,
+          maxTokens: 220 + count * 75,
+          cancelToken: cancelToken,
+        );
+        _logRawReply('DRILL-${promptId.name.toUpperCase()}-RAW', raw);
+        final parsed = _parseNaturalTargetLines(raw, pair: pair, dialogue: false);
+        if (parsed.length > best.length) best = parsed;
+        if (best.length >= minLines) break;
+      } on LlmCancelledException {
+        rethrow;
+      } catch (e) {
+        DebugLog.log('DRILL-GRAMMAR', '${promptId.name} attempt=$attempt failed: $e');
+      }
+    }
+    return best.take(count).toList();
+  }
+
+  String _grammarPrompt(
+    PromptId promptId, {
+    required String topic,
+    required LanguagePair pair,
+    required int count,
+    String avoidBlock = '',
+    String? native,
+    String? target,
+  }) =>
+      fillCustomDrillGrammarPrompt(
+        _compose(promptId, pair),
+        nativeLanguage: native ?? LanguagePair.nameOf(pair.native_),
+        targetLanguage: target ?? LanguagePair.nameOf(pair.target),
+        topic: topic,
+        count: count,
+        avoidBlock: avoidBlock,
+      );
+
+  /// Translates and tokenizes grammar lines with the shared small tools.
+  Future<List<DrillSentence>> _buildGrammarSentences(
+    List<String> lines,
+    LanguagePair pair, {
+    CancelToken? cancelToken,
+  }) async {
+    if (lines.isEmpty) return const [];
+    final translations = await _translateLines(lines, pair, cancelToken: cancelToken);
+    final tokens = await _tokenizeLines(lines, pair, cancelToken: cancelToken);
+    final out = <DrillSentence>[];
+    for (var i = 0; i < lines.length && i < tokens.length; i++) {
+      if (tokens[i].length < 2 || i >= translations.length) continue;
+      if (!_validPairText(lines[i], translations[i], pair.target, pair.native_)) {
+        continue;
+      }
+      out.add(
+        DrillSentence(
+          target: lines[i],
+          native: translations[i],
+          tokens: tokens[i],
+        ),
+      );
+    }
+    return out;
+  }
+
+  Future<({List<DrillSentence> sentences, DrillGenerationStep step})>
+  _runGrammarWrongStep({
+    required String topic,
+    required LanguagePair pair,
+    required List<DrillSentence> sentences,
+    void Function(DrillStepUpdate update)? onUpdate,
+    CancelToken? cancelToken,
+  }) async {
+    const id = 'grammar-wrong';
+    const label = 'Writing wrong forms';
+    onUpdate?.call(
+      const DrillStepUpdate(id: id, label: label, state: DrillGenStepState.running),
+    );
+    if (sentences.isEmpty) {
+      return (
+        sentences: sentences,
+        step: const DrillGenerationStep(
+          id: id,
+          label: label,
+          ok: true,
+          optional: true,
+          detail: 'using lesson choices',
+        ),
+      );
+    }
+    final system = _grammarPrompt(
+      PromptId.customDrillGrammarWrong,
+      topic: topic,
+      pair: pair,
+      count: 2,
+    );
+    final numbered = <String>[
+      for (var i = 0; i < sentences.length; i++)
+        '${i + 1}: ${sentences[i].target}',
+    ].join('\n');
+    final variants = <int, List<String>>{};
+    for (var attempt = 0; attempt < min(2, maxAttempts); attempt++) {
+      _throwIfCancelled(cancelToken);
+      try {
+        final raw = await client.chatCompletion(
+          messages: [
+            {'role': 'system', 'content': system},
+            {'role': 'user', 'content': numbered},
+          ],
+          stream: false,
+          temperature: 0.35,
+          maxTokens: 250 + sentences.length * 70,
+          cancelToken: cancelToken,
+        );
+        _logRawReply('DRILL-GRAMMAR-WRONG-RAW', raw);
+        final parsed = _parseNumberedAlternatives(raw, sentences.length);
+        for (final entry in parsed.entries) {
+          final cleaned = <String>[];
+          for (final alt in entry.value) {
+            final text = _cleanDistractorText(alt)
+                .replaceAll(RegExp(r'^\d+\s*[:.)-]\s*'), '');
+            if (text.isEmpty || !_isValidTargetLine(text, pair)) continue;
+            if (_normalizeSentenceKey(text) ==
+                _normalizeSentenceKey(sentences[entry.key].target)) continue;
+            if (cleaned.any((c) => _normalizeSentenceKey(c) == _normalizeSentenceKey(text))) {
+              continue;
+            }
+            cleaned.add(text);
+            if (cleaned.length >= 2) break;
+          }
+          if (cleaned.isNotEmpty) variants[entry.key] = cleaned;
+        }
+        if (variants.length >= min(3, sentences.length)) break;
+      } on LlmCancelledException {
+        rethrow;
+      } catch (e) {
+        DebugLog.log('DRILL-GRAMMAR-WRONG', 'attempt=$attempt failed: $e');
+      }
+    }
+    final updated = <DrillSentence>[
+      for (var i = 0; i < sentences.length; i++)
+        sentences[i].copyWith(targetDistractors: variants[i] ?? const []),
+    ];
+    final count = variants.values.fold<int>(0, (a, b) => a + b.length);
+    final ok = variants.isNotEmpty;
+    final detail = ok ? '$count wrong variants' : 'using lesson choices';
+    stepsUpdate(onUpdate, id, label, ok, optional: true, detail: detail);
+    return (
+      sentences: updated,
+      step: DrillGenerationStep(
+        id: id,
+        label: label,
+        ok: ok,
+        optional: true,
+        detail: detail,
+      ),
+    );
+  }
+
+  String _parseGrammarOverview(String raw) {
+    var text = raw.trim();
+    if (text.startsWith('```')) {
+      final firstBreak = text.indexOf('\n');
+      if (firstBreak > 0) text = text.substring(firstBreak + 1);
+      final fence = text.lastIndexOf('```');
+      if (fence >= 0) text = text.substring(0, fence);
+    }
+    final lines = <String>[];
+    for (final rawLine in text.split('\n')) {
+      var line = rawLine.trim();
+      if (line.isEmpty) continue;
+      line = line.replaceFirst(RegExp(r'^#{1,6}\s*'), '');
+      line = _stripBullet(line);
+      line = _stripQuotes(line);
+      if (line.isEmpty || _hasPlaceholderText(line)) continue;
+      lines.add(line);
+      if (lines.length >= 6) break;
+    }
+    final joined = lines.join('\n');
+    return joined.length > 650 ? joined.substring(0, 650).trim() : joined;
+  }
+
+  List<String> _parseGrammarRules(String raw) {
+    var text = raw.trim();
+    if (text.startsWith('```')) {
+      final firstBreak = text.indexOf('\n');
+      if (firstBreak > 0) text = text.substring(firstBreak + 1);
+      final fence = text.lastIndexOf('```');
+      if (fence >= 0) text = text.substring(0, fence);
+    }
+    final out = <String>[];
+    for (final rawLine in text.split('\n')) {
+      var line = rawLine.trim();
+      if (line.isEmpty) continue;
+      line = line.replaceFirst(RegExp(r'^#{1,6}\s*'), '');
+      line = _stripBullet(line);
+      line = _stripQuotes(line);
+      if (line.isEmpty || _hasPlaceholderText(line)) continue;
+      // Drop a trailing "Rule 1" style label if a model adds one.
+      if (line.length > 180) line = line.substring(0, 180).trim();
+      if (out.contains(line)) continue;
+      out.add(line);
+      if (out.length >= 4) break;
+    }
+    return out;
+  }
+
+  void stepsUpdate(
+    void Function(DrillStepUpdate update)? onUpdate,
+    String id,
+    String label,
+    bool ok, {
+    bool optional = false,
+    String? detail,
+  }) {
+    onUpdate?.call(
+      DrillStepUpdate(
+        id: id,
+        label: label,
+        state: ok
+            ? DrillGenStepState.ok
+            : (optional ? DrillGenStepState.skipped : DrillGenStepState.failed),
+        detail: detail,
+      ),
+    );
   }
 
   /// Used by "Learn from cards": words are already chosen, so the natural

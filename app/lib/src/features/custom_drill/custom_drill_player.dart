@@ -132,6 +132,9 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
   int _correctCount = 0;
   bool _finished = false;
   bool _showIntro = false;
+  bool get _hasIntro =>
+      widget.session.introWords.isNotEmpty ||
+      widget.session.grammarIntro != null;
   bool _retryPhase = false;
   final List<DrillExercise> _failedOriginals = [];
   int _retryFixed = 0;
@@ -149,7 +152,7 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
     super.initState();
     _queue = [...widget.session.exercises];
     _originalCount = _queue.length;
-    _showIntro = widget.session.introWords.isNotEmpty;
+    _showIntro = _hasIntro;
     final saved = widget.initialResume;
     if (saved != null &&
         saved.resourceKey.isNotEmpty &&
@@ -167,7 +170,7 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
           : [..._exercises];
       _originalCount = _exercises.length;
       _index = saved.index.clamp(0, _queue.length - 1);
-      _showIntro = _index == 0 && widget.session.introWords.isNotEmpty;
+      _showIntro = _index == 0 && _hasIntro;
     }
   }
 
@@ -505,8 +508,12 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
         ),
       );
     }
-    if (_showIntro && widget.session.introWords.isNotEmpty) {
-      return _buildIntro(context, cs);
+    if (_showIntro && _hasIntro) {
+      final lookup = _lookupHost();
+      final intro = widget.session.grammarIntro;
+      return intro != null
+          ? _buildGrammarIntro(context, cs, intro, lookup)
+          : _buildIntro(context, cs);
     }
     if (_finished) return _buildFinished(context, cs);
     final exercise = _queue[_index];
@@ -703,6 +710,219 @@ class _CustomDrillPlayerState extends State<CustomDrillPlayer> {
       ),
     );
   }
+
+  /// The structured first page of a grammar lesson: explanation, key
+  /// patterns and examples, each in its own card, then "Start practice".
+  Widget _buildGrammarIntro(
+    BuildContext context,
+    ColorScheme cs,
+    DrillGrammarIntro intro,
+    DrillLookupHost? lookup,
+  ) {
+    final resource = widget.session.resource;
+    final targetLang = resource.targetLang;
+    final speak = widget.speak;
+    return SafeArea(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 8, 16, 4),
+            child: Row(
+              children: [
+                IconButton(
+                  key: const ValueKey('custom-drill-close'),
+                  tooltip: 'Quit lesson',
+                  icon: const Icon(Icons.close_rounded, size: 26),
+                  onPressed: widget.onExit,
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    'Grammar',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        resource.topic,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          color: cs.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      if (intro.overview.isNotEmpty) ...[
+                        _PromptCard(
+                          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+                          child: _drillText(
+                            intro.overview,
+                            lookup: lookup,
+                            style: TextStyle(
+                              fontSize: 15,
+                              height: 1.45,
+                              color: cs.onSurface,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                      ],
+                      if (intro.rules.isNotEmpty) ...[
+                        _grammarSectionLabel(cs, 'Key patterns', Icons.rule_outlined),
+                        const SizedBox(height: 8),
+                        _PromptCard(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (var i = 0; i < intro.rules.length; i++) ...[
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 7),
+                                      child: Container(
+                                        width: 7,
+                                        height: 7,
+                                        decoration: BoxDecoration(
+                                          color: cs.primary,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: _drillText(
+                                        intro.rules[i],
+                                        lookup: lookup,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          height: 1.4,
+                                          color: cs.onSurface,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (i != intro.rules.length - 1)
+                                  const SizedBox(height: 12),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                      ],
+                      if (intro.examples.isNotEmpty) ...[
+                        _grammarSectionLabel(cs, 'Examples', Icons.menu_book_outlined),
+                        const SizedBox(height: 8),
+                        for (final example in intro.examples) ...[
+                          _PromptCard(
+                            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      _drillText(
+                                        example.target,
+                                        lookup: lookup,
+                                        style: TextStyle(
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w700,
+                                          height: 1.35,
+                                          color: cs.onSurface,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        example.native,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: cs.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                _speakButton(
+                                  speak: speak,
+                                  text: example.target,
+                                  lang: targetLang,
+                                  size: 20,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                      ],
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        height: 48,
+                        child: FilledButton(
+                          key: const ValueKey('custom-drill-intro-continue'),
+                          onPressed: () => setState(() => _showIntro = false),
+                          style: FilledButton.styleFrom(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                AppRadii.control,
+                              ),
+                            ),
+                          ),
+                          child: const Text(
+                            'Start practice',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _grammarSectionLabel(ColorScheme cs, String label, IconData icon) =>
+      Row(
+        children: [
+          Icon(icon, size: 16, color: cs.primary),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: cs.primary,
+            ),
+          ),
+        ],
+      );
 
   Widget _buildExercise(
     BuildContext context,

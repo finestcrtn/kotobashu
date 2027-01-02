@@ -25,7 +25,7 @@ void main() {
   });
 
   Future<void> pump(WidgetTester tester, LanguagePair pair) async {
-    tester.view.physicalSize = const Size(1000, 5200);
+    tester.view.physicalSize = const Size(1000, 6800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);

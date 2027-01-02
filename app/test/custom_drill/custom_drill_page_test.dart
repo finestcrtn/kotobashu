@@ -31,6 +31,7 @@ class _FakeGenerator implements DrillGenerator {
   final List<List<String>> contextCalls = [];
   final List<({String topic, DrillLevel level, LanguagePair pair})> topicCalls =
       [];
+  final List<String> grammarCalls = [];
 
   @override
   Future<DrillGenerationOutcome> generate({
@@ -317,6 +318,65 @@ class _FakeGenerator implements DrillGenerator {
           label: 'Writing sentences',
           ok: true,
           detail: '4 sentences',
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<DrillGenerationOutcome> generateGrammar({
+    required String topic,
+    required LanguagePair pair,
+    List<String> avoidSentences = const [],
+    required int round,
+    void Function(DrillStepUpdate update)? onUpdate,
+    CancelToken? cancelToken,
+  }) async {
+    grammarCalls.add(topic);
+    onUpdate?.call(
+      const DrillStepUpdate(
+        id: 'grammar-intro',
+        label: 'Explaining grammar',
+        state: DrillGenStepState.ok,
+      ),
+    );
+    final sentences = [
+      DrillSentence(
+        target: 'The house is big.',
+        native: 'Дом большой.',
+        tokens: ['The', 'house', 'is', 'big', '.'],
+        targetDistractors: ['The house are big.', 'The house be big.'],
+      ),
+      DrillSentence(
+        target: 'She is at home.',
+        native: 'Она дома.',
+        tokens: ['She', 'is', 'at', 'home', '.'],
+        targetDistractors: ['She are at home.'],
+      ),
+    ];
+    final resource = DrillResource(
+      mode: DrillMode.grammar,
+      topic: topic,
+      level: DrillLevel.normal,
+      targetLang: pair.target,
+      nativeLang: pair.native_,
+      source: DrillResourceSource.generated,
+      words: const [],
+      sentences: sentences,
+      grammarIntro: DrillGrammarIntro(
+        overview: 'Use is with he, she and it.',
+        rules: ['he / she / it - is'],
+        examples: [sentences.first],
+      ),
+      round: round,
+    );
+    return DrillGenerationOutcome(
+      resource: resource,
+      steps: [
+        const DrillGenerationStep(
+          id: 'grammar-intro',
+          label: 'Explaining grammar',
+          ok: true,
         ),
       ],
     );
@@ -1709,6 +1769,81 @@ void main() {
     );
     expect(normalChip.selected, isTrue);
     expect(beginnerChip.selected, isFalse);
+  });
+
+  testWidgets('create sheet has Vocabulary, Grammar and Course tabs', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        CustomDrillPage(
+          storageRoot: tmp.path,
+          client: _FakeClient(),
+          pair: const LanguagePair(target: 'ja', native_: 'en'),
+          premadeLoader: () async => const [],
+          store: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openCreateSheet(tester);
+    expect(find.text('Vocabulary'), findsOneWidget);
+    expect(find.text('Grammar'), findsOneWidget);
+    expect(find.text('Course'), findsOneWidget);
+    expect(find.byKey(const ValueKey('custom-drill-level-normal')), findsOneWidget);
+
+    await _tapVisible(tester, find.text('Grammar'));
+    expect(
+      find.byKey(const ValueKey('custom-drill-level-normal')),
+      findsNothing,
+    );
+    expect(find.text('Grammar topic'), findsOneWidget);
+    expect(
+      find.textContaining('modal verbs, potential form'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('grammar mode generates a grammar lesson with an intro page', (
+    tester,
+  ) async {
+    final generator = _FakeGenerator();
+    await tester.pumpWidget(
+      _app(
+        CustomDrillPage(
+          storageRoot: tmp.path,
+          client: _FakeClient(),
+          pair: const LanguagePair(target: 'ja', native_: 'en'),
+          premadeLoader: () async => const [],
+          generator: generator,
+          store: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openCreateSheet(tester);
+    await _tapVisible(tester, find.text('Grammar'));
+    await tester.enterText(
+      find.byKey(const ValueKey('custom-drill-topic-input')),
+      'modal verbs',
+    );
+    await _tapNow(tester, find.byKey(const ValueKey('custom-drill-generate')));
+    await tester.pumpAndSettle();
+
+    expect(generator.grammarCalls, ['modal verbs']);
+    expect(generator.calls, isEmpty);
+    expect(find.byType(CustomDrillPlayer), findsOneWidget);
+    expect(find.text('Use is with he, she and it.'), findsOneWidget);
+    expect(find.text('Key patterns'), findsOneWidget);
+    expect(find.text('Examples'), findsOneWidget);
+    expect(find.text('Start practice'), findsOneWidget);
+    await _tapVisible(tester, find.byKey(const ValueKey('custom-drill-intro-continue')));
+    expect(find.text('Start practice'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('custom-drill-close')));
+    await tester.pumpAndSettle();
+    expect(find.text('Grammar (1)'), findsOneWidget);
+    expect(find.text('modal verbs'), findsWidgets);
   });
 
 }

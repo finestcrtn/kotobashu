@@ -134,6 +134,25 @@ Rules:
 Output ONLY a JSON array of {count} strings.
 No numbering, no extra text, no markdown fences.''';
 
+/// Fills a grammar-mode prompt. [topic] is inserted last so braces in a
+/// user-typed grammar topic cannot collide with a placeholder.
+String fillCustomDrillGrammarPrompt(
+  String template, {
+  required String nativeLanguage,
+  required String targetLanguage,
+  required String topic,
+  required int count,
+  String avoidBlock = '',
+}) {
+  final filled = template
+      .replaceAll('{native}', nativeLanguage)
+      .replaceAll('{target}', targetLanguage)
+      .replaceAll('{count}', '$count')
+      .replaceAll('{avoid_block}', avoidBlock)
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n');
+  return filled.replaceAll('{topic}', topic);
+}
+
 /// Fills the course-outline prompt.
 String fillCustomDrillCoursePrompt(
   String template, {

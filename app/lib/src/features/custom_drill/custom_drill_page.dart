@@ -123,7 +123,7 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
   Set<String> _cardLessonWords = {};
 
   Set<DrillKind> _enabledKinds = kAllDrillKinds.toSet();
-  bool _createCourseMode = false;
+  _CreateMode _createMode = _CreateMode.vocabulary;
   final ValueNotifier<int> _createSheetTick = ValueNotifier<int>(0);
   final ValueNotifier<bool> _cardsProgressOpen = ValueNotifier<bool>(false);
 
@@ -283,14 +283,17 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
   List<DrillCourse> get _coursesForPair =>
       _courses.where((c) => c.matchesPair(_pair)).toList();
 
-  /// Lessons grouped by topic+level: the UI shows one topic card, never
+  /// Lessons grouped by mode+topic+level: the UI shows one topic card, never
   /// "anime2"; the rounds live inside that topic.
   List<_GeneratedTopic> get _generatedTopics {
     final groups = <String, _GeneratedTopic>{};
     for (final r in _standaloneForPair) {
-      final key = '${r.level.id}|${r.topic.toLowerCase()}';
+      final key = '${r.mode.id}|${r.level.id}|${r.topic.toLowerCase()}';
       groups
-          .putIfAbsent(key, () => _GeneratedTopic(r.topic, r.level))
+          .putIfAbsent(
+            key,
+            () => _GeneratedTopic(r.topic, r.level, r.mode),
+          )
           .rounds
           .add(r);
     }
@@ -306,10 +309,24 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
     return out;
   }
 
-  _GeneratedTopic? _topicGroupFor(String topic, DrillLevel level) {
+  List<_GeneratedTopic> get _vocabularyTopics =>
+      _generatedTopics.where((g) => g.mode == DrillMode.vocabulary).toList();
+
+  List<_GeneratedTopic> get _grammarTopics =>
+      _generatedTopics.where((g) => g.mode == DrillMode.grammar).toList();
+
+  _GeneratedTopic? _topicGroupFor(
+    String topic,
+    DrillLevel level,
+    DrillMode mode,
+  ) {
     final lower = topic.trim().toLowerCase();
     for (final g in _generatedTopics) {
-      if (g.level == level && g.topic.toLowerCase() == lower) return g;
+      if (g.mode == mode &&
+          g.level == level &&
+          g.topic.toLowerCase() == lower) {
+        return g;
+      }
     }
     return null;
   }
@@ -423,6 +440,7 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
         _pair.native_,
         resource.targetLang,
         resource.nativeLang,
+        resource.mode.id,
         resource.source.id,
         resource.level.id,
         resource.courseId,
@@ -658,7 +676,12 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
   Future<void> _deleteGenerated(DrillResource resource) async {
     final store = _store;
     if (store == null) return;
-    await store.deleteTopic(_pair, resource.level, resource.topic);
+    await store.deleteTopic(
+      _pair,
+      resource.level,
+      resource.topic,
+      mode: resource.mode,
+    );
     final list = await store.loadGenerated();
     if (!mounted) return;
     setState(() => _generatedAll = list);
@@ -684,23 +707,32 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
               child: _CreateLessonSheet(
                 topicController: _topicController,
                 level: _level,
-                courseMode: _createCourseMode,
+                mode: _createMode,
                 generating: _generating,
                 steps: _stepUpdates.values.toList(),
                 error: _generationError,
                 lastOutcome: _lastOutcome,
                 onLevelChanged: (level) => setState(() => _level = level),
-                onModeChanged: (course) =>
-                    setState(() => _createCourseMode = course),
-                onGenerate: (topic) => _createCourseMode
-                    ? _generateCourse(
+                onModeChanged: (mode) => setState(() => _createMode = mode),
+                onGenerate: (topic) {
+                  switch (_createMode) {
+                    case _CreateMode.course:
+                      _generateCourse(
                         topic,
                         onStartLesson: () => _popSheet(sheetContext),
-                      )
-                    : _generate(
+                      );
+                    case _CreateMode.grammar:
+                      _generateGrammar(
                         topic,
                         onStartLesson: () => _popSheet(sheetContext),
-                      ),
+                      );
+                    case _CreateMode.vocabulary:
+                      _generate(
+                        topic,
+                        onStartLesson: () => _popSheet(sheetContext),
+                      );
+                  }
+                },
                 onCancel: _cancelGeneration,
                 onPlayPartial: () {
                   final partial = _lastOutcome;
@@ -865,7 +897,11 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
       if (!mounted || token.isCancelled) return;
       final store = _store;
       var resource = outcome.resource;
-      final existing = _topicGroupFor(resource.topic, resource.level);
+      final existing = _topicGroupFor(
+        resource.topic,
+        resource.level,
+        DrillMode.vocabulary,
+      );
       if (existing != null) {
         final nextRound =
             existing.rounds
@@ -921,6 +957,117 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
       showAppToast(
         context,
         'Generation failed',
+        icon: Icons.error_outline_rounded,
+      );
+    }
+  }
+
+  Future<void> _generateGrammar(
+    String topic, {
+    VoidCallback? onStartLesson,
+    _GeneratedTopic? roundGroup,
+  }) async {
+    if (_generating) return;
+    if (topic.isEmpty) {
+      showAppToast(
+        context,
+        'Type a grammar topic first',
+        icon: Icons.edit_outlined,
+      );
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    final token = CancelToken();
+    setState(() {
+      _generating = true;
+      _generationError = null;
+      _lastOutcome = null;
+      _stepUpdates.clear();
+      _genCancel = token;
+    });
+    final generator =
+        widget.generator ?? LlmDrillGenerator(client: widget.client, prompts: _prompts);
+    final existing = roundGroup ?? _topicGroupFor(topic, DrillLevel.normal, DrillMode.grammar);
+    final nextRound = existing == null
+        ? 1
+        : existing.rounds
+                .map((r) => r.round)
+                .fold<int>(1, (a, b) => a > b ? a : b) +
+            1;
+    final avoidSentences = <String>[
+      if (existing != null)
+        for (final r in existing.rounds)
+          for (final line in r.sentences) line.target,
+    ];
+    try {
+      final outcome = await generator.generateGrammar(
+        topic: topic,
+        pair: _pair,
+        avoidSentences: avoidSentences,
+        round: nextRound,
+        onUpdate: _onStep,
+        cancelToken: token,
+      );
+      if (!mounted || token.isCancelled) return;
+      final store = _store;
+      var resource = outcome.resource;
+      if (existing == null && store != null) {
+        // A second lesson with the same topic becomes the next round.
+        final cached = await store.loadGenerated(pair: _pair);
+        final duplicate = cached.any(
+          (r) =>
+              r.mode == DrillMode.grammar &&
+              r.topic.toLowerCase() == resource.topic.toLowerCase(),
+        );
+        if (duplicate) resource = resource.copyWith(round: nextRound);
+      }
+      final storedOutcome = DrillGenerationOutcome(
+        resource: resource,
+        steps: outcome.steps,
+      );
+      if (store != null) await store.saveGenerated(resource);
+      final list = store == null ? _generatedAll : await store.loadGenerated();
+      if (!mounted) return;
+      setState(() {
+        _generating = false;
+        _genCancel = null;
+        _generatedAll = list;
+        _lastOutcome = storedOutcome;
+      });
+      if (outcome.allOk) {
+        onStartLesson?.call();
+        if (mounted) _startResource(resource);
+      } else {
+        final failed = outcome.failedStep;
+        showAppToast(
+          context,
+          failed == null
+              ? 'Grammar lesson created with a missing part'
+              : '${failed.label} failed — try again',
+          icon: Icons.info_outline_rounded,
+        );
+      }
+    } on LlmCancelledException {
+      if (!mounted) return;
+      setState(() {
+        _generating = false;
+        _genCancel = null;
+        _stepUpdates.clear();
+        _generationError = null;
+        _lastOutcome = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _generating = false;
+        _genCancel = null;
+        _generationError = e is DrillGenerationException
+            ? '${_capitalize(e.part)} failed: ${e.message}'
+            : 'Could not generate this grammar lesson: $e';
+      });
+      showAppToast(
+        context,
+        'Grammar generation failed',
         icon: Icons.error_outline_rounded,
       );
     }
@@ -1261,6 +1408,10 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
 
   Future<void> _generateNextRound(_GeneratedTopic group) async {
     if (_generating) return;
+    if (group.mode == DrillMode.grammar) {
+      await _generateGrammar(group.topic, roundGroup: group);
+      return;
+    }
     final token = CancelToken();
     setState(() {
       _generating = true;
@@ -1469,8 +1620,16 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
                     : () {
                         final resource = session.resource;
                         final group =
-                            _topicGroupFor(resource.topic, resource.level) ??
-                            (_GeneratedTopic(resource.topic, resource.level)
+                            _topicGroupFor(
+                              resource.topic,
+                              resource.level,
+                              resource.mode,
+                            ) ??
+                            (_GeneratedTopic(
+                                resource.topic,
+                                resource.level,
+                                resource.mode,
+                              )
                               ..rounds.add(resource));
                         _generateNextRound(group);
                       },
@@ -1498,7 +1657,8 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
   }
 
   Widget _buildStartScreen(BuildContext context, ColorScheme cs) {
-    final lessons = _generatedTopics;
+    final lessons = _vocabularyTopics;
+    final grammar = _grammarTopics;
     final courses = _coursesForPair;
     return SafeArea(
       child: Column(
@@ -1587,6 +1747,38 @@ class _CustomDrillPageState extends State<CustomDrillPage> {
                               topic.latest.source == DrillResourceSource.premade
                                   ? 'custom-drill-premade-${topic.topic}'
                                   : 'custom-drill-generated-${topic.topic}-${topic.level.id}',
+                            ),
+                            resource: topic.latest,
+                            subtitleOverride: topic.cardSubtitle,
+                            onTap: () => _openGeneratedTopic(topic),
+                            onDelete: () => _deleteGenerated(topic.latest),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                      const SizedBox(height: 22),
+                      _sectionTitle(cs, 'Grammar (${grammar.length})'),
+                      if (grammar.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                          decoration: BoxDecoration(
+                            color: cs.surface,
+                            borderRadius: BorderRadius.circular(AppRadii.card),
+                            border: Border.all(color: cs.outlineVariant),
+                          ),
+                          child: Text(
+                            'No grammar lessons yet. Choose “Grammar” in the '
+                            'create dialog to study any grammar point.',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        )
+                      else
+                        for (final topic in grammar) ...[
+                          _ResourceCard(
+                            key: ValueKey(
+                              'custom-drill-grammar-${topic.topic}',
                             ),
                             resource: topic.latest,
                             subtitleOverride: topic.cardSubtitle,
@@ -1763,11 +1955,13 @@ class _CreateLessonButton extends StatelessWidget {
   }
 }
 
+enum _CreateMode { vocabulary, grammar, course }
+
 class _CreateLessonSheet extends StatelessWidget {
   const _CreateLessonSheet({
     required this.topicController,
     required this.level,
-    required this.courseMode,
+    required this.mode,
     required this.generating,
     required this.steps,
     required this.error,
@@ -1782,17 +1976,20 @@ class _CreateLessonSheet extends StatelessWidget {
 
   final TextEditingController topicController;
   final DrillLevel level;
-  final bool courseMode;
+  final _CreateMode mode;
   final bool generating;
   final List<DrillStepUpdate> steps;
   final String? error;
   final DrillGenerationOutcome? lastOutcome;
   final ValueChanged<DrillLevel> onLevelChanged;
-  final ValueChanged<bool> onModeChanged;
+  final ValueChanged<_CreateMode> onModeChanged;
   final ValueChanged<String> onGenerate;
   final VoidCallback onCancel;
   final VoidCallback onPlayPartial;
   final VoidCallback onClose;
+
+  bool get _grammar => mode == _CreateMode.grammar;
+  bool get _course => mode == _CreateMode.course;
 
   @override
   Widget build(BuildContext context) {
@@ -1810,7 +2007,9 @@ class _CreateLessonSheet extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    courseMode ? 'Create a course' : 'Create a lesson',
+                    _grammar
+                        ? 'Create a grammar lesson'
+                        : (_course ? 'Create a course' : 'Create a lesson'),
                     style: Theme.of(context).textTheme.titleMedium
                         ?.copyWith(fontWeight: FontWeight.w800),
                   ),
@@ -1825,32 +2024,41 @@ class _CreateLessonSheet extends StatelessWidget {
               ],
             ),
             Text(
-              courseMode
-                  ? 'Pick a course topic and level. The local AI plans '
-                        'subtopics, then builds sequential lessons that reuse '
-                        'words from the previous lesson.'
-                  : 'Pick a topic and level. The local AI builds words, '
-                        'sentences, a dialogue, a short story and verb forms — '
-                        'each step checked separately.',
+              _grammar
+                  ? 'Type any grammar point — modal verbs, the potential form, '
+                        'beginner grammar. The local AI explains it with '
+                        'examples, then builds focused grammar practice.'
+                  : (_course
+                        ? 'Pick a course topic and level. The local AI plans '
+                              'subtopics, then builds sequential lessons that '
+                              'reuse words from the previous lesson.'
+                        : 'Pick a topic and level. The local AI builds words, '
+                              'sentences, a dialogue, a short story and verb '
+                              'forms — each step checked separately.'),
               style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
             ),
             const SizedBox(height: 12),
             Center(
-              child: SegmentedButton<bool>(
+              child: SegmentedButton<_CreateMode>(
                 key: const ValueKey('custom-drill-create-mode'),
                 segments: const [
-                  ButtonSegment<bool>(
-                    value: false,
-                    label: Text('Lesson'),
+                  ButtonSegment<_CreateMode>(
+                    value: _CreateMode.vocabulary,
+                    label: Text('Vocabulary'),
                     icon: Icon(Icons.extension_outlined, size: 16),
                   ),
-                  ButtonSegment<bool>(
-                    value: true,
+                  ButtonSegment<_CreateMode>(
+                    value: _CreateMode.grammar,
+                    label: Text('Grammar'),
+                    icon: Icon(Icons.rule_outlined, size: 16),
+                  ),
+                  ButtonSegment<_CreateMode>(
+                    value: _CreateMode.course,
                     label: Text('Course'),
                     icon: Icon(Icons.folder_outlined, size: 16),
                   ),
                 ],
-                selected: {courseMode},
+                selected: {mode},
                 onSelectionChanged: generating
                     ? null
                     : (values) => onModeChanged(values.first),
@@ -1866,41 +2074,49 @@ class _CreateLessonSheet extends StatelessWidget {
                   ? null
                   : (_) => onGenerate(topicController.text.trim()),
               decoration: InputDecoration(
-                labelText: 'Topic',
-                hintText: 'sport, cooking, anime…',
-                prefixIcon: const Icon(Icons.topic_rounded),
+                labelText: _grammar ? 'Grammar topic' : 'Topic',
+                hintText: _grammar
+                    ? 'modal verbs, potential form, beginner grammar…'
+                    : (_course
+                          ? 'everyday conversation, travel, cooking…'
+                          : 'sport, cooking, anime…'),
+                prefixIcon: Icon(
+                  _grammar ? Icons.rule_outlined : Icons.topic_rounded,
+                ),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(AppRadii.control),
                 ),
               ),
             ),
-            const SizedBox(height: 12),
-            Text(
-              'Level',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: cs.onSurfaceVariant,
+            if (!_grammar) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Level',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: cs.onSurfaceVariant,
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final option in DrillLevel.values)
-                  ChoiceChip(
-                    key: ValueKey('custom-drill-level-${option.id}'),
-                    label: Text(option.label),
-                    selected: level == option,
-                    onSelected: generating
-                        ? null
-                        : (selected) {
-                            if (selected) onLevelChanged(option);
-                          },
-                  ),
-              ],
-            ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final option in DrillLevel.values)
+                    ChoiceChip(
+                      key: ValueKey('custom-drill-level-${option.id}'),
+                      label: Text(option.label),
+                      selected: level == option,
+                      onSelected: generating
+                          ? null
+                          : (selected) {
+                              if (selected) onLevelChanged(option);
+                            },
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: 16),
             if (generating)
               Row(
@@ -1913,9 +2129,11 @@ class _CreateLessonSheet extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      courseMode
-                          ? 'Building your course…'
-                          : 'Generating your lesson…',
+                      _grammar
+                          ? 'Building your grammar lesson…'
+                          : (_course
+                                ? 'Building your course…'
+                                : 'Generating your lesson…'),
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
@@ -1938,7 +2156,7 @@ class _CreateLessonSheet extends StatelessWidget {
                   onPressed: () => onGenerate(topicController.text.trim()),
                   icon: const Icon(Icons.auto_awesome_rounded, size: 18),
                   label: Text(
-                    courseMode ? 'Create course' : 'Generate drills',
+                    _course ? 'Create course' : 'Generate drills',
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
@@ -2536,11 +2754,14 @@ class _ResourceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final sentenceCount = resource.sentences.length;
+    final isGrammar = resource.mode == DrillMode.grammar;
     final subtitle =
         subtitleOverride ??
-        '${resource.words.length} words · '
-            '${sentenceCount == 0 ? 'words only' : '$sentenceCount sentences'} · '
-            '${resource.level.label}';
+        (isGrammar
+            ? 'Grammar · $sentenceCount practice sentences'
+            : '${resource.words.length} words · '
+                '${sentenceCount == 0 ? 'words only' : '$sentenceCount sentences'} · '
+                '${resource.level.label}');
     final premade = resource.source == DrillResourceSource.premade;
     return Material(
       color: cs.surface,
@@ -2564,9 +2785,11 @@ class _ResourceCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
-                  premade
-                      ? Icons.menu_book_rounded
-                      : Icons.auto_awesome_rounded,
+                  isGrammar
+                      ? Icons.rule_outlined
+                      : (premade
+                            ? Icons.menu_book_rounded
+                            : Icons.auto_awesome_rounded),
                   size: 22,
                   color: premade
                       ? cs.onPrimaryContainer
@@ -2600,7 +2823,7 @@ class _ResourceCard extends StatelessWidget {
               if (onDelete != null)
                 IconButton(
                   key: ValueKey(
-                    'custom-drill-delete-${resource.topic}-${resource.level.id}',
+                    'custom-drill-delete-${resource.mode.id}-${resource.topic}-${resource.level.id}',
                   ),
                   tooltip: 'Delete ${resource.topic}',
                   icon: Icon(
@@ -3027,9 +3250,10 @@ class _ShareDialog extends StatelessWidget {
 }
 
 class _GeneratedTopic {
-  _GeneratedTopic(this.topic, this.level);
+  _GeneratedTopic(this.topic, this.level, this.mode);
   final String topic;
   final DrillLevel level;
+  final DrillMode mode;
   final List<DrillResource> rounds = [];
 
   DrillResource get latest => rounds.last;
@@ -3039,9 +3263,10 @@ class _GeneratedTopic {
   String get cardSubtitle {
     final r = latest;
     final s = r.sentences.length;
-    final base =
-        '${r.words.length} words · '
-        '${s == 0 ? 'words only' : '$s sentences'} · ${r.level.label}';
+    final base = r.mode == DrillMode.grammar
+        ? 'Grammar · $s practice sentences'
+        : '${r.words.length} words · '
+            '${s == 0 ? 'words only' : '$s sentences'} · ${r.level.label}';
     if (rounds.length > 1) return '$base · ${rounds.length} rounds';
     return base;
   }
@@ -3092,7 +3317,9 @@ class _TopicRoundsSheet extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              'Pick a drill to practise again, or deepen this topic.',
+              group.mode == DrillMode.grammar
+                  ? 'Pick a grammar lesson to practise again, or make a new round.'
+                  : 'Pick a drill to practise again, or deepen this topic.',
               style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
             ),
             const SizedBox(height: 12),

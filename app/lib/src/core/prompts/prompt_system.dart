@@ -40,6 +40,11 @@ enum PromptId {
   customDrillWrongTarget,
   customDrillWrongWordMeanings,
   customDrillWrongWords,
+  customDrillGrammarIntro,
+  customDrillGrammarRules,
+  customDrillGrammarExamples,
+  customDrillGrammarSentences,
+  customDrillGrammarWrong,
   customDrillLevelBeginner,
   customDrillLevelNormal,
   customDrillLevelIntermediate,
@@ -131,6 +136,48 @@ const String _kTtScriptRules = 'No romaji. No readings in ( ) or [ ].';
 const String _kTtExplainExample = '\nExample:\nIN: 今日はいい天気ですね。\nOUT:\n今日は - today; topic marked by は\nいい天気 - good weather; いい modifies 天気\nですね - isn\'t it; polite です + ね seeking agreement';
 const String _kCdConjRules = '- Write the conjugated form in kana and kanji only, never romaji.\n- Use a common polite form a beginner can use in conversation.';
 const String _kCdCourse = 'You are designing a sequential {target} course for a learner who speaks {native}.\nCourse topic: "{topic}" ({level} level).\nSuggest {count} distinct lesson subtopics that belong in this course, ordered from concrete basics to richer conversation situations.\nRules:\n- Each subtopic is a short NOUN PHRASE in {native} (1-4 words) naming an area of the topic, such as people, places, objects, activities or situations.\n- Never write full sentences, commands or opinions like "I like...", "Watch...", "Good story".\n- Cover different aspects of "{topic}", not four near-identical examples; never use "{topic}" itself or generic filler like "Introduction" or "Review".\nOutput ONLY a JSON array of {count} strings.\nNo numbering, no extra text, no markdown fences.';
+
+const String _kCdGrammarIntro =
+    'You are a patient {target} grammar teacher helping a learner who speaks {native}.\n'
+    'Explain how "{topic}" works in {target}, using {native} for the explanation and short {target} phrases for the forms.\n'
+    'Write {count} short plain paragraphs — no headings, no markdown, no bullet lists, no quotes.\n'
+    'Be concrete and accurate: say what the grammar means, when it is used, and how it is formed.\n'
+    'Write the explanation in {native} only; use {target} only for short quoted forms, never for full sentences and never for explanation text.\n'
+    'Double-check every form you mention; state only forms you are certain of and never guess an ending.\n'
+    'Keep the whole explanation under 100 words. Do not write example sentences; examples come separately.';
+
+const String _kCdGrammarRules =
+    'List exactly {count} key rules or patterns for "{topic}" in {target} for a {native}-speaking learner.\n'
+    'Write one rule per line in plain text — no numbering, no markdown, no quotes.\n'
+    'Each line must be: <short {target} pattern or form> - <brief {native} explanation of when or why to use it>.\n'
+    'Write the explanation after the dash in {native} only — never in {target} and never in a third language.\n'
+    'Keep each line under 20 words. Make every rule distinct and accurate. Do not write example sentences.';
+
+const String _kCdGrammarExamples =
+    'Write exactly {count} short, clear example sentences in {target} that correctly use "{topic}".\n'
+    'Use everyday vocabulary and natural contexts. Every sentence must use the exact grammar point "{topic}" itself, not a merely related or similar construction, and be under 12 words.\n'
+    'One sentence per line — no numbering, no quotes, no translations, no explanations.\n'
+    'Make the examples different from each other, going from simple to natural.';
+
+const String _kCdGrammarSentences =
+    'Write exactly {count} natural {target} sentences that use "{topic}" correctly in everyday situations, for a {native}-speaking learner.\n'
+    'Use varied everyday vocabulary — any words you like — and different situations; never write about grammar, lists or studying.\n'
+    'Every sentence must use the exact grammar point "{topic}" itself — not a related or similar structure — and be complete, natural and under 14 words.\n'
+    'One sentence per line — no numbering, no quotes, no translations, no explanations.\n'
+    '{avoid_block}';
+
+const String _kCdGrammarWrong =
+    'You write minimal-pair grammar mistakes for a {native}-speaking learner of {target} practising "{topic}".\n'
+    'The user message lists numbered correct {target} sentences.\n'
+    'For EVERY numbered item, write exactly {count} different WRONG versions of that sentence:\n'
+    '- change ONLY the part that uses "{topic}": the wrong verb form, ending, particle, auxiliary, agreement or word order\n'
+    '- keep every other word, the vocabulary and the intended meaning intact\n'
+    '- each wrong version must be clearly ungrammatical in {target}, never a natural alternative or a synonym swap\n'
+    '- never copy the correct sentence, never write {native}, never write romaji or transliteration\n'
+    'Output one line per wrong version using the item number, like this:\n'
+    '1: wrong sentence\n'
+    '1: another wrong sentence\n'
+    'No extra text, no quotes.';
 
 const Map<String, String> _explainNativeAnchors = {
   "en": "Write the entire explanation only in English. Write every meaning and grammatical role in English.\nExample:\nWORD - meaning; grammatical role.",
@@ -372,6 +419,11 @@ class PromptRegistry {
       '2: wrong word\n'
       'No extra text, no quotes.';
   static const String customDrillCourseBase = _kCdCourse;
+  static const String customDrillGrammarIntroBase = _kCdGrammarIntro;
+  static const String customDrillGrammarRulesBase = _kCdGrammarRules;
+  static const String customDrillGrammarExamplesBase = _kCdGrammarExamples;
+  static const String customDrillGrammarSentencesBase = _kCdGrammarSentences;
+  static const String customDrillGrammarWrongBase = _kCdGrammarWrong;
   static const String wordLookupBase = _kWordLookup;
 
   static const Map<PromptId, PromptDef> prompts = {
@@ -596,6 +648,46 @@ class PromptRegistry {
           defaultText: customDrillWrongWordsBase,
           defaultInjections: [],
         ),
+    PromptId.customDrillGrammarIntro: PromptDef(
+      id: PromptId.customDrillGrammarIntro,
+      title: 'CustomDrill grammar introduction',
+      description: 'Explains how a grammar topic works in the target language.',
+      category: PromptCategory.customDrill,
+      defaultText: customDrillGrammarIntroBase,
+      defaultInjections: ['grammar_coach', 'ja_cd_grammar_rules'],
+    ),
+    PromptId.customDrillGrammarRules: PromptDef(
+      id: PromptId.customDrillGrammarRules,
+      title: 'CustomDrill grammar key rules',
+      description: 'Lists short, clear grammar patterns for the intro page.',
+      category: PromptCategory.customDrill,
+      defaultText: customDrillGrammarRulesBase,
+      defaultInjections: ['grammar_coach', 'ja_cd_grammar_rules'],
+    ),
+    PromptId.customDrillGrammarExamples: PromptDef(
+      id: PromptId.customDrillGrammarExamples,
+      title: 'CustomDrill grammar examples',
+      description: 'Writes clear example sentences for the grammar intro page.',
+      category: PromptCategory.customDrill,
+      defaultText: customDrillGrammarExamplesBase,
+      defaultInjections: ['grammar_coach', 'ja_cd_grammar_rules'],
+    ),
+    PromptId.customDrillGrammarSentences: PromptDef(
+      id: PromptId.customDrillGrammarSentences,
+      title: 'CustomDrill grammar practice sentences',
+      description: 'Writes natural sentences using the chosen grammar topic.',
+      category: PromptCategory.customDrill,
+      defaultText: customDrillGrammarSentencesBase,
+      defaultInjections: ['grammar_coach', 'ja_cd_grammar_rules'],
+    ),
+    PromptId.customDrillGrammarWrong: PromptDef(
+      id: PromptId.customDrillGrammarWrong,
+      title: 'CustomDrill grammar wrong forms',
+      description: 'Creates minimal-pair ungrammatical variants for grammar tasks.',
+      category: PromptCategory.customDrill,
+      defaultText: customDrillGrammarWrongBase,
+      defaultInjections: ['grammar_coach', 'ja_cd_grammar_rules'],
+    ),
     PromptId.customDrillLevelBeginner: PromptDef(
       id: PromptId.customDrillLevelBeginner,
       title: 'CustomDrill level — Beginner',
@@ -821,6 +913,30 @@ class PromptRegistry {
       name: 'Japanese — CustomDrill conjugation rules',
       description: 'Kana/kanji only, common polite form.',
       text: _kCdConjRules,
+      scope: InjectionScope.targetLanguage,
+      language: 'ja',
+    ),
+    'grammar_coach': PromptInjection(
+      id: 'grammar_coach',
+      name: 'Grammar — teaching style',
+      description: 'Accurate, clear and learner-friendly grammar explanations for every pair.',
+      text:
+          'Grammar mode rules:\n'
+          '- Teach the grammar point accurately and concretely; never invent forms or rules that do not exist in {target}.\n'
+          '- Keep explanations in {native} short, direct and learner-friendly; avoid heavy linguistic jargon.\n'
+          '- Show every {target} form in normal {target} script only, never a transliteration.\n'
+          '- Keep every example natural, complete and truly illustrative of the topic.',
+      scope: InjectionScope.common,
+    ),
+    'ja_cd_grammar_rules': PromptInjection(
+      id: 'ja_cd_grammar_rules',
+      name: 'Japanese — CustomDrill grammar rules',
+      description: 'Kana/kanji only, no spaces, minimal-pair grammar mistakes.',
+      text:
+          'For Japanese grammar:\n'
+          '- Write Japanese in kana and kanji only, never romaji, and never put spaces between Japanese words or particles.\n'
+          '- Use correct, natural forms and particles; end polite sentences with です/ます or ですか/ますか and plain sentences with a natural plain ending.\n'
+          '- In wrong variants, break ONLY the targeted grammar point (for example 読めます vs 読みます, を vs が, ている vs た), never the vocabulary or politeness level of the rest of the sentence.',
       scope: InjectionScope.targetLanguage,
       language: 'ja',
     ),

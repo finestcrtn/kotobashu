@@ -558,12 +558,16 @@ class DrillSession {
     required this.resource,
     required this.exercises,
     this.introWords = const [],
+    this.grammarIntro,
   });
   final DrillResource resource;
   final List<DrillExercise> exercises;
 
   /// The short "New words" intro shown before the first exercise (up to 5).
   final List<DrillWord> introWords;
+
+  /// The structured grammar explanation shown before grammar exercises.
+  final DrillGrammarIntro? grammarIntro;
 }
 
 // ---------------------------------------------------------------- building
@@ -573,6 +577,13 @@ DrillSession buildDrillSession(
   Random? random,
   Set<DrillKind>? enabledKinds,
 }) {
+  if (resource.mode == DrillMode.grammar) {
+    return buildGrammarSession(
+      resource,
+      random: random,
+      enabledKinds: enabledKinds,
+    );
+  }
   final rng = random ?? Random();
   final enabled = enabledKinds == null
       ? kAllDrillKinds.toSet()
@@ -977,6 +988,336 @@ DrillSession buildDrillSession(
     exercises: ordered,
     introWords: introWords,
   );
+}
+
+// ------------------------------------------------------------- grammar mode
+
+class _GrammarDiff {
+  const _GrammarDiff({
+    required this.sentence,
+    required this.start,
+    required this.end,
+    required this.answer,
+    required this.wrongTokens,
+    required this.wrongAnswers,
+  });
+
+  final _SentenceData sentence;
+  final int start;
+  final int end;
+  final String answer;
+  final List<String> wrongTokens;
+  final List<String> wrongAnswers;
+}
+
+/// Builds a grammar practice session from the resource's correct sentences
+/// and the minimal-pair ungrammatical variants produced by the generator.
+/// No word bank, match pairs, stories or dialogues — only grammar tasks:
+/// correct-sentence choice, fill in the blank, build the sentence, fix the
+/// mistake, and type the missing grammar form.
+DrillSession buildGrammarSession(
+  DrillResource resource, {
+  Random? random,
+  Set<DrillKind>? enabledKinds,
+}) {
+  final rng = random ?? Random();
+  final enabled = enabledKinds == null
+      ? kAllDrillKinds.toSet()
+      : Set<DrillKind>.from(enabledKinds);
+  final sentences = resource.sentences
+      .map((s) => _SentenceData.from(s, resource.targetLang))
+      .where((s) => s.wordTokens.length >= 3)
+      .toList();
+  final exercises = <DrillExercise>[];
+  if (sentences.isEmpty) {
+    return DrillSession(
+      resource: resource,
+      exercises: exercises,
+      grammarIntro: resource.grammarIntro,
+    );
+  }
+
+  final diffs = <_GrammarDiff>[];
+  final wrongBySentence = <_SentenceData, List<String>>{};
+  for (final s in sentences) {
+    final variants = <String>[];
+    for (final raw in s.sentence.targetDistractors) {
+      final clean = raw.trim();
+      if (clean.isEmpty || clean == s.target) continue;
+      if (variants.any((v) => _key(v) == _key(clean))) continue;
+      variants.add(clean);
+      final diff = _grammarDiff(s, clean, resource.targetLang);
+      if (diff != null) diffs.add(diff);
+    }
+    if (variants.isNotEmpty) wrongBySentence[s] = variants;
+  }
+  // Combine wrong forms produced for the same grammar slot so a fill-in-the-
+  // blank or fix-the-mistake task can offer several plausible wrong forms
+  // (e.g. "is" vs "are" vs "be") instead of just one.
+  final bySlot = <String, _GrammarDiff>{};
+  for (final d in diffs) {
+    final key = '${_key(d.sentence.target)}:${d.start}:${_key(d.answer)}';
+    final existing = bySlot[key];
+    if (existing == null) {
+      bySlot[key] = d;
+    } else {
+      final combined = <String>[...existing.wrongAnswers];
+      for (final w in d.wrongAnswers) {
+        if (combined.every((c) => _key(c) != _key(w))) combined.add(w);
+      }
+      bySlot[key] = _GrammarDiff(
+        sentence: existing.sentence,
+        start: existing.start,
+        end: existing.end,
+        answer: existing.answer,
+        wrongTokens: existing.wrongTokens,
+        wrongAnswers: combined,
+      );
+    }
+  }
+  final mergedDiffs = bySlot.values.toList()..shuffle(rng);
+
+  void add(DrillExercise exercise) {
+    if (enabled.contains(exercise.kind)) exercises.add(exercise);
+  }
+
+  // 1. Which sentence is correct? (recognition)
+  if (enabled.contains(DrillKind.grammarChoice)) {
+    final candidates = [...sentences]..shuffle(rng);
+    for (final s in candidates) {
+      final wrongs = wrongBySentence[s] ?? const <String>[];
+      if (wrongs.length < 1) continue;
+      final options = <String>[s.target, ...wrongs.take(3)]..shuffle(rng);
+      add(
+        GrammarChoiceExercise(
+          prompt: s.native,
+          options: options,
+          correctIndex: options.indexOf(s.target),
+          targetLang: resource.targetLang,
+        ),
+      );
+      if (exercises.length >= 2) break;
+    }
+  }
+
+  // 2. Fill in the blank — the missing item is a grammar form, not a vocab
+  //    word (e.g. "The house ___ big" → is / are / be).
+  if (enabled.contains(DrillKind.cloze)) {
+    final used = <String>{};
+    for (final d in mergedDiffs) {
+      final key = '${_key(d.sentence.target)}:${d.start}';
+      if (!used.add(key)) continue;
+      final options = <String>[d.answer, ...d.wrongAnswers]..shuffle(rng);
+      add(
+        ClozeExercise(
+          tokens: [...d.sentence.displayTokens],
+          blankIndex: d.start,
+          answer: d.answer,
+          options: options,
+          correctIndex: options.indexOf(d.answer),
+          native: d.sentence.native,
+          target: d.sentence.target,
+          targetLang: resource.targetLang,
+        ),
+      );
+      if (exercises.where((e) => e.kind == DrillKind.cloze).length >= 2) break;
+    }
+  }
+
+  // 3. Build the correct sentence from its own words (no extra word bank).
+  if (enabled.contains(DrillKind.wordOrder)) {
+    final pool = [...sentences]..shuffle(rng);
+    for (final s in pool.take(2)) {
+      final tokens = [...s.wordTokens];
+      if (tokens.length < 3) continue;
+      add(
+        WordOrderExercise(
+          tokens: tokens,
+          bank: _shuffledTokens(tokens, rng),
+          native: s.native,
+          target: s.target,
+          targetLang: resource.targetLang,
+        ),
+      );
+    }
+  }
+
+  // 4. Fix the mistake — tap the wrong grammar word, then pick the fix.
+  if (enabled.contains(DrillKind.errorCorrection)) {
+    final used = <String>{};
+    for (final d in mergedDiffs) {
+      final key = 'error:${_key(d.sentence.target)}:${d.start}';
+      if (!used.add(key)) continue;
+      final options = <String>[d.answer, ...d.wrongAnswers.take(2)]..shuffle(rng);
+      add(
+        ErrorCorrectionExercise(
+          tokens: [...d.wrongTokens],
+          wrongIndex: d.start,
+          wrongToken: d.wrongAnswers.first,
+          correction: d.answer,
+          options: options,
+          correctIndex: options.indexOf(d.answer),
+          native: d.sentence.native,
+          target: d.sentence.target,
+          targetLang: resource.targetLang,
+        ),
+      );
+      if (exercises.where((e) => e.kind == DrillKind.errorCorrection).length >= 2) {
+        break;
+      }
+    }
+  }
+
+  // 5. Type the missing grammar form.
+  if (enabled.contains(DrillKind.typedCloze)) {
+    final used = <String>{};
+    for (final d in mergedDiffs) {
+      final key = 'typed:${_key(d.sentence.target)}:${d.start}';
+      if (!used.add(key)) continue;
+      add(
+        TypedClozeExercise(
+          tokens: [...d.sentence.displayTokens],
+          blankIndex: d.start,
+          answer: d.answer,
+          native: d.sentence.native,
+          target: d.sentence.target,
+          targetLang: resource.targetLang,
+        ),
+      );
+      if (exercises.where((e) => e.kind == DrillKind.typedCloze).length >= 1) {
+        break;
+      }
+    }
+  }
+
+  // Recognition → choosing a form → building → fixing → producing.
+  int difficulty(DrillExercise e) => switch (e) {
+    GrammarChoiceExercise() => 0,
+    ClozeExercise() => 1,
+    WordOrderExercise() => 2,
+    ErrorCorrectionExercise() => 3,
+    TypedClozeExercise() => 4,
+    _ => 5,
+  };
+  final deduped = _deduplicateExercises(exercises);
+  final ordered = <DrillExercise>[];
+  for (var tier = 0; tier <= 5; tier++) {
+    final bucket = deduped.where((e) => difficulty(e) == tier).toList()
+      ..shuffle(rng);
+    ordered.addAll(bucket);
+  }
+  return DrillSession(
+    resource: resource,
+    exercises: ordered,
+    grammarIntro: resource.grammarIntro,
+  );
+}
+
+/// Finds the single minimal grammar difference between [sentence] and a
+/// wrong variant [variant]. Returns null when the variant is not a clean
+/// minimal pair (too many changed words, punctuation-only change, etc.).
+_GrammarDiff? _grammarDiff(
+  _SentenceData sentence,
+  String variant,
+  String targetLang,
+) {
+  final isJa = targetLang.trim().toLowerCase() == 'ja';
+  final correct = sentence.displayTokens;
+  final wrongTokens = isJa
+      ? _jaWrongTokens(correct, variant)
+      : _spacedWrongTokens(correct, variant);
+  if (wrongTokens == null || wrongTokens.length != correct.length) return null;
+
+  var start = -1;
+  var end = -1;
+  for (var i = 0; i < correct.length; i++) {
+    if (_key(correct[i]) == _key(wrongTokens[i])) continue;
+    if (start < 0) start = i;
+    end = i + 1;
+  }
+  if (start < 0) return null;
+  // Only one contiguous changed span of at most 2 tokens, never punctuation.
+  for (var i = start; i < end; i++) {
+    if (isDrillPunctuation(correct[i]) || isDrillPunctuation(wrongTokens[i])) {
+      return null;
+    }
+  }
+  if (end - start > 2) return null;
+  for (var i = end; i < correct.length; i++) {
+    if (_key(correct[i]) != _key(wrongTokens[i])) return null;
+  }
+  final answer = joinDrillTokens(correct.sublist(start, end), targetLang);
+  final wrongAnswers = <String>[];
+  final wrongSpan = joinDrillTokens(wrongTokens.sublist(start, end), targetLang);
+  if (wrongSpan.isNotEmpty && _key(wrongSpan) != _key(answer)) {
+    wrongAnswers.add(wrongSpan);
+  }
+  if (wrongAnswers.isEmpty) return null;
+  return _GrammarDiff(
+    sentence: sentence,
+    start: start,
+    end: end,
+    answer: answer,
+    wrongTokens: wrongTokens,
+    wrongAnswers: wrongAnswers,
+  );
+}
+
+List<String>? _spacedWrongTokens(List<String> correct, String variant) {
+  final wrong = displayDrillTokens(
+    variant.replaceAll(RegExp(r'[|｜/／]'), ' ').split(RegExp(r'\s+')),
+  );
+  if (wrong.length != correct.length) return null;
+  return wrong;
+}
+
+/// Aligns a Japanese wrong sentence (no spaces) against the correct sentence's
+/// existing tokenization by replacing only the changed character span.
+List<String>? _jaWrongTokens(List<String> correct, String variant) {
+  final correctText = correct.join();
+  final wrongText = variant.replaceAll(RegExp(r'\s+'), '');
+  if (correctText == wrongText || wrongText.isEmpty) return null;
+  var prefix = 0;
+  while (prefix < correctText.length &&
+      prefix < wrongText.length &&
+      correctText.codeUnitAt(prefix) == wrongText.codeUnitAt(prefix)) {
+    prefix++;
+  }
+  var suffix = 0;
+  while (suffix < correctText.length - prefix &&
+      suffix < wrongText.length - prefix &&
+      correctText.codeUnitAt(correctText.length - 1 - suffix) ==
+          wrongText.codeUnitAt(wrongText.length - 1 - suffix)) {
+    suffix++;
+  }
+  final correctEnd = correctText.length - suffix;
+  final changed = wrongText.substring(prefix, wrongText.length - suffix);
+  if (changed.isEmpty) return null;
+  final spans = <(int start, int end)>[];
+  var pos = 0;
+  for (final token in correct) {
+    spans.add((pos, pos + token.length));
+    pos += token.length;
+  }
+  var start = -1;
+  var end = -1;
+  for (var i = 0; i < spans.length; i++) {
+    if (start < 0 && spans[i].$2 > prefix) start = i;
+    if (spans[i].$1 < correctEnd) end = i + 1;
+  }
+  if (start < 0 || end <= start) return null;
+  // Keep unchanged characters inside the affected token(s) so a single
+  // conjugated form like 読みます → 読めます stays one clean token.
+  final affected = correct.sublist(start, end).join();
+  final lead = max(0, prefix - spans[start].$1);
+  final tail = max(0, spans[end - 1].$2 - correctEnd);
+  final replacement =
+      affected.substring(0, lead) + changed + affected.substring(affected.length - tail);
+  return [
+    ...correct.take(start),
+    replacement,
+    ...correct.skip(end),
+  ];
 }
 
 Map<DrillKind, int> _focusQuotas(
@@ -2189,7 +2530,7 @@ String _exerciseSignature(DrillExercise e) {
     case ClozeExercise x:
       return 'blank:${norm(x.target)}:${norm(x.answer)}';
     case TypedClozeExercise x:
-      return 'blank:${norm(x.target)}:${norm(x.answer)}';
+      return 'typed-blank:${norm(x.target)}:${norm(x.answer)}';
     case ErrorCorrectionExercise x:
       return 'error:${norm(x.target)}:${norm(x.wrongToken)}:${norm(x.correction)}';
     case TypedTranslationExercise x:

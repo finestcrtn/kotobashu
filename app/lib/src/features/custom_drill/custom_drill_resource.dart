@@ -84,6 +84,69 @@ enum DrillLevel {
   }
 }
 
+/// Whether a lesson practises vocabulary/topics or a specific grammar point.
+/// Older cached lessons without a `mode` field default to vocabulary.
+enum DrillMode {
+  vocabulary('vocabulary'),
+  grammar('grammar');
+
+  const DrillMode(this.id);
+  final String id;
+
+  static DrillMode fromId(Object? raw) {
+    final value = raw is String ? raw.trim().toLowerCase() : '';
+    for (final mode in values) {
+      if (mode.id == value) return mode;
+    }
+    return DrillMode.vocabulary;
+  }
+}
+
+/// The structured first page of a grammar lesson: a short explanation,
+/// key patterns, and example sentences. Kept separate from the practice
+/// sentences so the intro teaches before the drills begin.
+class DrillGrammarIntro {
+  const DrillGrammarIntro({
+    required this.overview,
+    this.rules = const [],
+    this.examples = const [],
+  });
+
+  final String overview;
+  final List<String> rules;
+  final List<DrillSentence> examples;
+
+  bool get isEmpty =>
+      overview.isEmpty && rules.isEmpty && examples.isEmpty;
+
+  Map<String, dynamic> toJson() => {
+    'overview': overview,
+    if (rules.isNotEmpty) 'rules': rules,
+    if (examples.isNotEmpty)
+      'examples': [for (final e in examples) e.toJson()],
+  };
+
+  static DrillGrammarIntro? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final overview = _clean(raw['overview']?.toString());
+    final rules = _stringList(raw['rules']);
+    final examples = <DrillSentence>[];
+    final rawExamples = raw['examples'];
+    if (rawExamples is List) {
+      for (final item in rawExamples) {
+        final s = DrillSentence.tryParse(item);
+        if (s != null) examples.add(s);
+      }
+    }
+    if (overview.isEmpty && rules.isEmpty && examples.isEmpty) return null;
+    return DrillGrammarIntro(
+      overview: overview,
+      rules: rules,
+      examples: examples,
+    );
+  }
+}
+
 enum DrillResourceSource {
   premade('premade'),
   generated('generated'),
@@ -410,6 +473,7 @@ class DrillConjugation {
 class DrillResource {
   const DrillResource({
     this.version = 2,
+    this.mode = DrillMode.vocabulary,
     required this.topic,
     required this.level,
     required this.targetLang,
@@ -420,12 +484,14 @@ class DrillResource {
     this.dialogues = const [],
     this.stories = const [],
     this.conjugations = const [],
+    this.grammarIntro,
     this.courseId = '',
     this.round = 1,
     this.completed = false,
   });
 
   final int version;
+  final DrillMode mode;
   final String topic;
   final DrillLevel level;
   final String targetLang;
@@ -433,6 +499,7 @@ class DrillResource {
   final DrillResourceSource source;
   final List<DrillWord> words;
   final List<DrillSentence> sentences;
+  final DrillGrammarIntro? grammarIntro;
   final List<DrillDialogue> dialogues;
   final List<DrillStory> stories;
   final List<DrillConjugation> conjugations;
@@ -448,6 +515,7 @@ class DrillResource {
 
   DrillResource copyWith({
     int? version,
+    DrillMode? mode,
     String? topic,
     DrillLevel? level,
     String? targetLang,
@@ -458,11 +526,13 @@ class DrillResource {
     List<DrillDialogue>? dialogues,
     List<DrillStory>? stories,
     List<DrillConjugation>? conjugations,
+    DrillGrammarIntro? grammarIntro,
     String? courseId,
     int? round,
     bool? completed,
   }) => DrillResource(
     version: version ?? this.version,
+    mode: mode ?? this.mode,
     topic: topic ?? this.topic,
     level: level ?? this.level,
     targetLang: targetLang ?? this.targetLang,
@@ -473,6 +543,7 @@ class DrillResource {
     dialogues: dialogues ?? this.dialogues,
     stories: stories ?? this.stories,
     conjugations: conjugations ?? this.conjugations,
+    grammarIntro: grammarIntro ?? this.grammarIntro,
     courseId: courseId ?? this.courseId,
     round: round ?? this.round,
     completed: completed ?? this.completed,
@@ -497,6 +568,7 @@ class DrillResource {
 
   Map<String, dynamic> toJson() => {
     'version': version,
+    if (mode != DrillMode.vocabulary) 'mode': mode.id,
     'topic': topic,
     'level': level.id,
     'targetLang': targetLang,
@@ -512,6 +584,7 @@ class DrillResource {
     if (stories.isNotEmpty) 'stories': [for (final s in stories) s.toJson()],
     if (conjugations.isNotEmpty)
       'conjugations': [for (final c in conjugations) c.toJson()],
+    if (grammarIntro != null) 'grammarIntro': grammarIntro!.toJson(),
   };
 
   /// Parses a resource defensively. Returns null when the file does not carry
@@ -540,7 +613,10 @@ class DrillResource {
         words.add(word);
       }
     }
-    if (words.isEmpty) return null;
+    final mode = DrillMode.fromId(decoded['mode']);
+    // Grammar lessons have no word bank; their content is grammar sentences
+    // plus a structured introduction.
+    if (words.isEmpty && mode != DrillMode.grammar) return null;
 
     final sentences = <DrillSentence>[];
     final seenSentences = <String>{};
@@ -583,6 +659,7 @@ class DrillResource {
     final legacyLevel = storedVersion < 2;
     return DrillResource(
       version: storedVersion >= 2 ? storedVersion : 2,
+      mode: mode,
       topic: topic,
       level: DrillLevel.fromId(decoded['level'], legacy: legacyLevel),
       targetLang: targetLang,
@@ -593,6 +670,7 @@ class DrillResource {
       dialogues: dialogues,
       stories: stories,
       conjugations: conjugations,
+      grammarIntro: DrillGrammarIntro.tryParse(decoded['grammarIntro']),
       courseId: _clean(decoded['courseId']?.toString()),
       round: decoded['round'] is int && (decoded['round'] as int) > 0
           ? decoded['round'] as int

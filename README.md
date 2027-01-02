@@ -107,6 +107,8 @@ Enter any topic, choose a level from Beginner to Advanced, and let the local AI 
 - Short stories that reuse lesson vocabulary.
 - Verb conjugations where supported.
 
+**Grammar mode** — pick the “Grammar” tab and type any grammar point (modal verbs, the potential form, beginner grammar). Kotobashu explains how it works with key patterns and examples, then builds focused practice: pick the correct sentence, fill in the right grammar form, arrange words, fix mistakes and type the missing form. No level selection or word bank — just grammar practice, similar to JLPT-style questions.
+
 **Duolingo-style exercises** — match words and meanings, fill in blanks, arrange sentences, listen and type, fix mistakes, and more. You can choose which exercise formats appear in your lessons.
 
 **Go beyond individual lessons**

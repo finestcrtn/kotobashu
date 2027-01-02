@@ -159,10 +159,13 @@ class CustomDrillStore {
     final coursePrefix = resource.courseId.isEmpty
         ? ''
         : '${resource.courseId}_';
+    // Grammar and vocabulary lessons can share a topic name; keep them in
+    // separate cache files (vocabulary filenames stay unchanged for compat).
+    final modePrefix = resource.mode == DrillMode.grammar ? 'grammar_' : '';
     final roundSuffix = resource.round > 1 ? '_r${resource.round}' : '';
     final name =
         '${resource.targetLang}-${resource.nativeLang}_'
-        '${resource.level.id}_$coursePrefix'
+        '${modePrefix}${resource.level.id}_$coursePrefix'
         '${shortSlug.isEmpty ? 'topic' : shortSlug}_'
         '$hash$roundSuffix.json';
     return p.join(_dir.path, name);
@@ -215,12 +218,13 @@ class CustomDrillStore {
     await saveGenerated(resource.copyWith(completed: true));
   }
 
-  /// Removes every cached round of one topic+level+pair.
+  /// Removes every cached round of one topic+level+mode+pair.
   Future<void> deleteTopic(
     LanguagePair pair,
     DrillLevel level,
-    String topic,
-  ) async {
+    String topic, {
+    DrillMode mode = DrillMode.vocabulary,
+  }) async {
     if (!_dir.existsSync()) return;
     for (final entity in _dir.listSync()) {
       if (entity is! File || !entity.path.endsWith('.json')) continue;
@@ -230,6 +234,7 @@ class CustomDrillStore {
         );
         if (parsed == null) continue;
         if (!parsed.matchesPair(pair) ||
+            parsed.mode != mode ||
             parsed.level != level ||
             parsed.topic.toLowerCase() != topic.trim().toLowerCase()) {
           continue;
